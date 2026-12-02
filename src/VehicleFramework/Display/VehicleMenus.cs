@@ -10,9 +10,9 @@ namespace VehicleFramework.Display;
 /// vehicle): one per free seat ("Sit: " and its name, none while the vehicle is broken or overturned), its ramp's for its driver, its lights' for one
 /// with lights, Repair while it
 /// is damaged, Recover while it lies flipped, Exit vehicle for the selected characters in it, Inventory for one with its own storage and Vehicle
-/// info. The panel: its name, its speed over the ground and its status (Broken, else Normal), and its Condition bar.
+/// info. The panel: its name, its speed over the ground, its engine's speed (one with an engine) and its status (Broken, else Normal), and its Condition bar.
 /// </summary>
-sealed class VehicleMenus(ModContext mod, VehicleDisplay display) : IUiExtension
+sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs revs) : IUiExtension
 {
     /// <summary>
     /// The prefix of a vehicle's world-object id.
@@ -62,11 +62,22 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display) : IUiExtension
             : v.Health >= 1 ? Texts.Tr("The vehicle is in good condition.") : Texts.Tr("The vehicle is damaged.");
         return new UiObjectPanel(v.Definition.Name)
         {
-            Lines = [(Texts.Tr("Speed:"), Texts.Tr("{1,num} km/h", (int)MathF.Round(MathF.Abs(v.Speed) * 0.36f)))],
+            Lines = PanelLines(v),
             Status = v.Broken ? "Broken" : "Normal",
             Bad = v.Broken,
             Condition = new UiConditionRow(Texts.Tr("Condition"), Math.Clamp(v.Health, 0, 1), value, tip),
         };
+    }
+
+    /// <summary>
+    /// The panel's lines: its speed, and its engine's speed for one with an engine.
+    /// </summary>
+    List<(string, string)> PanelLines(VehicleSnapshot v)
+    {
+        var lines = new List<(string, string)> { (Texts.Tr("Speed:"), Texts.Tr("{1,num} km/h", (int)MathF.Round(MathF.Abs(v.Speed) * 0.36f))) };
+        if (v.Definition.EngineSound is not null) lines.Add((Texts.Tr("RPM:"), VehicleInfoWindow.Rpm(v, revs)));
+
+        return lines;
     }
 
     /// <summary>

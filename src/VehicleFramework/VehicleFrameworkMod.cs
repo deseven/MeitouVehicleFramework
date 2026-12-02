@@ -6,7 +6,8 @@ namespace VehicleFramework;
 
 /// <summary>
 /// Meitou's vehicle framework (README.md), a code mod: the vehicles a vehicle mod registers (<see cref="AddVehicle"/>), their simulation
-/// (<see cref="VehicleSystem"/>, after the animation) and their display and interface (<see cref="VehicleDisplay"/>). A vehicle mod declares it as a
+/// (<see cref="VehicleSystem"/>, after the animation), their display and interface (<see cref="VehicleDisplay"/>) and the dev tools for all of
+/// them (<see cref="VehicleTools"/>). A vehicle mod declares it as a
 /// dependency and gets it with <c>context.Dependency&lt;VehicleFrameworkMod&gt;(VehicleFrameworkMod.Id)</c>.
 /// </summary>
 public sealed class VehicleFrameworkMod : IMod
@@ -48,6 +49,7 @@ public sealed class VehicleFrameworkMod : IMod
         Vehicles.FoliagePosts.Install(context);
         _display = new VehicleDisplay(context);
         _display.Register();
+        new VehicleTools(this, _display).Register(context);
     }
 
     /// <summary>

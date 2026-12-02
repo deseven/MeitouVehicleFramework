@@ -167,7 +167,13 @@ public sealed record VehicleSeat(VehicleId Vehicle, int Seat);
 /// The vehicles as the snapshot has them (<see cref="WorldSnapshot.Extras"/>, published by <see cref="VehicleSystem"/>).
 /// </summary>
 /// <param name="All">Every vehicle, in the order they came.</param>
-public sealed record VehicleViews(IReadOnlyList<VehicleSnapshot> All);
+public sealed record VehicleViews(IReadOnlyList<VehicleSnapshot> All)
+{
+    /// <summary>
+    /// The cheats switched on (<see cref="VehicleCheat"/>).
+    /// </summary>
+    public IReadOnlySet<VehicleCheat> Cheats { get; init; } = new HashSet<VehicleCheat>();
+}
 
 /// <summary>
 /// The vehicles' part of the engine's snapshots, in the framework's terms.
@@ -180,6 +186,11 @@ public static class VehicleSnapshots
         /// The vehicles in the snapshot (empty without any).
         /// </summary>
         public IReadOnlyList<VehicleSnapshot> Vehicles => snapshot.Extra<VehicleViews>()?.All ?? [];
+
+        /// <summary>
+        /// Whether the vehicle cheat is on.
+        /// </summary>
+        public bool VehicleCheatOn(VehicleCheat cheat) => snapshot.Extra<VehicleViews>()?.Cheats.Contains(cheat) ?? false;
     }
 
     extension(CharacterSnapshot character)

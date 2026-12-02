@@ -39,8 +39,6 @@ msgstr "アタッチメント"
 msgid "Exit vehicle"
 msgstr "乗り物から降りる"
 
-msgid "Health"
-msgstr "耐久力"
 
 msgid "Lower ramp"
 msgstr "ランプを下ろす"
@@ -128,3 +126,21 @@ msgstr "車列が停止した：{1}が故障した。"
 
 msgid "The convoy stopped: {1} lost its driver."
 msgstr "車列が停止した：{1}の運転手がいなくなった。"
+
+msgid "Condition"
+msgstr "状態"
+
+msgid "RPM"
+msgstr "回転数"
+
+msgid "RPM:"
+msgstr "回転数:"
+
+msgid "Off"
+msgstr "停止"
+
+msgid "{1} needs water to be put on."
+msgstr "{1}は水の上にしか置けません。"
+
+msgid "{1} can't be put in deep water."
+msgstr "{1}は深い水の中には置けません。"

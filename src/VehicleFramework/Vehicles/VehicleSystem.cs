@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Data.World;
 using Meitou.Localisation;
 using Meitou.Simulation.Ragdolls;
 
@@ -103,6 +104,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// The world the system runs in, once ready or ticked (a save names the riders by their lasting ids in it).
     /// </summary>
     World? _world;
+    /// <summary>
+    /// The cheats switched on (<see cref="SetVehicleCheat"/>; not saved).
+    /// </summary>
+    readonly HashSet<VehicleCheat> _cheats = [];
 
     /// <summary>
     /// The system over the registered <paramref name="definitions"/>; <paramref name="environment"/> and <paramref name="ground"/> are the host's
@@ -258,8 +263,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
+    /// The deepest water a ground vehicle is put in (units).
+    /// </summary>
+    const float SpawnDepth = 10;
+
+    /// <summary>
     /// Where a new vehicle's origin goes for <paramref name="at"/>, or null when a water vehicle finds no water (none deep enough for its hull
-    /// with its footprint's radius of open water round it and no building over it).
+    /// with its footprint's radius of open water round it and no building over it) or a ground vehicle's ground is the terrain more than
+    /// <see cref="SpawnDepth"/> under the water.
     /// </summary>
     Vector3? Placed(World world, VehicleDefinition d, Vector3 at)
     {
@@ -273,6 +284,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         var wheel = d.Wheels[0];
         float ground = world.Walkability.GroundHeight(at.X, at.Z, at.Y);
+        // The navmesh's swimmers stand on the water's surface: the vehicle goes on the bed under it, unless something stands over the water.
+        float terrain = world.Walkability.TerrainHeight(at.X, at.Z);
+        if (ground <= WorldWater.Height + 1 && terrain < ground)
+        {
+            if (WorldWater.Height - terrain > SpawnDepth) return null;
+
+            ground = terrain;
+        }
+
         return at with { Y = ground - wheel.Mount.Y + wheel.Radius + wheel.Travel * 0.5f };
     }
 
@@ -366,6 +386,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is AttachVehicle attach && Find(attach.Vehicle) is { } fitted) VehicleAttachments.Attach(world, fitted, attach.Attachment);
             else if (command is ConfigureVehicle part && Find(part.Vehicle) is { } refit) VehicleOptions.Fit(_physics!, refit, part.Slot, part.Choice);
             else if (command is TiltVehicle tilt && Find(tilt.Vehicle) is { } tilted) tilted.Tilt = new VehicleTilt(tilt, tilted.Position, TiltTurn(tilt, tilted));
+            else if (command is SetVehicleCheat cheat && cheat.On) _cheats.Add(cheat.Cheat);
+            else if (command is SetVehicleCheat off) _cheats.Remove(off.Cheat);
         }
 
         _paths?.Answer(_vehicles);
@@ -379,7 +401,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var id = Spawn(world, spawn.Definition, spawn.Position, spawn.Yaw);
         if (id.IsNone)
         {
-            Console.Error.WriteLine($"vehicles  no vehicle '{spawn.Definition}' put at {spawn.Position}: no such definition, or no water near");
+            Console.Error.WriteLine($"vehicles  no vehicle '{spawn.Definition}' put at {spawn.Position}: no such definition, no water near or too deep");
+            if (_definitions.TryGetValue(spawn.Definition, out var d))
+            {
+                world.Post(d.Medium == VehicleMedium.Water
+                    ? Texts.Tr("{1} needs water to be put on.", d.Name)
+                    : Texts.Tr("{1} can't be put in deep water.", d.Name));
+            }
+
             return;
         }
 
@@ -425,6 +454,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         foreach (var v in _vehicles) _collisions.Step(world, v, _physics!);
         foreach (var v in _vehicles) Settle(world, v);
+        foreach (var v in _vehicles) Flood(world, v);
         _obstacles.Step(world, _vehicles, _physics!);
         _physics!.Tiles.Sweep(world.Tick);
         if (world.Tick % 60 == 0) _collisions.Forget(world.Tick);
@@ -439,7 +469,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         if (v.Broken) _physics!.Simulation.Bodies[v.Body].Velocity.Linear *= MathF.Exp(-BrokenStop * dt);
 
         if (v.Definition.Medium == VehicleMedium.Water) HullDynamics.Step(v, _physics!, v.Input, strength, dt);
-        else VehicleDynamics.Step(v, _physics!, surfaces, v.Input, strength, dt);
+        else VehicleDynamics.Step(v, _physics!, surfaces, v.Input, strength, dt, _cheats.Contains(VehicleCheat.MaxGrip));
     }
 
     /// <summary>
@@ -528,6 +558,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// </summary>
     internal void Hurt(World world, Vehicle v, float damage)
     {
+        if (_cheats.Contains(VehicleCheat.NoDamage)) return;
+
         v.Damage = MathF.Min(v.Damage + damage, v.Definition.Health);
         if (v.Broken || v.Damage < v.Definition.Health) return;
 
@@ -537,6 +569,37 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         VehicleRamps.Fall(v);
         world.Post(Texts.Tr("{1} is broken and needs repair.", v.Definition.Name));
         if (convoy) world.Post(Texts.Tr("The convoy stopped: {1} is broken.", v.Definition.Name));
+    }
+
+    /// <summary>
+    /// The water's damage to a ground vehicle (README.md "Health"), per second: none while its wheels' bottoms are less than their diameter under
+    /// the water, from <see cref="FloodLeast"/> there rising evenly to <see cref="FloodMost"/> at <see cref="FloodDeepest"/> diameters and on.
+    /// </summary>
+    const float FloodLeast = 1, FloodMost = 1000, FloodDeepest = 10;
+
+    /// <summary>
+    /// A ground vehicle in water deeper than its wheels are high takes the water's damage for the tick: the depth over its wheels' bottoms on
+    /// average, in their average diameters.
+    /// </summary>
+    void Flood(World world, Vehicle v)
+    {
+        var d = v.Definition;
+        if (d.Medium != VehicleMedium.Ground || d.Wheels.Count == 0 || v.Broken) return;
+
+        float depth = 0, diameter = 0;
+        for (int w = 0; w < d.Wheels.Count; w++)
+        {
+            var wheel = d.Wheels[w];
+            var bottom = wheel.Mount - Vector3.UnitY * (wheel.Travel - v.Wheels[w].Compression + wheel.Radius);
+            depth += WorldWater.Height - (v.Position + Vector3.Transform(bottom, v.Rotation)).Y;
+            diameter += 2 * wheel.Radius;
+        }
+
+        float share = depth / diameter;
+        if (share < 1) return;
+
+        float rate = FloodLeast + (FloodMost - FloodLeast) * (MathF.Min(share, FloodDeepest) - 1) / (FloodDeepest - 1);
+        Hurt(world, v, rate * world.TickSeconds);
     }
 
     /// <summary>
@@ -778,7 +841,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// The vehicles as drawn now, the snapshot's extra (<see cref="VehicleViews"/>); null without one.
     /// </summary>
-    public object? Publish(World world) => _vehicles.Count == 0 ? null : new VehicleViews(Views());
+    public object? Publish(World world) =>
+        _vehicles.Count == 0 && _cheats.Count == 0 ? null : new VehicleViews(Views()) { Cheats = new HashSet<VehicleCheat>(_cheats) };
 
     /// <summary>
     /// Every vehicle as drawn now.
@@ -956,6 +1020,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         hasher.Add(Repairs.Count);
         hasher.Add(_collisions.Count);
         hasher.Add(Horns.Count);
+        foreach (var cheat in _cheats.Order()) hasher.Add((int)cheat);
     }
 
     /// <summary>

@@ -43,12 +43,12 @@ static class VehicleInfoLayout
     /// <summary>
     /// How many name and value rows the window has.
     /// </summary>
-    internal const int Rows = 7;
+    internal const int Rows = 8;
 
     /// <summary>
     /// The window's size in layout pixels (at a 1080 line screen).
     /// </summary>
-    internal const float WindowWidth = 460, WindowHeight = 545;
+    internal const float WindowWidth = 460, WindowHeight = 583;
 
     /// <summary>
     /// The light ink of text on the window's dark surface.
@@ -63,7 +63,7 @@ static class VehicleInfoLayout
     /// <summary>
     /// Where the dropdowns start under the rows, the height of a dropdown's line, of its label and of the dropdown, in layout pixels.
     /// </summary>
-    const float DropTop = 292.5f, DropHeight = 42.5f, LabelHeight = 35, ComboHeight = 32.5f;
+    const float DropTop = 330.5f, DropHeight = 42.5f, LabelHeight = 35, ComboHeight = 32.5f;
 
     /// <summary>
     /// The name widget of row <paramref name="row"/>.

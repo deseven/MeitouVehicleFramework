@@ -39,8 +39,6 @@ msgstr "Accessorio"
 msgid "Exit vehicle"
 msgstr "Scendi dal veicolo"
 
-msgid "Health"
-msgstr "Salute"
 
 msgid "Lower ramp"
 msgstr "Abbassa la rampa"
@@ -128,3 +126,21 @@ msgstr "Il convoglio si è fermato: {1} è guasto."
 
 msgid "The convoy stopped: {1} lost its driver."
 msgstr "Il convoglio si è fermato: {1} ha perso il suo autista."
+
+msgid "Condition"
+msgstr "Condizione"
+
+msgid "RPM"
+msgstr "Giri/min"
+
+msgid "RPM:"
+msgstr "Giri/min:"
+
+msgid "Off"
+msgstr "Spento"
+
+msgid "{1} needs water to be put on."
+msgstr "{1} ha bisogno d'acqua per essere messo lì."
+
+msgid "{1} can't be put in deep water."
+msgstr "{1} non può essere messo in acque profonde."

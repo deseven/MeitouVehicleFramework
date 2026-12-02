@@ -53,6 +53,12 @@ internal static class VehicleDynamics
     /// How far below the water level a vehicle's origin is drowned: it is held by the water's drag (units).
     /// </summary>
     const float DrownDepth = 4;
+
+    /// <summary>
+    /// The grip of every tyre with the max grip cheat (<see cref="VehicleCheat.MaxGrip"/>): a racing slick's on dry tarmac, past which more
+    /// would only roll the vehicle over sooner than slide it.
+    /// </summary>
+    internal const float MaxGrip = 1.8f;
     /// <summary>
     /// How fast a free wheel's roll follows its drive (per second), how hard its brake stops it (per second at full brake) and how fast it slows
     /// coasting (per second).
@@ -61,14 +67,16 @@ internal static class VehicleDynamics
 
     /// <summary>
     /// One step of <paramref name="dt"/> seconds of the wheels' and the air's forces on a moving vehicle, then the wheels' turn and roll.
-    /// <paramref name="strength"/> is the driver's (0..100; a manual vehicle's power).
+    /// <paramref name="strength"/> is the driver's (0..100; a manual vehicle's power); <paramref name="maxGrip"/> is the cheat's
+    /// (<see cref="VehicleCheat.MaxGrip"/>).
     /// </summary>
-    public static void Step(Vehicle v, VehiclePhysics physics, Surfaces ground, DriveInput input, float strength, float dt)
+    public static void Step(Vehicle v, VehiclePhysics physics, Surfaces ground, DriveInput input, float strength, float dt, bool maxGrip = false)
     {
         var definition = v.Definition;
         var body = physics.Simulation.Bodies[v.Body];
         var frame = new Frame(definition, body.Pose, body.Velocity);
-        var tyre = new Tyre(definition, v.Mass, input, definition.Power.WattsFor(strength) * UnitsPerWatt / definition.Wheels.Count(w => w.Driven), dt);
+        float watts = definition.Power.WattsFor(strength) * UnitsPerWatt / definition.Wheels.Count(w => w.Driven);
+        var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip };
 
         v.Under = 0;
         for (int i = 0; i < v.Wheels.Length; i++)
@@ -284,6 +292,11 @@ internal static class VehicleDynamics
         readonly GroundResponse _ground = definition.Ground ?? GroundResponse.Default;
 
         /// <summary>
+        /// Every tyre grips as <see cref="VehicleDynamics.MaxGrip"/> on any ground (the cheat).
+        /// </summary>
+        public bool MaxGrip { get; init; }
+
+        /// <summary>
         /// The tyre's push along the ground: grip across the wheel, and drive, rolling resistance and brake along it, each within the grip, both
         /// shrunk together onto the friction circle when they ask for more. The drive, and a steering wheel's brake, take only the grip the
         /// cornering leaves (traction control, and the steering wheels' anti-lock): power or braking asking more than the grip otherwise took
@@ -299,7 +312,7 @@ internal static class VehicleDynamics
             float forward = Vector3.Dot(velocity, along), sideways = Vector3.Dot(velocity, across);
 
             var grip = _ground[contact.Ground];
-            float limit = grip.Grip * wheel.Grip * contact.Load;
+            float limit = (MaxGrip ? VehicleDynamics.MaxGrip : grip.Grip * wheel.Grip) * contact.Load;
             float crosswise = Math.Clamp(-sideways * _share / dt * SideShare, -limit, limit);
             float spare = MathF.Sqrt(MathF.Max(0, limit * limit - crosswise * crosswise));
             float drive = Drive(wheel, forward);

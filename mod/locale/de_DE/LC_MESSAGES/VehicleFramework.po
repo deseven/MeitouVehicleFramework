@@ -39,8 +39,6 @@ msgstr "Aufsatz"
 msgid "Exit vehicle"
 msgstr "Fahrzeug verlassen"
 
-msgid "Health"
-msgstr "Zustand"
 
 msgid "Lower ramp"
 msgstr "Rampe senken"
@@ -128,3 +126,21 @@ msgstr "Der Konvoi hat angehalten: {1} ist kaputt."
 
 msgid "The convoy stopped: {1} lost its driver."
 msgstr "Der Konvoi hat angehalten: {1} hat seinen Fahrer verloren."
+
+msgid "Condition"
+msgstr "Zustand"
+
+msgid "RPM"
+msgstr "U/min"
+
+msgid "RPM:"
+msgstr "U/min:"
+
+msgid "Off"
+msgstr "Aus"
+
+msgid "{1} needs water to be put on."
+msgstr "{1} braucht Wasser, um dort aufgestellt zu werden."
+
+msgid "{1} can't be put in deep water."
+msgstr "{1} kann nicht in tiefes Wasser gestellt werden."

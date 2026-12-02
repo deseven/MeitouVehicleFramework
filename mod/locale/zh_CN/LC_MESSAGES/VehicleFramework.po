@@ -39,8 +39,6 @@ msgstr "附件"
 msgid "Exit vehicle"
 msgstr "下车"
 
-msgid "Health"
-msgstr "耐久"
 
 msgid "Lower ramp"
 msgstr "放下坡道"
@@ -128,3 +126,21 @@ msgstr "车队已停下：{1}已损坏。"
 
 msgid "The convoy stopped: {1} lost its driver."
 msgstr "车队已停下：{1}失去了驾驶员。"
+
+msgid "Condition"
+msgstr "状况"
+
+msgid "RPM"
+msgstr "转速"
+
+msgid "RPM:"
+msgstr "转速："
+
+msgid "Off"
+msgstr "熄火"
+
+msgid "{1} needs water to be put on."
+msgstr "{1}只能放在水上。"
+
+msgid "{1} can't be put in deep water."
+msgstr "{1}不能放在深水中。"

@@ -132,3 +132,23 @@ public sealed record AttachVehicle(VehicleId Vehicle, string? Attachment) : SimC
 /// <param name="Vehicle">The vehicle.</param>
 /// <param name="Off">Off; false: auto.</param>
 public sealed record VehicleLightsOrder(VehicleId Vehicle, bool Off) : SimCommand, IPausedCommand;
+
+/// <summary>
+/// The framework's cheats (README.md "Cheats"): switched for every vehicle of the world until it is left; not saved.
+/// </summary>
+public enum VehicleCheat
+{
+    /// <summary>
+    /// The vehicles take no damage.
+    /// </summary>
+    NoDamage,
+    /// <summary>
+    /// Every tyre grips as the firmest ground's best (<see cref="VehicleDynamics.MaxGrip"/>) on any ground.
+    /// </summary>
+    MaxGrip,
+}
+
+/// <summary>
+/// Switches a cheat on or off (the console's <c>vehicle-nodamage</c> and <c>vehicle-maxgrip</c>, the debug menu). Taken while paused too.
+/// </summary>
+public sealed record SetVehicleCheat(VehicleCheat Cheat, bool On) : SimCommand, IPausedCommand;

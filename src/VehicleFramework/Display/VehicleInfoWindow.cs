@@ -9,10 +9,10 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The Vehicle info window (README.md "Vehicle info", Meitou's): opened from a vehicle's context menu, it shows what its definition gives and
-/// how it is now (health, mass, power, speeds, seats, inventory), a dropdown per option slot that makes another choice
+/// how it is now (condition, mass, power, speeds, seats, inventory), a dropdown per option slot that makes another choice
 /// (<see cref="ConfigureVehicle"/>; a slot of one choice shows it as text), and for a vehicle with attachments a dropdown that fits another (<see cref="AttachVehicle"/>). It closes when the vehicle is gone.
 /// </summary>
-sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display)
+sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRevs revs)
 {
     /// <summary>
     /// The id the attachment dropdown gives "None".
@@ -63,7 +63,7 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display)
         b.Positions[VehicleInfoLayout.Root] = new(0, 0, size.X, size.Y);
         b.Text[VehicleInfoLayout.Root] = v.Definition.Name.ToUpperInvariant();
 
-        var rows = Rows(v, bind);
+        var rows = Rows(v, revs, bind);
         for (int r = 0; r < VehicleInfoLayout.Rows; r++)
         {
             var (name, value) = r < rows.Count ? rows[r] : ("", "");
@@ -101,20 +101,21 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display)
     }
 
     /// <summary>
-    /// The rows of <paramref name="v"/>: health, mass, power, top speed, speed, seats and inventory.
+    /// The rows of <paramref name="v"/>: condition, mass, power, top speed, speed, its engine's speed, seats and inventory.
     /// </summary>
-    static List<(string Name, string Value)> Rows(VehicleSnapshot v, UiWindowBind bind)
+    static List<(string Name, string Value)> Rows(VehicleSnapshot v, EngineRevs revs, UiWindowBind bind)
     {
         var d = v.Definition;
         string health = N(v.Health * d.Health), most = N(d.Health);
         int taken = v.Riders.Count(r => !r.IsNone);
         return
         [
-            (Texts.Tr("Health"), v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
+            (Texts.Tr("Condition"), v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
             (Texts.Tr("Mass"), Texts.Tr("{1} kg (base {2}, load {3})", N(d.Mass + v.Load), N(d.Mass), N(v.Load))),
             (Texts.Tr("Power"), d.Power.Source == PowerSource.Engine ? Power(d.Power.Watts) : Texts.Tr("Pedalled")),
             (Texts.Tr("Top speed"), bind.SpeedText(d.TopSpeed)),
             (Texts.Tr("Speed"), bind.SpeedText(MathF.Abs(v.Speed))),
+            (Texts.Tr("RPM"), Rpm(v, revs)),
             (Texts.Tr("Seats"), Texts.Tr("{1} of {2} taken", taken, d.Seats.Count)),
             (Texts.Tr("Storage"), Storage(v)),
         ];
@@ -129,6 +130,17 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display)
     /// An engine's power in kW and in mechanical horsepower.
     /// </summary>
     static string Power(float watts) => Texts.Tr("{1} kW ({2} hp)", N(watts / 1000), N(watts / WattsPerHorsepower));
+
+    /// <summary>
+    /// The engine's speed, rounded to tens: off while it does not run, none for a vehicle without an engine.
+    /// </summary>
+    internal static string Rpm(VehicleSnapshot v, EngineRevs revs)
+    {
+        if (v.Definition.EngineSound is null) return Texts.Tr("None");
+        if (revs.Of(v.Id) is not { } engine) return Texts.Tr("Off");
+
+        return (MathF.Round(engine.Rpm / 10) * 10).ToString("0", CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     /// The inventory row's value: its size and how many items it holds, or none.

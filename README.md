@@ -664,6 +664,8 @@ as `VehicleSnapshot.Health` 0..1 and `Broken`):
   faces the side and swings the gate basher's clip (`LockSystem.BashBlowLands`), each blow the door's damage, clamp(2 x blunt + 0.5 x cut, 20,
   60) (an animal's at a quarter), shown as a building's hit. It stops when the vehicle breaks or its deck opens, its target leaves that deck or
   it stops attacking. Ranged attackers shoot as before.
+- **Water** (`VehicleSystem.Flood`, engine choice): a ground vehicle whose wheels' bottoms are on average deeper under the water than their
+  average diameter takes damage every tick: 1 a second at one diameter, rising evenly to 1000 a second at ten diameters and deeper.
 - **Breaking** (`VehicleSystem.Hurt`; also `DamageVehicle`, a mod's or the agent's): the goal is dropped, the speed dies away at 3 a second,
   the ramp falls (4 times as fast, whatever the speed), and the player is told. Broken, it does not drive and its ramp does not rise (the player
   is told); with the ramp down the deck opens, so the attackers walk in.
@@ -685,8 +687,9 @@ as `VehicleSnapshot.Health` 0..1 and `Broken`):
   (walking, or moving seats at once when it sits in the vehicle), the driver's ramp row, the lights row ([Lights](#lights)), Repair while it is damaged ([Health](#health)),
   Recover while it lies flipped ([Recover](#recover)), Exit vehicle, Inventory for one with its own ([Inventory](#inventory)), then Vehicle
   info. Pointer `use`.
-- **Vehicle info** (`VehicleInfoWindow`, `VehicleInfoLayout`, engine choice): a window captioned with its name: Health (now of the
-  definition's, and broken), Mass (the total, the definition's base and the load), Power (an engine's kW and mechanical hp, 745.7 W each, or pedalled), Top speed and Speed (the HUD's unit), Seats (taken of all) and Storage
+- **Vehicle info** (`VehicleInfoWindow`, `VehicleInfoLayout`, engine choice): a window captioned with its name: Condition (its health now of
+  the definition's, and broken), Mass (the total, the definition's base and the load), Power (an engine's kW and mechanical hp, 745.7 W each, or pedalled), Top speed and Speed (the HUD's unit), RPM (the
+  running engine's speed, [Engine sound](#engine-sound), to tens; Off while it doesn't run, None without an engine sound), Seats (taken of all) and Storage
   (the grid's size and its items, or none); a dropdown per option slot named by it, its choices by name, whose pick sends `ConfigureVehicle`
   ([Options](#options)), or for a slot of a single choice that choice's name as text; for a vehicle with attachments an Attachment dropdown, None first, whose pick sends `AttachVehicle`
   ([Attachments](#attachments)); the dropdowns it has no use for hidden. It closes when the vehicle is gone.
@@ -694,7 +697,7 @@ as `VehicleSnapshot.Health` 0..1 and `Broken`):
   characters in its vehicle.
 - **Selecting** (`VehicleMenus.Panel`, a mod object's panel, engine choice): a left click on a vehicle's body (its box and other body boxes, after the characters as
   nearest under the cursor, before the buildings) selects it as a building is (a gate): the building panels show its name, `Speed:` (km/h over
-  the ground, along its heading), the status word (Broken, else Normal) and a Condition bar of its health left (its number, the share as the
+  the ground, along its heading), `RPM:` for one with an engine sound (as the info window's), the status word (Broken, else Normal) and a Condition bar of its health left (its number, the share as the
   bar, a tooltip of its state). Its selection is a building's under the vehicle's object key
   (`mod:VehicleFramework/vehicle <id>`), dropped when the vehicle is gone. `VehicleFrameworkMod.SelectedVehicle` gives a mod the selected
   vehicle (the one whose panel the host asked for in this frame or the last).
@@ -860,7 +863,8 @@ A `Water` vehicle (`HullDynamics`), with the same scene, driver, orders and seat
   the ground: the terrain within 1 unit of a point of the body box's bottom (corners, edge middles, middle); not while it leaves a shore it
   touched.
 - **Spawning:** a `SpawnVehicle` of a water vehicle goes to the nearest point within 200 m where the hull holds with its footprint radius of
-  open water round it, floating at its draft; with none it is not made (log line).
+  open water round it, floating at its draft; with none it is not made (log line, and the player is told). A ground vehicle is not made where
+  the ground is more than 1 m under the water (the same).
 - **Observed** (macOS, Metal, 2026-11-28, the example mod's kayak, 185 W rider): paddles at 2 m/s, floats level, reaches and backs up to goals
   on open water; around Shark the low walkways close the water into pockets, and a goal beyond them gets no path.
 - **Observed** (macOS, Metal, 2026-11-29, the example landing craft, 12 t, 150 kW, east of Port South): given a goal 80 m inland it turned and
@@ -885,6 +889,19 @@ lists the choices made. `vehicle ground <vehicle> [cells]` (read-only) prints th
 and each wheel's tyre at its last step (`WheelForces`: ground, load, grip limit, drive asked, push along and across and their share of the
 limit, the ground's speed under it along and across, spinning).
 
+## Dev tools
+
+`VehicleTools`, for every registered vehicle, as console commands and as rows in the debug menu's (F10) Mods section:
+- `vehicle-spawn [vehicle]` ("Vehicles: spawn", the vehicle in its field): an empty vehicle by its id or name (any case) at the middle of the
+  camera's view, facing north, with its stock parts ([Water](#water) "Spawning"); without one, or an unknown one, it lists them.
+- `vehicle-recover [vehicle]` ("Vehicles: recover selected", a number in its field): the selected vehicle, or the one of that number in
+  `vehicles`, moved upright to the nearest level spot round the middle of the camera's view (a boat to the nearest water), its riders seated
+  (`RecoverVehicle.At`).
+- Cheats (`SetVehicleCheat`, taken while paused; for the world until it is left, not saved; `VehicleViews.Cheats` publishes them):
+  `vehicle-nodamage [on|off]` ("Vehicles: no damage"): `Hurt` does nothing, so no crash, siege, water or `DamageVehicle` harms a vehicle;
+  `vehicle-maxgrip [on|off]` ("Vehicles: max grip"): every tyre's grip is 1.8 (`VehicleDynamics.MaxGrip`, a racing slick's on dry tarmac)
+  on any ground, whatever its own and its tyres'. Without on or off they switch; the debug rows switch.
+
 ## State hash
 
-`VehicleSystem` is `IStateHashed`: each vehicle's id, pose, speed, held flag, lights switch, wheel compressions, riders and route goal, and the walks to seats.
+`VehicleSystem` is `IStateHashed`: each vehicle's id, pose, speed, held flag, lights switch, wheel compressions, riders and route goal, the walks to seats and the cheats on.

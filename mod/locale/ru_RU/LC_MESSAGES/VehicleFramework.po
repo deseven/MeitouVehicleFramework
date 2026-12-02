@@ -39,8 +39,6 @@ msgstr "Навесное"
 msgid "Exit vehicle"
 msgstr "Выйти из транспорта"
 
-msgid "Health"
-msgstr "Прочность"
 
 msgid "Lower ramp"
 msgstr "Опустить трап"
@@ -128,3 +126,21 @@ msgstr "Колонна остановилась: {1} сломан."
 
 msgid "The convoy stopped: {1} lost its driver."
 msgstr "Колонна остановилась: {1} остался без водителя."
+
+msgid "Condition"
+msgstr "Состояние"
+
+msgid "RPM"
+msgstr "Обороты"
+
+msgid "RPM:"
+msgstr "Обороты:"
+
+msgid "Off"
+msgstr "Заглушен"
+
+msgid "{1} needs water to be put on."
+msgstr "{1}: нужна вода, чтобы поставить."
+
+msgid "{1} can't be put in deep water."
+msgstr "{1}: нельзя поставить в глубокую воду."

@@ -23,7 +23,7 @@ sealed class VehicleDisplay(ModContext mod)
     /// <summary>
     /// The info window.
     /// </summary>
-    internal VehicleInfoWindow Info => field ??= new VehicleInfoWindow(mod, this);
+    internal VehicleInfoWindow Info => field ??= new VehicleInfoWindow(mod, this, _revs);
 
     /// <summary>
     /// The running engines' speed and load, which the drawing's exhaust and the engine sounds follow.
@@ -68,7 +68,7 @@ sealed class VehicleDisplay(ModContext mod)
         mod.AddFrame(Frame);
         mod.AddWorldObjects(VehiclePicks.Pick);
         mod.AddWorldPress(context => VehiclePicks.DeckPress(context, mod.Interface));
-        var menus = new VehicleMenus(mod, this);
+        var menus = new VehicleMenus(mod, this, _revs);
         mod.AddObjectPanels(menus.Panel);
         mod.AddUi(menus);
         UiPatches.Install(mod);
