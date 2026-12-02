@@ -1,0 +1,259 @@
+using System.Numerics;
+using Meitou.Simulation.Bodies;
+using Meitou.Simulation.Population;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// A vehicle's crashes (README.md "Crashes", engine choice; <see cref="CrashDefinition"/>). The jolt is the body's average acceleration
+/// over the last <see cref="CrashState.Window"/> ticks (0.1 s, a crash pulse's length: the bodies are rigid and stop within a tick, a real frame
+/// crumples over about that long) less gravity, in g, its part along the body's up counting <see cref="CrashDefinition.VerticalShare"/> (the frame,
+/// the tyres and the suspension take vertical loads). An impact runs while the jolt is past the least; when it ends, its peak counts once, the
+/// velocity change it stands for at most <see cref="BounceCap"/> times the closing speed it began with (a contact's push-out, the solver's, is no
+/// crash): the excess velocity change over the window costs the vehicle health as energy (half its mass times the excess squared, so a heavy
+/// body breaks at a smaller jolt) when its body itself touched something during it (through the wheels alone it takes none: they are no
+/// bodies, and the frame, tyres and suspension are built for it), and past its riders' least each rider and deck passenger rolls whether it is hurt (blunt damage over two parts) and each
+/// passenger standing whether it is knocked down, more likely and harder toward the full jolt. A rider the impact downs is thrown out over the
+/// body at the speed it had before it. A held, carried, broken (its hard stop is no crash) or tilt-tested body takes none. Serial phases.
+/// </summary>
+internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
+{
+    /// <summary>
+    /// One g in units per second squared (10 units a metre).
+    /// </summary>
+    const float G = 98.1f;
+    /// <summary>
+    /// How many times the full jolt's damage a rider takes at most (from three times the full jolt's excess on).
+    /// </summary>
+    const float MaxShare = 3;
+    /// <summary>
+    /// How many times the closing speed an impact's counted velocity change may be at most: a stop and a full rebound (Meitou's: a wall-like
+    /// contact pushing a slow body out at up to its recovery speed threw a 40 t barge crawling at 0.3 m/s at 8 m/s, counted as an 8 g crash,
+    /// **Observed** 2026-12-01).
+    /// </summary>
+    const float BounceCap = 2;
+
+    /// <summary>
+    /// After the step: <paramref name="v"/>'s jolt this tick (<paramref name="velocity"/> its body's now); an impact that ended counts.
+    /// </summary>
+    public void Step(World world, VehicleSystem system, Vehicle v, Vector3 velocity, (bool Touched, int Vehicle) touch)
+    {
+        var state = v.Crash;
+        state.Note(touch);
+        if (v.Held || v.Broken || v.Carrier is not null || v.Tilt is not null)
+        {
+            state.Clear();
+            return;
+        }
+
+        if (!state.Push(velocity)) return;
+
+        float g = Jolt(v, velocity - state.Oldest, CrashState.Window * world.TickSeconds);
+        state.Last = g;
+        if (g >= v.Definition.Crashes.MinG)
+        {
+            var other = state.Other != 0 ? system.Find(new VehicleId(state.Other))?.Crash.Oldest ?? Vector3.Zero : Vector3.Zero;
+            state.Rise(g, other);
+            return;
+        }
+
+        if (state.Peak > 0) Impact(world, system, v, state, CrashState.Window * world.TickSeconds);
+        state.Peak = 0;
+    }
+
+    /// <summary>
+    /// The jolt (g) of a velocity <paramref name="change"/> over <paramref name="window"/> seconds: gravity's share taken out, the part along the
+    /// body's up weighed by <see cref="CrashDefinition.VerticalShare"/>.
+    /// </summary>
+    static float Jolt(Vehicle v, Vector3 change, float window)
+    {
+        change += new Vector3(0, G * window, 0);
+        var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
+        float vertical = Vector3.Dot(change, up);
+        var flat = change - up * vertical;
+        vertical *= v.Definition.Crashes.VerticalShare;
+        return MathF.Sqrt(flat.LengthSquared() + vertical * vertical) / window / G;
+    }
+
+    /// <summary>
+    /// An impact that ended (its peak and the velocities it began from in <paramref name="state"/>, the window <paramref name="window"/> seconds
+    /// long): the peak cut to what the closing speed could give (<see cref="BounceCap"/>), then the vehicle's damage when its body touched
+    /// something during it, and what it does to those it carries.
+    /// </summary>
+    void Impact(World world, VehicleSystem system, Vehicle v, CrashState state, float window)
+    {
+        var crash = v.Definition.Crashes;
+        var before = state.Before;
+        float closing = (before - state.OtherBefore).Length();
+        float peak = MathF.Min(state.Peak, BounceCap * closing / (G * window));
+        if (peak < crash.MinG) return;
+
+        if (state.Contact)
+        {
+            float excess = (peak - crash.MinG) * G * window / 10;   // metres per second
+            float share = excess / crash.BreakSpeed;
+            // The energy grows with the mass: a vehicle laden past its design load takes more, a light one less.
+            system.Hurt(world, v, v.Definition.Health * share * share * v.Mass / v.Definition.DesignMass);
+        }
+
+        if (peak >= crash.RiderMinG) Jolt(world, v, (peak - crash.RiderMinG) / (crash.RiderFullG - crash.RiderMinG), before);
+    }
+
+    /// <summary>
+    /// The jolt of <paramref name="share"/> (0 at the riders' least, 1 at the full, more past it) through those <paramref name="v"/> carries,
+    /// who moved at <paramref name="before"/> until it.
+    /// </summary>
+    void Jolt(World world, Vehicle v, float share, Vector3 before)
+    {
+        var table = world.Characters;
+        for (int s = 0; s < v.Riders.Length; s++)
+        {
+            if (!table.TryResolveNext(v.Riders[s], out int slot) || table.Cold(slot) is not { } cold) continue;
+
+            Injure(world, v, slot, cold, share);
+            bool open = !v.Definition.Seats[s].Secured;
+            if (cold.Medical is { Incapacitated: true } || open && Roll(world, v.Riders[s], 3) < MathF.Min(1, share))
+                ThrowOut(world, v, s, slot, cold, before);
+        }
+
+        foreach (var id in v.Aboard.ToArray())
+        {
+            if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
+
+            Injure(world, v, slot, cold, share);
+            if (cold.Medical is { Incapacitated: true } || Roll(world, id, 1) < MathF.Min(1, share)) VehicleDecks.Knock(world, v, slot, cold, before);
+        }
+    }
+
+    /// <summary>
+    /// The rider in <paramref name="slot"/> hurt or not by a jolt of <paramref name="share"/>: hurt with a chance of a quarter plus three quarters
+    /// of the share (certain from the full jolt), by the full jolt's blunt damage times the share (growing on past the full jolt, up to
+    /// <see cref="MaxShare"/> times it: a harder crash hurts more) times 0.5 to 1.5.
+    /// </summary>
+    void Injure(World world, Vehicle v, int slot, CharacterCold cold, float share)
+    {
+        var id = world.Characters.IdOf(slot);
+        if (Roll(world, id, 0) >= 0.25f + 0.75f * MathF.Min(1, share)) return;
+
+        float blunt = v.Definition.Crashes.RiderBlunt * MathF.Min(MaxShare, share) * (0.5f + Roll(world, id, 2));
+        if (blunt > 0) VehicleInjuries.Hurt(world, data, slot, cold, new HitDamage(0, blunt, 0), 2, 0);
+    }
+
+    /// <summary>
+    /// A rider the jolt downed, or one in an open seat it threw (<see cref="SeatDefinition.Secured"/>, a chance of the jolt's share), leaves its seat
+    /// over the body (its seat lifted by the body's height: not its exit beside it, which in a head-on hit lies against or in what was hit), down
+    /// for <see cref="CrashDefinition.ThrownSeconds"/> at least, flung on at <paramref name="before"/> once its ragdoll starts (README.md "Crashes").
+    /// </summary>
+    static void ThrowOut(World world, Vehicle v, int seat, int slot, CharacterCold cold, Vector3 before)
+    {
+        var over = v.Definition.Seats[seat].Position + new Vector3(0, v.Definition.Size.Y, 0);
+        var at = v.Position + Vector3.Transform(over, v.Rotation);
+        VehicleRiders.Throw(world, v, seat, slot, cold, at, before, v.Definition.Crashes.ThrownSeconds);
+    }
+
+    /// <summary>
+    /// The crash's roll <paramref name="which"/> for the character <paramref name="id"/> this tick, 0 to 1.
+    /// </summary>
+    float Roll(World world, CharacterId id, ulong which) =>
+        Rng.Float(Rng.Hash(world.Seed, Rng.Key(id), rolls, (ulong)world.Tick * 4 + which));
+}
+
+/// <summary>
+/// A vehicle's recent motion for its crashes (<see cref="VehicleCrashes"/>): its body's velocity at the last ticks, the impact under way's peak
+/// jolt and the velocity before it. Not saved.
+/// </summary>
+internal sealed class CrashState
+{
+    /// <summary>
+    /// The ticks the jolt is averaged over (0.1 s at 30 ticks a second).
+    /// </summary>
+    public const int Window = 3;
+
+    /// <summary>
+    /// The last velocities, oldest first once full.
+    /// </summary>
+    readonly Vector3[] _ring = new Vector3[Window + 1];
+    /// <summary>
+    /// How many velocities the ring holds, and where the next goes.
+    /// </summary>
+    int _count, _next;
+
+    /// <summary>
+    /// The impact under way's highest jolt (g; 0: none under way).
+    /// </summary>
+    public float Peak { get; set; }
+    /// <summary>
+    /// The jolt measured at the last tick (g; 0 while held or before the window fills), what the bodies lying on the vehicle feel
+    /// (<see cref="Ragdolls.MovingObstacles.Unrest"/>).
+    /// </summary>
+    public float Last { get; set; }
+    /// <summary>
+    /// The velocity the window started from when the impact under way began.
+    /// </summary>
+    public Vector3 Before { get; private set; }
+
+    /// <summary>
+    /// The velocity <see cref="Window"/> ticks ago.
+    /// </summary>
+    public Vector3 Oldest => _ring[_next];
+
+    /// <summary>
+    /// Adds this tick's velocity; whether the window is full (a velocity <see cref="Window"/> ticks back to compare with).
+    /// </summary>
+    public bool Push(Vector3 velocity)
+    {
+        _ring[_next] = velocity;
+        _next = (_next + 1) % _ring.Length;
+        _count = Math.Min(_count + 1, _ring.Length);
+        return _count == _ring.Length;
+    }
+
+    /// <summary>
+    /// The velocity the other vehicle touched (<see cref="Other"/>) had when the impact under way began (zero against a static).
+    /// </summary>
+    public Vector3 OtherBefore { get; private set; }
+    /// <summary>
+    /// The other vehicle the body touched last within the window (its id's value; 0: a static or none).
+    /// </summary>
+    public int Other { get; private set; }
+    /// <summary>
+    /// Whether the body itself touched something during the impact under way (or within the window before it).
+    /// </summary>
+    public bool Contact { get; private set; }
+    /// <summary>
+    /// Ticks since the body itself last touched something.
+    /// </summary>
+    int _sinceTouch = int.MaxValue;
+
+    /// <summary>
+    /// This tick's touch of the body (<see cref="VehiclePhysics.TakeTouch"/>).
+    /// </summary>
+    public void Note((bool Touched, int Vehicle) touch)
+    {
+        if (!touch.Touched)
+        {
+            if (_sinceTouch < int.MaxValue) _sinceTouch++;
+            if (_sinceTouch > Window) Other = 0;
+            return;
+        }
+
+        _sinceTouch = 0;
+        Other = touch.Vehicle;
+    }
+
+    /// <summary>
+    /// A jolt <paramref name="g"/> past the least: an impact begins (from the window's oldest velocity, and the touched vehicle's
+    /// <paramref name="other"/>) or goes on, its peak kept and whether the body touched something.
+    /// </summary>
+    public void Rise(float g, Vector3 other)
+    {
+        if (Peak == 0) (Before, OtherBefore, Contact) = (Oldest, other, false);
+        Peak = MathF.Max(Peak, g);
+        Contact |= _sinceTouch <= Window;
+    }
+
+    /// <summary>
+    /// Forgets the motion (the body was held, carried or put somewhere): nothing to compare with, no impact under way.
+    /// </summary>
+    public void Clear() => (_count, _next, Peak, Last, Contact, Other, _sinceTouch) = (0, 0, 0, 0, false, 0, int.MaxValue);
+}

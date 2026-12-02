@@ -1,0 +1,88 @@
+# Harmony patches
+
+The framework patches the engine only where the engine has no mod API for what it needs. Each patch is listed here: what it patches, why,
+how it fails safe, and how the engine could offer the same thing as a generic mod API, so the patch can be dropped. An engine change is
+always proposed to the user first (workspace `CLAUDE.md`).
+
+## Moving lamps
+
+**Code:** `src/VehicleFramework/Display/VehicleLamps.cs`, installed from `VehicleDisplay.Register`.
+
+**Why.** Vehicle lights have to move with the vehicle and be lit by the game's own rules. The renderer already has moving lamps: each frame
+it clears `WorldLamps.Moving`, fills it with the lanterns characters carry and photo mode's lights, then calls `WorldLamps.Update`, which bins
+them with the world's lamps by each lamp's `WorldLightRule`, so a `Night` lamp is drawn only while the daylight factor is at most
+0.1, as the game's outdoor lights and lanterns are, and the traced lamp shadows take moving lamps too. No mod API adds to that list: `Glow` lights
+no scene, and `ModMeshes` draws meshes only.
+
+**What.** A prefix on `WorldLamps.Update` (internal, render side) appends the lamps the framework shows this frame to `Moving`. The framework
+gives them from its frame callback (`VehicleLamps.Show`, host thread) as one immutable array swapped whole, so the patch can run on any thread;
+lamps not shown again within 250 ms are dropped (the title, a world change). The game's own update always runs.
+
+**Safety.** The type, the single `Update` method and the `Moving` property (a `List<WorldLight>`) are looked up by name and checked before
+patching; Harmony's patch info is checked after. Any mismatch or exception logs `the vehicles' lights are not available: <reason>` and the
+lamps are simply not shown. A fault inside the prefix turns it off for the session (`the lamps patch failed and is off`). A patch that applies
+but never runs (a caller inlined `Update`) is reported after 600 frames with lamps to show. `the lamps patch runs.` is logged on its first call.
+
+**Observed** (2026-11-30, macOS, Metal, `vehicles_base` by day): the patch applies and runs; a test point lamp (red, `WhenBuildingOn`) shown
+over the squad lit the ground round it, and the picture went back to the same as before once it was no longer shown.
+
+**Engine integration (proposal).** A host-thread API on `ModContext` beside `Meshes`, e.g. `context.Lamps`, for a mod's moving lamps, keyed per
+mod as moving meshes are: the mod sets this frame's lamps (`WorldLight`s in world space, or a smaller public record the engine turns into
+them), and a key not set in a frame is gone. The frame's lamp step (`WorldFrame.UpdateLamps`) adds every mod's lamps to `Moving` after the
+lanterns and photo lights, with the existing cap (`WorldLamps.MaxLamps`) and rules. Display only, never read by the simulation. Inert without a
+mod using it: the stock game's lamps, picture and state hash are unchanged. Possibly later: an option for such lamps to count in the
+sight light level (`SightMap`), which would need them in the simulation and is a separate decision.
+
+## Foliage posts
+
+**Code:** `src/VehicleFramework/Vehicles/FoliagePosts.cs`, installed from `VehicleFrameworkMod.Initialize`.
+
+**Why.** The vehicles' scene holds the foliage (`StaticTiles.IncludeFoliage`). A foliage object with a `navmesh cutter` and no collision file
+is built there by the engine as an eight-sided post (`ZoneGeometryGatherer.AddCutterPost`) from `CutterHalfHeight` (100) under its position to
+100 over it, a tree's trunk. Many stones are of that kind: a stone a wheel could ride over was an invisible 10 m wall, and the barge struck it
+with the top of its bulwark at walking pace (**Observed** 2026-12-01, macOS, the `dromedary_stone` save: the contact on the bulwark's front
+corner about 5 m above the ground; the barge stopped dead, took damage, and could not pass). Nothing gives a mod the post's height.
+
+**What.** A postfix on `FoliageWorld.Zone` (public, Meitou.Data) notes, once per placed zone, the top of each object that has a cutter and no
+collision (the record's `collision` path empty, `navmesh cutter` positive): its mesh's bounds, read once per mesh (`OgreMeshReader.TryReadBounds`,
+else the whole file: its stored box or the box round its triangles, as most of the game's rock meshes stop the quick walk), their corners turned
+and scaled as the instance is placed, the highest over its position; kept by its position. A prefix on the static `AddCutterPost` (internal)
+builds the same post (its bottom, width and sides the engine's) up to that top (at least 1 unit) instead, when the position is known. The
+engine's navmesh carvers and the ragdolls (which leave the foliage out) are not touched: only the mod bodies' posts change.
+
+**Safety.** The gatherer type, the static `AddCutterPost(Vector3, float, List<Vector3>)`, the `CutterHalfHeight` float constant,
+`FoliageWorld.Zone(ZoneCoordinate)` returning a `FoliageZone`, and `FoliageWorld._install` (the `GameInstall`) are looked up by name and checked
+before patching; Harmony's patch info is checked after. Any mismatch or exception logs `foliage posts stay the engine's full height: <reason>`
+and the posts are the engine's. An object whose top is not known (its mesh not read) keeps the engine's post; a fault inside either patch turns
+it off for the session (`the foliage posts patch failed and is off`). `the foliage posts patch runs.` is logged on the first post it builds.
+Deterministic: the tops come from the game's files and the positions, the same in every run.
+
+**Observed** (2026-12-01, macOS, `dromedary_stone`): every cutter object's mesh read (none left full height); the barge drove over the stone
+between its wheels with no contact, then with a wheel track over it each wheel rode up the stone on its suspension; no impact, no damage.
+
+**Engine integration (proposal).** Make the post as tall as its object in the engine: `FoliageObstacles` already holds each instance's mesh
+when it makes the `FoliageObstacle`; give the record a `Top` (the mesh's bounds turned and scaled as placed, read once per mesh as above) and
+let `AddCutterPost` end the post there (a tree's trunk keeps its height). Only `IncludeFoliage` scenes build posts (the mod bodies'; the
+ragdolls leave the foliage out, the navmesh uses the carvers), so the stock game's behaviour, saves and state hash are unchanged.
+
+## Tyre tracks
+
+**Code:** `src/VehicleFramework/Display/TyreTracks.cs`, installed from `VehicleDisplay.Register`.
+
+**Why.** Wheels on sand should leave tracks in the game's ground trails (the `trails` switch, `docs/render-terrain.md` "Ground trails" in the
+engine): the host presses the characters' marks into its `TerrainTrailRenderer` each frame, but no mod API presses the ground.
+
+**What.** A postfix on the host's `GameHost.UpdateTrails()` (internal; both the Vulkan frame and the Metal loop call it, after the host made or
+kept the trail renderer) hands the frame's furrows to `GameHost.Gpu.Trails.Stamp` (`TrailStamp`, `TrailKind.Drag`). The framework makes them
+from its frame callback (host thread) under a lock, only while `TerrainTrails.Enabled`: per new snapshot, per grounded wheel on soft ground
+(its own ground type's softness: sand 1, ash 0.8, dry flats 0.6, dirt 0.4) above the water, within the renderer's reach of the camera's target,
+a furrow from its last contact to this one, at most 128 a frame. Waiting furrows are dropped when the host has no trail renderer.
+
+**Safety.** The host type, its single parameterless `UpdateTrails`, its `Gpu` field and that type's `Trails` field (a `TerrainTrailRenderer`)
+are looked up by name and checked before patching; Harmony's patch info is checked after. Any mismatch or exception logs `the vehicles' tyre
+tracks are not available: <reason>` and nothing is pressed. A fault inside the postfix turns it off for the session (`the tyre tracks patch
+failed and is off`). `the tyre tracks patch runs.` is logged on its first call. Display only: nothing in the simulation or the save changes.
+
+**Engine integration (proposal).** A host-thread `ModContext.PressGround(stamp)` (or a smaller public record: centre, direction, length, width,
+depth, kind) that queues a mark through the host's own `Press`, so it takes the engine's checks (the biome layer's `GroundSoftness`, the
+height over the terrain, the water line, cut rooms) and is dropped while the switch is off. Inert without a mod using it.

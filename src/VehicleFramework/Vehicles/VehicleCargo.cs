@@ -1,0 +1,108 @@
+using System.Numerics;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// The buildings a vehicle carries on its deck (README.md "Deck furniture"): a vehicle with a deck and a ramp takes the player's buildings
+/// standing on its deck as cargo (<see cref="Construction.BuildSite.Mount"/>) whenever its deck is closed, and moves them with it; while the deck
+/// is closed they are stowed (<see cref="Construction.BuildSite.Stowed"/>: out of the static world, drawn with the vehicle), and once it opens they
+/// stand again where it stopped. A storage's inventory and a turret go with their buildings (their places follow). Serial phases.
+/// </summary>
+internal static class VehicleCargo
+{
+    /// <summary>
+    /// How far above or below the deck a building's origin may stand to be on it (units).
+    /// </summary>
+    const float DeckReach = 10;
+    /// <summary>
+    /// The ticks between looks for buildings not yet carried while the deck is closed (one loaded on it).
+    /// </summary>
+    const int LookTicks = 30;
+
+    /// <summary>
+    /// Before the step: a closing deck (and a closed one now and then) takes the buildings on it aboard; its cargo is stowed or stands again as the
+    /// deck closes or opens.
+    /// </summary>
+    public static void Gather(World world, Vehicle v)
+    {
+        if (v.Definition is not { Deck: { } deck, Ramp: not null }) return;
+
+        bool closed = !(v.RampDown && v.RampLowered >= 1);
+        if (closed && (!v.DeckClosed || world.Tick % LookTicks == 0)) Load(world, v, deck);
+        if (closed == v.DeckClosed) return;
+
+        v.DeckClosed = closed;
+        Stow(world, v, closed);
+    }
+
+    /// <summary>
+    /// Every player building standing on the deck that no vehicle carries (not in another building, not destroyed) becomes cargo, at its place in
+    /// the vehicle's space.
+    /// </summary>
+    static void Load(World world, Vehicle v, DeckDefinition deck)
+    {
+        var back = Quaternion.Conjugate(v.Rotation);
+        foreach (var site in world.Buildings.All)
+        {
+            if (site.Carried is not null || site.Parent is not null || site.Destroyed) continue;
+
+            var local = Vector3.Transform(site.Position - v.Position, back);
+            if (!deck.Holds(local, DeckReach)) continue;
+
+            site.Carried = new CarriedSite(v.Id.Carrier, local, Quaternion.Normalize(back * site.Rotation));
+            v.Cargo.Add(site.Id);
+        }
+    }
+
+    /// <summary>
+    /// The cargo stowed (<paramref name="closed"/>) or standing again; the host and the fixtures take it out of the world or put it back there.
+    /// </summary>
+    static void Stow(World world, Vehicle v, bool closed)
+    {
+        v.Cargo.RemoveAll(id => world.Buildings.Find(id) is not { Carried: not null });
+        foreach (var id in v.Cargo)
+            world.Buildings.Find(id)!.Stowed = closed;
+
+        if (v.Cargo.Count > 0) world.Buildings.Changed();
+    }
+
+    /// <summary>
+    /// After the step: each carried building moved to where the vehicle has it, with its machine's place and its turret's.
+    /// </summary>
+    public static void Carry(World world, Vehicle v)
+    {
+        if (v.Cargo.Count == 0) return;
+
+        var combat = world.SystemOf<Combat.CombatSystem>();
+        foreach (var id in v.Cargo)
+        {
+            if (world.Buildings.Find(id) is not { Carried: { } mount } site) continue;
+
+            var position = v.Position + Vector3.Transform(mount.Local, v.Rotation);
+            var rotation = Quaternion.Normalize(v.Rotation * mount.Turn);
+            if (Vector3.DistanceSquared(position, site.Position) < 1e-4f && MathF.Abs(Quaternion.Dot(rotation, site.Rotation)) > 0.999999f) continue;
+
+            world.Buildings.Move(site, position, rotation);
+            world.Machines.Find(id)?.MoveTo(position);
+            var forward = Vector3.Transform(Vector3.UnitZ, rotation);
+            combat?.MoveTurret(id, position, MathF.Atan2(forward.X, forward.Z));
+        }
+    }
+
+    /// <summary>
+    /// Lets the cargo go where it stands (the vehicle is removed).
+    /// </summary>
+    public static void Unload(World world, Vehicle v)
+    {
+        foreach (var id in v.Cargo)
+        {
+            if (world.Buildings.Find(id) is not { } site) continue;
+
+            site.Carried = null;
+            site.Stowed = false;
+        }
+
+        if (v.Cargo.Count > 0) world.Buildings.Changed();
+        v.Cargo.Clear();
+    }
+}

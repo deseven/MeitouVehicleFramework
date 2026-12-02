@@ -1,0 +1,294 @@
+using System.Numerics;
+using Meitou.Data.Gameplay.Ai;
+using Meitou.Simulation.Factions;
+using Meitou.Simulation.Player;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// The player's orders to riders and the walks to a vehicle (README.md "Orders"). Each tick's commands pass here before the systems take them:
+/// a move order to a driver becomes its vehicle's goal and goes no further for it; any other order makes a rider get out first and then carry it out
+/// (once it may get out, <see cref="VehicleExits"/>);
+/// a <see cref="BoardOrder"/> sends its characters walking to the vehicle, and each takes a free seat once it gets there; a
+/// <see cref="LeaveVehicleOrder"/> only gets its riders out. An order to a passenger of a closed deck walks it on the deck or is dropped
+/// (<see cref="VehicleDecks.Order"/>); a board order seats it at once.
+/// </summary>
+internal sealed class VehicleOrders(VehicleSystem vehicles)
+{
+    /// <summary>
+    /// How near the body's side a walker must come to get in (units past the body's footprint circle).
+    /// </summary>
+    const float BoardReach = 12;
+    /// <summary>
+    /// How far beside the body a walker is sent to get in.
+    /// </summary>
+    const float WalkGap = 5;
+
+    /// <summary>
+    /// A character on its way to a vehicle's seat.
+    /// </summary>
+    readonly record struct Boarding(CharacterId Character, VehicleId Vehicle, int Seat);
+
+    /// <summary>
+    /// The characters on their way to a seat, in order of their orders.
+    /// </summary>
+    readonly List<Boarding> _boarding = [];
+
+    /// <summary>
+    /// The characters on their way to a seat (for the state hash).
+    /// </summary>
+    public int BoardingCount => _boarding.Count;
+
+    /// <summary>
+    /// The commands with the riders' orders taken out where the vehicle carries them (serial, with the table in its inputs phase): a driver's move
+    /// becomes its vehicle's goal, a stop stops it, a board order starts its walks; every other order to a rider gets it out of its seat first. An
+    /// order naming nobody (the selection) is only looked into while no selection or squad command came before it in the batch.
+    /// </summary>
+    public IReadOnlyList<SimCommand> Take(World world, IReadOnlyList<SimCommand> commands)
+    {
+        List<SimCommand>? kept = null;
+        bool selectionChanged = false;
+        for (int k = 0; k < commands.Count; k++)
+        {
+            var command = commands[k];
+            if (command is SelectCommand or SquadCommand) selectionChanged = true;
+            var given = TakeOne(world, command, selectionChanged, out bool changed);
+            if (changed && kept is null) kept = [.. commands.Take(k)];
+            if (given is not null) kept?.Add(given);
+        }
+
+        return kept ?? commands;
+    }
+
+    /// <summary>
+    /// One command after the riders' share is taken (<paramref name="changed"/> when it differs): itself, the order without the drivers it moved,
+    /// or null when nothing is left of it.
+    /// </summary>
+    SimCommand? TakeOne(World world, SimCommand command, bool selectionChanged, out bool changed)
+    {
+        changed = false;
+        if (command is BoardOrder board)
+        {
+            changed = true;
+            StartBoarding(world, Recipients(world, board.Characters), board.Vehicle, board.Seat);
+            return null;
+        }
+
+        if (command is RepairVehicleOrder repair)
+        {
+            changed = true;
+            vehicles.Repairs.Order(world, Recipients(world, repair.Characters), repair.Vehicle);
+            return null;
+        }
+
+        if (command is LeaveVehicleOrder leave)
+        {
+            changed = true;
+            foreach (var id in Recipients(world, leave.Characters)) Leave(world, id);
+            return null;
+        }
+
+        var named = command is StopCommand stop ? stop.Characters : OrderGiver.Ordered(command);
+        if (named is null || named.Count == 0 && selectionChanged) return command;
+
+        var who = Recipients(world, named);
+        var driven = new List<CharacterId>();
+        var moved = new List<Vehicle>();
+        foreach (var id in who) Answer(world, command, id, who, driven, moved);
+        if (command is MoveOrder move && moved.Count > 0) VehicleConvoys.Send(world, vehicles, moved, move.Target, ++vehicles.LastConvoy);
+        if (driven.Count == 0) return command;
+
+        changed = true;
+        var keep = who.Where(id => !driven.Contains(id)).ToArray();
+        return keep.Length == 0 ? null : OrderGiver.With(command, keep);
+    }
+
+    /// <summary>
+    /// The characters an order names, or the selection when it names nobody.
+    /// </summary>
+    static IReadOnlyList<CharacterId> Recipients(World world, IReadOnlyList<CharacterId> named) =>
+        named.Count > 0 ? named : world.Player.Selection.ToArray();
+
+    /// <summary>
+    /// A leave order's rider gets out, or waits for its vehicle to slow down (<see cref="VehicleExits"/>).
+    /// </summary>
+    void Leave(World world, CharacterId id)
+    {
+        vehicles.Exits.Forget(id);
+        var table = world.Characters;
+        var riding = table.TryResolveNext(id, out int slot) ? table.Cold(slot)?.Riding : null;
+        var v = riding is { } r ? vehicles.Find(r.Vehicle) : null;
+        if (v is null || VehicleExits.MayLeave(world, v, riding!.Seat, ordered: true))
+        {
+            vehicles.Unseat(world, id);
+            return;
+        }
+
+        vehicles.Exits.Hold(world, id, v, null);
+    }
+
+    /// <summary>
+    /// What an order means for one recipient: a walk to a seat and a held exit end; a driver's stop goes to its vehicle and its move adds the
+    /// vehicle to <paramref name="moved"/> (sent together, <see cref="VehicleConvoys.Send"/>), and a passenger
+    /// whose driver the same order names stays seated (both added to <paramref name="driven"/>); a rider given anything else gets out, or, while
+    /// its vehicle goes too fast, waits for it to slow down and then gets out and carries the order out (<see cref="VehicleExits"/>; also
+    /// added).
+    /// </summary>
+    void Answer(World world, SimCommand command, CharacterId id, IReadOnlyList<CharacterId> who, List<CharacterId> driven, List<Vehicle> moved)
+    {
+        _boarding.RemoveAll(b => b.Character == id);
+        vehicles.Exits.Forget(id);
+        vehicles.Repairs.Forget(id);
+        if (!world.Characters.TryResolveNext(id, out int slot)) return;
+
+        // On a closed deck: the order walks it there, or is dropped (README.md "Deck passengers").
+        if (world.Characters.Cold(slot) is { Deck: { } place } aboard && vehicles.Find(place.Vehicle) is { } deck)
+        {
+            if (VehicleDecks.Order(world, deck, aboard, place, command)) driven.Add(id);
+            return;
+        }
+
+        if (world.Characters.Cold(slot)?.Riding is not { } seat) return;
+        if (vehicles.Find(seat.Vehicle) is not { } v) return;
+
+        // Its own vehicle's inventory is opened from the seat (README.md "Inventory"): the order goes on, the rider stays.
+        if (command is Items.OpenContainerOrder open && open.Fixture == VehicleInventories.Key(v.Id)) return;
+
+        bool drives = seat.Seat == v.Definition.DriverSeat;
+        bool steering = command is MoveOrder or StopCommand;
+        if (drives && command is MoveOrder) moved.Add(v);
+        else if (drives && command is StopCommand) v.Route.Set(null);
+        else if (!VehicleExits.MayLeave(world, v, seat.Seat, ordered: true) && !(steering && who.Contains(v.Driver)))
+            vehicles.Exits.Hold(world, id, v, OrderGiver.With(command, [id]));
+        else if (!(steering && who.Contains(v.Driver)))
+        {
+            VehicleRiders.Leave(world, v, seat.Seat, slot);
+            return;
+        }
+
+        driven.Add(id);
+    }
+
+    /// <summary>
+    /// Sends each character that can sit walking to a free seat of the vehicle, in the seats' order, the first to <paramref name="wanted"/> when it
+    /// is free (-1: the first free one); one already in the vehicle moves to <paramref name="wanted"/> at once (it stays where it is without one);
+    /// one in another vehicle gets out first; those beyond the seats stay. Nobody boards a broken or overturned vehicle (the player is told).
+    /// </summary>
+    void StartBoarding(World world, IReadOnlyList<CharacterId> who, VehicleId vehicle, int wanted)
+    {
+        if (vehicles.Find(vehicle) is not { } v) return;
+        if (!VehicleRiders.Usable(v))
+        {
+            world.Post(v.Broken
+                ? Texts.Tr("{1} can't be boarded until it is repaired.", v.Definition.Name)
+                : Texts.Tr("{1} can't be boarded while it lies overturned.", v.Definition.Name));
+            return;
+        }
+
+        var table = world.Characters;
+        foreach (var id in who)
+        {
+            if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
+
+            int asked = wanted >= 0 && wanted < v.Riders.Length && Free(v, wanted) ? wanted : -1;
+            wanted = -1;   // only the first character's choice
+            if (cold.Riding is { } riding && riding.Vehicle == v.Id)
+            {
+                if (asked >= 0) VehicleRiders.Switch(world, v, asked, slot);
+                continue;
+            }
+
+            if (cold.Riding is { } other && vehicles.Find(other.Vehicle) is { } old) VehicleRiders.Leave(world, old, other.Seat, slot);
+            if (cold.Deck is { } place && place.Vehicle != v.Id) continue;   // a passenger of another deck stays on it
+            if (!VehicleRiders.CanSit(world, slot) || (asked >= 0 ? asked : FreeSeat(v)) is not (>= 0 and var seat)) continue;
+
+            // A passenger of this deck sits down at once (its seats are on the deck).
+            if (cold.Deck is not null)
+            {
+                VehicleDecks.Leave(world, v, slot, id);
+                VehicleRiders.Seat(world, v, seat, slot);
+                continue;
+            }
+
+            _boarding.RemoveAll(b => b.Character == id);
+            _boarding.Add(new Boarding(id, v.Id, seat));
+            world.GiveOrder(id, TaskType.MoveCusOrdered, point: WalkPoint(v, seat));
+        }
+    }
+
+    /// <summary>
+    /// The first seat nobody sits in nor walks to, in the seats' order (-1: none).
+    /// </summary>
+    int FreeSeat(Vehicle v)
+    {
+        for (int s = 0; s < v.Riders.Length; s++)
+            if (Free(v, s)) return s;
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Whether nobody sits in seat <paramref name="seat"/> nor walks to it.
+    /// </summary>
+    bool Free(Vehicle v, int seat) => v.Riders[seat].IsNone && !_boarding.Any(b => b.Vehicle == v.Id && b.Seat == seat);
+
+    /// <summary>
+    /// The point beside the body a walker to <paramref name="seat"/> is sent to (the seat's side).
+    /// </summary>
+    static Vector3 WalkPoint(Vehicle v, int seat)
+    {
+        var place = v.Definition.Seats[seat];
+        var local = new Vector3(place.Side * (v.Definition.Size.X / 2 + WalkGap), 0, place.Position.Z);
+        return v.Position + Vector3.Transform(local, v.Rotation);
+    }
+
+    /// <summary>
+    /// The walks to a seat, each tick (serial): a walker that got near enough sits; one that stopped walking elsewhere, can no longer sit, or whose
+    /// vehicle or seat went, gives up.
+    /// </summary>
+    public void Step(World world)
+    {
+        var table = world.Characters;
+        for (int k = _boarding.Count - 1; k >= 0; k--)
+        {
+            var b = _boarding[k];
+            bool found = table.TryResolveNext(b.Character, out int slot);
+            if (!found || vehicles.Find(b.Vehicle) is not { } v || !VehicleRiders.Usable(v) || b.Seat >= v.Riders.Length || !v.Riders[b.Seat].IsNone
+                || !VehicleRiders.CanSit(world, slot))
+            {
+                _boarding.RemoveAt(k);
+                continue;
+            }
+
+            if (Near(table.Next[slot].Position, v)) VehicleRiders.Seat(world, v, b.Seat, slot);
+            else if (table.Cold(slot)!.Running is { Row: TaskType.MoveCusOrdered }) continue;
+
+            _boarding.RemoveAt(k);
+        }
+    }
+
+    /// <summary>
+    /// Whether a point is within reach of getting into the vehicle (X and Z, past its footprint circle by <see cref="BoardReach"/>).
+    /// </summary>
+    static bool Near(Vector3 at, Vehicle v) =>
+        Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(v.Position.X, v.Position.Z)) < v.Definition.Radius + BoardReach;
+
+    /// <summary>
+    /// Forgets the walks to <paramref name="vehicle"/> (it was removed).
+    /// </summary>
+    public void Forget(VehicleId vehicle) => _boarding.RemoveAll(b => b.Vehicle == vehicle);
+
+    /// <summary>
+    /// Adds the walks to the state hash.
+    /// </summary>
+    public void Hash(ref StateHasher hasher)
+    {
+        hasher.Add(_boarding.Count);
+        foreach (var b in _boarding)
+        {
+            hasher.Add(b.Character);
+            hasher.Add(b.Vehicle.Value);
+            hasher.Add(b.Seat);
+        }
+    }
+}

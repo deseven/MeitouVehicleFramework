@@ -1,0 +1,69 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text.Json;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// The vehicles in a save (README.md "Saving"): the framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its
+/// <c>IModSaveData</c>), a JSON list with each vehicle's definition, pose, riders (by lasting id, seated again at the first step once they are in
+/// the world), ramp, damage, attachment, option choices and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
+/// they are taken aboard again where they stand.
+/// </summary>
+static class VehicleSave
+{
+    /// <summary>
+    /// One vehicle as written.
+    /// </summary>
+    sealed record Entry(string Definition, float[] Pose, string[] Riders, bool RampDown, float Damage, string? Attachment, string? Items)
+    {
+        /// <summary>
+        /// Its choice in each option slot, by slot id (README.md "Options"; null in a save from before them: the first ones).
+        /// </summary>
+        public Dictionary<string, string>? Options { get; init; }
+        public bool LightsOff { get; init; }
+    }
+
+    /// <summary>
+    /// Writes <paramref name="vehicles"/> to <paramref name="stream"/>.
+    /// </summary>
+    public static void Write(Stream stream, IEnumerable<SavedVehicle> vehicles)
+    {
+        var entries = vehicles.Select(v => new Entry(v.Definition,
+            [v.Position.X, v.Position.Y, v.Position.Z, v.Rotation.X, v.Rotation.Y, v.Rotation.Z, v.Rotation.W],
+            [.. v.Riders.Select(r => r.ToString())], v.RampDown, v.Damage, v.Attachment,
+            v.Inventory is { } inventory ? Locks.ContainerSave.Write(inventory) : null)
+        {
+            Options = v.Options is { Count: > 0 } options ? new Dictionary<string, string>(options) : null,
+            LightsOff = v.LightsOff,
+        }).ToList();
+        JsonSerializer.Serialize(stream, entries);
+    }
+
+    /// <summary>
+    /// The vehicles <paramref name="stream"/> holds, each with its inventory's items as written (null: none); a malformed entry is left out.
+    /// </summary>
+    public static IEnumerable<(SavedVehicle Vehicle, string? Items)> Read(Stream stream)
+    {
+        var entries = JsonSerializer.Deserialize<List<Entry>>(stream) ?? [];
+        foreach (var e in entries)
+        {
+            if (e.Pose is not { Length: 7 } p) continue;
+
+            var rotation = Quaternion.Normalize(new Quaternion(p[3], p[4], p[5], p[6]));
+            var riders = e.Riders.Select(Rider).ToArray();
+            yield return (new SavedVehicle(e.Definition, new Vector3(p[0], p[1], p[2]), rotation, riders, e.RampDown, e.Damage)
+            {
+                Attachment = e.Attachment,
+                Options = e.Options,
+                LightsOff = e.LightsOff,
+            }, e.Items);
+        }
+    }
+
+    /// <summary>
+    /// A rider's lasting id as written (hexadecimal; none for an empty seat).
+    /// </summary>
+    static LastingId Rider(string text) =>
+        ulong.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong value) ? new LastingId(value) : LastingId.None;
+}

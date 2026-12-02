@@ -1,0 +1,1158 @@
+using System.Numerics;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// Where a vehicle moves (README.md): on the ground or on water, never both.
+/// </summary>
+public enum VehicleMedium : byte
+{
+    /// <summary>
+    /// On wheels over the ground and the buildings' floors.
+    /// </summary>
+    Ground,
+
+    /// <summary>
+    /// Afloat on its <see cref="VehicleDefinition.Hull"/>, never on land.
+    /// </summary>
+    Water,
+}
+
+/// <summary>
+/// Where a vehicle's drive power comes from.
+/// </summary>
+public enum PowerSource : byte
+{
+    /// <summary>
+    /// An engine of <see cref="VehiclePower.Watts"/>, whoever drives.
+    /// </summary>
+    Engine,
+
+    /// <summary>
+    /// The driver's own work (a cart, a bicycle): <see cref="VehiclePower.ManualWatts"/> by the driver's strength, times
+    /// <see cref="VehiclePower.Efficiency"/>.
+    /// </summary>
+    Manual,
+}
+
+/// <summary>
+/// A vehicle's drive power (README.md "Power"): an engine's watts, or the driver's by strength.
+/// </summary>
+public sealed record VehiclePower
+{
+    /// <summary>
+    /// Where the power comes from.
+    /// </summary>
+    public PowerSource Source { get; init; } = PowerSource.Engine;
+    /// <summary>
+    /// An engine's power at the wheels, in watts.
+    /// </summary>
+    public float Watts { get; init; } = 20000;
+    /// <summary>
+    /// The power a driver of strength 0 and of strength 100 works at (watts, lerped by strength): about a sustained cyclist's 75 to 400 W.
+    /// </summary>
+    public Vector2 ManualWatts { get; init; } = new(75, 400);
+    /// <summary>
+    /// The share of a driver's work that reaches the wheels (a bicycle about 0.95, a hand cart less).
+    /// </summary>
+    public float Efficiency { get; init; } = 0.9f;
+
+    /// <summary>
+    /// An engine of <paramref name="watts"/>.
+    /// </summary>
+    public static VehiclePower Engine(float watts) => new() { Source = PowerSource.Engine, Watts = watts };
+
+    /// <summary>
+    /// Driven by the driver's strength, at <paramref name="efficiency"/>.
+    /// </summary>
+    public static VehiclePower Manual(float efficiency = 0.9f) => new() { Source = PowerSource.Manual, Efficiency = efficiency };
+
+    /// <summary>
+    /// The watts at the wheels for a driver of <paramref name="strength"/> (0..100; read only for <see cref="PowerSource.Manual"/>).
+    /// </summary>
+    public float WattsFor(float strength) => Source == PowerSource.Engine
+        ? Watts
+        : float.Lerp(ManualWatts.X, ManualWatts.Y, Math.Clamp(strength / 100, 0, 1)) * Efficiency;
+}
+
+/// <summary>
+/// A mesh drawn with the vehicle's body (the chassis, a seat): its file, placed in the vehicle's space at <see cref="Offset"/> (its own origin there)
+/// turned by <see cref="Rotation"/>.
+/// </summary>
+public sealed record VehiclePart(string Mesh)
+{
+    /// <summary>
+    /// Where the mesh's origin sits in the vehicle's space (units; x right, y up, z forward).
+    /// </summary>
+    public Vector3 Offset { get; init; }
+    /// <summary>
+    /// The mesh's turn in the vehicle's space.
+    /// </summary>
+    public Quaternion Rotation { get; init; } = Quaternion.Identity;
+    /// <summary>
+    /// The mesh's size factor.
+    /// </summary>
+    public float Scale { get; init; } = 1;
+}
+
+/// <summary>
+/// One wheel (README.md "Wheels"): a ray from its mount straight down the body holds the body up through a spring and a damper, and its tyre
+/// grips the ground it stands on.
+/// </summary>
+public sealed record WheelDefinition(Vector3 Mount, float Radius)
+{
+    /// <summary>
+    /// How far the wheel's centre may drop below its mount (units).
+    /// </summary>
+    public float Travel { get; init; } = 3;
+    /// <summary>
+    /// How far into its travel the spring is pressed at rest, as a share of it: the wheel droops the rest's share below that to follow a dip and
+    /// is pressed the remainder above it (the spring's free length is set to give that, whatever its stiffness).
+    /// </summary>
+    public float Rest { get; init; } = 0.4f;
+    /// <summary>
+    /// The spring's natural frequency in hertz with the body's mass shared over the wheels (stiffer is higher; a car's is about 1.5).
+    /// </summary>
+    public float Frequency { get; init; } = 1.5f;
+    /// <summary>
+    /// The damper's share of critical damping (0.3..0.5 for a car).
+    /// </summary>
+    public float Damping { get; init; } = 0.4f;
+    /// <summary>
+    /// Whether the wheel turns with the steering.
+    /// </summary>
+    public bool Steers { get; init; }
+    /// <summary>
+    /// Whether the drive power reaches this wheel.
+    /// </summary>
+    public bool Driven { get; init; }
+    /// <summary>
+    /// The tyre's grip factor on top of the ground's (1: an ordinary tyre).
+    /// </summary>
+    public float Grip { get; init; } = 1;
+    /// <summary>
+    /// The wheel's mesh (its axle along the mesh's x, centred on its bounds), or null for none drawn.
+    /// </summary>
+    public string? Mesh { get; init; }
+    /// <summary>
+    /// Whether the mesh is mirrored across its x (a wheel on the left side of a mesh made for the right).
+    /// </summary>
+    public bool Mirrored { get; init; }
+}
+
+/// <summary>
+/// A ground vehicle's drive axles, drawn only (README.md "Drawing"): from the centreline (x 0, <see cref="Height"/>, the wheel's z) to each
+/// wheel's centre, following the wheel's drop; each is <see cref="Mesh"/> stretched between its ends. The shaft and the differentials they
+/// start from are the mod's own body meshes.
+/// </summary>
+/// <param name="Mesh">A rod of radius 1 along z from 0 to 1.</param>
+public sealed record DrivetrainDefinition(string Mesh)
+{
+    /// <summary>
+    /// The axles' inner ends' height in the vehicle's space (null: the body box's bottom).
+    /// </summary>
+    public float? Height { get; init; }
+    /// <summary>
+    /// The rods' radius (units).
+    /// </summary>
+    public float Radius { get; init; } = 0.25f;
+}
+
+/// <summary>
+/// How a vehicle's body meets characters (README.md "Hitting characters"): below <see cref="MinSpeed"/> of closing speed one no heavier than
+/// <see cref="HeavyMass"/> stops against them; faster, or heavier, they take the blunt and cut damage the hit's momentum gives, are knocked out and thrown by the body, the vehicle loses the momentum
+/// it gives them, and the driver is taken for their attacker.
+/// </summary>
+public sealed record CharacterImpacts
+{
+    /// <summary>
+    /// The momentum of the reference hit <see cref="Blunt"/> and <see cref="Cut"/> are given for: 1000 kg closing at 10 m/s (kg x units/s).
+    /// </summary>
+    public const float ReferenceMomentum = 1000 * 100;
+    /// <summary>
+    /// The closing speed below which a vehicle no heavier than <see cref="HeavyMass"/> stops against a character instead of hitting it (units per
+    /// second; 3 m/s).
+    /// </summary>
+    public float MinSpeed { get; init; } = 30;
+    /// <summary>
+    /// The mass (kg) past which no character stops the vehicle: one it closes on at any speed is hit (run over), as at <see cref="MinSpeed"/> at
+    /// least. A hit hurts as one of a vehicle this heavy at most (a heavier one does not throw a character harder).
+    /// </summary>
+    public float HeavyMass { get; init; } = 2000;
+    /// <summary>
+    /// The blunt damage of the reference hit (<see cref="ReferenceMomentum"/>); a hit's is this times its vehicle's mass times its closing speed over
+    /// the reference's, shared over <see cref="Parts"/> body parts. Blunt damage is mostly stun, a share of it permanent (the race's
+    /// <c>blunt permanent organ damage</c>).
+    /// </summary>
+    public float Blunt { get; init; } = 100;
+    /// <summary>
+    /// The cut damage of the reference hit, scaled and shared as <see cref="Blunt"/>: permanent, and it bleeds.
+    /// </summary>
+    public float Cut { get; init; }
+    /// <summary>
+    /// How many body parts a hit spreads its damage over, each chosen as a blow chooses it.
+    /// </summary>
+    public int Parts { get; init; } = 2;
+    /// <summary>
+    /// How long a hit character stays knocked out at least (seconds), when the damage did not already down it.
+    /// </summary>
+    public float KnockOutSeconds { get; init; } = 15;
+    /// <summary>
+    /// How springy a hit is: a struck body part leaves the body at its speed there plus this share of the closing speed (0: it moves on with the
+    /// body, 1: a perfectly elastic hit). The vehicle loses the momentum that throw takes.
+    /// </summary>
+    public float Bounce { get; init; } = 0.6f;
+    /// <summary>
+    /// The upward speed a struck body part gets, as a share of the closing speed: the throw's lift.
+    /// </summary>
+    public float Lift { get; init; } = 0.3f;
+}
+
+/// <summary>
+/// A water vehicle's hull (README.md "Water"): how deep it floats, how the water holds it and how fast it turns. Its shape is the body box.
+/// </summary>
+public sealed record WaterHull
+{
+    /// <summary>
+    /// How deep the bottom of the body box floats below the water level at rest (units).
+    /// </summary>
+    public float Draft { get; init; } = 1.5f;
+    /// <summary>
+    /// The water's drag along the hull: the force at a speed is this times its square (kg per unit).
+    /// </summary>
+    public float Drag { get; init; } = 2;
+    /// <summary>
+    /// How many times harder the water holds the hull across than along (its keel).
+    /// </summary>
+    public float SideDrag { get; init; } = 40;
+    /// <summary>
+    /// The fastest the hull turns at full steering (radians per second).
+    /// </summary>
+    public float TurnRate { get; init; } = 0.8f;
+    /// <summary>
+    /// Whether it runs onto the shore (README.md "Water", beaching): a goal on land is driven on to past the last open water, and a move
+    /// ends as soon as the hull touches the ground.
+    /// </summary>
+    public bool Beaches { get; init; }
+}
+
+/// <summary>
+/// A place for a character (README.md "Seats"): where its feet go in the vehicle's space, its name and the clip it holds there. One seat of a
+/// vehicle is the driver's; a vehicle's seats are taken in their order.
+/// </summary>
+public sealed record SeatDefinition(Vector3 Position)
+{
+    /// <summary>
+    /// The seat's name the interface shows (the mod's own text, not translated; empty: "Seat" and its number).
+    /// </summary>
+    public string Name { get; init; } = "";
+    /// <summary>
+    /// Whether the character here drives.
+    /// </summary>
+    public bool Driver { get; init; }
+    /// <summary>
+    /// The ANIMATION record the character holds while seated.
+    /// </summary>
+    public string Clip { get; init; } = "sitting chair";
+    /// <summary>
+    /// Whether its rider is held in, by a cabin or belts (an open seat: false, a buggy's): an open seat's rider is thrown out as a ragdoll once the
+    /// vehicle rolls past its side, or by a hard jolt (README.md "Seats", "Crashes"); a held one stays in until the vehicle stops.
+    /// </summary>
+    public bool Secured { get; init; } = true;
+    /// <summary>
+    /// The side a character gets in and out on (-1 left, 1 right).
+    /// </summary>
+    public int Side { get; init; } = -1;
+    /// <summary>
+    /// Where its rider gets out, in the vehicle's space (its feet; a deck beside a cabin), or null for beside the body on <see cref="Side"/>.
+    /// </summary>
+    public Vector3? Exit { get; init; }
+    /// <summary>
+    /// The turret its rider mans (README.md "Turret seats"; null: an ordinary seat).
+    /// </summary>
+    public TurretSeat? Turret { get; init; }
+}
+
+/// <summary>
+/// A turret a seat's rider mans (README.md "Turret seats"): the BUILDING record whose <c>gun turret</c> it is (a turret that needs no power:
+/// the vehicle has none), drawn and aimed from <paramref name="Position"/> of the vehicle's space facing <paramref name="Yaw"/> (radians from its
+/// forward toward +x). Not a building: no job takes it, only its seat's rider.
+/// </summary>
+/// <param name="Building">The turret's BUILDING record id (its gun and its parts' meshes).</param>
+/// <param name="Position">Where the turret stands, in the vehicle's space.</param>
+/// <param name="Yaw">The way it faces at rest.</param>
+public sealed record TurretSeat(string Building, Vector3 Position, float Yaw)
+{
+    /// <summary>
+    /// The prefix of a vehicle turret's key; no building id has it.
+    /// </summary>
+    const string Prefix = "vehicle-turret:";
+
+    /// <summary>
+    /// The turret key of seat <paramref name="seat"/> of vehicle <paramref name="vehicle"/> (the turrets' state and the drawn gun's joints).
+    /// </summary>
+    public static string Key(VehicleId vehicle, int seat) =>
+        Prefix + vehicle.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":"
+        + seat.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Whether <paramref name="key"/> is a vehicle turret's.
+    /// </summary>
+    public static bool IsKey(string key) => key.StartsWith(Prefix, StringComparison.Ordinal);
+}
+
+/// <summary>
+/// A vehicle's own item storage (README.md "Inventory"): a grid of <paramref name="Width"/> by <paramref name="Height"/> cells; without
+/// <see cref="Stacks"/> every item takes a cell of its own.
+/// </summary>
+/// <param name="Width">The grid's width (cells).</param>
+/// <param name="Height">The grid's height (cells).</param>
+public sealed record InventoryDefinition(int Width, int Height)
+{
+    /// <summary>
+    /// Whether items stack in it as in a storage box (false: one item a cell).
+    /// </summary>
+    public bool Stacks { get; init; } = true;
+}
+
+/// <summary>
+/// How a vehicle's engine sounds (README.md "Engine sound"): the engine's speed at idle and flat out (rpm), which the host's engine
+/// synthesizer runs between by the throttle and the speed, which engine it sounds like, whether a turbocharger is heard over it, how much
+/// louder or softer than the synthesizer's level it is heard (dB) and how far.
+/// </summary>
+public sealed record EngineSoundDefinition(float IdleRpm, float MaxRpm)
+{
+    /// <summary>
+    /// The engine it sounds like.
+    /// </summary>
+    public EngineKind Kind { get; init; } = EngineKind.Inline4;
+    /// <summary>
+    /// Whether a turbocharger is heard over it: a whistle that spins up with the engine, loudest at the top of its speed under load.
+    /// </summary>
+    public bool Turbo { get; init; }
+    /// <summary>
+    /// Its loudness against the synthesizer's level (dB; 0 as made).
+    /// </summary>
+    public float VolumeDb { get; init; }
+    /// <summary>
+    /// How far it is heard (units; full at the vehicle, falling linearly to silence there): a big engine carries farther.
+    /// </summary>
+    public float Reach { get; init; } = 1000;
+}
+
+/// <summary>
+/// How a vehicle's horn sounds (README.md "Hitting characters", Dodging): a beep of two buzzing notes, <see cref="Pitch"/> and
+/// <see cref="Pitch"/> times <see cref="Interval"/>, each with <see cref="Harmonics"/> harmonics; its loudness and how far it is heard.
+/// The default is a car's twin horn.
+/// </summary>
+public sealed record HornDefinition
+{
+    /// <summary>
+    /// The lower note (Hz): a ship's horn low, a small car's high.
+    /// </summary>
+    public float Pitch { get; init; } = 420;
+    /// <summary>
+    /// The upper note over the lower (1: one note; 1.25 a major third, as a car's twin horn; 1.5 a fifth).
+    /// </summary>
+    public float Interval { get; init; } = 1.25f;
+    /// <summary>
+    /// How many harmonics each note has (the k-th at 1 / k): more is brassier, fewer purer (1: a sine).
+    /// </summary>
+    public int Harmonics { get; init; } = 8;
+    /// <summary>
+    /// Its loudness against the synthesizer's level (dB; 0 as made).
+    /// </summary>
+    public float VolumeDb { get; init; }
+    /// <summary>
+    /// How far it is heard (units; full at the vehicle, falling linearly to silence there).
+    /// </summary>
+    public float Reach { get; init; } = 1500;
+}
+
+/// <summary>
+/// An exhaust outlet (README.md "Exhaust"): where its pipe ends in the vehicle's space and the way it points there (any length).
+/// </summary>
+/// <param name="Position">The pipe's end (its space).</param>
+/// <param name="Direction">The way the smoke leaves it (its space).</param>
+public sealed record ExhaustPipe(Vector3 Position, Vector3 Direction);
+
+/// <summary>
+/// How an engine's exhaust smokes (README.md "Exhaust"): its colour, the smoke's size from idle to flat out, how dense it is at idle, how much
+/// opening the throttle puffs, and from what density the thick smoke joins the thin.
+/// </summary>
+public sealed record ExhaustSmoke
+{
+    /// <summary>
+    /// The smoke's colour, a factor on the systems' grey (1 the full channel, up to 4).
+    /// </summary>
+    public Vector3 Tint { get; init; } = Vector3.One;
+    /// <summary>
+    /// The smoke's size at no density and at full (a factor on the systems' own).
+    /// </summary>
+    public float IdleSize { get; init; } = 0.7f;
+    public float FullSize { get; init; } = 1.2f;
+    /// <summary>
+    /// The density at idle (0 to 1).
+    /// </summary>
+    public float Idle { get; init; } = 0.15f;
+    /// <summary>
+    /// How much a sudden opening of the throttle adds to the density, and how strongly it puffs (0: none).
+    /// </summary>
+    public float Puff { get; init; } = 0.3f;
+    /// <summary>
+    /// The density from which the thick smoke joins the thin (above 1: never).
+    /// </summary>
+    public float ThickFrom { get; init; } = 0.5f;
+
+    /// <summary>
+    /// The smoke of an engine of <paramref name="kind"/>: a two-stroke's bluish and visible even at idle, a petrol engine's light and nearly clean
+    /// cruising, a diesel's dark, thick under load and puffing black when the throttle opens.
+    /// </summary>
+    public static ExhaustSmoke For(EngineKind kind) => kind switch
+    {
+        EngineKind.TwoStrokeTwin => new()
+        {
+            Tint = new Vector3(0.85f, 0.9f, 1.05f), IdleSize = 0.7f, FullSize = 1.2f, Idle = 0.3f, Puff = 0.4f, ThickFrom = 0.55f,
+        },
+        EngineKind.Diesel => new()
+        {
+            Tint = new Vector3(0.3f, 0.28f, 0.26f), IdleSize = 0.9f, FullSize = 1.7f, Idle = 0.2f, Puff = 1, ThickFrom = 0.4f,
+        },
+        _ => new() { Tint = new Vector3(1.05f), IdleSize = 0.55f, FullSize = 1.0f, Idle = 0.08f, Puff = 0.25f, ThickFrom = 0.7f },
+    };
+}
+
+/// <summary>
+/// An attachment a vehicle may take at its attachment point (README.md "Attachments"): its name, its meshes, its mass, the seats it adds after
+/// the vehicle's own, and the inventory it gives the vehicle instead of the vehicle's own (null: the vehicle's).
+/// </summary>
+/// <param name="Id">Its id among the vehicle's attachments.</param>
+public sealed record AttachmentDefinition(string Id)
+{
+    /// <summary>
+    /// The name the interface shows (the mod's own text, not translated).
+    /// </summary>
+    public string Name { get; init; } = "";
+    /// <summary>
+    /// Its mass in kilograms, added to the vehicle's while it is fitted.
+    /// </summary>
+    public float Mass { get; init; }
+    /// <summary>
+    /// Its meshes, drawn with the body.
+    /// </summary>
+    public IReadOnlyList<VehiclePart> Parts { get; init; } = [];
+    /// <summary>
+    /// The seats it adds, after the vehicle's own.
+    /// </summary>
+    public IReadOnlyList<SeatDefinition> Seats { get; init; } = [];
+    /// <summary>
+    /// The inventory it gives the vehicle (null: the vehicle's own).
+    /// </summary>
+    public InventoryDefinition? Inventory { get; init; }
+}
+
+/// <summary>
+/// How a vehicle takes its own crashes (README.md "Crashes", engine choice): the body's average acceleration over 0.1 s that gravity does
+/// not explain, in g (the vertical part weighed down), past <see cref="MinG"/> costs it a share of its health, the square of the excess
+/// velocity change over <see cref="BreakSpeed"/> (whatever its mass: a heavy vehicle is built to match), once per impact at its peak,
+/// and past <see cref="RiderMinG"/> may hurt and knock down those it carries, more often and harder toward <see cref="RiderFullG"/>. A wall at
+/// 25 km/h is about 7 g, at 80 km/h about 23 g.
+/// </summary>
+public sealed record CrashDefinition
+{
+    /// <summary>
+    /// The jolt (g, averaged over 0.1 s) the body takes without harm: braking, cornering, bumps and a 2 m drop stay under it.
+    /// </summary>
+    public float MinG { get; init; } = 3;
+    /// <summary>
+    /// How much of the jolt along the body's up counts (the frame, the tyres and the suspension are built for vertical loads: drops and bumps
+    /// hurt less than a wall at the same speed).
+    /// </summary>
+    public float VerticalShare { get; init; } = 0.5f;
+    /// <summary>
+    /// The excess velocity change (m/s, past <see cref="MinG"/>'s over the window) that breaks it outright: an impact costs
+    /// (excess / this)² of its health (a wall at 25 km/h about a fifth).
+    /// </summary>
+    public float BreakSpeed { get; init; } = 10;
+    /// <summary>
+    /// The jolt (g) from which its riders and deck passengers may be hurt and those standing knocked down.
+    /// </summary>
+    public float RiderMinG { get; init; } = 5;
+    /// <summary>
+    /// The jolt (g) at which every rider is hurt and every one standing knocked down.
+    /// </summary>
+    public float RiderFullG { get; init; } = 20;
+    /// <summary>
+    /// The blunt damage a rider takes at <see cref="RiderFullG"/>, spread over two body parts (scaled down toward <see cref="RiderMinG"/>, times
+    /// a roll of 0.5 to 1.5).
+    /// </summary>
+    public float RiderBlunt { get; init; } = 80;
+    /// <summary>
+    /// How long a rider thrown out of an open seat (<see cref="SeatDefinition.Secured"/>) is down (s): its ragdoll tumbles on, then it gets up.
+    /// </summary>
+    public float ThrownSeconds { get; init; } = 5;
+}
+
+/// <summary>
+/// A part of a vehicle the player picks one of in its Vehicle info window (README.md "Options"): the mod decides what the slots are (an engine, its
+/// suspension, its tyres) and what each choice does. A new vehicle gets each slot's first choice.
+/// </summary>
+/// <param name="Id">The slot's id (saved with the vehicle).</param>
+public sealed record OptionSlot(string Id)
+{
+    /// <summary>
+    /// The name the info window shows (the mod's own text, not translated).
+    /// </summary>
+    public string Name { get; init; } = "";
+    /// <summary>
+    /// The choices, the first a new vehicle's.
+    /// </summary>
+    public IReadOnlyList<VehicleOption> Choices { get; init; } = [];
+}
+
+/// <summary>
+/// One choice of an <see cref="OptionSlot"/>: what it does to the vehicle's definition, applied after its attachment, the slots in their order (the
+/// mass, power, top speed, engine sound, wheels, ground response and so on, as the mod sees fit; it must keep the seats, the size and the wheels'
+/// count).
+/// </summary>
+/// <param name="Id">The choice's id (saved with the vehicle).</param>
+public sealed record VehicleOption(string Id)
+{
+    /// <summary>
+    /// The name the info window shows (the mod's own text, not translated).
+    /// </summary>
+    public string Name { get; init; } = "";
+    /// <summary>
+    /// The definition with this choice made (null: as it is).
+    /// </summary>
+    public Func<VehicleDefinition, VehicleDefinition>? Apply { get; init; }
+}
+
+/// <summary>
+/// A solid box of the body besides its main one (<see cref="VehicleDefinition.Size"/>): a cabin, a bulkhead (README.md "Physics"). Its
+/// centre and full size in the vehicle's space (units).
+/// </summary>
+public sealed record BodyBox(Vector3 Centre, Vector3 Size);
+
+/// <summary>
+/// A ramp at the back (README.md "Ramp"): a plate hinged along the vehicle's x at <see cref="Hinge"/>, standing up behind the deck when
+/// raised and sloping down backwards at <see cref="Lowered"/> when lowered, made longer then until both of its free corners reach the ground (the
+/// one over the deeper ground on it, the other a little into the ground; it stays a rectangle). With <see cref="Slides"/> it is stowed flat inside
+/// the body instead and slides out before it tilts down; a <see cref="Gate"/> closes the deck's gap while it is stowed, and with
+/// <see cref="Kneel"/> the body sinks on its springs as it lowers. Its driver raises and lowers it; the vehicle drives only with it fully raised,
+/// and it lowers only while the vehicle stands.
+/// </summary>
+/// <param name="Hinge">The middle of the hinge line in the vehicle's space (the deck's back edge, its front edge for a ramp at the front).</param>
+/// <param name="Width">The plate's width along x (units).</param>
+/// <param name="Length">The plate's length from the hinge to its free edge (units): before it is made longer to reach the ground, or a sliding
+/// plate's whole length.</param>
+public sealed record RampDefinition(Vector3 Hinge, float Width, float Length)
+{
+    /// <summary>
+    /// The share of the ramp's time its gate takes to sink, and a sliding plate to slide out, before it tilts.
+    /// </summary>
+    const float GateShare = 0.15f, SlideShare = 0.45f;
+
+    /// <summary>
+    /// The plate's angle below the deck when lowered (radians; it slopes down backwards); a sliding plate's steepest (it tilts only as far as
+    /// the ground needs).
+    /// </summary>
+    public float Lowered { get; init; } = 0.5f;
+    /// <summary>
+    /// The plate's angle above the deck when raised (radians; a half turn up stands it upright; a sliding plate lies flat instead).
+    /// </summary>
+    public float Raised { get; init; } = MathF.PI / 2;
+    /// <summary>
+    /// The seconds the plate takes from raised to lowered or back (its gate's and its slide's included).
+    /// </summary>
+    public float Seconds { get; init; } = 4;
+    /// <summary>
+    /// The mesh drawn as the plate, its origin on the hinge line's middle, lying along -z when flat, <see cref="Length"/> long (null: none drawn;
+    /// turned round for a ramp <see cref="AtFront"/>).
+    /// </summary>
+    public string? Mesh { get; init; }
+    /// <summary>
+    /// Whether the ramp is at the front (a landing craft's bow ramp): hinged at the deck's front edge, lowered forwards.
+    /// </summary>
+    public bool AtFront { get; init; }
+    /// <summary>
+    /// Whether the plate is stowed flat inside the body, its free edge at the hinge (raised: <see cref="Raised"/> unused), slides out its whole
+    /// <see cref="Length"/> and then tilts down about the hinge until its free edge reaches the ground (at most <see cref="Lowered"/>): a long,
+    /// gentle ramp that does not stand up over the vehicle. Its mesh is drawn at its own length.
+    /// </summary>
+    public bool Slides { get; init; }
+    /// <summary>
+    /// The gate closing the deck's gap at the hinge while the ramp is up (null: none); it sinks into the body before the plate moves.
+    /// </summary>
+    public RampGate? Gate { get; init; }
+    /// <summary>
+    /// How far the body sinks on its springs while the ramp lowers (units; 0: not at all), before the plate tilts: the deck nearer the ground, a
+    /// gentler ramp. It rises again as the ramp is raised.
+    /// </summary>
+    public float Kneel { get; init; }
+
+    /// <summary>
+    /// The way along the vehicle's z the plate lies from its hinge when flat: -1 at the back, +1 at the front.
+    /// </summary>
+    public float Out => AtFront ? 1 : -1;
+
+    /// <summary>
+    /// The share of the ramp's travel (0 raised, 1 lowered) by which its gate has sunk.
+    /// </summary>
+    public float GateEnd => Gate is null ? 0 : GateShare;
+
+    /// <summary>
+    /// The share of the ramp's travel at which the plate starts tilting: after its gate and its slide.
+    /// </summary>
+    public float TiltStart => Slides ? GateEnd + SlideShare : GateEnd;
+
+    /// <summary>
+    /// How far the body has sunk at <paramref name="lowered"/> (units): <see cref="Kneel"/> by the time the plate starts tilting (over the
+    /// first half for a ramp that only tilts).
+    /// </summary>
+    public float Kneeled(float lowered)
+    {
+        if (Kneel <= 0) return 0;
+
+        float until = TiltStart > 0 ? TiltStart : 0.5f;
+        return Kneel * Math.Clamp(lowered / until, 0, 1);
+    }
+
+    /// <summary>
+    /// The plate at <paramref name="lowered"/> (0 raised, 1 lowered) for its fit (<paramref name="fit"/>: a plate that only tilts, its length as a
+    /// share of <see cref="Length"/> when lowered; a sliding one, its lowered angle): its origin (the hinge's end of it, vehicle space), its turn
+    /// (positive about x tips its free edge up; a ramp <see cref="AtFront"/> turned round after) and its length now.
+    /// </summary>
+    public (Vector3 Origin, Quaternion Turn, float Length) Plate(float lowered, float fit)
+    {
+        float t = Math.Clamp(lowered, 0, 1);
+        Vector3 origin = Hinge;
+        float angle, length;
+        if (Slides)
+        {
+            float slid = Math.Clamp((t - GateEnd) / SlideShare, 0, 1);
+            float tilted = Math.Clamp((t - TiltStart) / (1 - TiltStart), 0, 1);
+            origin += new Vector3(0, 0, -Out * Length * (1 - slid));
+            angle = -fit * tilted;
+            length = Length;
+        }
+        else
+        {
+            float u = Math.Clamp((t - GateEnd) / (1 - GateEnd), 0, 1);
+            angle = Raised + (-Lowered - Raised) * u;
+            length = Length * (1 + (fit - 1) * u);
+        }
+
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, angle);
+        if (AtFront) turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) * turn;
+        return (origin, turn, length);
+    }
+
+    /// <summary>
+    /// The plate's free edge (its middle) in the vehicle's space for <paramref name="lowered"/> and <paramref name="fit"/>.
+    /// </summary>
+    public Vector3 Edge(float lowered, float fit)
+    {
+        var (origin, turn, length) = Plate(lowered, fit);
+        return origin + Vector3.Transform(new Vector3(0, 0, -length), turn);
+    }
+
+    /// <summary>
+    /// The gate's origin (its bottom's middle, vehicle space) at <paramref name="lowered"/>: standing on the hinge line just outside it, sunk by
+    /// <see cref="RampGate.Sink"/> once the ramp has gone <see cref="GateEnd"/> of its way; null without a gate.
+    /// </summary>
+    public Vector3? GateAt(float lowered)
+    {
+        if (Gate is not { } gate) return null;
+
+        float sunk = Math.Clamp(lowered / GateShare, 0, 1);
+        return Hinge + new Vector3(0, -gate.Sink * sunk, Out * gate.Thickness / 2);
+    }
+}
+
+/// <summary>
+/// A ramp's gate (README.md "Ramp"): a wall across the ramp's whole width standing on its hinge line while the ramp is up, closing the deck's
+/// gap (a solid box the other vehicles meet); it sinks into the body before the plate moves and rises after it is stowed.
+/// </summary>
+/// <param name="Height">Its height above the hinge (units).</param>
+public sealed record RampGate(float Height)
+{
+    /// <summary>
+    /// Its thickness along z (units).
+    /// </summary>
+    public float Thickness { get; init; } = 2;
+    /// <summary>
+    /// How far it sinks (units): enough for its top to clear the plate sliding out over it.
+    /// </summary>
+    public float Sink { get; init; }
+    /// <summary>
+    /// Its mesh, its origin at its bottom's middle, standing up along y, the ramp's width across x (null: none drawn).
+    /// </summary>
+    public string? Mesh { get; init; }
+}
+
+/// <summary>
+/// The deck characters stand and walk on (README.md "Deck"): a rectangle of the vehicle's space at <see cref="Height"/>, fenced round but
+/// for the ramp's gap. Body boxes standing on it (a cabin) are kept clear.
+/// </summary>
+/// <param name="Min">The rectangle's least x and z (units).</param>
+/// <param name="Max">The rectangle's greatest x and z (units).</param>
+/// <param name="Height">The deck's height in the vehicle's space (where feet go).</param>
+public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
+{
+    /// <summary>
+    /// The tilt (radians from upright) past which everyone on the closed deck is knocked out and thrown (README.md "Deck passengers").
+    /// </summary>
+    public float TiltLimit { get; init; } = 0.4f;
+    /// <summary>
+    /// How long those the tilt throws stay knocked out at least (seconds).
+    /// </summary>
+    public float KnockOutSeconds { get; init; } = 20;
+
+    /// <summary>
+    /// Pockets out of the deck's sides at its height (README.md "Deck"): rectangles of x and z (Min, Max) each touching the rectangle's
+    /// left (its Max.X its Min.X) or right side (its Min.X its Max.X); the side's fence opens onto each, and each is fenced round.
+    /// </summary>
+    public IReadOnlyList<DeckArea> Pockets { get; init; } = [];
+
+    /// <summary>
+    /// Whether the point <paramref name="local"/> of the vehicle's space stands on the deck: within its rectangle or one of its pockets and within
+    /// <paramref name="reach"/> of its height.
+    /// </summary>
+    public bool Holds(Vector3 local, float reach = 6)
+    {
+        if (MathF.Abs(local.Y - Height) > reach) return false;
+
+        var flat = new Vector2(local.X, local.Z);
+        return new DeckArea(Min, Max).Holds(flat) || Pockets.Any(p => p.Holds(flat));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="pocket"/> touches the rectangle's side: -1 its left, 1 its right, 0 neither.
+    /// </summary>
+    public int SideOf(DeckArea pocket) =>
+        MathF.Abs(pocket.Max.X - Min.X) < 0.5f ? -1 : MathF.Abs(pocket.Min.X - Max.X) < 0.5f ? 1 : 0;
+}
+
+/// <summary>
+/// A rectangle of a vehicle's space in x and z (<see cref="DeckDefinition.Pockets"/>).
+/// </summary>
+/// <param name="Min">Its least x and z (units).</param>
+/// <param name="Max">Its greatest x and z (units).</param>
+public sealed record DeckArea(Vector2 Min, Vector2 Max)
+{
+    /// <summary>
+    /// Whether the point (x, z) lies in it.
+    /// </summary>
+    public bool Holds(Vector2 at) => at.X >= Min.X && at.X <= Max.X && at.Y >= Min.Y && at.Y <= Max.Y;
+}
+
+/// <summary>
+/// A fixed lamp of a vehicle (README.md "Lights"): a spot at <paramref name="Position"/> of the vehicle's space shining along
+/// <paramref name="Direction"/>, drawn as the game's outdoor lamps are (only at night), while the vehicle's lights are on auto and its driver sits in
+/// it. The defaults are a car's headlamp.
+/// </summary>
+/// <param name="Position">Where the light comes from, in the vehicle's space: a little ahead of the lamp's glass, so the lamp's own mesh casts
+/// no shadow over it.</param>
+/// <param name="Direction">The way it shines, in the vehicle's space (not normalised).</param>
+public sealed record VehicleLight(Vector3 Position, Vector3 Direction)
+{
+    /// <summary>
+    /// Its colour (each channel 0 to 1), as a LIGHT record's <c>diffuse</c>: a warm white.
+    /// </summary>
+    public Vector3 Colour { get; init; } = new(1, 0.92f, 0.75f);
+    /// <summary>
+    /// Its power, as a LIGHT record's <c>brightness</c> (the game's lamps: 0.2 to 1).
+    /// </summary>
+    public float Brightness { get; init; } = 0.8f;
+    /// <summary>
+    /// How far it reaches (units).
+    /// </summary>
+    public float Radius { get; init; } = 400;
+    /// <summary>
+    /// The full angles of its cone's bright core and of its edge (radians).
+    /// </summary>
+    public float Inner { get; init; } = 30 * MathF.PI / 180;
+    public float Outer { get; init; } = 70 * MathF.PI / 180;
+    /// <summary>
+    /// How the light falls off from the core to the edge (1 linear, above 1 soft, below 1 hard).
+    /// </summary>
+    public float Falloff { get; init; } = 1;
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    internal string? Problem() =>
+        !(Direction.LengthSquared() > 0) ? "A light needs a direction."
+        : !(Radius > 0 && Brightness >= 0 && Falloff > 0) ? "A light needs a positive radius and falloff and no negative brightness."
+        : !(Inner >= 0 && Outer > 0 && Inner <= Outer && Outer < MathF.PI) ? "A light's cones must be between 0 and 180 degrees, its core inside its edge."
+        : null;
+}
+
+/// <summary>
+/// A snap node on a vehicle's deck (README.md "Mount nodes"): a building whose snap node type it is snaps there in build mode, at its place
+/// facing its yaw, and is carried with the deck (a turret: <c>Node Turret</c>, and only there on a vehicle with turret nodes).
+/// </summary>
+/// <param name="Position">Its place in the vehicle's space, on the deck (units).</param>
+/// <param name="Yaw">The way a building on it faces, about the vehicle's up from its forward (radians; positive toward +x).</param>
+public sealed record VehicleMount(Vector3 Position, float Yaw)
+{
+    /// <summary>
+    /// The game's snap <c>node type</c> it is (3: <c>Node Turret</c>, what a building with a <c>gun turret</c> snaps to; 5: <c>Node Light Mount</c>).
+    /// </summary>
+    public int NodeType { get; init; } = 3;
+}
+
+/// <summary>
+/// A kind of vehicle a mod defines (README.md): its body, wheels, seats and power. The vehicle's space has x to the right, y up and z forward,
+/// its origin at the body box's middle.
+/// </summary>
+public sealed record VehicleDefinition(string Id)
+{
+    /// <summary>
+    /// The name the interface shows.
+    /// </summary>
+    public string Name { get; init; } = "";
+    /// <summary>
+    /// Ground or water.
+    /// </summary>
+    public VehicleMedium Medium { get; init; } = VehicleMedium.Ground;
+    /// <summary>
+    /// The body's collision box: its full width, height and length (units).
+    /// </summary>
+    public Vector3 Size { get; init; } = new(18, 6, 36);
+    /// <summary>
+    /// The empty vehicle's mass in kilograms (its parts and attachment included); its riders, deck passengers and inventory are its load on top
+    /// (README.md "Load").
+    /// </summary>
+    public float Mass { get; init; } = 800;
+    /// <summary>
+    /// The load in kilograms the springs, brakes and buoyancy are set for on top of <see cref="Mass"/> (README.md "Load"): at it the vehicle
+    /// rides at its wheels' <see cref="WheelDefinition.Rest"/>, or floats at its hull's draft; more sags it, less lifts it.
+    /// </summary>
+    public float DesignLoad { get; init; }
+    /// <summary>
+    /// The mass the springs, brakes and buoyancy are set for: <see cref="Mass"/> and <see cref="DesignLoad"/>.
+    /// </summary>
+    public float DesignMass => Mass + DesignLoad;
+    /// <summary>
+    /// The centre of mass in the vehicle's space (lower is steadier).
+    /// </summary>
+    public Vector3 CentreOfMass { get; init; } = new(0, -2, 0);
+    /// <summary>
+    /// The meshes drawn with the body.
+    /// </summary>
+    public IReadOnlyList<VehiclePart> Parts { get; init; } = [];
+    /// <summary>
+    /// The wheels (a ground vehicle needs at least three).
+    /// </summary>
+    public IReadOnlyList<WheelDefinition> Wheels { get; init; } = [];
+    /// <summary>
+    /// The drive axles drawn from the centreline to the wheels (null: none).
+    /// </summary>
+    public DrivetrainDefinition? Drivetrain { get; init; }
+    /// <summary>
+    /// The seats, in the order they are taken; exactly one is the driver's.
+    /// </summary>
+    public IReadOnlyList<SeatDefinition> Seats { get; init; } = [];
+    /// <summary>
+    /// The drive power.
+    /// </summary>
+    public VehiclePower Power { get; init; } = new();
+    /// <summary>
+    /// The steering wheels' largest turn (radians).
+    /// </summary>
+    public float MaxSteer { get; init; } = 0.6f;
+    /// <summary>
+    /// The fastest the driver goes (units per second; 10 units a metre).
+    /// </summary>
+    public float TopSpeed { get; init; } = 160;
+    /// <summary>
+    /// The brakes' deceleration on firm ground (units per second squared, 0.8 g; the tyres' grip may hold less, as a car's brakes lock its wheels).
+    /// </summary>
+    public float Braking { get; init; } = 80;
+    /// <summary>
+    /// The air's drag: the force at a speed is this times its square (kg per unit).
+    /// </summary>
+    public float Drag { get; init; } = 0.004f;
+    /// <summary>
+    /// How the ground types slow and hold this vehicle (null: <see cref="GroundResponse.Default"/>).
+    /// </summary>
+    public GroundResponse? Ground { get; init; }
+    /// <summary>
+    /// A water vehicle's hull (null: the defaults; a ground vehicle has none).
+    /// </summary>
+    public WaterHull? Hull { get; init; }
+    /// <summary>
+    /// How the body meets characters (null: it passes through them, as a cart or a bicycle may).
+    /// </summary>
+    public CharacterImpacts? Impacts { get; init; }
+    /// <summary>
+    /// The damage the vehicle takes before it breaks (README.md "Health"; a blow at a gate does 20 to 60).
+    /// </summary>
+    public float Health { get; init; } = 1000;
+    /// <summary>
+    /// The body's other solid boxes (a cabin), besides the main one.
+    /// </summary>
+    public IReadOnlyList<BodyBox> Boxes { get; init; } = [];
+    /// <summary>
+    /// The snap nodes on its deck (README.md "Mount nodes"; none without a deck).
+    /// </summary>
+    public IReadOnlyList<VehicleMount> Mounts { get; init; } = [];
+    /// <summary>
+    /// Its fixed lamps (README.md "Lights"; none: it has no lights and no lights row).
+    /// </summary>
+    public IReadOnlyList<VehicleLight> Lights { get; init; } = [];
+    /// <summary>
+    /// How it takes its own crashes (README.md "Crashes").
+    /// </summary>
+    public CrashDefinition Crashes { get; init; } = new();
+    /// <summary>
+    /// Its own item storage (README.md "Inventory"; null: none).
+    /// </summary>
+    public InventoryDefinition? Inventory { get; init; }
+    /// <summary>
+    /// How its engine sounds (README.md "Engine sound"; null: it makes no engine sound, a pedalled or paddled one).
+    /// </summary>
+    public EngineSoundDefinition? EngineSound { get; init; }
+    /// <summary>
+    /// How its driver's horn sounds (README.md "Hitting characters", Dodging; null: silent, those in its way still step aside).
+    /// </summary>
+    public HornDefinition? Horn { get; init; } = new();
+    /// <summary>
+    /// Its exhaust outlets (README.md "Exhaust"; none: no smoke), smoking while its engine runs.
+    /// </summary>
+    public IReadOnlyList<ExhaustPipe> Exhausts { get; init; } = [];
+    /// <summary>
+    /// How its exhaust smokes (null: as its engine sound's kind, <see cref="ExhaustSmoke.For"/>).
+    /// </summary>
+    public ExhaustSmoke? Smoke { get; init; }
+    /// <summary>
+    /// The top of its engine, where a small fire burns and mild smoke rises while it is broken (README.md "Wrecks"; its space; null: no engine,
+    /// nothing burns).
+    /// </summary>
+    public Vector3? WreckFire { get; init; }
+    /// <summary>
+    /// The attachments it may take (README.md "Attachments"; none: it has no attachment point).
+    /// </summary>
+    public IReadOnlyList<AttachmentDefinition> Attachments { get; init; } = [];
+    /// <summary>
+    /// The attachment this definition was made with (<see cref="With"/>; null: none, the definition as the mod gave it).
+    /// </summary>
+    public AttachmentDefinition? Attached { get; init; }
+
+    /// <summary>
+    /// The most option slots a definition may have (the info window's lines).
+    /// </summary>
+    public const int MaxOptionSlots = 4;
+    /// <summary>
+    /// The parts the player picks in the info window (README.md "Options"; none: no choices).
+    /// </summary>
+    public IReadOnlyList<OptionSlot> Options { get; init; } = [];
+    /// <summary>
+    /// The choice made in each slot, by slot id (<see cref="With(AttachmentDefinition?, IReadOnlyDictionary{string, string})"/>; empty: the
+    /// definition as the mod gave it).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Chosen { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// This definition with <paramref name="attachment"/> (one of <see cref="Attachments"/>; null: none), its choices kept.
+    /// </summary>
+    public VehicleDefinition With(AttachmentDefinition? attachment) => With(attachment, Chosen);
+
+    /// <summary>
+    /// This definition with <paramref name="choice"/> made in slot <paramref name="slot"/> (an unknown one: the slot's first), its attachment and
+    /// other choices kept.
+    /// </summary>
+    public VehicleDefinition With(string slot, string choice) => With(Attached, new Dictionary<string, string>(Chosen) { [slot] = choice });
+
+    /// <summary>
+    /// The definition as a vehicle has it: made from the mod's (<see cref="Bare"/>) with <paramref name="attachment"/> (null: none; its seats after
+    /// the vehicle's own, its meshes with the body's, its inventory instead of the vehicle's when it has one), then each slot's choice in
+    /// <paramref name="chosen"/> (a slot not named or an unknown choice: its first) applied in the slots' order.
+    /// </summary>
+    public VehicleDefinition With(AttachmentDefinition? attachment, IReadOnlyDictionary<string, string> chosen)
+    {
+        var bare = Bare;
+        var d = bare;
+        if (attachment is not null)
+        {
+            d = d with
+            {
+                Seats = [.. bare.Seats, .. attachment.Seats],
+                Parts = [.. bare.Parts, .. attachment.Parts],
+                Inventory = attachment.Inventory ?? bare.Inventory,
+                Mass = bare.Mass + attachment.Mass,
+            };
+        }
+
+        var made = new Dictionary<string, string>();
+        foreach (var slot in bare.Options)
+        {
+            var choice = Pick(slot, chosen);
+            made[slot.Id] = choice.Id;
+            if (choice.Apply is { } apply) d = apply(d);
+        }
+
+        return d with { Attached = attachment, Chosen = made, Plain = bare };
+    }
+
+    /// <summary>
+    /// The choice of <paramref name="slot"/> named in <paramref name="chosen"/>, else its first.
+    /// </summary>
+    static VehicleOption Pick(OptionSlot slot, IReadOnlyDictionary<string, string> chosen) =>
+        chosen.TryGetValue(slot.Id, out var id) && slot.Choices.FirstOrDefault(c => c.Id == id) is { } named ? named : slot.Choices[0];
+
+    /// <summary>
+    /// The definition as the mod gave it, without attachment or choices (itself when it was not made with any).
+    /// </summary>
+    public VehicleDefinition Bare => Plain ?? this;
+
+    /// <summary>
+    /// The definition this one was made from (null: this one is the mod's).
+    /// </summary>
+    VehicleDefinition? Plain { get; init; }
+    /// <summary>
+    /// The ramp at the back (null: none).
+    /// </summary>
+    public RampDefinition? Ramp { get; init; }
+    /// <summary>
+    /// The deck characters stand and walk on (null: none; they only ride in seats).
+    /// </summary>
+    public DeckDefinition? Deck { get; init; }
+
+    /// <summary>
+    /// The name of seat <paramref name="seat"/>: its own, else "Seat" and its number from 1.
+    /// </summary>
+    public string SeatName(int seat) =>
+        Seats[seat].Name is { Length: > 0 } name ? name : "Seat " + (seat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The index of the driver's seat (-1: none).
+    /// </summary>
+    public int DriverSeat
+    {
+        get
+        {
+            for (int i = 0; i < Seats.Count; i++)
+                if (Seats[i].Driver) return i;
+
+            return -1;
+        }
+    }
+
+    /// <summary>
+    /// The radius of a circle round the body's footprint (what a path must leave free).
+    /// </summary>
+    public float Radius => MathF.Sqrt(Size.X * Size.X + Size.Z * Size.Z) / 2;
+
+    /// <summary>
+    /// What is wrong with the definition, or null when it can be built.
+    /// </summary>
+    public string? Problem()
+    {
+        if (string.IsNullOrWhiteSpace(Id)) return "A vehicle needs an id.";
+        if (Seats.Count(s => s.Driver) != 1) return "Exactly one seat must be the driver's.";
+        if (!(Mass > 0) || !(Size.X > 0 && Size.Y > 0 && Size.Z > 0)) return "The mass and the size must be positive.";
+        if (Power.Source == PowerSource.Engine ? !(Power.Watts > 0) : !(Power.Efficiency > 0)) return "The power must be positive.";
+        if (Ramp is { } ramp && !(ramp.Width > 0 && ramp.Length > 0 && ramp.Seconds > 0)) return "A ramp needs a positive width, length and time.";
+        if (Ramp is { } r && (!(r.Kneel >= 0) || r.Slides && !(r.Lowered > 0) || r.Gate is { } g && !(g.Height > 0 && g.Thickness > 0 && g.Sink > 0)))
+            return "A ramp's kneel cannot be negative, a sliding one needs a positive steepest angle, and a gate a positive height, thickness and sink.";
+        if (DeckProblem() is { } deckProblem) return deckProblem;
+        if (AttachmentProblem() is { } attachmentProblem) return attachmentProblem;
+        if (OptionProblem() is { } optionProblem) return optionProblem;
+        if (Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))) return "Every body box needs a positive size.";
+        if (!(Health > 0)) return "The health must be positive.";
+        if (Lights.Any(l => l.Problem() is not null)) return Lights.Select(l => l.Problem()).First(p => p is not null);
+        if (!(Crashes.MinG > 0 && Crashes.RiderFullG > Crashes.RiderMinG && Crashes.BreakSpeed > 0 && Crashes.RiderBlunt >= 0
+              && Crashes.VerticalShare >= 0))
+            return "A crash definition needs a positive least jolt and break speed, a full rider jolt above the rider's least, "
+                + "and no negative damage.";
+
+        return Medium == VehicleMedium.Water ? WaterProblem() : GroundProblem();
+    }
+
+    /// <summary>
+    /// What is wrong with the deck, its pockets and the mount nodes, or null.
+    /// </summary>
+    string? DeckProblem()
+    {
+        if (Deck is not { } deck) return Mounts.Count > 0 ? "Mount nodes need a deck." : null;
+        if (!(deck.TiltLimit > 0 && deck.KnockOutSeconds >= 0)) return "A deck needs a positive tilt limit.";
+        if (deck.Pockets.Any(p => deck.SideOf(p) == 0 || !(p.Max.X > p.Min.X && p.Max.Y > p.Min.Y)))
+            return "A deck pocket needs a positive size and must touch the deck's left or right side.";
+        if (Mounts.Any(m => !deck.Holds(m.Position))) return "Every mount node must stand on the deck or one of its pockets.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// What is wrong with the option slots, or null.
+    /// </summary>
+    string? OptionProblem()
+    {
+        if (Options.Count > MaxOptionSlots) return $"At most {MaxOptionSlots} option slots (the info window's).";
+        if (Options.Any(o => string.IsNullOrWhiteSpace(o.Id)) || Options.DistinctBy(o => o.Id).Count() != Options.Count)
+            return "Every option slot needs an id of its own.";
+        if (Options.Any(o => o.Choices.Count == 0)) return "Every option slot needs a choice.";
+
+        bool distinct = Options.All(o => o.Choices.All(c => !string.IsNullOrWhiteSpace(c.Id)) && o.Choices.DistinctBy(c => c.Id).Count() == o.Choices.Count);
+        return distinct ? null : "Every choice of a slot needs an id of its own.";
+    }
+
+    /// <summary>
+    /// What is wrong with the inventory and the attachments, or null.
+    /// </summary>
+    string? AttachmentProblem()
+    {
+        static bool Bad(InventoryDefinition? grid) => grid is { } g && !(g.Width > 0 && g.Height > 0);
+
+        if (Bad(Inventory) || Attachments.Any(a => Bad(a.Inventory))) return "An inventory needs a positive width and height.";
+        if (Attachments.Any(a => string.IsNullOrWhiteSpace(a.Id)) || Attachments.DistinctBy(a => a.Id).Count() != Attachments.Count)
+            return "Every attachment needs an id of its own.";
+        if (Attachments.Any(a => a.Seats.Any(s => s.Driver))) return "An attachment's seat cannot be the driver's.";
+        if (Attachments.Any(a => !(a.Mass >= 0)) || !(DesignLoad >= 0)) return "An attachment's mass and the design load cannot be negative.";
+        if (EngineSound is { } engine && !(engine.IdleRpm > 0 && engine.MaxRpm > engine.IdleRpm && engine.Reach > 0 && Enum.IsDefined(engine.Kind)))
+            return "An engine sound needs a positive idle rpm under its top rpm, a positive reach and a known kind.";
+        if (Horn is { } horn && !(horn.Pitch is > 20 and < 4000 && horn.Interval is >= 1 and <= 4 && horn.Harmonics is >= 1 and <= 32 && horn.Reach > 0))
+            return "A horn needs a pitch from 20 to 4000 Hz, an interval from 1 to 4, 1 to 32 harmonics and a positive reach.";
+        if (Exhausts.Any(p => !(p.Direction.LengthSquared() > 0) || !float.IsFinite(p.Position.LengthSquared())))
+            return "An exhaust pipe needs a finite end and a direction.";
+        if (Smoke is { } s && !(s.IdleSize > 0 && s.FullSize > 0 && s.Idle is >= 0 and <= 1 && s.Puff >= 0
+                && s.Tint.X is >= 0 and <= 4 && s.Tint.Y is >= 0 and <= 4 && s.Tint.Z is >= 0 and <= 4))
+            return "An exhaust smoke needs positive sizes, an idle density from 0 to 1, a puff of 0 or more and a tint from 0 to 4.";
+
+        var seats = Seats.Concat(Attachments.SelectMany(a => a.Seats));
+        if (seats.Any(s => s.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building))) return "A turret seat needs its turret's building.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// What is wrong with a ground vehicle's wheels, or null.
+    /// </summary>
+    string? GroundProblem()
+    {
+        if (Wheels.Count < 3) return "A ground vehicle needs at least three wheels.";
+        if (!Wheels.Any(w => w.Driven)) return "No wheel is driven.";
+        if (Wheels.Any(w => !(w.Radius > 0) || !(w.Travel > 0) || !(w.Frequency > 0))) return "A wheel's radius, travel and frequency must be positive.";
+        if (Drivetrain is { } drivetrain && (string.IsNullOrWhiteSpace(drivetrain.Mesh) || !(drivetrain.Radius > 0)))
+            return "A drivetrain needs a mesh and a positive radius.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// What is wrong with a water vehicle's hull, or null.
+    /// </summary>
+    string? WaterProblem()
+    {
+        if (Wheels.Count > 0) return "A water vehicle has no wheels.";
+        if (Drivetrain is not null) return "A water vehicle has no drivetrain.";
+        var hull = Hull ?? new WaterHull();
+        if (!(hull.Draft > 0 && hull.Draft < Size.Y) || !(hull.Drag > 0) || !(hull.SideDrag >= 1) || !(hull.TurnRate > 0))
+            return "The hull's draft must lie within the body's height, and its drag, side drag and turn rate must be positive.";
+
+        return null;
+    }
+}

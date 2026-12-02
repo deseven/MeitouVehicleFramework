@@ -1,0 +1,513 @@
+using System.Numerics;
+using BepuPhysics;
+using Meitou.Data.World;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// One wheel's state between steps.
+/// </summary>
+internal struct WheelState
+{
+    /// <summary>
+    /// How far the spring is pressed in (units, 0..travel; 0 while the wheel hangs free).
+    /// </summary>
+    public float Compression;
+    /// <summary>
+    /// The steering turn (radians, positive to the right).
+    /// </summary>
+    public float Steer;
+    /// <summary>
+    /// The roll about its axle (radians, kept within a turn).
+    /// </summary>
+    public float Spin;
+    /// <summary>
+    /// How fast it rolls (radians per second): with the ground under it, or spun up by the drive and slowed by the brakes while it hangs free.
+    /// </summary>
+    public float SpinRate;
+    /// <summary>
+    /// Whether the wheel stood on something at the last step.
+    /// </summary>
+    public bool Grounded;
+    /// <summary>
+    /// Whether its drive asked for more than its grip held at the last step.
+    /// </summary>
+    public bool Spinning;
+    /// <summary>
+    /// The ground type it stood on at the last step (a vehicle's deck is Metal; drawn only: the dust it kicks).
+    /// </summary>
+    public GroundType Ground;
+    /// <summary>
+    /// Its tyre's forces at the last step (diagnostics; default while it hangs free).
+    /// </summary>
+    public WheelForces Forces;
+}
+
+/// <summary>
+/// What the driver wants of the vehicle this tick: the throttle (-1 full reverse .. 1 full ahead), the brake (0..1) and the steering (-1 left .. 1
+/// right).
+/// </summary>
+internal record struct DriveInput(float Throttle, float Brake, float Steer)
+{
+    /// <summary>
+    /// Brakes held, wheels straight.
+    /// </summary>
+    public static DriveInput Hold => new(0, 1, 0);
+}
+
+/// <summary>
+/// A vehicle in the world: its definition, body, wheels, riders and where its driver takes it.
+/// </summary>
+internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHandle body)
+{
+    /// <summary>
+    /// The vehicle's id.
+    /// </summary>
+    public VehicleId Id { get; } = id;
+    /// <summary>
+    /// Its definition, with its attachment when it has one (<see cref="VehicleDefinition.With"/>; <see cref="VehicleAttachments"/>).
+    /// </summary>
+    public VehicleDefinition Definition { get; private set; } = definition;
+    /// <summary>
+    /// Its body in the vehicles' scene.
+    /// </summary>
+    public BodyHandle Body { get; } = body;
+    /// <summary>
+    /// The wheels, in the definition's order.
+    /// </summary>
+    public WheelState[] Wheels { get; } = new WheelState[definition.Wheels.Count];
+    /// <summary>
+    /// Who sits in each seat (none: free), in the definition's order.
+    /// </summary>
+    public CharacterId[] Riders { get; private set; } = Enumerable.Repeat(CharacterId.None, definition.Seats.Count).ToArray();
+    /// <summary>
+    /// The tick each seat's rider sat down (<see cref="VehicleExits"/>' boarding grace). Not saved: a restored rider sits down again on load.
+    /// </summary>
+    public long[] SeatedAt { get; private set; } = new long[definition.Seats.Count];
+    /// <summary>
+    /// Its own item storage (README.md "Inventory"; null: its definition gives none). Its items are saved with it.
+    /// </summary>
+    public Items.Inventory? Inventory { get; set; } = VehicleInventories.Make(definition.Inventory);
+
+    /// <summary>
+    /// Takes <paramref name="next"/> as its definition (another attachment), its seats' arrays sized to it (riders of seats past its count must
+    /// have left them); the inventory is the caller's (<see cref="VehicleInventories.Refit"/>).
+    /// </summary>
+    internal void Redefine(VehicleDefinition next)
+    {
+        int keep = Math.Min(Riders.Length, next.Seats.Count);
+        var riders = Enumerable.Repeat(CharacterId.None, next.Seats.Count).ToArray();
+        var seated = new long[next.Seats.Count];
+        Array.Copy(Riders, riders, keep);
+        Array.Copy(SeatedAt, seated, keep);
+        (Definition, Riders, SeatedAt) = (next, riders, seated);
+        LoadKey = -1;
+    }
+    /// <summary>
+    /// What it carries on top of its definition's mass, in kilograms (README.md "Load", <see cref="VehicleWeights"/>): its riders, its deck
+    /// passengers and its inventory. Not saved: counted again on the first tick after a load.
+    /// </summary>
+    public float Load { get; set; }
+    /// <summary>
+    /// Its mass now: its definition's and its load.
+    /// </summary>
+    public float Mass => Definition.Mass + Load;
+    /// <summary>
+    /// Who was aboard at the last count (<see cref="VehicleWeights"/>): a change of rider or deck passenger counts the load again at once.
+    /// </summary>
+    internal int LoadKey { get; set; } = -1;
+    /// <summary>
+    /// The mass its body was last given (<see cref="VehicleWeights"/>; 0: not yet).
+    /// </summary>
+    internal float BodyMass { get; set; }
+    /// <summary>
+    /// The damage it has taken (README.md "Health"): it is broken from its definition's <see cref="VehicleDefinition.Health"/> on until it is
+    /// repaired whole.
+    /// </summary>
+    public float Damage { get; set; }
+    /// <summary>
+    /// Whether it is broken: it stops, its ramp is down and it neither drives nor raises the ramp until it is repaired whole.
+    /// </summary>
+    public bool Broken { get; set; }
+    /// <summary>
+    /// The ids of the buildings it carries on its deck (<see cref="VehicleCargo"/>).
+    /// </summary>
+    public List<string> Cargo { get; } = [];
+    /// <summary>
+    /// Whether its deck was closed (its ramp not fully down) at the last look of <see cref="VehicleCargo.Gather"/>.
+    /// </summary>
+    public bool DeckClosed { get; set; }
+    /// <summary>
+    /// Whether its hull touched the ground at the last tick (a beaching hull's, <see cref="WaterHull.Beaches"/>).
+    /// </summary>
+    public bool Aground { get; set; }
+    /// <summary>
+    /// The vehicle a wheel stood on in the last step (its id's value; 0: none): it parks there only while that one is parked.
+    /// </summary>
+    public int Under { get; set; }
+    /// <summary>
+    /// The vehicle whose closed deck carries it and where it stands there (<see cref="VehicleLoads"/>; null: none). Not saved.
+    /// </summary>
+    internal DeckMount? Carrier;
+    /// <summary>
+    /// The tilt test it is under (<see cref="VehicleTilt"/>; null: none). Not saved.
+    /// </summary>
+    internal VehicleTilt? Tilt;
+    /// <summary>
+    /// Its recent motion for its crashes (<see cref="VehicleCrashes"/>). Not saved.
+    /// </summary>
+    internal CrashState Crash { get; } = new();
+    /// <summary>
+    /// Its ramp's plate in the physics scene and the size it was made for (null: not made yet).
+    /// </summary>
+    internal (BepuPhysics.BodyHandle Body, Vector3 Size)? Plate;
+    /// <summary>
+    /// Its ramp's gate in the physics scene (<see cref="RampGate"/>; made with the first step).
+    /// </summary>
+    internal (BepuPhysics.BodyHandle Body, Vector3 Size)? Gate;
+    /// <summary>
+    /// The characters it carries on its closed deck, in the order they came aboard (<see cref="VehicleDecks"/>).
+    /// </summary>
+    public List<CharacterId> Aboard { get; } = [];
+    /// <summary>
+    /// Where the driver takes it, its path and its progress.
+    /// </summary>
+    public VehicleRoute Route { get; } = new();
+    /// <summary>
+    /// The origin and turn at the end of the last step (what is published and what the riders follow).
+    /// </summary>
+    public Vector3 Position;
+    /// <summary>
+    /// The turn at the end of the last step.
+    /// </summary>
+    public Quaternion Rotation = Quaternion.Identity;
+    /// <summary>
+    /// The speed along its length at the end of the last step (units per second).
+    /// </summary>
+    public float Speed;
+    /// <summary>
+    /// How far its ramp is lowered (0 raised, 1 lowered; 0 without a ramp).
+    /// </summary>
+    public float RampLowered;
+    /// <summary>
+    /// Whether its ramp is going down (or is down) rather than up.
+    /// </summary>
+    public bool RampDown;
+    /// <summary>
+    /// Its ramp's fit to the ground (<see cref="VehicleRamps"/> makes it reach the ground as it goes down): a plate that only tilts, how many
+    /// times its definition's length it is when lowered; a sliding one, its lowered angle (radians).
+    /// </summary>
+    public float RampFit = 1;
+    /// <summary>
+    /// Whether <see cref="RampFit"/> was fitted to the ground where the vehicle stands now (cleared when the ramp is ordered down).
+    /// </summary>
+    public bool RampFitted;
+    /// <summary>
+    /// Its lights are switched off (README.md "Lights"; false: on auto).
+    /// </summary>
+    public bool LightsOff;
+    /// <summary>
+    /// Its flat speed over the ground at the end of the last step, whichever way (units per second).
+    /// </summary>
+    public float GroundSpeed;
+    /// <summary>
+    /// The tick its driver last sounded the horn (<see cref="VehicleHorns"/>; negative: never).
+    /// </summary>
+    public long HornTick = -1;
+    /// <summary>
+    /// The tick it last struck a character (<see cref="VehicleCollisions"/>; long.MinValue: never). Not saved.
+    /// </summary>
+    public long StruckTick = long.MinValue;
+    /// <summary>
+    /// Whether the body is held still (kinematic): parked, or its ground is not there yet.
+    /// </summary>
+    public bool Held;
+    /// <summary>
+    /// The fastest its driver takes it this tick (units per second; <see cref="VehicleConvoys"/>: the speed mode, the convoy, one of its convoy
+    /// ahead).
+    /// </summary>
+    internal float SpeedCap = float.MaxValue;
+    /// <summary>
+    /// Whether <see cref="SpeedCap"/> is a column's (<see cref="VehicleColumns"/>): the driver only eases off the throttle over it, and brakes
+    /// only past it by <see cref="VehicleDriver.SoftSlack"/>.
+    /// </summary>
+    internal bool SoftCap;
+    /// <summary>
+    /// The convoy of its last move order (<see cref="VehicleConvoys"/>: the vehicles one order sent; 0 none). Not saved.
+    /// </summary>
+    internal int Convoy;
+    /// <summary>
+    /// Whether its body touched anything in the last step (a static, another vehicle). Not saved.
+    /// </summary>
+    internal bool Touching;
+    /// <summary>
+    /// What the driver wants this tick.
+    /// </summary>
+    public DriveInput Input = DriveInput.Hold;
+    /// <summary>
+    /// A restored vehicle's riders by lasting id, seated at its first step (null: none waiting).
+    /// </summary>
+    public LastingId[]? Waiting;
+    /// <summary>
+    /// Ticks the vehicle has stood still with nobody taking it anywhere (it parks after <see cref="VehicleSystem.ParkTicks"/>).
+    /// </summary>
+    public int StillTicks;
+
+    /// <summary>
+    /// The driver (none: the driver's seat is free).
+    /// </summary>
+    public CharacterId Driver => Definition.DriverSeat is >= 0 and var seat ? Riders[seat] : CharacterId.None;
+
+    /// <summary>
+    /// The vehicle's forward direction (its +z) in the world.
+    /// </summary>
+    public Vector3 Forward => Vector3.Transform(Vector3.UnitZ, Rotation);
+
+    /// <summary>
+    /// The facing a character takes from it (the yaw of its forward direction: x = sin, z = cos).
+    /// </summary>
+    public float Yaw => MathF.Atan2(Forward.X, Forward.Z);
+}
+
+/// <summary>
+/// Why a driver gave its order up.
+/// </summary>
+internal enum RouteFailure
+{
+    None,
+    /// <summary>
+    /// It got stuck too often.
+    /// </summary>
+    Stuck,
+    /// <summary>
+    /// No way leads on from where it is.
+    /// </summary>
+    NoWay,
+}
+
+/// <summary>
+/// Where a driver takes its vehicle (README.md "Driving"): the goal, the path the vehicle follows there and the state of the follower.
+/// </summary>
+internal sealed class VehicleRoute
+{
+    /// <summary>
+    /// How soon after the last move order the next one makes the driver steer (s; the player holding the right button on the ground gives one
+    /// every tick), and how long steering lasts after the last one.
+    /// </summary>
+    public const float SteerGap = 0.5f;
+
+    /// <summary>
+    /// The goal (null: none, the vehicle stops and holds).
+    /// </summary>
+    public Vector3? Goal;
+    /// <summary>
+    /// The path's points (empty while the first one is asked for or when none was found).
+    /// </summary>
+    public IReadOnlyList<Vector3> Path = [];
+    /// <summary>
+    /// Whether <see cref="Path"/> was found for an earlier goal of the same order's kind: it is driven on, not braked for, until the goal's own is in.
+    /// </summary>
+    public bool Stale;
+    /// <summary>
+    /// The goal the path request in flight was made for.
+    /// </summary>
+    public Vector3? Asked;
+    /// <summary>
+    /// Seconds since the last path request, and since the last move order.
+    /// </summary>
+    public float SinceAsk = float.MaxValue, SinceOrder = float.MaxValue;
+    /// <summary>
+    /// Whether move orders come in quick succession (<see cref="SteerGap"/>): the driver aims straight at a near goal (README.md "Driving").
+    /// </summary>
+    public bool Steering;
+    /// <summary>
+    /// The index of the path point the vehicle drives toward.
+    /// </summary>
+    public int Next;
+    /// <summary>
+    /// The path request in flight (0: none).
+    /// </summary>
+    public long Request;
+    /// <summary>
+    /// Seconds the vehicle has pushed without getting anywhere.
+    /// </summary>
+    public float Stuck;
+    /// <summary>
+    /// Seconds left of backing off after getting stuck.
+    /// </summary>
+    public float Reversing;
+    /// <summary>
+    /// Path searches asked again for this goal after getting stuck.
+    /// </summary>
+    public int Retries;
+    /// <summary>
+    /// Whether the driver is backing up to the goal.
+    /// </summary>
+    public bool Backing;
+    /// <summary>
+    /// The throttle's sign while getting unstuck (1 ahead, -1 back).
+    /// </summary>
+    public float Escape = -1;
+
+    /// <summary>
+    /// The move order's own goal while it is reached in stages (<see cref="VehicleDeckRoutes"/>: off a deck, to a lane's lead-in point, along
+    /// the lane), <see cref="Goal"/> being the stage's; null otherwise.
+    /// </summary>
+    public Vector3? Final;
+    /// <summary>
+    /// The way a straight leg along a deck's lane is driven (1 forward, -1 backing; 0: the driver picks, as usual).
+    /// </summary>
+    public sbyte Forced;
+    /// <summary>
+    /// The deck lane place it is going to (<see cref="VehicleDeckRoutes"/>: the carrier, the lane's x in its space and the depth inward from its
+    /// hinge), kept with <see cref="Final"/>; null otherwise.
+    /// </summary>
+    public (VehicleId Carrier, float X, float Depth)? Lane;
+
+    /// <summary>
+    /// A ground vehicle's way over the navmesh to the goal <see cref="GuideFor"/> (README.md "Planning"; empty: none found, or not in yet): the
+    /// far points its near paths head for.
+    /// </summary>
+    public IReadOnlyList<Vector3> Guide = [];
+    /// <summary>
+    /// The index of the guide's point the vehicle has not passed yet.
+    /// </summary>
+    public int GuideNext;
+    /// <summary>
+    /// The goal <see cref="Guide"/> is for, and the one its search in flight (<see cref="GuideRequest"/>; 0: none) was asked for.
+    /// </summary>
+    public Vector3? GuideFor, GuideAsked;
+    public long GuideRequest;
+    /// <summary>
+    /// Seconds since the guide was last asked for.
+    /// </summary>
+    public float SinceGuide = float.MaxValue;
+    /// <summary>
+    /// A ground vehicle's way far ahead over the terrain (<see cref="CoarsePaths"/>; empty: none yet), the index of its point not passed yet,
+    /// the goal it is for, its search in flight (0: none) and the seconds since it was last asked for.
+    /// </summary>
+    public IReadOnlyList<Vector3> Coarse = [];
+    public int CoarseNext;
+    public Vector3? CoarseFor;
+    public long CoarseRequest;
+    public float SinceCoarse = float.MaxValue;
+    /// <summary>
+    /// The points its near searches could not reach, closed round for its far searches (<see cref="CoarsePaths"/>; the newest kept), and the
+    /// target of its near search in flight.
+    /// </summary>
+    public List<Vector2> CoarseBlocks = [];
+    public Vector3 NearTarget;
+    /// <summary>
+    /// Whether <see cref="Path"/> ends on the way to the goal, not at it, and how far its end is from the goal (units; 0 at it).
+    /// </summary>
+    public bool Partial;
+    public float Beyond;
+    /// <summary>
+    /// The ground cost of the way to each point of <see cref="Path"/> (<see cref="GroundPaths.Found.Costs"/>; empty: unknown).
+    /// </summary>
+    public IReadOnlyList<float> Costs = [];
+    /// <summary>
+    /// The spots the vehicle got stuck at, closed for its searches until their tick (<see cref="VehicleDriver"/>).
+    /// </summary>
+    public List<(Vector2 At, float Radius, long Until)> Blocks = [];
+    /// <summary>
+    /// A spot the driver got stuck at this tick, not yet in <see cref="Blocks"/> (the driver knows no tick).
+    /// </summary>
+    public (Vector2 At, float Radius)? Blocked;
+    /// <summary>
+    /// Where the vehicle last got stuck (null: nowhere on this order).
+    /// </summary>
+    public Vector2? StuckAt;
+    /// <summary>
+    /// Whether <see cref="Path"/> is its column leader's trail (<see cref="VehicleColumns"/>): no search is asked for it.
+    /// </summary>
+    public bool Trailing;
+    /// <summary>
+    /// The point its near searches head for instead of the goal (a column's follower finding its way back to the trail); null otherwise.
+    /// </summary>
+    public Vector3? Chase;
+    /// <summary>
+    /// The nearest it got to the goal within <see cref="VehicleDriver"/>'s arrival slack (units), and the seconds since it last got nearer;
+    /// whether it was ever farther than the slack on this order (one that starts near gets less of it).
+    /// </summary>
+    public float Nearest = float.MaxValue, NoCloser;
+    public bool CameIn;
+    /// <summary>
+    /// The least way it had left on this order (along its way far ahead, then straight to the goal) and the seconds it drove since that last
+    /// shrank by <see cref="VehicleDriver"/>'s progress step; and the same for the straight distance to the goal.
+    /// </summary>
+    public float Best = float.MaxValue, SinceBest, BestStraight = float.MaxValue, SinceStraight;
+    /// <summary>
+    /// How many times its far way was closed where it made no progress since it last did (<see cref="VehicleDriver"/>).
+    /// </summary>
+    public int Reroutes;
+    /// <summary>
+    /// Whether the goal was dropped because it was reached (<see cref="Arrive"/>), not given up or stopped.
+    /// </summary>
+    public bool Reached;
+    /// <summary>
+    /// Seconds left of the backing leg of a turn in several points (<see cref="VehicleDriver"/>: no room for a loop to a way behind it).
+    /// </summary>
+    public float Swing;
+    /// <summary>
+    /// Near searches in a row whose way turned off the one it drives (<see cref="VehiclePaths"/>: not taken until they agree).
+    /// </summary>
+    public int Disagree;
+    /// <summary>
+    /// Near searches in a row that found no way worth driving.
+    /// </summary>
+    public int Fails;
+    /// <summary>
+    /// Why the driver gave its order up this tick (<see cref="VehicleSystem"/> tells the player and clears it).
+    /// </summary>
+    public RouteFailure Failure;
+
+    /// <summary>
+    /// Sets a new goal (null: none) and drops the old path and the order's stages.
+    /// </summary>
+    public void Set(Vector3? goal)
+    {
+        (Goal, Path, Next, Request, Stuck, Reversing, Retries, Backing, Escape) = (goal, [], 0, 0, 0, 0, 0, false, -1);
+        (Final, Forced, Lane, Stale, Asked, Steering) = (null, 0, null, false, null, false);
+        (Guide, GuideNext, GuideFor, GuideAsked, GuideRequest, Partial, Beyond, Costs, Fails, StuckAt, Blocked) = ([], 0, null, null, 0, false, 0, [], 0, null, null);
+        (Trailing, Chase, Nearest, NoCloser, CameIn, Reached, Best, SinceBest) = (false, null, float.MaxValue, 0, false, false, float.MaxValue, 0);
+        (Disagree, BestStraight, SinceStraight, Swing, Reroutes) = (0, float.MaxValue, 0, 0, 0);
+        (Coarse, CoarseNext, CoarseFor, CoarseRequest, SinceCoarse) = ([], 0, null, 0, float.MaxValue);
+        CoarseBlocks.Clear();
+        Blocks.Clear();
+    }
+
+    /// <summary>
+    /// The path a move order keeps driving on (<see cref="Resume"/>): the path, the point it heads for, the search in flight and its goal, whether
+    /// there was a goal and the seconds since the order before.
+    /// </summary>
+    public readonly record struct Kept(IReadOnlyList<Vector3> Path, int Next, long Request, Vector3? Asked, bool Driving, float SinceOrder,
+        bool Partial, float Beyond, IReadOnlyList<float> Costs);
+
+    /// <summary>
+    /// What <see cref="Resume"/> takes back after a move order set its goal.
+    /// </summary>
+    public Kept Keep() => new(Path, Next, Request, Asked, Goal is not null, SinceOrder, Partial, Beyond, Costs);
+
+    /// <summary>
+    /// After a move order set a plain new goal: the old path is driven on as <see cref="Stale"/> and a search in flight goes on, so the driver does
+    /// not brake for the new search; an order within <see cref="SteerGap"/> of one that set a goal makes it steer.
+    /// </summary>
+    public void Resume(Kept kept)
+    {
+        (Path, Next, Request, Asked, Partial, Beyond, Costs) = (kept.Path, kept.Next, kept.Request, kept.Asked, kept.Partial, kept.Beyond, kept.Costs);
+        Stale = Path.Count > 0;
+        Steering = kept.Driving && kept.SinceOrder < SteerGap;
+        SinceOrder = 0;
+    }
+
+    /// <summary>
+    /// The stage's goal reached: no goal until the next stage is planned (the order's own goal kept).
+    /// </summary>
+    public void Arrive()
+    {
+        var (final, lane) = (Final, Lane);
+        Set(null);
+        (Final, Lane, Reached) = (final, lane, true);
+    }
+}

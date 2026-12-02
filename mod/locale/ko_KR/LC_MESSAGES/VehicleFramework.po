@@ -1,0 +1,130 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ko_KR\n"
+
+msgid "{1,num} km/h"
+msgstr "{1,num} km/h"
+
+msgid "{1} can't be boarded until it is repaired."
+msgstr "{1}은(는) 수리하기 전까지 탈 수 없다."
+
+msgid "{1} can't be boarded while it lies overturned."
+msgstr "{1}이(가) 뒤집혀 있는 동안에는 탈 수 없다."
+
+msgid "{1} is broken and needs repair."
+msgstr "{1}이(가) 고장 났다. 수리가 필요하다."
+
+msgid "{1} kg (base {2}, load {3})"
+msgstr "{1} kg (기본 {2}, 적재 {3})"
+
+msgid "{1} kW ({2} hp)"
+msgstr "{1} kW ({2} 마력)"
+
+msgid "{1} of {2}"
+msgstr "{1} / {2}"
+
+msgid "{1} of {2} taken"
+msgstr "{2}석 중 {1}석 사용 중"
+
+msgid "{1} of {2}, broken"
+msgstr "{1} / {2}, 고장"
+
+msgid "{1} x {2}, {3} items"
+msgstr "{1} x {2}, 아이템 {3}개"
+
+msgid "Attachment"
+msgstr "부착물"
+
+msgid "Exit vehicle"
+msgstr "탈것에서 내리기"
+
+msgid "Health"
+msgstr "내구도"
+
+msgid "Lower ramp"
+msgstr "경사판 내리기"
+
+msgid "Mass"
+msgstr "질량"
+
+msgid "None"
+msgstr "없음"
+
+msgid "Pedalled"
+msgstr "페달식"
+
+msgid "Power"
+msgstr "출력"
+
+msgid "Raise ramp"
+msgstr "경사판 올리기"
+
+msgid "Recover"
+msgstr "복구"
+
+msgid "Seats"
+msgstr "좌석"
+
+msgid "Sit: {1}"
+msgstr "앉기: {1}"
+
+msgid "Speed"
+msgstr "속도"
+
+msgid "Speed:"
+msgstr "속도:"
+
+msgid "Storage"
+msgstr "보관함"
+
+msgid "The ramp can only be lowered when the vehicle stands still."
+msgstr "경사판은 차량이 멈춰 있을 때만 내릴 수 있다."
+
+msgid "The ramp can't be raised until the vehicle is repaired."
+msgstr "차량을 수리하기 전에는 경사판을 올릴 수 없다."
+
+msgid "The ramp can't be raised while strangers are on board."
+msgstr "낯선 자가 타고 있는 동안에는 경사판을 올릴 수 없다."
+
+msgid "The vehicle is broken and needs repair."
+msgstr "차량이 고장 났다. 수리가 필요하다."
+
+msgid "The vehicle is damaged."
+msgstr "차량이 손상되었다."
+
+msgid "The vehicle is in good condition."
+msgstr "차량 상태가 좋다."
+
+msgid "Top speed"
+msgstr "최고 속도"
+
+msgid "Vehicle info"
+msgstr "차량 정보"
+
+msgid "Only furniture and turrets can be built on a vehicle."
+msgstr "탈것 위에는 가구와 포탑만 지을 수 있다."
+
+msgid "Turn lights off"
+msgstr "라이트 끄기"
+
+msgid "Turn lights on"
+msgstr "라이트 켜기"
+
+msgid "{1} got stuck and stopped."
+msgstr "{1}이(가) 갇혀서 멈췄습니다."
+
+msgid "{1} found no way on and stopped."
+msgstr "{1}이(가) 길을 찾지 못해 멈췄습니다."
+
+msgid "The convoy stopped: {1} got stuck."
+msgstr "호송대가 멈췄습니다: {1}이(가) 갇혔습니다."
+
+msgid "The convoy stopped: {1} found no way on."
+msgstr "호송대가 멈췄습니다: {1}이(가) 길을 찾지 못했습니다."
+
+msgid "The convoy stopped: {1} is broken."
+msgstr "호송대가 멈췄습니다: {1}이(가) 고장 났습니다."
+
+msgid "The convoy stopped: {1} lost its driver."
+msgstr "호송대가 멈췄습니다: {1}의 운전자가 사라졌습니다."

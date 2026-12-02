@@ -1,0 +1,216 @@
+using System.Numerics;
+using Meitou.Data.World;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// A wheel's tyre at its last step, for the <c>vehicle wheels</c> diagnostics (world units: forces in kg units/s², speeds in units/s): the load
+/// on it, the most its grip holds, the drive its engine share asked, the push it gave along and across the wheel, and the ground's speed under it
+/// along and across.
+/// </summary>
+public readonly record struct WheelForces(float Load, float Limit, float Drive, float Along, float Across, float Forward, float Sideways);
+
+/// <summary>
+/// A wheel as drawn: its steering turn (radians, positive toward the vehicle's +x), its roll about its axle (radians) and how far its centre sits
+/// below its mount (units).
+/// </summary>
+public readonly record struct WheelView(float Steer, float Spin, float Drop)
+{
+    /// <summary>
+    /// Whether the wheel stands on something.
+    /// </summary>
+    public bool Grounded { get; init; }
+    /// <summary>
+    /// Whether its drive asks for more than its grip holds (it spins: the host kicks dust under it).
+    /// </summary>
+    public bool Spinning { get; init; }
+    /// <summary>
+    /// The ground type it stands on (a vehicle's deck is Metal; meaningless while it is not <see cref="Grounded"/>).
+    /// </summary>
+    public GroundType Ground { get; init; }
+    /// <summary>
+    /// Its tyre's forces at its last step (diagnostics; default while it hangs free).
+    /// </summary>
+    public WheelForces Forces { get; init; }
+}
+
+/// <summary>
+/// A vehicle as a tick publishes it (README.md "Drawing"): its definition, where its origin is and how it is turned, its wheels in the
+/// definition's order and who sits in each seat (none for a free seat).
+/// </summary>
+public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition, Vector3 Position, Quaternion Rotation, WheelView[] Wheels,
+    CharacterId[] Riders)
+{
+    /// <summary>
+    /// The speed along its length (units per second, negative backwards).
+    /// </summary>
+    public float Speed { get; init; }
+    /// <summary>
+    /// Where its driver takes it (null: nowhere).
+    /// </summary>
+    public Vector3? Goal { get; init; }
+    /// <summary>
+    /// The points of its path still ahead (0 while it is asked for or without a goal).
+    /// </summary>
+    public int PathLeft { get; init; }
+    /// <summary>
+    /// Its part in a convoy on its way (the dev console's list): <c>lead</c>, <c>trail</c>, <c>rejoin</c>, <c>parted</c>; null in none.
+    /// </summary>
+    public string? Column { get; init; }
+    /// <summary>
+    /// The cap on its driver's speed (units per second; the dev console's list).
+    /// </summary>
+    public float SpeedCap { get; init; }
+    /// <summary>
+    /// Its way far ahead still to go (the dev console's far view).
+    /// </summary>
+    public IReadOnlyList<Vector3> FarAhead { get; init; } = [];
+    /// <summary>
+    /// The points of its path still ahead (the dev console's ground view).
+    /// </summary>
+    public IReadOnlyList<Vector3> PathAhead { get; init; } = [];
+    /// <summary>
+    /// Whether its body is held still: parked, its driver asleep, or its ground not there yet.
+    /// </summary>
+    public bool Held { get; init; }
+    /// <summary>
+    /// How far its ramp is lowered (0 raised, 1 lowered).
+    /// </summary>
+    public float RampLowered { get; init; }
+    /// <summary>
+    /// Whether its ramp is going down or down.
+    /// </summary>
+    public bool RampDown { get; init; }
+    /// <summary>
+    /// Its ramp's fit to the ground: a plate that only tilts, how many times its definition's length it is when lowered; a sliding one, its
+    /// lowered angle (radians).
+    /// </summary>
+    public float RampFit { get; init; } = 1;
+    /// <summary>
+    /// Its lights are switched off (README.md "Lights"; false: on auto).
+    /// </summary>
+    public bool LightsOff { get; init; }
+    /// <summary>
+    /// Its lights may shine: it has some, they are on auto, its driver sits in it and it is not broken (the night is the renderer's rule).
+    /// </summary>
+    public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && Definition.DriverSeat is >= 0 and var seat
+        && seat < Riders.Length && !Riders[seat].IsNone;
+    /// <summary>
+    /// Whether it is night by the game's rule for its night lamps (the daylight factor at most <c>WorldLights.NightDaylightLimit</c>).
+    /// </summary>
+    public bool Night { get; init; }
+    /// <summary>
+    /// Its lamps shine now: <see cref="LightsLit"/> at night (their glass glows, README.md "Lights").
+    /// </summary>
+    public bool LightsShine => LightsLit && Night;
+    /// <summary>
+    /// The characters it carries on its closed deck (README.md "Deck passengers").
+    /// </summary>
+    public CharacterId[] Aboard { get; init; } = [];
+    /// <summary>
+    /// Its health left, 0 to 1 (README.md "Health").
+    /// </summary>
+    public float Health { get; init; } = 1;
+    /// <summary>
+    /// Whether it is broken (it needs repair before it drives).
+    /// </summary>
+    public bool Broken { get; init; }
+    /// <summary>
+    /// What its driver asks of the throttle this tick (-1 full reverse .. 1 full ahead; 0 without a driver or held).
+    /// </summary>
+    public float Throttle { get; init; }
+    /// <summary>
+    /// Its driver's brake (0..1) this tick (diagnostics).
+    /// </summary>
+    public float Brake { get; init; }
+    /// <summary>
+    /// Its driver's steering (-1 left .. 1 right) this tick (diagnostics).
+    /// </summary>
+    public float Steer { get; init; }
+    /// <summary>
+    /// How many items its inventory holds (README.md "Inventory"; 0 without one).
+    /// </summary>
+    public int Items { get; init; }
+    /// <summary>
+    /// What it carries on top of its definition's mass, in kilograms (README.md "Load").
+    /// </summary>
+    public float Load { get; init; }
+
+    /// <summary>
+    /// The tick its driver last sounded the horn (README.md "Hitting characters", Dodging; negative: never).
+    /// </summary>
+    public long HornTick { get; init; } = -1;
+
+    /// <summary>
+    /// Whether its seats can be used: not broken and not overturned (README.md "Seats").
+    /// </summary>
+    public bool Usable => !Broken && Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast;
+
+    /// <summary>
+    /// Whether it lies flipped and may be recovered (no deck; README.md "Recover").
+    /// </summary>
+    public bool Recoverable => VehicleRecovery.Recoverable(Definition, Rotation);
+
+    /// <summary>
+    /// The point <paramref name="local"/> of the vehicle's space in the world.
+    /// </summary>
+    public Vector3 World(Vector3 local) => Position + Vector3.Transform(local, Rotation);
+}
+
+/// <summary>
+/// A character's place in a vehicle (the framework's state of the character, <see cref="CharacterCold.Mod{T}"/>): the vehicle and the seat's
+/// index in its definition.
+/// </summary>
+public sealed record VehicleSeat(VehicleId Vehicle, int Seat);
+
+/// <summary>
+/// The vehicles as the snapshot has them (<see cref="WorldSnapshot.Extras"/>, published by <see cref="VehicleSystem"/>).
+/// </summary>
+/// <param name="All">Every vehicle, in the order they came.</param>
+public sealed record VehicleViews(IReadOnlyList<VehicleSnapshot> All);
+
+/// <summary>
+/// The vehicles' part of the engine's snapshots, in the framework's terms.
+/// </summary>
+public static class VehicleSnapshots
+{
+    extension(WorldSnapshot snapshot)
+    {
+        /// <summary>
+        /// The vehicles in the snapshot (empty without any).
+        /// </summary>
+        public IReadOnlyList<VehicleSnapshot> Vehicles => snapshot.Extra<VehicleViews>()?.All ?? [];
+    }
+
+    extension(CharacterSnapshot character)
+    {
+        /// <summary>
+        /// The vehicle the character sits in (none: on its feet).
+        /// </summary>
+        public VehicleId Riding => VehicleState.Vehicle(character.HeldBy) ?? VehicleId.None;
+    }
+}
+
+/// <summary>
+/// A vehicle as a save keeps it (<see cref="Saving.VehicleSave"/>): its definition's id, pose, each seat's rider by lasting id, whether its ramp is
+/// down, the damage it has taken, its attachment and option choices and its inventory.
+/// </summary>
+internal readonly record struct SavedVehicle(string Definition, Vector3 Position, Quaternion Rotation, LastingId[] Riders, bool RampDown, float Damage)
+{
+    /// <summary>
+    /// The id of its attachment (null: none).
+    /// </summary>
+    public string? Attachment { get; init; }
+    /// <summary>
+    /// Its choice in each option slot, by slot id (null: the first ones).
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Options { get; init; }
+    /// <summary>
+    /// Its inventory (null: none).
+    /// </summary>
+    public Items.Inventory? Inventory { get; init; }
+    /// <summary>
+    /// Its lights are switched off.
+    /// </summary>
+    public bool LightsOff { get; init; }
+}

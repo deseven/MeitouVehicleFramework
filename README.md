@@ -1,0 +1,849 @@
+# Meitou vehicle framework
+
+A Meitou code mod (id `VehicleFramework`): the vehicles, Meitou's own (the original has none). Vehicle mods declare it as a dependency
+and register their vehicles with `context.Dependency<VehicleFrameworkMod>(VehicleFrameworkMod.Id).AddVehicle(definition)` in their `Initialize`.
+The engine sound ports enginesound (MIT, [notices](mod/THIRD_PARTY_NOTICES.md)).
+Code (`src/VehicleFramework/`): `Vehicles/` (the simulation: `VehicleSystem`, a tick system after the animation), `Display/` (drawing, picks, menus, the info window, the
+console commands) and `Audio/` (the engine sounds). It is built on the engine's generic mod hooks
+([modding](../MeitouClient/docs/modding.md#carriers): carriers, order takers, snapshot extras, mod containers, moving meshes, generated sounds, navmesh
+shapes, world objects, windows); its texts are in its own catalogs (`mod/locale/`).
+
+Build: `./build.sh build`. `./build.sh` also installs into `$KENSHI_PATH/mods/VehicleFramework/` and enables the mod in `mods.cfg`;
+`./build.sh release` writes a zip to `dist/`. Build the engine first (`meitou`). Defaults and overrides are listed at the top of `build.sh`.
+
+Layout: `src/VehicleFramework/` (code), `mod/` (installed as is: manifest, `VehicleFramework.mod`, translations, notices).
+
+## Definitions
+
+`VehicleDefinition` (public, built by a mod and registered with `VehicleFramework.AddVehicle`): medium (`Ground` on wheels, `Water` on a
+`Hull`), body box `Size`, `Mass` (kg, empty), `DesignLoad` (kg, [Load](#load)), `CentreOfMass`, `Parts` (meshes drawn with the body), `Wheels` (ground: three or more, one driven;
+water: none), optional `Drivetrain` (ground, drawn only, [Drawing](#drawing)), `Seats` (in the order they are taken, each with a `Name` the menus show, the mod's own English; exactly one `Driver`), `Power`, `MaxSteer`, `TopSpeed`, `Braking`, `Drag`, optional `Ground` table, optional `Hull`
+(`WaterHull`: `Draft`, `Drag`, `SideDrag`, `TurnRate`), optional `Impacts` (`CharacterImpacts`: hits on characters, their damage and blame, [Hitting characters](#hitting-characters)), `Boxes` (more solid boxes, [Physics](#physics)), `Ramp` ([Ramp](#ramp)), `Deck` ([Deck](#deck)), optional `Inventory` ([Inventory](#inventory)), optional `EngineSound` ([Engine sound](#engine-sound)), optional `Horn` (`HornDefinition`, [Hitting characters](#hitting-characters)), `Exhausts` and optional `Smoke` ([Exhaust](#exhaust)), `Attachments` ([Attachments](#attachments)) and optional `WreckFire` ([Wrecks](#wrecks)). Vehicle space: x across, y up, z forward, origin at
+the body box's middle; units are the world's (10 a metre). `Problem()` names what keeps a definition from being built.
+
+## Physics
+
+- A Bepu scene of its own (`VehiclePhysics`): the ragdolls' scene steps in real time ([ragdolls](../MeitouClient/docs/game/ragdolls.md)), vehicles in game time,
+  so the two cannot share one. Deterministic, stepped on the serial `SlowWorld` phase, two steps a tick of two solver substeps. Its static
+  ground and building tiles are the ragdolls' (`Physics/StaticTiles`, the same `IRagdollEnvironment`). A body whose tiles are not all
+  built, whose driver is dormant, or that stood still undriven for 60 ticks (on another vehicle: only while that one is held) is held
+  kinematic (its velocity zeroed); one standing on a vehicle that drives off is let go. Tiles are built 64 units
+  and a second's travel farther out than the body needs, so a moving body finds them ready: a fresh tile's buildings are read on a worker, and
+  a 30 m body crossing into fresh tiles was held dead every few seconds (**Observed**, the example barge at 1.5 m/s).
+- The body is its box (a ground vehicle's as a convex hull with its bottom front and rear edges cut at 30 degrees, at most a quarter of the
+  length off each end, `VehiclePhysics.Chamfered`: approach and departure angles; a square tail landing first dug its corner in, and the box's
+  rear face met the terrain as a wall and stopped the buggy dead from 12 m/s, **Observed**), its definition's `Boxes` (`BodyBox`: a cabin) and,
+  with a `Deck`, the deck's fence and a skirt 60 down from its
+  bottom (the parked deck's, [Parked deck](#parked-deck)); compound children offset so the body's point is the centre of mass, the inertia
+  the main box's. It collides with the tiles and the other vehicles; the skirt touches only the other vehicles (nothing drives under the
+  body). The ramp's plate is a kinematic box of its own (`SetPlate`) where it is drawn, moved with the body each tick; the other vehicles
+  drive up it and are swept by it. Each body is tagged with its vehicle (`VehicleTag`): a vehicle's body and plate never touch.
+- **Contacts** (`VehicleContacts`, engine choice): friction 0.6, a stiff critically damped contact pushing apart at 2 m/s at most; a
+  wall-like contact (the first normal under 45 degrees from flat: a building, a rock's flank, another vehicle's side) friction 0.3, its
+  spring's damping ratio 0.3 and pushing apart at up to 6 m/s, so a body glances off a wall and rebounds a little from a head-on hit
+  (Bepu has no restitution: a soft, under-damped contact gives some of the closing speed back) instead of stopping dead.
+  The tiles also hold the foliage (`StaticTiles.IncludeFoliage`), which the ragdolls' leave out as the original's do: the collision of
+  rocks and trees with a collision file (the wheels followed the terrain through a flat rock the characters stood on), and an eight-sided
+  post 0.3 the width of the navmesh's hole round each tree with only a `navmesh cutter` (most trees: vehicles drove through them; the hole
+  spans the crown's low branches, a post that wide stopped vehicles far from the trunk), up to the object's top ([PATCHES.md](PATCHES.md)
+  "Foliage posts": the engine's post stands 100 units over any such object, and a stone of that kind was an invisible wall the barge struck
+  with its bulwark, **Observed** 2026-12-01; ended at its mesh's top, the wheels ride over it). Paths still go round them as characters' do.
+- **Wheels** (`VehicleDynamics`, `VehiclePhysics.Sweep`): the wheel's shape, a cylinder of its radius and 0.7 of it wide on its axle (the
+  body's x turned by the steering), swept down the body from a radius above its mount through its travel, against the statics and the other
+  vehicles' bodies and plates (not a skirt); what it is already in at the start is passed over. A ray from the mount missed a bump in front of
+  the tyre or over the mount, and the hull struck it instead (a buggy could break on a single bump); a sphere caught a deck's fence beside the
+  wheel and rolled the vehicle. Met past its travel (a bump over the mount) the wheel rides up into its arch on a bump stop: 8
+  times the spring's stiffness on the overshoot, critically damped, at most 3 g on its share of the design mass ([Load](#load)). On another vehicle the ground is metal, the tyre's speeds are measured against that body's
+  motion there (it carries the vehicle), and the push goes back into it (none into a kinematic one). Its hit gives a
+  spring and damper load along the body's up (natural frequency `Frequency`, damping ratio `Damping`, the design mass shared over the wheels, [Load](#load); the
+  damper's speed held within 30 units/s, 3 m/s, and none on the step a wheel lands: a rock's edge met under the tyre jumps its compression
+  in one step, and read as a speed it kicked the 40 t barge with 57 g on one wheel and threw it, **Observed** 2026-12-01; the
+  spring's free length set so it carries its share at `Rest`, 0.4, of its travel, so a wheel droops that much into a dip before it leaves the
+  ground, whatever its stiffness: with the spring's own sag alone, 1.1 units at 1.5 Hz, wheels hung over any dip) and a
+  tyre push at the contact: grip across the wheel (half the sideways slip of a step) and drive, rolling resistance and brake along it, each
+  within the ground's grip x the tyre's `Grip` x the load, both shrunk together onto that friction circle when they ask for more (the grip
+  across served first left a sliding wheel no brake or drive: on slopes and in turns the vehicles slid as on ice). The drive, and a steering
+  wheel's brake, take only the grip the cornering leaves (traction control, and anti-lock on the steering wheels; the other wheels' brakes keep
+  the shared circle, so a vehicle still holds on a slope): drive and brake ask for more than the grip at low speed and in hard braking, and
+  sharing the circle took half the grip from the turn. **Observed** (the example Geep, 600 kg and 37 kW, on sand at 17 m/s, ordered 78°
+  off its heading): before, it braked straight on for about 55 m and stalled at about 32° while slow; after, it turned through within about
+  32 m and 2 s. The brake holds as static
+  friction does: up to `Braking` (0.8 g by default) x the wheel's share of the design mass (a fixed force: a laden vehicle stops later), the force that would hold the wheel still this step, its
+  speed along taken out and the slope's pull held (one only against the motion let a stopped vehicle creep down). Drag: `Drag` x speed², and the mass's worth below 4 units under the water level. A wheel is drawn rolling with the ground
+  under it, faster while its drive asks for more than the tyre's whole grip (ground x `Grip` x load) could hold: by up to 25 units/s as the excess
+  reaches the grip (spinning; drawn only; `WheelView.Spinning`; measured against the push along the wheel, the rolling resistance had every
+  driven wheel drawn spinning at any speed, as on ice). A wheel hanging
+  free keeps a roll of its own (`WheelState.SpinRate`, drawn only): a driven one follows the throttle toward the top speed's roll at 1.5 a
+  second, the brake stops it (6 a second at full brake), any other coasts down at 0.3 a second. The tyre's push is computed from the ground's
+  speed under the wheel and the drive power, not from a wheel's own spin: a slip model integrating each wheel's spin needs far shorter steps
+  than two a tick.
+
+## Power
+
+Drive force per driven wheel = its share of the power / max(speed, 0.5 m/s), only in the throttle's direction and below `TopSpeed`. A watt
+is 100 world units (kg u² / s³). `PowerSource.Engine`: `Watts`. `PowerSource.Manual`: lerp(`ManualWatts`, driver's strength / 100) x
+`Efficiency` (defaults 75 to 400 W, a sustained cyclist's). Slopes need no term of their own: gravity and the load do it. The riders' own
+mass is not added to the body.
+
+## Ground
+
+The ground type under each wheel is the original's GroundType (`Meitou.Data.World.GroundType`, Sand .. Dirt; **Verified**, docs/audio.md
+"Surface"): the terrain's from the biome and overlay maps, a building floor's from its building's `exterior material`, or its `interior
+material` when the contact lies within 4 units of an interior's navmesh face; Water below the water level; Dirt while the maps load or for
+an unknown floor. The host answers (the engine's `IGroundTypes`, `HostGroundTypes`: `GroundSurfaces` and the locked `BuildingFloors`); a
+headless world uses `PlainGround` (Dirt, Concrete). A wheel on the terrain where the overlay leaves the biome's base layer takes the biome's
+`slope type` once the terrain is steep enough for its slope layer to be half drawn (1 − the normal's up at least `slope min 1` + half `slope
+fade 1`, each x 0.01, [terrain](../MeitouClient/docs/formats/terrain.md#biomes-fields-and-shader-parameters)); the footsteps keep the original's base type.
+`GroundResponse` maps each type to rolling resistance and grip (a definition's `Ground` replaces the table: a mod's tyres); the defaults are
+engine choices (road tyres; the original's Mud and Snow are
+mostly dry: its biomes type cracked mud flats, tar flats and gritty mud rock as Mud and ash as Snow):
+
+| Type | Rolling | Grip |
+|---|---|---|
+| Sand | 0.16 | 0.58 |
+| Grass | 0.06 | 0.75 |
+| Concrete | 0.015 | 1.0 |
+| Wood | 0.02 | 0.85 |
+| Metal | 0.015 | 0.8 |
+| Water (shallow) | 0.15 | 0.4 |
+| Mud | 0.08 | 0.65 |
+| Snow | 0.08 | 0.5 |
+| Dirt | 0.04 | 0.8 |
+
+## Driving
+
+`VehicleDriver`, each tick for a vehicle with a driver and a goal:
+- The path comes from the vehicle's searches ([Planning](#planning); a water vehicle's from the water grid, [Water](#water)).
+- A path point is passed once the vehicle is past the line across its way in (the first point within the body's radius, or once past it along the first leg: a path that came in while the vehicle drove on started behind it), so a point slid
+  past is not driven back to. The aim is the point `max(length, 0.8 x speed)` along the path; the steering is pure pursuit's
+  atan(2 L sin a / d) (L the wheelbase).
+- **A new goal** (a move order) does not stop the driver: the old path is driven on (`VehicleRoute.Stale`) until the new one is in, and a
+  vehicle on a stale path asks again at most every 0.25 s (`VehiclePaths.AskGap`), for the newest goal. Without a path yet it holds its
+  brakes (it drove straight at the goal before, into whatever stood there).
+- **Steering** (engine choice): move orders less than 0.5 s apart (`VehicleRoute.SteerGap`, the right button held on the ground) make the
+  driver of a ground vehicle aim straight at a goal within 100 m (`VehicleDriver.SteerReach`), without a path, as a remote-controlled car:
+  direct control over rough ground. It drives into what lies in the way (its crashes and stuck handling apply); 0.5 s after the last order
+  (the button let go) it follows the path again.
+- Speed: the least of `TopSpeed`, the corner speed (sideways pull 0.5 g on the steered arc), what the path has ahead (`Anticipated`) and
+  the stopping speed sqrt(2 a x distance left) + 5, a half the brakes less the slope's pull downhill (at least a fifth of the brakes).
+  What the path has ahead, reached by braking on half the brakes from here: each stretch's ground, `TopSpeed` over the root of its cost
+  (30 degrees of slope: about a third; close past a wall: a half), and each bend of more than 0.1 rad, the speed the pursuit takes it at
+  with 0.5 g sideways (a right angle: about 12 km/h for a 4.4 m car). Before, the driver braked for a bend only once it steered into it.
+  Throttle 1/20 and brake 1/6 per unit/s off the wanted speed; from 5 under it on, downhill, the brake also holds the slope's pull.
+  Rolling the other way than it wants, it brakes (the engine's pull, power over speed, is weak at speed); backing up and getting unstuck
+  likewise keep to 30 units/s.
+- The goal is reached once it lies within the body's footprint grown by 4 units, or, for a path that ends short of it (a boat's goal on land,
+  a car's in a rock), once the last point is within half the body's length + 4; the brakes then hold.
+- An aim more than ~110° off the nose with the goal within 4 body lengths is backed up to (pursuit of the rear, steering mirrored) until it
+  is within ~60° of the nose; a farther one is reached by a loop at full lock at 35 units/s or less.
+- **Stuck** (throttle over half, under 3 units/s for 2.5 s, or for 1 s while the body touches something): the ground at the end it pushed with
+  is closed for its searches for 30 s (a disc of its half width + 6), it backs 2 s the other way (at most 30 units/s, the nose swung toward
+  the aim on odd tries and away on even ones), and the next search leads round the spot. Before, it asked for the same path again and rammed
+  the same wall until it broke. After 4 tries within 30 m of each other the order is given up ([Failed orders](#failed-orders)).
+
+### Planning
+
+Engine choice. A ground vehicle's way has two parts (`VehiclePaths`):
+- **The guide:** the navmesh path to the goal, from a path service of the vehicles' own, asked with half the body's width as the agent's
+  radius (a wider walker is asked again at 4.5, [pathfinding](../MeitouClient/docs/game/pathfinding.md)) and water costs 2 / 50 / 10000
+  (shallow / waist / deep), keyed by the driver. It is not driven: it only gives the far points to head for.
+- **The near search** (`GroundPaths`), every 0.5 s on a worker: A* over a 128 x 128 window of 1 m cells round the vehicle, to the goal
+  itself within 80 m (`GroundPaths.Reach`; failing that, along the guide), else to the point 80 m along the guide. So a goal within
+  80 m over open ground is driven to in a straight line, and a far one is planned again and again a short way ahead.
+- **The ground's costs** (`GroundMap`, worked out in blocks of 16 x 16 cells and kept; dropped when the buildings change): a cell is
+  closed where the terrain is steeper than 30°, the water deeper than 1.2 m, or a face of the buildings' or the foliage's collision steeper
+  than 30° (a wall, a rock's side, a tree's post) crosses the band 0.4..2.5 m above its ground. Open ground costs 1 up to 15° of slope,
+  rising to 8 at 30°; water costs 2, and 6 past 0.5 m.
+- **Room:** a cell nearer a closed one than the body's half width + 3 is closed too; up to 2 m farther out the ground costs up to 4 times
+  more, so a way keeps off walls where it can and squeezes past where it must. A vehicle standing too near something drives out the way
+  that takes it farther from it. The standing vehicles (under 2 units/s, waiting ones too) and the spots it got stuck at are closed.
+- **Turning:** for a goal farther than 4 body lengths the ground inside the vehicle's two turning circles and close behind it costs 5
+  times more: a way starts with a turn the vehicle can make.
+- The cells' way is cut down to the corners a straight line cannot skip over ground no worse than it crosses.
+- Characters are not obstacles ([the horn](#hitting-characters) moves those who would step aside).
+- `vehicle ground <vehicle> [cells]` prints the costs and the path round a vehicle ([Agent commands](#agent-commands)).
+
+### Failed orders
+
+A driver gives its order up when it got stuck too often, when the navmesh has no way to a goal farther than 80 m, or after 4 near
+searches in a row that brought it no nearer (`RouteFailure`). A player's driver says so: "... got stuck and stopped.", "... found no way on
+and stopped.".
+
+## Seats
+
+A rider has the framework's `VehicleSeat` (vehicle, seat) as its mod state (`CharacterCold.Riding`), the engine's hold of its vehicle's carrier
+id (`CharacterCold.ModHold`, published as `CharacterSnapshot.Riding`) and the seat's clip (`ModClip`). Each tick after the step it
+is put at the seat's point (where its feet go) facing the vehicle's way, drawn there (not lowered to a water bed as a swimmer is), with no velocity; movement holds it still and separation skips its own push (others still keep clear of
+it); the animation holds the seat's `Clip` (default `sitting chair`). Seating stops its orders and gives it a lasting id (the save names
+riders by it). It gets out at its seat's `Exit` (the vehicle's space; the example barge's driver steps out onto the deck beside the cabin,
+a deck passenger then while the deck is closed) when it has one, else beside the body on its seat's `Side`, else the other side, the front
+or the back, at the first spot it can stand on. A rider leaves when it is gone, dead, down, carried, in a fight, or its vehicle is removed.
+A seat is held (`SeatDefinition.Secured`, the default: a cabin or belts) or open (a buggy's). The rider of an open seat is thrown out once the
+vehicle rolls past its side (its up below the horizon, `VehicleRiders.Upturned`): beside the body at the seat's height (not under the ground),
+on the seat's side, else the other side, the front or the back, the first over ground it could stand on (ragdolls meet no foliage, as the
+original's: one thrown into a rock or a tree's hole got up stuck in it), down for `CrashDefinition.ThrownSeconds` (5), its ragdoll flung on at the body's motion there plus 15 units/s out from the
+body and 10 up (`VehicleSystem.Roll`); a hard jolt may throw it too ([Crashes](#crashes)). Every other rider of a vehicle that breaks or lies
+overturned (its up under 0.5, the Recover row's limit; `VehicleRiders.Usable`) stays seated while it still slides or tumbles and gets out once it
+is under the exit speed (0.5 m/s; it stepped out of a rolling vehicle on its feet at once before), engine choices, and nobody boards one until it is
+repaired or recovered: its menu offers no seats, a board order is refused with a message, and
+one walking to a seat gives up. A driver getting out or moving to another seat
+drops the vehicle's goal (it brakes to a stop).
+- **Getting out** (`VehicleExits`, engine choice): nobody gets out of a vehicle going faster than 0.5 m/s over the ground, and for 5 s after
+  sitting down only the player's order gets a rider out: one getting in to flee is not pulled out by the fight it flees, and one still slow
+  after 5 s (blocked in) gets out to fight. A rider in a fight stays seated until it may get out. A player's order that would get a rider out
+  (a leave order too) is held only while the vehicle is too fast: then the rider gets out and the order is given again at the next tick. An order to the driver also drops the vehicle's
+  goal, so it brakes. A newer order to the rider replaces its held one; held exits and seating times are not saved (a restored rider sits down
+  again on load). A rider gone, dead, down or carried off still leaves at once, and so do all riders of a removed vehicle.
+
+## Orders
+
+Each tick's commands pass `VehicleSystem.TakeOrders` after the getting-up skip, in the tick and in the paused step
+(`World.RidersOrders`):
+- a `MoveOrder` to a driver becomes its vehicle's goal and goes no further for it; `StopCommand` stops the vehicle; a passenger the same move
+  or stop names with its driver stays seated;
+- any other order to a rider gets it out first, then it carries the order out (a passenger's own move: it gets out and walks); at speed
+  it waits for the vehicle to slow down ([Seats](#seats));
+- `BoardOrder` (Getting in): each character walks to the seat side of a free seat, in the seats' order, the first to the order's `Seat` when it
+  is free, and sits once within the footprint radius + 12; a walk that ends elsewhere or is replaced by another order is dropped. A character
+  already in the vehicle moves to `Seat` at once (`VehicleRiders.Switch`); one in another vehicle gets out first;
+- `LeaveVehicleOrder` (Getting out) only gets its riders out (at speed once the vehicle slows down).
+
+### Convoys
+
+Engine choice (`VehicleConvoys`), serial. The vehicles one move order sends make a convoy of their own (`Vehicle.Convoy`, a new number per
+order, one vehicle included; not saved).
+- **Places:** several vehicles go each to its own place of a grid round the target, ceil(sqrt(n)) columns, facing the way from their middle to
+  the target: the widest body + 40 apart sideways, the longest + 50 apart in rows behind the target. The vehicles nearest the target along
+  that way take the front row, each row's places left to right in the order they stand. One vehicle: the target itself.
+- **Speed modes:** a player's driver keeps to its HUD speed mode (`SpeedMode`): walk caps the vehicle at the driver's walk speed, run at
+  half its `TopSpeed` times the mean grip of the ground its wheels last met ([Ground](#ground); concrete 1, sand 0.55; a boat's: half; the
+  engine's character run cap, 55 units/s, held every vehicle to 20 km/h), free not at all. Group: its convoy's slowest `TopSpeed`; a vehicle with less way left (`VehicleDriver.Remaining`)
+  than the convoy's hindmost by more than 150 units keeps to the hindmost's ground speed less 0.25/s per unit past that, 5 units/s at least.
+  Another order's vehicles are not in the convoy and keep their own mode.
+- **Keeping behind:** a driver keeps behind another vehicle of its convoy on its way (not a parked one, without a goal and under 2 units/s):
+  one ahead of its body within 3 s of its speed past its length, within both bodies' half widths + 10 of its middle line. It goes no faster
+  than that one's speed along its way plus half the gap past 25 units. Two on each other's way (meeting, crossing): the lower id goes first.
+
+### Columns
+
+Engine choice (`VehicleColumns`). The vehicles of one move order whose player drivers keep **group speed** drive as a column when they are
+at least two of one medium and start 150 m or more from the target; in any other speed mode each drives for itself. Not saved.
+- **The leader** is the vehicle nearest the target. It drives as any vehicle does and leaves a trail (a point every 1.5 m: its speed
+  limit for the ground and the bends there, and how far the ground is open to each side).
+- **The followers** drive along the trail without searches of their own, in the order they stood. Each keeps to one side of it (the first
+  to the right, the next to the left, and so on) as far as the ground beside the trail is open, up to a lane of its half width + 1.5 m +
+  the leader's half width: two abreast on open ground, one behind the other where it narrows. The width changes by half a lane a second.
+- **Spacing:** a follower's place is `rank x (longest body + 30 + headway x leader's speed)` behind the leader along the trail, the
+  headway 0.45..0.75 s by vehicle; rank is its number in the column, or half of it where the column drives two abreast. Its cap is the
+  leader's speed + 0.35..0.6 /s (by vehicle) of how far behind its place it is, no more than what keeps a body's gap behind each
+  follower ahead of it on its side, and no more than 1.15 times the leader's limit on the stretch ahead. So each closes up in its own
+  time (before, all kept to one cap and sped up and slowed down as one).
+- **The leader** keeps to 0.85 of the slowest member's `TopSpeed`, less 0.3 /s per unit a follower is more than 12 m behind its place
+  (8 units/s at least): it waits for the others at the start and after a hold-up.
+- A follower more than 6 m off the trail, or for 8 s after getting stuck, finds its own way to the trail 30 m ahead of it (a near search).
+- Within 90 m of the target the column parts and each drives to its own place.
+- A member sent elsewhere, without its driver or out of group speed leaves the column; when the leader does, the next one leads on a new
+  trail.
+- **A member that gets stuck, finds no way or breaks ends the order for the whole column** (while it drives, and after it parted until
+  the last member arrives): "The convoy stopped: ... got stuck." Nobody is left behind.
+- Water vehicles make a column of their own, in one file.
+
+### Deck lanes
+
+Engine choice (`VehicleDeckRoutes`, `VehicleRoute.Final`/`Forced`): a ground vehicle without a deck of its own drives onto and off an open deck
+(ramp fully down) straight, never turning on it.
+- **Lanes:** straight lines along the ramp's way through the opening (the deck's and the ramp's widths both, less the body's half width + 4
+  each side), as many as fit at the body's width + 12 apart, spread evenly.
+- **Entering** (the goal within 30 of an open deck's height over its rectangle): the lane nearest the goal's x with room, a lane another vehicle
+  is going into taken only when no other has room; the place is kept with the order (`VehicleRoute.Lane`). Its place is the goal's
+  depth, kept 15 past the hinge and short of the deck's end, a body box standing in the lane and any vehicle already on the deck in it (its
+  footprint circle) or the place another is going to in it, 15 clear. The vehicle drives as usual to the lane's lead-in point, 60 past the
+  plate's free edge plus 2.5 body lengths, waits there while another vehicle goes to a deeper place of its lane, then crawls (25 units/s)
+  along the line onto its place: nose first, tail first when it got there facing away. No lane with room: it drives to the goal as usual.
+- **Leaving** (standing on an open deck, the goal off it): it crawls along its own line (kept in the opening) until its middle is 20 plus its
+  half length past the plate's free edge: forward when it faces the ramp's way out, else backing. Then it goes on as usual.
+- A straight leg is driven the way it is given (the backing rule does not choose) and ends once the body's middle is within 4 of the line
+  across its end. The order's goal is kept while the stages run, and each stage is planned when the last ends; a new order, a stop or a
+  dropped goal drops them.
+**Observed** (the example barge parked with its ramp down, a buggy 40 m to its side): sent to the deck's middle, the buggy drove to the
+lead-in point, overshot it facing away, backed straight up the lane and stopped at the deck's middle; sent off again, it drove out forward
+along its line and on to the goal. Two buggies sent together took two lanes and both backed in; one stuck once at the ramp's foot, backed
+off and went in on its second try.
+
+## Fights
+
+Riders fight by the game's own rules; only getting out is held ([Seats](#seats)). A rider whose own fight starts stays seated while the vehicle
+goes faster than 0.5 m/s and during its 5 s boarding grace, then gets out and fights; the player's attack order only waits for the speed. So a vehicle driving away from a fight keeps its riders,
+one stopped or blocked in loses them to it, and a squad that gets in to flee has 5 s to get going. A turret seat's gunner stays: it fights
+with the gun ([Turret seats](#turret-seats)).
+
+## Ramp
+
+A definition's `Ramp` (`RampDefinition`, engine choice) is a plate hinged along x at `Hinge` (the deck's back edge), `Width` wide and `Length`
+long, upright at `Raised` (π/2) behind the deck or sloping down backwards at `Lowered` (0.5 rad), moving between them in `Seconds` (4, its gate's and slide's included)
+(`VehicleRamps`; `Vehicle.RampLowered`, 0 up to 1 down). With `AtFront` it is a bow ramp: hinged at the deck's front edge and turned round
+(`Pose` turns it a half turn about up after its tilt; `Out` is the way it lies along z), the fence's gap at the bow.
+- **Sliding** (`Slides`): the plate is stowed flat inside the body, its free edge at the hinge, and slides its whole `Length` out
+  (`SlideShare` of the time) before it tilts down about the hinge; it tilts only as far as the ground needs (`FitAngle`: the least angle that
+  sets both free corners on the ground, by halving, at most `Lowered`), fitted once it is out and the body has knelt, and keeps its own length
+  (drawn unstretched). A long, gentle ramp that does not stand up over the vehicle when raised. `Vehicle.RampFit` is its angle (a plate that
+  only tilts: its stretch).
+- **Gate** (`RampGate`: `Height`, `Thickness`, `Sink`, `Mesh`): a wall across the ramp's width on the hinge line, just outside it, closing the
+  deck's gap while the ramp is up; it sinks by `Sink` into the body in the first `GateShare` of the ramp's travel (before the plate moves) and
+  rises last. A kinematic box like the plate (`VehicleRamps.GateBox`): the other vehicles meet it.
+- **Kneeling** (`Kneel`, units): the body sinks on its springs as the ramp lowers, by the time the plate tilts (its spring pushes as if that much
+  less pressed, `RampDefinition.Kneeled`), and rises as it is raised: the deck nearer the ground, a gentler ramp. A vehicle whose ramp kneels
+  does not park while the ramp moves (held, it would not sink). Keep `Kneel` within the travel the springs leave at rest.
+- **Orders:** `RampOrder` (the driver's Lower ramp / Raise ramp menu row, offered when a selected character drives a vehicle with a ramp; the
+  agent's `vehicle ramp`). Lowering is refused while the vehicle goes faster than 0.5 m/s (the player is told) and drops its goal. Raising is
+  refused while anyone not of the player's stands on the deck (`Deck.Holds`, riders in seats aside; the player is told); whoever stands on the
+  plate then is put on the ground 8 units behind its free edge, where they stood across it.
+- **Driving:** the driver holds the vehicle (`DriveInput.Hold`) until the ramp is fully up and not going down; a goal given meanwhile waits.
+- **Reaching the ground** (a plate that only tilts): as it goes down, the plate keeps its angle and is made longer (`Vehicle.RampStretch`, 0.5 to 3 times `Length`):
+  along its slope from each end of the hinge, the run to where the ground is met (halving the run 16 times), the longer one. Over water
+  (where the walkable ground is the water's surface) the ground is the terrain's bed, but never deeper than 1 m under the water level, so a
+  ramp lowered afloat ends there and swimmers climb it. The corner over the
+  deeper ground lands on it, the other ends a little in it; the plate stays a rectangle. Drawn stretched along its length, its mesh's origin on
+  the hinge's middle, lying along -z.
+- **Saving:** the ramp's state ([Saving](#saving)); its length is fitted again at the first tick after a load.
+- While the ramp is fully down the body is held kinematic (a boat does not drift off the navmesh its deck was built into).
+
+## Deck
+
+A definition's `Deck` (`DeckDefinition`) is the rectangle `Min`..`Max` (x, z) of the vehicle's space at `Height` where characters stand; a
+point counts as on it within 6 of that height. The ramp's raising reads it. `TiltLimit` (0.4 rad) and `KnockOutSeconds` (20) are for its
+passengers.
+- **Pockets** (`Pockets`, `DeckArea` rectangles of x and z, engine choice): each touches the rectangle's left or right side (`SideOf`) and is
+  deck too (`Holds`): the side's fence opens onto it and it is fenced round its other three sides (1.5 thick), on a 4-thick floor slab whose top
+  is the deck's height. The fence and the slabs are in the physics body, the ragdoll obstacle and the parked deck's navmesh shape (the slabs
+  walkable); a passenger walks into a pocket from the side it opens on (`VehicleDecks.Kept`: the nearest of the rectangle and the pockets).
+
+### Mount nodes
+
+A definition's `Mounts` (`VehicleMount`: a place on the deck or a pocket, a `Yaw`, a snap `NodeType`, 3 `Node Turret` by default; engine
+choice) are snap nodes of its open deck. Build mode's snap targets of a ghost's node type (`BuildMode.FillNodeSnapTargets`) take them in
+too (the decks' carrier floors' `FloorNode`s, `BuildMode.AddFloorNodes`, record `GhostSnap.CarrierNode`: a node of no host
+building, picked as a building's node is), drawn as blue nodes as a building's are; a ghost snapped there takes the node's place and its yaw as it is (no
+half turn, unlike a turret on a building's node) and finds the deck under the node. On a vehicle with turret nodes a turret goes only on one
+(`PlacementQuery.NeedsSnap`: "needs a snap node" elsewhere on its deck). What is built there is deck furniture, carried with the deck
+([Deck furniture](#deck-furniture)). The agent's `build` judges the spot it is given and does not snap.
+**Observed** (the example barge, its ramp down, a Harpoon Turret built by the agent's `build --top` on the front right wheel pocket's node
+facing out): it stood in the pocket, its barrel over the side; with the ramp raised and the barge driven 50 m it rode there in place.
+
+### Parked deck
+
+A vehicle with a deck and a ramp whose ramp is fully lowered and staying down is a building in the navmesh (engine choice;
+`VehicleDeckNav`), so anyone walks up the ramp onto the deck: the host (`VehicleNav`, once a frame with the buildings) adds its shape where
+it stands then as a runtime shape (`NavSystem.AddRuntimeShape`, `NavRuntimeShapes`: boxes gathered with the buildings, in the zone's
+building hash), and takes it out when the ramp starts up or the vehicle is gone (the zones it reaches are built again each time). Its boxes:
+the body box and the plate (2 thick under its surface, at its fitted length) walkable; obstacles: the other body boxes (a cabin), a fence
+12 high between the deck's rectangle and the body's sides (along the stern either side of the ramp's width), each wheel (its radius high and
+long, 0.4 of it wide each side, where it is drawn) and a skirt 60 down from the body (nobody walks under it). The long-range grid does not
+see it. A right click on the deck or the ramp is a move there (only the other body boxes are the vehicle's pick, `VehiclePicks`). A rail
+along each side of the plate (2 wide, 12 high) keeps the mesh over it from reaching past its sides.
+**Observed** (the barge parked on a slope, ramp down): the deck was walkable at the body's top and the lead's path went up the ramp to its
+middle.
+
+### Deck passengers
+
+A vehicle with a deck and a ramp whose deck is not open takes everyone standing on it aboard (engine choice; `VehicleDecks`,
+`CharacterCold.Aboard`): not seated, carried, held, down or dead, within `Deck.Holds`; their tasks stop. The vehicle carries them in its own
+space each tick after its step (`Settle`) and turns them with it; their own movement step (`MovementSystem.OnDeck`) only shows the walk it
+gave them, so the animation sees that speed. A passenger walks only on the deck: the rectangle less its footprint radius, pushed out of the
+other body boxes that stand on the deck by the nearer side.
+- **A space of its own:** nothing outside a closed deck reaches it and nothing on it reaches outside. A path asked to a goal over a closed deck
+  (its rectangle or a pocket, at any height) is refused as one with no way there (the deck is a closed carrier floor, `VehicleSpaces`, `CarrierSpaces.ClosedAt`, `MovementSystem.FailWalk`:
+  dropped, the walker waits before asking again, a move order ends), and as a deck closes the walks under way to it from outside fail too
+  (`CutOff`). A passenger's move order to a target off the deck (not within 20 of its height over it) is dropped; its own walk ending off
+  it fails.
+  **Observed** (the barge standing with its ramp raised, a passenger on its deck): the passenger ordered to the ground 26 m behind it stayed
+  where it stood; a squad member 48 m away ordered onto the deck's middle did not move, its order dropped as "no path found".
+- **Its own walks** (a job's, a task's: the path it asks for, which no path service answers aboard): one ending on the deck, or within 20 of
+  it, is walked over the deck to that place in the vehicle's space where it is when the walk starts, and ends as a path's end does
+  (`VehicleDecks.OwnWalk`, `MovementSystem.FinishWalk`). A passenger let go mid-walk goes on to that place where the deck has it now (a
+  path asked for there). A turret a mind holds (`AiMind.Guard`) has its post read again once its building moved (`AiSystem.Moved`).
+- **Orders:** a move order walks a passenger at its speed mode's speed toward the target's place in the vehicle's space, kept on the deck; a stop stands it; any other order is dropped; a board order to its own vehicle seats it at once. A
+  right click on the vehicle's body (not its cabin) with one of its passengers selected is a move to where the ray met it
+  (`VehiclePicks.DeckPress`).
+- **Leaving:** once the deck is open and the navmesh has it within 3 of a passenger's height, the passenger walks on its own again. A
+  passenger downed, dead, seated or carried leaves the deck; a removed vehicle lets everyone go where they stand.
+- **Tilt:** past `TiltLimit` from upright, everyone aboard is knocked out for `KnockOutSeconds` at least and launched at the speed the body
+  moves their point at. The ragdolls start over a few ticks: a thrown passenger stays at its place on the deck, its launch the deck's speed
+  there each tick, until its ragdoll takes the launch (`DeckPlace.Thrown`), then leaves the deck. A deck vehicle's solid boxes, fence and plate are in the ragdoll scene ([Hitting
+  characters](#hitting-characters)'s moving obstacles), so the ragdolls land on its deck inside the fence, or go over it at a steep tilt.
+  **Observed** (the barge driving north at 3 m/s, a squad member on its deck, rolled 30 degrees by `vehicle tip 1 30`): the ragdoll landed on
+  the deck and rode 50 m against its right side fence, 9 above the barge's origin (the deck at 10); once it stood it was aboard again.
+- **Test:** `TiltVehicle` (the agent's `vehicle launch <vehicle> <degrees> <m/s> [seconds]`, `VehicleTilt`) holds a vehicle and drives it ahead at
+  the speed while it pitches nose down evenly to the angle over the seconds (1.5 by default), lifted so its nose stays over the ground,
+  then lets it go.
+  **Observed** (the `vehicle launch 1 45 5` test on the example barge with 16 aboard): every ragdoll started on the deck; when the barge was let
+  go it slammed down nose first and threw them up to 10 m over the deck; most landed back on it against the cabin and the bow fence or in
+  the pockets, a few went over the side, none went through the deck.
+- Not saved: whoever stands on a closed deck is taken aboard again.
+**Observed** (the barge, lead on the deck, ramp raised, a driver in the cabin): the barge reversed 500 units with the lead kept at the deck's
+middle and height; parked, a move order walked the lead 110 units over the deck; with the ramp lowered again the lead left the deck about 6 s
+after the order and walked back over the navmesh.
+
+### Vehicles on a deck
+
+A vehicle with no deck whose wheels stand on a deck vehicle with a ramp, its deck closed, is fixed there (engine choice; `VehicleLoads`,
+`Vehicle.Carrier`): its body held (kinematic) and touching the carrier no more (`VehicleTag.Carrier`), put each step where the carrier has it,
+moving as the carrier moves that point; it neither drives nor hits anyone. It is let go, a body again with that motion, when the deck opens,
+the carrier tilts past `TiltLimit` (as the passengers are thrown) or is gone, or it is placed elsewhere; it is taken on again once its wheels
+stand on a closed deck while it sits within 10° of the deck's level with its middle over the deck (`VehicleLoads.SitsOn`: one hanging half
+off the edge after a tilt, a wheel still on the deck, was fixed there in the air). Let go because the deck opened, it still stands on the carrier (`Vehicle.Under`): parked there it is held only while
+the carrier is, and it is taken on again when the deck closes (a held body's wheels do not look again, so it was left held in the air when the
+carrier drove off). Not saved: one standing on a closed deck is taken on again.
+**Observed** (the example buggy driven by a squad member, the barge parked with its ramp down): the buggy drove up the ramp onto the deck; with
+the ramp raised the barge drove 60 m north-east, turning, with the buggy held the whole way, 33 units from the barge's origin at every reading.
+
+### Deck furniture
+
+On an open deck only furniture and turrets are built (`BUILDING` `is interior furniture`, `is exterior furniture` or a `gun turret`; engine
+choice): build mode's ghost and the agent's `build --top` find the deck under them (the open decks are carrier floors, `BuildMode.FloorUnder`,
+`PlacementQuery.Carrier`), refuse anything else (the framework's placement rule, `VehicleDisplay.Refuse`: "Only furniture and turrets can be
+built on a vehicle."; the engine has no rule of its own there), take interior furniture as inside, and
+lift the town rule there (the simulation's too: an open carrier floor, `CarrierSpaces.OpenAt`).
+- **Cargo** (`VehicleCargo`): as the deck closes (and every 30 ticks while it is closed, which catches a loaded save), every player building
+  standing on it (not in another building, not destroyed, within 10 of the deck's height) becomes cargo: `BuildSite.Mount` (`DeckMount`: its
+  place and turn in the vehicle's space), kept in `Vehicle.Cargo`. After each step a moved vehicle moves its cargo
+  (`BuildingRegistry.Move`, counted in `Moves`): the site's pose, its machine's position, its turret's place and facing
+  (`CombatSystem.MoveTurret`; `PlacedTurrets` lists again on `Moves`). A removed vehicle lets its cargo stand where it is.
+- **Stowed** (`BuildSite.Stowed`, while the deck is closed): the host takes it out of the static objects, the navmesh, the lamps and effects
+  (`BuildingSync`) and draws it with the vehicle (`CargoDrawing`: each building laid out once at the origin, moving objects at its deck place);
+  its fixtures (beds, locks) are dropped and registered again where it stands once the deck opens. A stowed machine is not worked
+  (`ProductionSystem.AtSite`), but for a turret: a passenger ordered to it walks on the deck to 6 behind it and mans it from within its use
+  range there, within 15 units of its height (a floor's limit: with the open ground's 45, a gunner under the deck manned it from the ground). A storage's inventory is reached as ever: its place follows (the storage window opens when the walker is near where it is now).
+**Observed** (the barge, a General Storage Boxes and a Harpoon Turret built on its open deck by squad members): with the ramp raised and the
+barge driven 50 m both rode on the deck in place, nothing stayed at the build spot, and a passenger's order to the turret walked it to the
+turret's post on the moving deck.
+
+## Load
+
+A vehicle's mass is its definition's `Mass` (the empty vehicle: its chassis, the parts its options add, its attachment's `Mass`) and its load
+(`VehicleWeights`, `Vehicle.Load`): each rider and deck passenger (a man 80 kg, a woman 60, and everything in their inventory, what they wear
+included, `Inventory.ContentWeight` as the game's own Total Weight counts it), the items in its own inventory, and each vehicle held on
+its closed deck ([Vehicles on a deck](#vehicles-on-a-deck)), its whole mass with its load as last counted (held, it pushes nothing on the
+carrier; one standing on an open deck weighs on it through its wheels already, so it is not counted). The load is counted once a
+second, each vehicle on its own tick of the second (its id's) so the counts spread out, and at once when its riders or deck passengers change
+(a key over their ids and the carried vehicles', checked each tick: boarding, leaving, being thrown, dying, a deck passenger stepping off, a vehicle taken on or let go) or it takes a new definition (an
+attachment, a part); the body is given the new mass (its inertia, a held body's when it is let go) only when it changes by half a kilogram or
+more. **Observed** (macOS, 2026-12-01, 31 vehicles, 20 characters on a barge's deck): 0.05 µs a vehicle a tick, at most 9.5 µs for the barge's
+count. Not saved: counted again on the first tick after a load (hashed, `VehicleSystem.Hash`).
+The load acts through the mass: the drive's power moves more (slower, a slope climbed slower), the tyres' grip and rolling resistance grow
+with their load (as much grip for the mass, so a weak drive spins less), a crash costs more and a character is hit harder. The springs, bump
+stops, brakes and buoyancy are set for the design mass (`DesignMass`: `Mass` and `DesignLoad`, the load the mod expects, a driver for a car):
+a heavier load sags the springs toward the bump stops (more hard knocks, [Crashes](#crashes)), stops later and floats deeper; a lighter one
+rides higher. The centre of mass stays the definition's. The info window shows the total, the base and the load.
+
+## Inventory
+
+A definition's `Inventory` (`InventoryDefinition(Width, Height)`; `Stacks` false: every item a cell of its own, `Inventory.Limited`) gives the
+vehicle a grid of its own (`Vehicle.Inventory`, `VehicleInventories`), opened from its menu's Inventory row as a container is
+(`OpenContainerOrder` on the key `vehicle-inventory:<id>`, which `GroundBags.Find` resolves to a fixture made for each ask, not registered):
+the player's own (no theft), its spot on the ground beside the body's left side by its middle, where the opener walks to (the body is solid);
+its riders open it from their seats wherever they sit (the order does not take them out, `VehicleOrders`; `ContainerAccess` counts them in reach). Its items are saved with the vehicle ([Saving](#saving)); the published `VehicleSnapshot.Items` is
+their count.
+
+## Attachments
+
+`Attachments` (`AttachmentDefinition(Id)`: `Name`, `Parts`, `Mass`, `Seats`, `Inventory`; engine choice) are what the vehicle's attachment point
+takes, one at a time, none at first. `VehicleDefinition.With(attachment)` is the definition fitted with it (made from `Bare`, the one the mod
+registered; `Attached` names it): its seats after the vehicle's own, its meshes drawn with the body, its inventory in place of the vehicle's
+when it has one, its `Mass` (kg) added to the vehicle's. `AttachVehicle(vehicle, id)` (null: none; the info window's dropdown) refits a vehicle (`VehicleAttachments`): the riders of
+seats it no longer has get out beside it, then its inventory is made again for the new grid, each item put back in order and what does not
+fit (or all, with no grid now) dropped on the ground beside it. An attachment's seat may not be the driver's; ids are unique. The physics
+body's box does not change; its mass does ([Load](#load)). Saved by id (an id the definition no longer has loads as none).
+
+## Options
+
+`Options` (`OptionSlot(Id)`: `Name`, `Choices`; at most `VehicleDefinition.MaxOptionSlots`, 4; engine choice) are parts the player picks one
+choice of in the info window, as a mod defines them (an engine, a suspension, tyres): each `VehicleOption(Id)` has a `Name` and an `Apply`, the
+definition with it made (the mass, power, top speed, engine sound, wheels' travel and grip, ground response, steering: what the mod sees fit;
+it must keep the seats, size and wheel count). `VehicleDefinition.With(attachment, chosen)` makes a vehicle's definition from `Bare`: the
+attachment, then each slot's choice (`Chosen`, by slot id; one not named or unknown: the slot's first) applied in the slots' order. A new
+vehicle has every slot's first choice. `ConfigureVehicle(vehicle, slot, choice)` (the info window's dropdowns; `vehicle option`) refits it at
+once, free (`VehicleOptions`): the new definition, its body's mass and inertia (a held body's when it is let go), each wheel's compression
+kept within its new travel (the wheels drawn at the new ride height), and a parked vehicle let go for `ParkTicks` (its still count restarted)
+so it settles on its new suspension and mass before it parks again. It is taken while the game is paused too (`IPausedCommand`, as
+`AttachVehicle` and `VehicleLightsOrder`; `VehicleSystem` is an `IPausedCommandHandler`): before, a choice made while paused waited for the next
+tick, and a save made before it was lost. Saved by slot and choice id (a save without them, or an id the
+definition no longer has: the first choices).
+
+### Turret seats
+
+A seat's `Turret` (`TurretSeat(Building, Position, Yaw)`: a BUILDING with a gun turret, where its foot is and its facing in the vehicle's
+space) makes its rider that turret's gunner (`TurretManning.SeatPost`, before the other posts): its key `vehicle-turret:<vehicle>:<seat>`,
+placed where the vehicle has it each tick, efficiency 1 and no research multiplier (no power is read: a gun that needs it is the mod's
+mistake), manned while the rider is awake with an arm that works; the gunner stays seated through its fights and keeps facing the seat's way (no barrel facing). It is a seat, not a building: no job or AI post takes it. The gun is drawn
+with the vehicle (`TurretSeatDrawing`: the building laid out once at the origin, its parts turned each frame by the gun's pose under the turret key about the layout's own pivots; the renderer's `JointPoses` turns about world pivots only when a pose changes, which a moving gun cannot use).
+
+## Wrecks
+
+Engine choice, display only: while a vehicle is broken the game's `kenshi_fire1_small` burns on top of its engine (the definition's
+`WreckFire`, its space; null: no engine, nothing burns) with mild dark smoke rising from 2 above it (the exhaust's `meitou_exhaust_thick`
+straight up, size 0.8, tinted (0.32, 0.3, 0.28)), both lit by the scene (`WreckEffects`, renewed each frame, stopped on repair or removal).
+The vehicle itself is drawn as it is: a rust tint over the whole of it looked silly. Both backends draw them through the shared object and
+particle renderers.
+
+## Tyre tracks
+
+With the engine's ground trails on (the `trails` switch, Tab "Ground trails"; display only), a wheel leaves a track
+(`TyreTracks`, engine choice, [PATCHES.md](PATCHES.md) "Tyre tracks"): each new snapshot, a grounded wheel above the water within the trail
+renderer's reach (240 units) of the camera's target presses a furrow (`TrailKind.Drag`) from its last contact to this one, 0.7 of its radius
+wide, 0.5 past each end so the next joins it; one that moved over 40 units (put there) starts a new track. Its depth is the vehicle's mass with
+its load over 3000 kg, between 0.5 and 1 of a footprint's, times its ground's softness: Sand 1, Snow (ash) 0.8, Mud (dry flats) 0.6, Dirt 0.4,
+anything else nothing. At most 128 furrows a frame. The marks wear as the trails' do.
+
+## Engine sound
+
+A definition's `EngineSound` (`EngineSoundDefinition(IdleRpm, MaxRpm)`, `Kind`, `Turbo`, `VolumeDb`, `Reach`: heard to that many units, 1000
+by default, full at the vehicle and falling linearly to silence; null: silent, as a pedalled or paddled one) gives it an engine heard while it
+has a driver and is not broken (`VehicleEngineAudio`, engine choice, display only): the six nearest to the ears for their reach, within 1.1
+times it, each run an `EngineSynth` on a sound object of their own at the vehicle's origin, fading in and out over 0.4 s
+([generated sounds](../MeitouClient/docs/audio.md#generated-sounds)). A vehicle whose sound's kind, turbo or speeds change (another engine
+fitted) has its engine started anew.
+
+The synthesizer is enginesound's model (DasEtwas, MIT; Baldan et al. 2015): cylinders whose piston and combustion drive waveguide pipes to the
+intake and the exhaust, valves opening the pipes' ends in the cycle, a collector and a straight pipe for each exhaust bank, and a muffler. The
+speed heads for idle plus the span times max(speed share of the top speed, 0.4 x throttle) + 0.1 x throttle, rising and falling over the span
+at the kind's pace (still while paused; `EngineRevs`, which the [exhaust](#exhaust) follows too); the throttle (`VehicleSnapshot.Throttle`, the driver's input) is its load, the loudness going from the
+kind's idle share to 1 at full; its master level is enginesound's 0.1 times 4.
+
+`Kind` (`EngineKind`) picks the engine it sounds like, an `EngineTone` each (`EngineTone.For`; the tunings but the first are Meitou's, by the
+numbers and not yet by ear):
+
+| Kind | Tone |
+|---|---|
+| `Inline4` (default) | enginesound's default preset: four cylinders on an uneven crank, rough |
+| `Inline6` | six, fired evenly, a steadier crank |
+| `V6` | six fired 90 and 150 degrees apart in turn, an exhaust pipe a bank |
+| `V8` | eight fired evenly but two in a row on a bank twice a cycle (a cross-plane crank), longer pipes of two lengths: the burble |
+| `V10`, `V12` | ten and twelve fired evenly on two banks, shorter pipes |
+| `TwoStrokeTwin` | a one-turn cycle with ports open around the bottom of the stroke, ringing exhaust pipes, a small muffler; no stutter off the throttle (`EngineTone.Misfire`, weak combustions at random, is left at 0: it sounded clicky); a piston thump half the others', a low-pass from 2.5 kHz at idle opening to 14 kHz at the top (`EngineTone.Cutoff`), against single firings heard as clicks; revs in 0.6 s, falls in 1 s |
+| `Diesel` | four cylinders with pipes 3 times as long, a long straight pipe and muffler, a softened combustion, a two-pole 1400 Hz low-pass over the mix, loud at idle; revs in 1.8 s, falls in 2.6 s |
+
+The others rev over the span in 1 s of game time and fall in 1.6 s. A tone's `Gain` evens the kinds' loudness out. The cost grows with the
+cylinders (a V12 is made about 100 times faster than it plays on an M-series core, an inline-four over 150).
+
+`Turbo` adds a turbocharger over any kind (`EngineTurbo`, Meitou's): a turbine whose speed follows the engine's share of its span times
+(0.3 + 0.7 x load) with a lag (0.6 s up, 1.1 s down), heard as a whistle from 1.8 to 7 kHz and a rush of air, their level its speed squared, so
+loudest at the top rpm under load; closing the throttle on a turbine past 0.45 lets off a short hiss.
+
+`tools/EngineSound` renders the sounds to WAV files without the game (16 bit, mono, 48 kHz: idle, a pull to the top at full throttle, a hold,
+the throttle closed and the fall back), printing each one's peak, loudness and making speed:
+
+```sh
+dotnet run --project tools/EngineSound -c Release -- [kind...|all] [--turbo] [--idle rpm] [--max rpm] [--seconds pull] [--out folder]
+```
+
+It writes to `dist/enginesound` by default (`dotnet` from `~/.dotnet`). It compiles the synthesizer's own files (`Audio/Engine*.cs`,
+`Vehicles/EngineKind.cs`), which must keep using nothing of the game.
+
+The example mod: the buggy a two-stroke twin, 2200 to 9500 rpm heard to 1200, the scout an inline-four, 800 to 6800 heard to 1000, the land
+barge a diesel, 650 to 2200 at +6 dB heard to 3000, the landing craft a V8 diesel, 650 to 2800 at +4 dB heard to 2500; their engine options
+set the kind and the turbo with the speeds (the Rat's and the Geep's top engines have one).
+
+## Exhaust
+
+A definition's `Exhausts` (`ExhaustPipe(Position, Direction)`, its space: the pipe's end and the way it points) smoke while its engine runs
+(an `EngineSound`, a driver, not broken; `ExhaustEffects`, engine choice, display only): the 8 nearest vehicles to the camera within 250 m.
+The smoke follows the running engine (`EngineRevs`, the sound's speed and load): a density of `Idle` + (1 - `Idle`) x (0.7 x load + 0.3 x
+the speed's share of its span), plus the surge (the load above its average over 0.6 s of game time: a throttle just opened) times `Puff`.
+Each outlet keeps the framework's thin smoke (`meitou_exhaust_thin`), the thick one joining it from `ThickFrom` (down to 0.1 under it) and a
+puff (`meitou_exhaust_puff`) while the weighted surge is past 0.12; sized from `IdleSize` to `FullSize` by the density (`EffectAnchor.Sized`,
+which also scales their speed), tinted by `Tint`, lit by the scene, on tracked points renewed each frame (`EffectAnchor.Tracked`, the
+systems' +Y turned to the pipe), so the smoke stays behind a moving vehicle; a vehicle no longer smoking has its effects stopped. Rising and
+fading are the systems' own (`mod/meitou_exhaust.pu`, grey puffs of the base game's `kenshi_smoke1` material, read with the mod's folder);
+when they are not loaded, it logs once and nothing smokes. At most 3 effects an outlet: 8 vehicles of two outlets take up to 48 of the
+engine's 64 live effects, which the wrecks' fires share.
+
+`Smoke` (`ExhaustSmoke`; null: `ExhaustSmoke.For` the engine sound's kind, so an engine option changes it):
+
+| Kind | Smoke |
+|---|---|
+| `TwoStrokeTwin` | bluish, seen at idle (0.3), sizes 0.7 to 1.2, thick from 0.55, puff 0.4 |
+| `Diesel` | dark (0.3, 0.28, 0.26), idle 0.2, sizes 0.9 to 1.7, thick from 0.4, puffs black (1) |
+| the others | light, nearly clean (0.08), sizes 0.55 to 1, thick from 0.7, puff 0.25 |
+
+**Observed** (2026-12-01, macOS, Metal, `vehicles_base` by day): the buggy's two stingers smoke thin wisps at idle and a dense trail
+pulling away; the scout's tailpipe a faint wisp at idle and a light trail with a puff on setting off; the barge's stacks (by the user).
+
+The example mod: the buggy two expansion chambers along its sides, their stingers up and back; the scout a tailpipe under its back through a
+muffler; the barge two stacks at its cabin's back corners, their tops turned back.
+
+## Slopes
+
+**Observed** (macOS, 2026-11-30, the example buggy, 820 kg, driven by a squad member on a stony mud-and-dirt hillside where the save's barge
+stands, the camera above): it backed down a 30° slope at a held 30 units/s (before the friction circle and the driver's braking above it ran
+away to 57 under full brake), stopped at a goal on a 22° slope and held there (before it crept back 3 m at 1.3 units/s), drove up and down
+an 18° slope at a steady 33 units/s and climbed 31° at about 15 units/s; a 37° stretch of Mud (grip 0.65 against tan 37° = 0.75) it could
+not climb, as no tyre of that grip can.
+
+## Crashes
+
+Engine choice (`VehicleCrashes`, `CrashState`, `CrashDefinition` on `VehicleDefinition.Crashes`, the defaults in brackets), after each step:
+the jolt is the body's average acceleration over the last 3 ticks (0.1 s, a crash pulse's length) less gravity, in g, its part along the
+body's up counting `VerticalShare` (0.5: the frame, tyres and suspension take vertical loads). The bodies are rigid and stop within a tick (a
+bottomed-out landing's hull on the ground, a wall): judged by the tick, a short jump's landing broke a 500-health buggy at once (**Observed**);
+a real frame crumples over about 0.1 s, as crash-severity measures average over 50 ms. An impact runs while the jolt is past `MinG` (3) and
+counts once when it ends, at its peak (a held, carried, broken or tilt-tested body takes none, nor the 3 ticks after it was put somewhere),
+the velocity change it stands for at most twice the closing speed it began with (its own against a static, against the other vehicle's
+motion when it touched one; `BounceCap`): a stop and a full rebound. A contact pushing a slow body out (a wall-like contact's recovery, up to
+6 m/s) is no crash: it threw the barge crawling at 0.3 m/s at 8 m/s, counted as 8 g (**Observed** 2026-12-01).
+- **The vehicle:** only when its body itself touched something during the impact (a static, another vehicle's body or plate:
+  `VehicleTag.Touched`, set by the contact callbacks, read each tick by `VehiclePhysics.TakeTouch`); through the wheels alone (a drop, a bump
+  the suspension takes) it takes none, while its riders still feel the jolt. Then an impact costs (excess / `BreakSpeed`)² of its `Health`, the excess the velocity change over the window past `MinG`'s
+  (m/s; `BreakSpeed` 10), times its mass now over its design mass ([Load](#load): a vehicle laden past its design load takes more, a
+  light one less; as the energy alone, a 40 t barge took six times the share of its health a buggy did from the same jolt). The damage is [Health](#health)'s. A wall at 25 km/h is about 7 g (a buggy loses
+  about a fifth of its health), at 80 km/h about 23 g (it breaks); a 3 m drop onto flat ground about 4 g counted.
+- **Those it carries:** past `RiderMinG` (5), with the jolt's share s of the way to `RiderFullG` (20): each rider and deck passenger is hurt
+  with a chance of 0.25 + 0.75 s (certain from s = 1), by `RiderBlunt` (80) x s (on past 1 up to 3: a harder crash hurts more) x a roll of
+  0.5 to 1.5 of blunt damage over two body parts (`VehicleInjuries.Hurt`, as the impacts hurt); each deck passenger is knocked down with a
+  chance of s (knocked out for the deck's seconds, flung on at the speed it had before the impact once its ragdoll starts,
+  `VehicleDecks.Knock`). A rider the damage downs, or one in an open seat (`SeatDefinition.Secured` false) thrown with a chance of s, is thrown
+  out of its seat over the body, down for `ThrownSeconds` (5) at least (the seat lifted by the body's height: its exit,
+  beside the body, lies in what a head-on hit struck), flung on the same way (`CharacterCold.Launch`). Rolls: the framework's `ModContext.RngPurpose`,
+  by the character and the tick.
+**Observed** (the per-tick measure before this one, the example buggy driven into the parked barge's side): at about 23 m/s it broke and its
+driver was knocked out and thrown clear; at 35 m/s it broke and its driver died.
+
+**Observed** (macOS, 2026-11-30, the example buggy, 820 kg, driven by a squad member over a bumpy stony hillside, the wheels swept and the
+damage a share of health): eight runs of 40 to 160 m at up to 175 units/s (63 km/h) took no damage and logged no impact. With a sweep that
+took what it started in for the ground, the same buggy, let go on the barge's deck as its ramp opened, was thrown 6 m up by the deck's fence
+and broke on landing.
+## Health
+
+A definition's `Health` (1000; engine choice, gate-like) is the damage a vehicle takes before it breaks (`Vehicle.Damage`, `Broken`; published
+as `VehicleSnapshot.Health` 0..1 and `Broken`):
+- **Sieges** (`VehicleSieges`): a fighter does not swing at, nor count as in reach of, a target on a closed deck it is not on itself
+  (`CombatSystem.OtherFloor`: as through a floor). Every tick, a melee attacker (not ranged, seated, on a deck or at a door) whose target
+  stands on a closed deck of a vehicle not broken takes that vehicle on (`VehicleSiege` as its mod state, `CharacterCold.PursuitPaused`; its chase's give-up on the target is
+  forgotten, its pursuit waits): it walks to 8 out from the body's nearest side (again when that spot moved 20), within 14 of the footprint it
+  faces the side and swings the gate basher's clip (`LockSystem.BashBlowLands`), each blow the door's damage, clamp(2 x blunt + 0.5 x cut, 20,
+  60) (an animal's at a quarter), shown as a building's hit. It stops when the vehicle breaks or its deck opens, its target leaves that deck or
+  it stops attacking. Ranged attackers shoot as before.
+- **Breaking** (`VehicleSystem.Hurt`; also `DamageVehicle`, a mod's or the agent's): the goal is dropped, the speed dies away at 3 a second,
+  the ramp falls (4 times as fast, whatever the speed), and the player is told. Broken, it does not drive and its ramp does not rise (the player
+  is told); with the ramp down the deck opens, so the attackers walk in.
+- **Repair** (`RepairVehicleOrder`, `VehicleRepairs`; the vehicle menu's Repair row while damaged, the agent's `vehicle repair`): each selected
+  character not seated walks beside the body's nearest side (one on its deck or within 16 of its footprint stays) and works there (the medic
+  clip, `CharacterCold.ModClip`), mending 0.3% to 2% of the health a second by Engineering 0..100 (no materials, as a door); whole, it is
+  no longer broken. A walker that stops elsewhere, gets another order or sits down gives up. Damage is saved (`damage` key); sieges and repairs
+  are not.
+- **Observed** (the barge, 4000 health, the lead on its closed deck, three aggressive Dust Bandits spawned beside it): they walked to its side
+  and swung, about 0.4% of its health a second together; broken, it stopped, its ramp fell and the lead came down and knocked the three out. In
+  another run 5000 damage at 5 m/s stopped it in about 3 m with the ramp down in a second; a squad member repaired it whole and the ramp rose
+  again.
+
+## Interface
+
+- **Getting in:** a quick right click on the body box (a deck vehicle's other body boxes only, its cabin, [Parked deck](#parked-deck); `VehiclePicks`, a slab test, after the other right-click targets as nearest along the
+  ray) boards the selected characters not in it into its free seats in their order; when all of them sit in it already, the menu opens. Held,
+  the menu opens (`VehicleMenus`, the rows of a mod object's menu): "Sit: " and the name of each free seat, which sends the first selected character there
+  (walking, or moving seats at once when it sits in the vehicle), the driver's ramp row, the lights row ([Lights](#lights)), Repair while it is damaged ([Health](#health)),
+  Recover while it lies flipped ([Recover](#recover)), Exit vehicle, Inventory for one with its own ([Inventory](#inventory)), then Vehicle
+  info. Pointer `use`.
+- **Vehicle info** (`VehicleInfoWindow`, `VehicleInfoLayout`, engine choice): a window captioned with its name: Health (now of the
+  definition's, and broken), Mass (the total, the definition's base and the load), Power (an engine's kW and mechanical hp, 745.7 W each, or pedalled), Top speed and Speed (the HUD's unit), Seats (taken of all) and Storage
+  (the grid's size and its items, or none); a dropdown per option slot named by it, its choices by name, whose pick sends `ConfigureVehicle`
+  ([Options](#options)), or for a slot of a single choice that choice's name as text; for a vehicle with attachments an Attachment dropdown, None first, whose pick sends `AttachVehicle`
+  ([Attachments](#attachments)); the dropdowns it has no use for hidden. It closes when the vehicle is gone.
+- **Getting out:** Exit vehicle in that menu, or in a rider's own menu (held right click on it, with the same seat rows) for the selected
+  characters in its vehicle.
+- **Selecting** (`VehicleMenus.Panel`, a mod object's panel, engine choice): a left click on a vehicle's body (its box and other body boxes, after the characters as
+  nearest under the cursor, before the buildings) selects it as a building is (a gate): the building panels show its name, `Speed:` (km/h over
+  the ground, along its heading), the status word (Broken, else Normal) and a Condition bar of its health left (its number, the share as the
+  bar, a tooltip of its state). Its selection is a building's under the vehicle's object key
+  (`mod:VehicleFramework/vehicle <id>`), dropped when the vehicle is gone. `VehicleFrameworkMod.SelectedVehicle` gives a mod the selected
+  vehicle (the one whose panel the host asked for in this frame or the last).
+
+## Lights
+
+A definition's `Lights` (`VehicleLight`: a place and a direction in the vehicle's space, and a colour, brightness, reach, cones and falloff
+as a LIGHT record's, a car's headlamp by default) are its fixed lamps. They shine as the game's outdoor lamps do: on auto, lit only at night
+(the renderer's rule for `WorldLightRule.Night`, the daylight factor at most 0.1), and only while the driver sits in the vehicle and it is not
+broken. Its menu (and its riders') has "Turn lights off", or "Turn lights on" (back to auto) once off, for any selection (`VehicleLightsOrder`); the
+switch is saved and in the state hash. Display only: drawn each frame at the vehicle's drawn pose (`VehicleDrawing`) as spots added to the
+renderer's moving lamps through a Harmony patch (`VehicleLamps`, [PATCHES.md](PATCHES.md)); when the patch is not available, there is no
+light and nothing else changes. While a lamp shines (its lights lit at night, `VehicleSnapshot.LightsShine`: the snapshot's `Night` is the
+game's daylight factor, `WorldLights.DaylightFactor` at its hour, at most `NightDaylightLimit`, as the renderer and the sight map measure it)
+its glass glows: `meitou_lamp_glow` (`mod/meitou_lamp.pu`), one additive point of the game's `kenshi_light_point1` on a tracked anchor at the
+light's place set back into the lamp by a third of its radius (a glow on the glass stood out of it), size 2.2, tinted its colour, renewed
+each frame for 0.25 s. A stopped mod effect's particles live out (the engine has no way to end them), so the glow is
+many points each fading in and out over 0.25 s, emitted evenly so their sum stays steady: a single long-lived point stayed in the world when the
+lights went off, and one point replaced in turn flickered (**Observed** 2026-12-01). Out, it fades within 0.25 s, its anchor renewed once more 200 units under the light first: a stopped
+effect's points stay where it was, and a moving vehicle drove away from them; under the ground they fade out of sight. Unlike the game's lamps they do not count in the sight light level. Lamps on a deck vehicle's open deck
+(`Node Light Mount`) are not supported: a stowed building leaves the lamps.
+
+## Recover
+
+A vehicle without a deck lying more than 60° off upright (`VehicleSnapshot.Recoverable`) offers Recover in its menu (`RecoverVehicle`,
+`VehicleRecovery`, engine choice): it is set upright, facing its heading (its nose's yaw, its roof's when the nose points up or down), resting
+on its wheels at mid travel on the nearest spot round it (rings 20 apart, out to 300; the first that is walkable, above the water and whose
+footprint corners lie within 0.15 of its length of each other in height), still, its goal dropped, its riders seated. A water vehicle is set
+upright where it is. Nothing happens without such a spot. `RecoverVehicle.At` (a mod's recovery of a stuck or lost vehicle) moves any vehicle,
+flipped or not, deck or not, the same way round that point instead: a ground one to the nearest such spot round it, a water one onto the nearest
+water deep enough within 200 m; whoever stands on its deck is left where they stand. `PlaceVehicle` (a mod's teleport, the agent's `vehicle tip` test) sets a vehicle's
+pose as given. **Observed** (the example buggy tipped upside down by `vehicle tip` on a desert slope): Recover set it on its wheels beside where
+it lay.
+
+## Drawing
+
+`WorldSnapshot.Vehicles` (`VehicleSnapshot`: definition, origin, turn, each wheel's steer, roll and drop, riders, speed, goal, path points
+left, held) is drawn by
+`VehicleDrawing`, between the last two snapshots: each part and wheel mesh a real world object (`MovingMeshes` in `WorldObjectRenderer`, its
+material from the mesh's script), lit, in every shadow mode and the traced scene, on Vulkan and Metal, with motion vectors
+([render-objects](../MeitouClient/docs/render-objects.md#moving-meshes)). A wheel sits at its mount less its drop, steered about up and rolled about its x
+(`Mirrored`: turned half a revolution). A `Drivetrain` draws the drive axles with them: from the centreline at its `Height` (default the body box's bottom) and
+the wheel's z to that wheel's centre, so each follows its wheel's drop; each its `Mesh` (a rod of radius 1 along z from 0 to 1) at its
+`Radius` (default 0.25), stretched to its length. The shaft and differentials they come from are the mod's body meshes. Without the object renderer the meshes are loose pieces (`DebrisRenderer`, no shadows). A spinning
+wheel on the terrain kicks the ground's own dust (`ModContext.GroundEffect` for the point under it, played as a mod effect lit by the scene)
+every 0.15 s, where the camera sees it, none on water or a floor; as a mod effect it does not go through the footsteps' 100-kick pool (four
+spinning wheels filled it, and the footsteps' dust was refused). A vehicle pulling away (moving past 0.5 m/s within 1.2 s of standing still)
+kicks the same dust under its driven wheels. So does a grounded wheel sliding: the ground crossing it at 2.5 m/s or more while its push uses 0.95 of its grip (a
+turn taken too fast; `VehicleDrawing.Slides`). Dust is kicked only from loose ground: the wheel's contact's ground type ([Ground](#ground),
+`WheelView.Ground`) Sand, Dirt, Mud or Snow (the original's dry flats and ash), never Grass, a floor, water or a vehicle's deck (Metal; the
+terrain under a deck is not asked).
+A mesh's script material is read as the game's objects' (`MaterialResolver.FromScript`); a pass with `diffuse vertexcolour` (Ogre's colour
+tracking) multiplies the diffuse by the mesh's vertex colours (none of the game's own scripts track the diffuse: two track the emissive), so a
+mod bakes its shading and tints into them over shared textures. The diffuse map's alpha is its shininess
+(**Verified**, `Frame/Shaders.cs`: `gloss = base.a` for a material with no alpha source), so an RGB map draws fully shiny; **Observed** (macOS,
+Metal, a desert scene by day, 2026-11-28) an RGB-only baked atlas drew the car chrome-white, and an alpha of 0.1 to 0.4 drew it matte.
+**Observed** (macOS, Metal, 2026-11-28, the example mod's car on a desert save): the car and its rider cast the sun's shadow. **Observed** (same
+setup, the 45 kW buggy, 700 kg, rear-wheel drive): climbs an 18 degree desert slope at 7 m/s; its driver drawn tilted with it.
+
+## Hitting characters
+
+A definition with `Impacts` (`CharacterImpacts`: `MinSpeed` 30, `HeavyMass` 2000 kg, `Blunt` 100, `Cut` 0, `Parts` 2, `KnockOutSeconds` 15, `Bounce` 0.6, `Lift` 0.3) meets
+characters
+(`VehicleCollisions`, serial, after each tick's physics step; without it the body passes through them, as a cart or bicycle may). All of it is
+engine choice: the original has no vehicles.
+- **Contact:** a standing character (not down, in no seat) whose footprint circle (`CombatSteering.Radius`) overlaps the body box in X/Z, and
+  whose 18-unit height overlaps the box's (from 4 below its bottom); the normal is horizontal, from the box's nearest point toward it. Only a
+  closing contact counts (the body's velocity at the character, less the character's own, along the normal). A passenger on its deck is not met.
+- **Below `MinSpeed`:** a vehicle no heavier than `HeavyMass` stops against it (the closing motion taken out of the body); nobody is hurt. A
+  driver stuck there backs off and tries round ([Driving](#driving)). A heavier one is not stopped: the character is run over, a hit as at
+  `MinSpeed`.
+- **At `MinSpeed` or more**, a hit; the same vehicle does not hit the same character again within 30 ticks:
+  - **Vehicle:** the momentum exchange of the two masses with a restitution of `Bounce` (a character weighs 80 kg) is taken from the body.
+  - **Damage:** `Blunt` and `Cut` are the damage of a reference hit, 1000 kg closing at 10 m/s (`CharacterImpacts.ReferenceMomentum`); a hit
+    deals them times mass (`HeavyMass` at most) x closing speed (`MinSpeed` at least) over that, shared over `Parts` body parts chosen as a blow's (blunt is mostly stun, its permanent share
+    the data's `blunt permanent organ damage`; cut is permanent and bleeds). No armour. The character is knocked out for `KnockOutSeconds` when
+    still up.
+  - **Throw:** the character gets `CharacterCold.Strike` (`RagdollStrike`: the body box's pose and motion as it struck), whatever the ragdoll
+    options. Each body of its new ragdoll takes, along the contact's horizontal normal, the box's velocity at its centre plus `Bounce` of the
+    closing speed, `Lift` of the closing speed upward, and 0.3 of the box's sliding speed across the contact. A body whose shape (a sphere's or
+    capsule's radius, half a box's least side) is not within 0.25 of the box takes 0.7 of that change, so the upper body over a low bonnet clears
+    it and the swept legs lead into a tumble. The hit is found a tick late, with the box already into the character: a body centre within its
+    footprint goes out through the side or end it came in by (back along its motion against the box), not the nearest one. One without a ragdoll
+    slides off at the speed the box gives its hips (9 up).
+  - **Afterwards:** each vehicle with `Impacts` or a `Deck` is a kinematic compound in the ragdoll scene (`VehicleObstacles`,
+    `MovingObstacles`): its main box, its other body boxes and its deck's fence, and its ramp's plate as a second one, set each tick to the
+    body's pose. While ragdolls move, a set obstacle is not put there: just before each ragdoll step it is given the velocity that sweeps it
+    from where its body is to where it was set over that step (`MovingObstacles.Drive`). The vehicles step in game ticks and the ragdolls in
+    steps of their own (one per tick at 1x, one per 5 ticks at 5x), and a pose jumped to sank the ragdolls on a deck through it (the contact
+    pushes out at a capped speed); swept, the deck carries them. The ragdoll of a character it struck passes through
+    it for 12 ticks (`BodyTag.Passes`, from `RagdollStrike.Obstacle`), so its new bodies, which start inside it, are not pushed out of it (out of
+    the top, onto the deck) but fly; every other ragdoll keeps touching it (the whole body switched off for those ticks let the bodies lying on
+    its deck fall through it whenever it struck someone). Ragdolls land on it, slide off it and are swept by it, and nothing pushes it back. Frozen
+    ragdolls are kinematic too and are passed through. A ragdoll settles by what it touches (each of its bodies notes, in the contact callback,
+    whether it touched the ground or a building, a static, or a vehicle, `BodyTag.TouchedGround`, `TouchedObstacle`): on statics only, by the
+    original's rule; touching a vehicle, only once that vehicle has been calm (jolt under 1 g, the crash measure's `CrashState.Last`; tilt under
+    20°; its ramp still; and, when the body also touches the ground, not moving) for 1.5 s and 0.6 of its bodies are still against the deck under
+    them (`MovingObstacles.Unrest`, `RagdollSystem.SettlesOnObstacle`). It then freezes onto the vehicle: each body's pose kept in the vehicle's
+    space, put each tick where the vehicle's body is in the ragdoll scene (`RagdollSystem.Ride`; kept against the pose last set instead, the
+    bodies lay a tick's motion off the deck, inside the hull while it rose or pitched). It wakes where it lies, at the vehicle's motion there,
+    when the vehicle jolts past 1.5 g, tilts past 20°, moves its ramp under it, moves off while the body also lay on the ground, or is gone.
+    A body frozen anywhere else wakes when a moving vehicle (or its moving ramp) presses into it. So a thrown body flies on until it lands on
+    the ground or back on the vehicle (the original freezes a body once it lies still and has no moving ground; frozen in place on a deck, it
+    hung where the vehicle had been). One getting up there that is not over a deck (`CarrierSpaces.Over`; over one it is taken aboard) stands on the ground under its root, not
+    in the air.
+    **Observed** (the barge standing, a squad member on its closed deck, rolled 30 degrees): 8 s later its ragdoll lay on the deck unfrozen;
+    driven off then, the barge carried it 50 m, and once it stood it was aboard again.
+  - **Dodging** (`VehicleHorns`): a vehicle with `Impacts` driving at 5 units/s or more, not held, sweeps a lane (from where it ended the
+    tick before): the body's width plus 6 and the character's radius each side (3 more for one noticed already), from its back to 2.3 s of
+    its ground speed ahead of its front (behind it while it backs), within 20 above or below. A character standing in it (not down, carried,
+    seated, held, caged, in a bed or on a deck) that yields is noticed, unless it is fighting or standing at its work: under 1 unit/s with
+    the task of a machine, a building site, materials, prospecting or a patient, or its package's post (a shop's counter, a guard's,
+    defensive or general node, a throne, sitting around). Who yields: one of the driver's faction; else not one whose squad's
+    package attacks neutrals on sight (goal 21 ATTACK_ENEMIES_AND_NEUTRALS: the wild predators, whose factions are neutral to everyone), nor
+    one that the driver takes for an enemy or that takes the driver for one (`CharacterFacts.RegardsEnemy`: the squads' temporary enemies,
+    else the factions' relations); everyone else does (neutral and friendly people, peaceful animals). The rest stand and are run over.
+    The driver sounds the horn when it notices one (`Vehicle.HornTick`, published as `VehicleSnapshot.HornTick`): 1 s long, again only once
+    it has been silent for 0.25 s, everyone noticed while it sounds hearing that one. 0.3 s after hearing it the character steps out
+    sideways at its top speed, to the body's side it is on, facing that way, whatever it was doing, until it stands 15 past the lane's edge
+    (or the body has passed); its path is kept. Then it stands still for 0.5 s (a hold, `CharacterCold.ModHold`, of a carrier that is not a
+    vehicle), so it does not walk straight back in; stepping again, or a fight, ends the pause at once. The engine moves it:
+    the framework publishes a lane of its own round each stepping character (`CarrierSpaces.SetLanes`, `MovementSystem.Dodge`). A character
+    is remembered 2 s after it left the lane: back in it then, it steps out at once and is not honked at again. A vehicle without a driver, or
+    with no horn (`Horn` null), is not honked from: the character steps out 0.3 s after it is noticed.
+  - **Horn** (`HornDefinition`: `Pitch` 420 Hz, `Interval` 1.25, `Harmonics` 8, `VolumeDb` 0, `Reach` 1500; the default a car's twin horn):
+    `VehicleHornAudio` plays a `HornSynth` at the vehicle when its `HornTick` moves on, one at a time for a vehicle (display only): two
+    buzzing notes, `Pitch` and `Pitch` x `Interval` (1: one note), each the sum of `Harmonics` harmonics at 1 / k, faded in and out over
+    20 ms. `tools/EngineSound horn [--pitch hz] [--interval ratio] [--harmonics n]` renders one to a WAV file.
+    **Observed** (the example barge, 40 t with the buggies' impacts, driven north at 5-7 m/s): three characters stood in its path 50 m ahead
+    stepped out of its lane to both sides and were not hit; three put 4 m before its front were run over, two knocked out with their worst
+    limb at 19 and 60 percent and thrown about 6 m ahead.
+  - **Blame:** with a driver, the hit counts as the driver's landed melee blow (`CombatSystem.ModBlow`): the crime, relation, defeat and alarm
+    rules of a punch (`BlowConsequences`). A player's driver also gets the Assault an attack order gives. The victim's melee alert follows
+    (`RetaliationSystem.ModBlow`): its squad tags the driver TEMP_ENEMY and the protectors of both squads replan. Each of the victim's squad mates
+    within twice its sight range of it has its hearing of the driver alarmed, so it senses the driver though the victim lies out cold. A driver
+    at speed drives on; one stopped is drawn into the fight and gets out ([Fights](#fights)).
+- **Observed** (macOS, Metal, 2026-11-28, the example buggy, 700 kg, `Blunt` 120, `Cut` 15, before `Bounce` and `Lift`: a bounce of 0.2, no lift):
+  - A squad member hit at about 9 m/s folded over the front of the frame, was carried a few metres and went under it.
+  - At 13.6 m/s the hit cost the buggy 1.4 m/s and threw her 26 m.
+  - A neutral Shek warrior run down: the driver was booked for Assault on the Shek Kingdom. The other warrior, spawned 20 m away in its own
+    squad, attacked the driver, who got out and fought.
+- **Observed** (macOS, Metal, 2026-11-29, the example buggy, defaults `Bounce` 0.6 and `Lift` 0.3): hit at 16 m/s, a squad member's hips and legs
+  left at the ragdoll's 20 m/s cap and its upper body at 18 m/s, rising about 5 m/s; she landed 22 m ahead.
+
+## Water
+
+A `Water` vehicle (`HullDynamics`), with the same scene, driver, orders and seats:
+- **Floating:** nine points of the body box's bottom (corners, edge middles, middle) each push up by a spring of depth under the water level
+  (stiffness so the design mass floats at `Draft`: a heavier load sits it deeper, [Load](#load)), damped at 0.6 of critical; with no point wet only the body's collision holds it (aground).
+- **Moving, afloat:** the drive along the hull is the power over the speed (0.5 m/s floor), as on wheels; the water's drag is `Drag` x speed²
+  along and `SideDrag` times that across (plus half the mass, with its load, per second of the sideways speed); the steering sets the turn rate about up (full
+  steering `TurnRate`, positive toward +x as the wheels steer, the other way backing), followed at 3 per second.
+- **Paths** (`WaterPaths`): the navmesh keeps no boat off land, so a grid of 16-unit cells over the terrain, at most 400 a side, round the
+  start and goal grown by max(1000, half their distance). A cell is open where the terrain lies `Draft` + 1 under the water level at its
+  middle and at four points the half width + 1 round it, and no building collision triangle (exact triangle-box test) crosses the band from
+  the hull's bottom to `Size.Y` - `Draft` above the water over the cell itself (the walkways' posts, piers, stilt houses: low walkways fence
+  water off, as in Shark). A* over 8 neighbours (a diagonal only between two open sides), then the corners a straight line over open cells
+  skips are dropped. The start takes the nearest open cell within 12 cells, the goal within 80 (a goal on land ends at the water nearest it).
+  Searched on a worker (at once when paths are synchronous); a building still being read counts as none.
+- **Beaching** (`WaterHull.Beaches`, engine choice; the example landing craft's): the water path to a goal goes on from its last open water to
+  the goal itself, and to a goal no open water leads to (past a walkway) the path is to the reached open water nearest it, then on to the
+  goal. The driver never backs up to the aim (it lands bow first, turning round on the water). The move ends when the hull comes to touch
+  the ground: the terrain within 1 unit of a point of the body box's bottom (corners, edge middles, middle); not while it leaves a shore it
+  touched.
+- **Spawning:** a `SpawnVehicle` of a water vehicle goes to the nearest point within 200 m where the hull holds with its footprint radius of
+  open water round it, floating at its draft; with none it is not made (log line).
+- **Observed** (macOS, Metal, 2026-11-28, the example mod's kayak, 185 W rider): paddles at 2 m/s, floats level, reaches and backs up to goals
+  on open water; around Shark the low walkways close the water into pockets, and a goal beyond them gets no path.
+- **Observed** (macOS, Metal, 2026-11-29, the example landing craft, 12 t, 150 kW, east of Port South): given a goal 80 m inland it turned and
+  ran 50 m to the beach at 3.6 m/s, its move ending as the hull touched the bed in about 1 m of water; afloat, its ramp lowered to 1 m under
+  the water (stretch 1.43) and a squad member on the shore swam out, climbed it and walked to the deck's middle.
+
+## Saving
+
+The framework's part of the mod sidecar file (`VehicleSystem` is the mod's `IModSaveData`, [save](../MeitouClient/docs/formats/save.md#mod-data)): a JSON
+list of each vehicle's definition, pose (origin and turn), riders (each seat's lasting id, hexadecimal; seated again at the first step once they
+are in the world), ramp, damage, attachment, lights switched off and its inventory's items (the engine's container format). A vehicle whose definition no loaded mod
+registers is dropped with a log line.
+
+## Agent commands
+
+Dev console commands (the agent's `c <command>` too, `VehicleConsole`): `vehicles` lists each vehicle (id, definition, pose, speed, goal,
+path, grounded and spinning wheels, riders, deck passengers, ramp, health, mass and load (kg), attachment, lights (`off`, `auto`, or `lit`: on auto with its driver in), items). `vehicle board <vehicle> [seat] | leave | ramp <vehicle>
+up|down | repair <vehicle> | damage <vehicle> <amount> | attach <vehicle> <id|none> | lights <vehicle> auto|off | recover <vehicle> | tip <vehicle> [degrees] | launch
+<vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>]` gives the orders the menus and the info window give, for the selected characters;
+`damage`, `tip` and `launch` are tests; `vehicle option <vehicle> <slot> <choice>` makes a choice as the info window does, and `vehicles`
+lists the choices made. `vehicle ground <vehicle> [cells]` (read-only) prints the ground's costs round it as its searches see them (`.` open, `1`..`9` costlier, `#` closed, `*` its path, `G` its goal, `V` itself; north up), and `vehicles` shows a convoy member's part (`column lead|trail|rejoin|parted`) and each driver's speed cap. `vehicle wheels <vehicle>` (read-only diagnostics) prints its speed, pitch and tilt, its driver's input
+and each wheel's tyre at its last step (`WheelForces`: ground, load, grip limit, drive asked, push along and across and their share of the
+limit, the ground's speed under it along and across, spinning).
+
+## State hash
+
+`VehicleSystem` is `IStateHashed`: each vehicle's id, pose, speed, held flag, lights switch, wheel compressions, riders and route goal, and the walks to seats.

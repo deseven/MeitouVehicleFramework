@@ -1,0 +1,130 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja_JP\n"
+
+msgid "{1,num} km/h"
+msgstr "{1,num} km/h"
+
+msgid "{1} can't be boarded until it is repaired."
+msgstr "{1}は修理するまで乗れない。"
+
+msgid "{1} can't be boarded while it lies overturned."
+msgstr "{1}は横転している間は乗れない。"
+
+msgid "{1} is broken and needs repair."
+msgstr "{1}は壊れている。修理が必要だ。"
+
+msgid "{1} kg (base {2}, load {3})"
+msgstr "{1} kg（基本 {2}、積載 {3}）"
+
+msgid "{1} kW ({2} hp)"
+msgstr "{1} kW（{2} 馬力）"
+
+msgid "{1} of {2}"
+msgstr "{1} / {2}"
+
+msgid "{1} of {2} taken"
+msgstr "{2}席中{1}席使用中"
+
+msgid "{1} of {2}, broken"
+msgstr "{1} / {2}、故障"
+
+msgid "{1} x {2}, {3} items"
+msgstr "{1} x {2}、アイテム{3}個"
+
+msgid "Attachment"
+msgstr "アタッチメント"
+
+msgid "Exit vehicle"
+msgstr "乗り物から降りる"
+
+msgid "Health"
+msgstr "耐久力"
+
+msgid "Lower ramp"
+msgstr "ランプを下ろす"
+
+msgid "Mass"
+msgstr "質量"
+
+msgid "None"
+msgstr "なし"
+
+msgid "Pedalled"
+msgstr "ペダル式"
+
+msgid "Power"
+msgstr "出力"
+
+msgid "Raise ramp"
+msgstr "ランプを上げる"
+
+msgid "Recover"
+msgstr "立て直す"
+
+msgid "Seats"
+msgstr "座席"
+
+msgid "Sit: {1}"
+msgstr "座る: {1}"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Speed:"
+msgstr "速度:"
+
+msgid "Storage"
+msgstr "収納"
+
+msgid "The ramp can only be lowered when the vehicle stands still."
+msgstr "ランプは車両が停止しているときにしか下ろせない。"
+
+msgid "The ramp can't be raised until the vehicle is repaired."
+msgstr "車両を修理するまでランプを上げられない。"
+
+msgid "The ramp can't be raised while strangers are on board."
+msgstr "よそ者が乗っている間はランプを上げられない。"
+
+msgid "The vehicle is broken and needs repair."
+msgstr "車両は壊れている。修理が必要だ。"
+
+msgid "The vehicle is damaged."
+msgstr "車両は損傷している。"
+
+msgid "The vehicle is in good condition."
+msgstr "車両は良好な状態だ。"
+
+msgid "Top speed"
+msgstr "最高速度"
+
+msgid "Vehicle info"
+msgstr "車両情報"
+
+msgid "Only furniture and turrets can be built on a vehicle."
+msgstr "乗り物の上には家具とタレットしか建てられない。"
+
+msgid "Turn lights off"
+msgstr "ライトを消す"
+
+msgid "Turn lights on"
+msgstr "ライトをつける"
+
+msgid "{1} got stuck and stopped."
+msgstr "{1}は立ち往生して停止した。"
+
+msgid "{1} found no way on and stopped."
+msgstr "{1}は進む道が見つからず停止した。"
+
+msgid "The convoy stopped: {1} got stuck."
+msgstr "車列が停止した：{1}が立ち往生した。"
+
+msgid "The convoy stopped: {1} found no way on."
+msgstr "車列が停止した：{1}は進む道が見つからなかった。"
+
+msgid "The convoy stopped: {1} is broken."
+msgstr "車列が停止した：{1}が故障した。"
+
+msgid "The convoy stopped: {1} lost its driver."
+msgstr "車列が停止した：{1}の運転手がいなくなった。"

@@ -1,0 +1,372 @@
+using System.Numerics;
+using BepuPhysics;
+using Meitou.Data.World;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// The forces of a vehicle's wheels (README.md "Wheels"), one physics step at a time: each wheel casts a ray down the body from its mount;
+/// where it meets the ground (or another vehicle, which takes the push back and whose motion the tyre's is measured against) a spring and a damper
+/// push the body up at the contact, and the tyre pushes along the ground: the drive (the power over
+/// the speed), the rolling resistance and the brake along the wheel, and the grip across it, all within the ground's grip times the wheel's load:
+/// each capped at that, then the two shrunk together onto the friction circle when they ask for more, so a sliding wheel still brakes and drives
+/// (the grip across served first starved them: on any slope or turn a wheel slid a little and lost its brakes, the vehicles slid as on ice).
+/// </summary>
+internal static class VehicleDynamics
+{
+    /// <summary>
+    /// The speed below which the drive force no longer grows as power over speed (units per second; 0.5 m/s), so a start from rest has a finite pull
+    /// (the gears' and the grip's limits hold it below that).
+    /// </summary>
+    const float LowSpeed = 5;
+    /// <summary>
+    /// How many times the spring's stiffness the bump stop has past the wheel's travel.
+    /// </summary>
+    const float BumpStiffness = 8;
+    /// <summary>
+    /// A wheel's tread width as a share of its radius (the definition has none; a sweep as wide as the wheel is tall caught a deck's fence beside
+    /// it and rolled the vehicle over).
+    /// </summary>
+    const float WidthShare = 0.7f;
+    /// <summary>
+    /// The quarter turn that lays a cylinder's axis (its Y) along the vehicle's x, a wheel's axle.
+    /// </summary>
+    static readonly Quaternion AxleTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+    /// <summary>
+    /// The most the bump stop pushes, in g on the wheel's share of the mass.
+    /// </summary>
+    const float BumpStopMost = 3;
+    /// <summary>
+    /// The share of a wheel's sideways slip its tyre takes out in one step (engine choice: all of it, shared over the wheels, overshoots and shakes).
+    /// </summary>
+    const float SideShare = 0.5f;
+    /// <summary>
+    /// How much faster than the ground a driven wheel turns while its drive is more than its grip holds (units per second at the tread; drawn
+    /// only, the tyre's push is the grip's).
+    /// </summary>
+    const float SpinSlip = 25;
+    /// <summary>
+    /// Watts in the world's units (kg units² / s³: a watt is 100 of them at 10 units a metre).
+    /// </summary>
+    const float UnitsPerWatt = 100;
+    /// <summary>
+    /// How far below the water level a vehicle's origin is drowned: it is held by the water's drag (units).
+    /// </summary>
+    const float DrownDepth = 4;
+    /// <summary>
+    /// How fast a free wheel's roll follows its drive (per second), how hard its brake stops it (per second at full brake) and how fast it slows
+    /// coasting (per second).
+    /// </summary>
+    const float FreeFollow = 1.5f, FreeBrake = 6, FreeCoast = 0.3f;
+
+    /// <summary>
+    /// One step of <paramref name="dt"/> seconds of the wheels' and the air's forces on a moving vehicle, then the wheels' turn and roll.
+    /// <paramref name="strength"/> is the driver's (0..100; a manual vehicle's power).
+    /// </summary>
+    public static void Step(Vehicle v, VehiclePhysics physics, Surfaces ground, DriveInput input, float strength, float dt)
+    {
+        var definition = v.Definition;
+        var body = physics.Simulation.Bodies[v.Body];
+        var frame = new Frame(definition, body.Pose, body.Velocity);
+        var tyre = new Tyre(definition, v.Mass, input, definition.Power.WattsFor(strength) * UnitsPerWatt / definition.Wheels.Count(w => w.Driven), dt);
+
+        v.Under = 0;
+        for (int i = 0; i < v.Wheels.Length; i++)
+        {
+            ref var state = ref v.Wheels[i];
+            Steer(ref state, definition.Wheels[i], definition.MaxSteer, input.Steer, dt);
+            if (Contact(physics, ground, frame, v, definition.Wheels[i], ref state, dt) is not { } contact)
+            {
+                FreeSpin(ref state, definition, definition.Wheels[i], input, dt);
+                continue;
+            }
+
+            var push = frame.Up * contact.Load + tyre.Push(frame, contact, definition.Wheels[i], ref state);
+            body.ApplyImpulse(push * dt, contact.Point - frame.Pose.Position);
+            PushBack(physics, contact, push * dt);
+            if (contact.Under is { } under) v.Under = physics.OwnerOf(under);
+        }
+
+        body.ApplyImpulse(AirAndWater(definition, v.Mass, frame) * dt, Vector3.Zero);
+    }
+
+    /// <summary>
+    /// The wheel's push on another vehicle it stands on, the other way (a ramp's plate or a held body, kinematic, takes none).
+    /// </summary>
+    static void PushBack(VehiclePhysics physics, WheelContact contact, Vector3 impulse)
+    {
+        if (contact.Under is not { } under) return;
+
+        var other = physics.Simulation.Bodies[under];
+        if (!other.Kinematic) other.ApplyImpulse(-impulse, contact.Point - other.Pose.Position);
+    }
+
+    /// <summary>
+    /// A wheel hanging free (drawn only, it pushes nothing): a driven one's roll follows the throttle toward the top speed's, the brake stops it and
+    /// one neither driven nor braked coasts slowly down from the roll it had.
+    /// </summary>
+    static void FreeSpin(ref WheelState state, VehicleDefinition definition, WheelDefinition wheel, DriveInput input, float dt)
+    {
+        if (input.Brake > 0) state.SpinRate *= MathF.Max(0, 1 - FreeBrake * input.Brake * dt);
+        else if (wheel.Driven && input.Throttle != 0)
+            state.SpinRate += (input.Throttle * definition.TopSpeed / wheel.Radius - state.SpinRate) * MathF.Min(1, FreeFollow * dt);
+        else state.SpinRate *= MathF.Exp(-FreeCoast * dt);
+
+        state.Spin = (state.Spin + state.SpinRate * dt) % MathF.Tau;
+    }
+
+    /// <summary>
+    /// The body's pose and motion at the step's start, and the directions and origin of its space.
+    /// </summary>
+    readonly struct Frame(VehicleDefinition definition, RigidPose pose, BodyVelocity velocity)
+    {
+        /// <summary>
+        /// The body's pose (Bepu's: its point is the centre of mass).
+        /// </summary>
+        public readonly RigidPose Pose = pose;
+        /// <summary>
+        /// The body's motion.
+        /// </summary>
+        public readonly BodyVelocity Velocity = velocity;
+        /// <summary>
+        /// The body's up and forward directions.
+        /// </summary>
+        public readonly Vector3 Up = Vector3.Transform(Vector3.UnitY, pose.Orientation), Forward = Vector3.Transform(Vector3.UnitZ, pose.Orientation);
+        /// <summary>
+        /// The vehicle space's origin in the world.
+        /// </summary>
+        public readonly Vector3 Origin = pose.Position - Vector3.Transform(definition.CentreOfMass, pose.Orientation);
+
+        /// <summary>
+        /// A point of the vehicle's space in the world.
+        /// </summary>
+        public Vector3 World(Vector3 local) => Origin + Vector3.Transform(local, Pose.Orientation);
+
+        /// <summary>
+        /// The velocity of the body's material at a world point.
+        /// </summary>
+        public Vector3 At(Vector3 point) => Velocity.Linear + Vector3.Cross(Velocity.Angular, point - Pose.Position);
+    }
+
+    /// <summary>
+    /// Where a wheel touches: the point, the ground's normal (facing the body's side), the spring's push, the ground's type, how fast the ground
+    /// moves there and the other vehicle's body it is (null: a static).
+    /// </summary>
+    readonly record struct WheelContact(Vector3 Point, Vector3 Normal, float Load, GroundType Ground, Vector3 Moving, BodyHandle? Under);
+
+    /// <summary>
+    /// A steering wheel turns toward <paramref name="steer"/> of the largest turn at no more than two radians a second; the others stay straight.
+    /// </summary>
+    static void Steer(ref WheelState state, WheelDefinition wheel, float maxSteer, float steer, float dt)
+    {
+        float wanted = wheel.Steers ? Math.Clamp(steer, -1, 1) * maxSteer : 0;
+        float step = 2 * dt;
+        state.Steer += Math.Clamp(wanted - state.Steer, -step, step);
+    }
+
+    /// <summary>
+    /// The wheel's contact: its shape (a cylinder of its radius on its axle) swept down the body from a radius above its mount through its travel
+    /// (<see cref="VehiclePhysics.Sweep"/>: a bump ahead or over the mount is met, which a ray from the mount missed and the hull then struck);
+    /// null (the wheel hangs free) when it meets nothing; else the contact, with the spring's, the damper's and past the travel the bump stop's
+    /// load, the ground's type there, and the wheel's new compression (past its travel while it rides a bump).
+    /// </summary>
+    static WheelContact? Contact(VehiclePhysics physics, Surfaces ground, in Frame frame, Vehicle v, WheelDefinition wheel, ref WheelState state,
+        float dt)
+    {
+        var definition = v.Definition;
+        var mount = frame.World(wheel.Mount);
+        float lift = wheel.Radius;
+        var axle = frame.Pose.Orientation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, state.Steer) * AxleTurn;
+        float width = wheel.Radius * WidthShare;
+        if (physics.Sweep(mount + frame.Up * lift, axle, -frame.Up, lift + wheel.Travel, wheel.Radius, width, v.Id.Value) is not { } hit)
+        {
+            (state.Compression, state.Grounded, state.Spinning, state.Forces) = (0, false, false, default);
+            return null;
+        }
+
+        // Past its travel (the ground over the mount: a bump) the wheel rises into its arch on the bump stop.
+        float compression = wheel.Travel + lift - hit.T;
+        // The damper's speed within what a damper moves (MaxRate): a jump of the ground under the tyre in one step (a rock's edge met, a wheel
+        // landing from the air) is no compression speed; read as one, it kicked a 40 t barge with 57 g on one wheel (Observed 2026-12-01).
+        float rate = state.Grounded ? Math.Clamp((compression - state.Compression) / dt, -MaxRate, MaxRate) : 0;
+        // Kneeling for its ramp, the spring pushes as if that much less pressed: the body sinks by it.
+        float kneel = definition.Ramp?.Kneeled(v.RampLowered) ?? 0;
+        float spring = Spring(definition, wheel, MathF.Min(compression, wheel.Travel) - kneel, rate);
+        float load = MathF.Max(0, spring + BumpStop(definition, wheel, compression, rate));
+        (state.Compression, state.Grounded) = (compression, true);
+
+        var normal = Vector3.Normalize(Vector3.Dot(hit.Normal, frame.Up) < 0 ? -hit.Normal : hit.Normal);
+        var point = hit.Point;
+        if (!hit.OnBody)
+            return new WheelContact(point, normal, load, ground.At(point, physics.Tiles.IsBuilding(hit.Static), 1 - normal.Y), Vector3.Zero, null);
+
+        // On another vehicle (its deck, its ramp): metal, moving as that body does there.
+        var other = physics.Simulation.Bodies[hit.Body];
+        var moving = other.Velocity.Linear + Vector3.Cross(other.Velocity.Angular, point - other.Pose.Position);
+        return new WheelContact(point, normal, load, GroundType.Metal, moving, hit.Body);
+    }
+
+    /// <summary>
+    /// What the wheels ask about the ground: the host's ground types and the world's navmesh (whether a floor is indoors).
+    /// </summary>
+    public readonly struct Surfaces(IGroundTypes types, IWalkability walkability)
+    {
+        /// <summary>
+        /// How far round a wheel's contact an interior's navmesh face counts it as indoors.
+        /// </summary>
+        const float InsideReach = 4;
+
+        /// <summary>
+        /// The ground's type under a wheel: water below the water level, else the building floor's (indoors its interior material) or the
+        /// terrain's where it is <paramref name="steepness"/> steep; dirt while the terrain's maps load or for a floor of unknown material.
+        /// </summary>
+        public GroundType At(Vector3 point, bool building, float steepness)
+        {
+            if (point.Y < WorldWater.Height) return GroundType.Water;
+            if (!building) return types.Terrain(point.X, point.Z, steepness) ?? GroundType.Dirt;
+
+            return types.Building(point, walkability.InteriorNear(point, InsideReach) is not null) ?? GroundType.Dirt;
+        }
+    }
+
+    /// <summary>
+    /// The fastest the spring compresses or extends as its damper feels it (units per second; 3 m/s, about the most a damper moves).
+    /// </summary>
+    const float MaxRate = 30;
+
+    /// <summary>
+    /// The bump stop's force past the wheel's travel (Meitou's): <see cref="BumpStiffness"/> times the spring's stiffness on the overshoot, damped
+    /// critically, so a bump the wheel rides over lifts the body instead of letting its hull strike the ground; at most <see cref="BumpStopMost"/>
+    /// g on the wheel's share of the design mass (unbounded, a deep overlap threw the vehicle).
+    /// </summary>
+    static float BumpStop(VehicleDefinition definition, WheelDefinition wheel, float compression, float rate)
+    {
+        float over = compression - wheel.Travel;
+        if (over <= 0) return 0;
+
+        float share = definition.DesignMass / definition.Wheels.Count;
+        float omega = MathF.Tau * wheel.Frequency;
+        float force = share * omega * omega * BumpStiffness * over + 2 * MathF.Sqrt(BumpStiffness) * omega * share * MathF.Max(0, rate);
+        return MathF.Min(force, BumpStopMost * share * VehiclePhysics.Gravity);
+    }
+
+    /// <summary>
+    /// The spring and damper's force for a compression and its rate: the wheel's natural frequency and damping ratio with the vehicle's design
+    /// mass (<see cref="VehicleDefinition.DesignMass"/>) shared over its wheels, the spring's free length such that it carries that share at
+    /// <see cref="WheelDefinition.Rest"/> of its travel (it pushes already fully out when the rest is lower than its own sag). Sized for the
+    /// design mass, not the load: a heavier load sags it toward its bump stop, a lighter one rides higher.
+    /// </summary>
+    static float Spring(VehicleDefinition definition, WheelDefinition wheel, float compression, float rate)
+    {
+        float share = definition.DesignMass / definition.Wheels.Count;
+        float omega = MathF.Tau * wheel.Frequency;
+        float free = wheel.Rest * wheel.Travel - VehiclePhysics.Gravity / (omega * omega);
+        return share * omega * omega * (compression - free) + 2 * wheel.Damping * omega * share * rate;
+    }
+
+    /// <summary>
+    /// What one step asks of every tyre: the driver's input, the drive power each driven wheel gets (world units), the vehicle's mass share per
+    /// wheel and its brakes.
+    /// </summary>
+    readonly struct Tyre(VehicleDefinition definition, float mass, DriveInput input, float watts, float dt)
+    {
+        /// <summary>
+        /// The mass each wheel carries (the vehicle's with its load).
+        /// </summary>
+        readonly float _share = mass / definition.Wheels.Count;
+        /// <summary>
+        /// The mass each wheel's brake is made for: its force is the same whatever the load, so a laden vehicle stops later.
+        /// </summary>
+        readonly float _brakeShare = definition.DesignMass / definition.Wheels.Count;
+        /// <summary>
+        /// How the ground types grip.
+        /// </summary>
+        readonly GroundResponse _ground = definition.Ground ?? GroundResponse.Default;
+
+        /// <summary>
+        /// The tyre's push along the ground: grip across the wheel, and drive, rolling resistance and brake along it, each within the grip, both
+        /// shrunk together onto the friction circle when they ask for more. The drive, and a steering wheel's brake, take only the grip the
+        /// cornering leaves (traction control, and the steering wheels' anti-lock): power or braking asking more than the grip otherwise took
+        /// half of it from the turn, and a fast vehicle ploughed on straight. The wheel rolls on with the ground's speed under it, faster while it
+        /// spins.
+        /// </summary>
+        public Vector3 Push(in Frame frame, WheelContact contact, WheelDefinition wheel, ref WheelState state)
+        {
+            var turned = Vector3.Transform(frame.Forward, Quaternion.CreateFromAxisAngle(frame.Up, state.Steer));
+            var along = Vector3.Normalize(turned - contact.Normal * Vector3.Dot(turned, contact.Normal));
+            var across = Vector3.Normalize(Vector3.Cross(contact.Normal, along));
+            var velocity = frame.At(contact.Point) - contact.Moving;
+            float forward = Vector3.Dot(velocity, along), sideways = Vector3.Dot(velocity, across);
+
+            var grip = _ground[contact.Ground];
+            float limit = grip.Grip * wheel.Grip * contact.Load;
+            float crosswise = Math.Clamp(-sideways * _share / dt * SideShare, -limit, limit);
+            float spare = MathF.Sqrt(MathF.Max(0, limit * limit - crosswise * crosswise));
+            float drive = Drive(wheel, forward);
+            float brake = Brake(forward, along);
+            if (wheel.Steers) brake = Math.Clamp(brake, -spare, spare);
+
+            float pull = Math.Clamp(drive, -spare, spare);
+            float lengthwise = Math.Clamp(pull - Opposing(forward, grip.Rolling * contact.Load) + brake, -limit, limit);
+            float asked = MathF.Sqrt(crosswise * crosswise + lengthwise * lengthwise);
+            if (asked > limit)
+            {
+                float shrink = limit / asked;
+                (crosswise, lengthwise) = (crosswise * shrink, lengthwise * shrink);
+            }
+
+            // The wheel rolls with the ground under it, faster where the drive asks for more than the tyre could hold at all (spinning, drawn
+            // only), by up to SpinSlip as the excess reaches the grip. Measured against the push along it, the rolling resistance had every
+            // driven wheel spin at any speed.
+            float excess = MathF.Abs(drive) - limit;
+            state.Spinning = excess > 0;
+            state.Ground = contact.Ground;
+            state.Forces = new WheelForces(contact.Load, limit, drive, lengthwise, crosswise, forward, sideways);
+            float slip = state.Spinning ? MathF.Sign(drive) * SpinSlip * MathF.Min(1, excess / MathF.Max(limit, 1)) : 0;
+            state.SpinRate = (forward + slip) / wheel.Radius;
+            state.Spin = (state.Spin + state.SpinRate * dt) % MathF.Tau;
+
+            return along * lengthwise + across * crosswise;
+        }
+
+        /// <summary>
+        /// A driven wheel's pull: its share of the power over the speed, in the throttle's direction (none past the top speed).
+        /// </summary>
+        float Drive(WheelDefinition wheel, float forward)
+        {
+            if (!wheel.Driven || input.Throttle == 0) return 0;
+            if (forward * MathF.Sign(input.Throttle) > definition.TopSpeed) return 0;
+
+            return input.Throttle * watts / MathF.Max(MathF.Abs(forward), LowSpeed);
+        }
+
+        /// <summary>
+        /// The brake's force along the wheel: what would hold it still this step, its speed along taken out and the slope's pull on its share of the
+        /// weight held, within the brake's force (as static friction holds; one only against the motion let a stopped vehicle creep down a slope,
+        /// gravity putting back each step what the brake took out).
+        /// </summary>
+        float Brake(float forward, Vector3 along)
+        {
+            float most = input.Brake * definition.Braking * _brakeShare;
+            if (most <= 0) return 0;
+
+            float hold = -forward * _share / dt + _share * VehiclePhysics.Gravity * along.Y;
+            return Math.Clamp(hold, -most, most);
+        }
+
+        /// <summary>
+        /// A force of at most <paramref name="force"/> against the wheel's motion, never more than stops it in the step.
+        /// </summary>
+        float Opposing(float forward, float force) => MathF.Sign(forward) * MathF.Min(force, MathF.Abs(forward) * _share / dt);
+    }
+
+    /// <summary>
+    /// The air's drag on the body, and the water's when it is drowned.
+    /// </summary>
+    static Vector3 AirAndWater(VehicleDefinition definition, float mass, in Frame frame)
+    {
+        var velocity = frame.Velocity.Linear;
+        float drag = frame.Origin.Y < WorldWater.Height - DrownDepth ? mass : definition.Drag * velocity.Length();
+        return -velocity * drag;
+    }
+}

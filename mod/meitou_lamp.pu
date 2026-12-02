@@ -1,0 +1,40 @@
+// A vehicle lamp's glass glowing while it shines (README.md "Lights"): a soft additive point of light on the lamp (the framework keeps the system
+// on a tracked anchor in front of the glass, sized and tinted per lamp). The engine cannot end a mod's particles at once (a stopped effect's
+// particles live out), so the glow is many short points, each fading in and out over 0.25 s, emitted evenly: their sum stays steady (one point
+// replaced in turn flickered) and once the lamp goes out the glow fades within 0.25 s (a long-lived point stayed in the world). Units of 10 cm.
+// Material: the base game's kenshi_light_point1 (additive, unlit, no depth write; what stands in front of it still hides it).
+
+system meitou_lamp_glow
+{
+    category                                    meitou_vehicles
+    keep_local                                  true
+    technique
+    {
+        visual_particle_quota                   48
+        keep_local                              true
+        material                                kenshi_light_point1
+        default_particle_width                  1
+        default_particle_height                 1
+        default_particle_depth                  1
+        renderer                                Billboard
+        {
+        }
+        emitter                                 Point Glass
+        {
+            emission_rate                       120
+            time_to_live                        0.25
+            velocity                            0
+            all_particle_dimensions             1
+            // About 15 points overlap, each at half its peak on average: 1 / 7.5 each sums to one point at full.
+            colour                              0.133 0.133 0.133 1
+            keep_local                          true
+        }
+        affector                                Colour Fade
+        {
+            time_colour                         0    0 0 0 1
+            time_colour                         0.5  1 1 1 1
+            time_colour                         1    0 0 0 1
+            colour_operation                    multiply
+        }
+    }
+}

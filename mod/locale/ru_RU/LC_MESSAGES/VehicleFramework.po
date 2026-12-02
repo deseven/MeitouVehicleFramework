@@ -1,0 +1,130 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ru_RU\n"
+
+msgid "{1,num} km/h"
+msgstr "{1,num} км/ч"
+
+msgid "{1} can't be boarded until it is repaired."
+msgstr "В {1} нельзя сесть, пока его не починят."
+
+msgid "{1} can't be boarded while it lies overturned."
+msgstr "В {1} нельзя сесть, пока он перевёрнут."
+
+msgid "{1} is broken and needs repair."
+msgstr "{1}: поломка, нужен ремонт."
+
+msgid "{1} kg (base {2}, load {3})"
+msgstr "{1} кг (база {2}, груз {3})"
+
+msgid "{1} kW ({2} hp)"
+msgstr "{1} кВт ({2} л. с.)"
+
+msgid "{1} of {2}"
+msgstr "{1} из {2}"
+
+msgid "{1} of {2} taken"
+msgstr "Занято {1} из {2}"
+
+msgid "{1} of {2}, broken"
+msgstr "{1} из {2}, сломана"
+
+msgid "{1} x {2}, {3} items"
+msgstr "{1} x {2}, предметов: {3}"
+
+msgid "Attachment"
+msgstr "Навесное"
+
+msgid "Exit vehicle"
+msgstr "Выйти из транспорта"
+
+msgid "Health"
+msgstr "Прочность"
+
+msgid "Lower ramp"
+msgstr "Опустить трап"
+
+msgid "Mass"
+msgstr "Масса"
+
+msgid "None"
+msgstr "Нет"
+
+msgid "Pedalled"
+msgstr "Педальный привод"
+
+msgid "Power"
+msgstr "Мощность"
+
+msgid "Raise ramp"
+msgstr "Поднять трап"
+
+msgid "Recover"
+msgstr "Поставить на колёса"
+
+msgid "Seats"
+msgstr "Места"
+
+msgid "Sit: {1}"
+msgstr "Сесть: {1}"
+
+msgid "Speed"
+msgstr "Скорость"
+
+msgid "Speed:"
+msgstr "Скорость:"
+
+msgid "Storage"
+msgstr "Багаж"
+
+msgid "The ramp can only be lowered when the vehicle stands still."
+msgstr "Трап можно опустить, только когда машина стоит."
+
+msgid "The ramp can't be raised until the vehicle is repaired."
+msgstr "Нельзя поднять трап, пока машина не отремонтирована."
+
+msgid "The ramp can't be raised while strangers are on board."
+msgstr "Нельзя поднять трап, пока на борту чужаки."
+
+msgid "The vehicle is broken and needs repair."
+msgstr "Машина сломана, нужен ремонт."
+
+msgid "The vehicle is damaged."
+msgstr "Машина повреждена."
+
+msgid "The vehicle is in good condition."
+msgstr "Машина в хорошем состоянии."
+
+msgid "Top speed"
+msgstr "Макс. скорость"
+
+msgid "Vehicle info"
+msgstr "Сведения о машине"
+
+msgid "Only furniture and turrets can be built on a vehicle."
+msgstr "На машине можно строить только мебель и турели."
+
+msgid "Turn lights off"
+msgstr "Выключить фары"
+
+msgid "Turn lights on"
+msgstr "Включить фары"
+
+msgid "{1} got stuck and stopped."
+msgstr "{1}: застрял и остановился."
+
+msgid "{1} found no way on and stopped."
+msgstr "{1}: не нашёл пути и остановился."
+
+msgid "The convoy stopped: {1} got stuck."
+msgstr "Колонна остановилась: {1} застрял."
+
+msgid "The convoy stopped: {1} found no way on."
+msgstr "Колонна остановилась: {1} не нашёл пути."
+
+msgid "The convoy stopped: {1} is broken."
+msgstr "Колонна остановилась: {1} сломан."
+
+msgid "The convoy stopped: {1} lost its driver."
+msgstr "Колонна остановилась: {1} остался без водителя."

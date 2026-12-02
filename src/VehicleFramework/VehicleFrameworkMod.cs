@@ -1,0 +1,96 @@
+using Meitou.Modding;
+using VehicleFramework.Display;
+using VehicleFramework.Vehicles;
+
+namespace VehicleFramework;
+
+/// <summary>
+/// Meitou's vehicle framework (README.md), a code mod: the vehicles a vehicle mod registers (<see cref="AddVehicle"/>), their simulation
+/// (<see cref="VehicleSystem"/>, after the animation) and their display and interface (<see cref="VehicleDisplay"/>). A vehicle mod declares it as a
+/// dependency and gets it with <c>context.Dependency&lt;VehicleFrameworkMod&gt;(VehicleFrameworkMod.Id)</c>.
+/// </summary>
+public sealed class VehicleFrameworkMod : IMod
+{
+    /// <summary>
+    /// The framework's manifest id.
+    /// </summary>
+    public const string Id = "VehicleFramework";
+
+    /// <summary>
+    /// The registered definitions by id (every world's vehicle system reads them).
+    /// </summary>
+    readonly Dictionary<string, VehicleDefinition> _definitions = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The registered definitions by id.
+    /// </summary>
+    public IReadOnlyDictionary<string, VehicleDefinition> Definitions => _definitions;
+
+    /// <summary>
+    /// The display and interface (null before <see cref="Initialize"/>).
+    /// </summary>
+    VehicleDisplay? _display;
+
+    /// <summary>
+    /// The vehicle the player selected with a left click (its panel shown), null for none (host thread: a console command, a frame).
+    /// </summary>
+    public VehicleId? SelectedVehicle => _display?.Selected;
+
+    /// <summary>
+    /// The vehicle system, its display and its interface, and the framework's translations.
+    /// </summary>
+    public void Initialize(ModContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        Texts.Mod = context;
+        context.AddTranslations(Id);
+        context.AddSystem("vehicles", build => Build(build, context.RngPurpose)!, SystemAnchor.AfterPart(StandardParts.Animation));
+        Vehicles.FoliagePosts.Install(context);
+        _display = new VehicleDisplay(context);
+        _display.Register();
+    }
+
+    /// <summary>
+    /// A kind of vehicle (README.md): a <see cref="SpawnVehicle"/> naming its id puts one in the world. Called from a vehicle mod's
+    /// <see cref="IMod.Initialize"/>. A definition that cannot be built, or whose id is registered already, throws (refusing that mod).
+    /// </summary>
+    public void AddVehicle(VehicleDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Problem() is { } problem) throw new ArgumentException($"Vehicle '{definition.Id}': {problem}", nameof(definition));
+        if (!_definitions.TryAdd(definition.Id, definition))
+            throw new InvalidOperationException($"The vehicle '{definition.Id}' is registered already.");
+    }
+
+    /// <summary>
+    /// A world's vehicle system, over the definitions registered by then; none in a world without movement (its riders' seats need it).
+    /// </summary>
+    VehicleSystem? Build(SystemBuildContext build, RngPurpose crashRolls)
+    {
+        if (build.Find<Movement.MovementSystem>() is null) return null;
+
+        var o = build.Options;
+        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes, o.SynchronousPaths, build.Data, crashRolls);
+    }
+}
+
+/// <summary>
+/// The framework's texts: through its own catalogs (locale/, <see cref="ModContext.AddTranslations(string, string?)"/>), placeholders <c>{1}</c>.
+/// </summary>
+static class Texts
+{
+    /// <summary>
+    /// The framework's context (null before it initialises: the English text).
+    /// </summary>
+    internal static ModContext? Mod { get; set; }
+
+    /// <summary>
+    /// <paramref name="english"/> in the player's language: the framework's catalog's, else the game's own (a label the game has, as Repair).
+    /// </summary>
+    internal static string Tr(string english) => Mod?.Tr(english) is { } t && t != english ? t : Loc.Tr(english);
+
+    /// <summary>
+    /// <paramref name="english"/> in the player's language with its placeholders filled.
+    /// </summary>
+    internal static string Tr(string english, params object?[] args) => Mod?.Tr(english, args) ?? Loc.Format(english, args);
+}

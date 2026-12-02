@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Renders the framework's engine sounds to WAV files without the game (README.md "Engine sound"). It compiles the synthesizer's own
+       sources, which use nothing of the game. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/VehicleFramework/Audio/Engine*.cs" Link="Synth/%(Filename)%(Extension)" />
+    <Compile Include="../../src/VehicleFramework/Vehicles/EngineKind.cs" Link="Synth/EngineKind.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/HornSynth.cs" Link="Synth/HornSynth.cs" />
+  </ItemGroup>
+
+</Project>

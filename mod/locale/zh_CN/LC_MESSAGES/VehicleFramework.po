@@ -1,0 +1,130 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_CN\n"
+
+msgid "{1,num} km/h"
+msgstr "{1,num} 公里/小时"
+
+msgid "{1} can't be boarded until it is repaired."
+msgstr "{1}修好之前无法乘坐。"
+
+msgid "{1} can't be boarded while it lies overturned."
+msgstr "{1}翻倒时无法乘坐。"
+
+msgid "{1} is broken and needs repair."
+msgstr "{1}已损坏，需要修理。"
+
+msgid "{1} kg (base {2}, load {3})"
+msgstr "{1} 千克（基础 {2}，载重 {3}）"
+
+msgid "{1} kW ({2} hp)"
+msgstr "{1} 千瓦（{2} 马力）"
+
+msgid "{1} of {2}"
+msgstr "{1} / {2}"
+
+msgid "{1} of {2} taken"
+msgstr "已占用 {1} / {2}"
+
+msgid "{1} of {2}, broken"
+msgstr "{1} / {2}，已损坏"
+
+msgid "{1} x {2}, {3} items"
+msgstr "{1} x {2}，{3} 件物品"
+
+msgid "Attachment"
+msgstr "附件"
+
+msgid "Exit vehicle"
+msgstr "下车"
+
+msgid "Health"
+msgstr "耐久"
+
+msgid "Lower ramp"
+msgstr "放下坡道"
+
+msgid "Mass"
+msgstr "质量"
+
+msgid "None"
+msgstr "无"
+
+msgid "Pedalled"
+msgstr "脚踏驱动"
+
+msgid "Power"
+msgstr "功率"
+
+msgid "Raise ramp"
+msgstr "收起坡道"
+
+msgid "Recover"
+msgstr "扶正"
+
+msgid "Seats"
+msgstr "座位"
+
+msgid "Sit: {1}"
+msgstr "就座：{1}"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Speed:"
+msgstr "速度："
+
+msgid "Storage"
+msgstr "储物"
+
+msgid "The ramp can only be lowered when the vehicle stands still."
+msgstr "只有载具停稳时才能放下坡道。"
+
+msgid "The ramp can't be raised until the vehicle is repaired."
+msgstr "车辆修好之前无法收起坡道。"
+
+msgid "The ramp can't be raised while strangers are on board."
+msgstr "有外人在船上时无法收起坡道。"
+
+msgid "The vehicle is broken and needs repair."
+msgstr "车辆已损坏，需要修理。"
+
+msgid "The vehicle is damaged."
+msgstr "车辆已受损。"
+
+msgid "The vehicle is in good condition."
+msgstr "车辆状况良好。"
+
+msgid "Top speed"
+msgstr "最高速度"
+
+msgid "Vehicle info"
+msgstr "载具信息"
+
+msgid "Only furniture and turrets can be built on a vehicle."
+msgstr "车辆上只能建造家具和炮塔。"
+
+msgid "Turn lights off"
+msgstr "关闭车灯"
+
+msgid "Turn lights on"
+msgstr "打开车灯"
+
+msgid "{1} got stuck and stopped."
+msgstr "{1}被卡住并停下了。"
+
+msgid "{1} found no way on and stopped."
+msgstr "{1}找不到去路并停下了。"
+
+msgid "The convoy stopped: {1} got stuck."
+msgstr "车队已停下：{1}被卡住了。"
+
+msgid "The convoy stopped: {1} found no way on."
+msgstr "车队已停下：{1}找不到去路。"
+
+msgid "The convoy stopped: {1} is broken."
+msgstr "车队已停下：{1}已损坏。"
+
+msgid "The convoy stopped: {1} lost its driver."
+msgstr "车队已停下：{1}失去了驾驶员。"

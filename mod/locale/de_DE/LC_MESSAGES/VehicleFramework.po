@@ -1,0 +1,130 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: de_DE\n"
+
+msgid "{1,num} km/h"
+msgstr "{1,num} km/h"
+
+msgid "{1} can't be boarded until it is repaired."
+msgstr "{1} kann erst nach der Reparatur bestiegen werden."
+
+msgid "{1} can't be boarded while it lies overturned."
+msgstr "{1} kann nicht bestiegen werden, solange es umgekippt ist."
+
+msgid "{1} is broken and needs repair."
+msgstr "{1} ist kaputt und muss repariert werden."
+
+msgid "{1} kg (base {2}, load {3})"
+msgstr "{1} kg (Basis {2}, Ladung {3})"
+
+msgid "{1} kW ({2} hp)"
+msgstr "{1} kW ({2} PS)"
+
+msgid "{1} of {2}"
+msgstr "{1} von {2}"
+
+msgid "{1} of {2} taken"
+msgstr "{1} von {2} besetzt"
+
+msgid "{1} of {2}, broken"
+msgstr "{1} von {2}, kaputt"
+
+msgid "{1} x {2}, {3} items"
+msgstr "{1} x {2}, {3} Gegenstände"
+
+msgid "Attachment"
+msgstr "Aufsatz"
+
+msgid "Exit vehicle"
+msgstr "Fahrzeug verlassen"
+
+msgid "Health"
+msgstr "Zustand"
+
+msgid "Lower ramp"
+msgstr "Rampe senken"
+
+msgid "Mass"
+msgstr "Masse"
+
+msgid "None"
+msgstr "Keine"
+
+msgid "Pedalled"
+msgstr "Mit Pedalen"
+
+msgid "Power"
+msgstr "Leistung"
+
+msgid "Raise ramp"
+msgstr "Rampe heben"
+
+msgid "Recover"
+msgstr "Bergen"
+
+msgid "Seats"
+msgstr "Sitze"
+
+msgid "Sit: {1}"
+msgstr "Sitzen: {1}"
+
+msgid "Speed"
+msgstr "Geschwindigkeit"
+
+msgid "Speed:"
+msgstr "Geschwindigkeit:"
+
+msgid "Storage"
+msgstr "Stauraum"
+
+msgid "The ramp can only be lowered when the vehicle stands still."
+msgstr "Die Rampe kann nur gesenkt werden, wenn das Fahrzeug steht."
+
+msgid "The ramp can't be raised until the vehicle is repaired."
+msgstr "Die Rampe kann erst gehoben werden, wenn das Fahrzeug repariert ist."
+
+msgid "The ramp can't be raised while strangers are on board."
+msgstr "Die Rampe kann nicht gehoben werden, solange Fremde an Bord sind."
+
+msgid "The vehicle is broken and needs repair."
+msgstr "Das Fahrzeug ist kaputt und muss repariert werden."
+
+msgid "The vehicle is damaged."
+msgstr "Das Fahrzeug ist beschädigt."
+
+msgid "The vehicle is in good condition."
+msgstr "Das Fahrzeug ist in gutem Zustand."
+
+msgid "Top speed"
+msgstr "Höchstgeschwindigkeit"
+
+msgid "Vehicle info"
+msgstr "Fahrzeuginfo"
+
+msgid "Only furniture and turrets can be built on a vehicle."
+msgstr "Auf einem Fahrzeug können nur Möbel und Geschütze gebaut werden."
+
+msgid "Turn lights off"
+msgstr "Licht ausschalten"
+
+msgid "Turn lights on"
+msgstr "Licht einschalten"
+
+msgid "{1} got stuck and stopped."
+msgstr "{1} steckt fest und hat angehalten."
+
+msgid "{1} found no way on and stopped."
+msgstr "{1} hat keinen Weg gefunden und hat angehalten."
+
+msgid "The convoy stopped: {1} got stuck."
+msgstr "Der Konvoi hat angehalten: {1} steckt fest."
+
+msgid "The convoy stopped: {1} found no way on."
+msgstr "Der Konvoi hat angehalten: {1} hat keinen Weg gefunden."
+
+msgid "The convoy stopped: {1} is broken."
+msgstr "Der Konvoi hat angehalten: {1} ist kaputt."
+
+msgid "The convoy stopped: {1} lost its driver."
+msgstr "Der Konvoi hat angehalten: {1} hat seinen Fahrer verloren."

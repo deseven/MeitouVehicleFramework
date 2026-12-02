@@ -1,0 +1,33 @@
+<Project>
+
+  <!-- Identical in every mod. A code mod (MeitouClient's docs/modding.md) compiles against the engine's built Release assemblies; the game
+       supplies them at run time, so they are references only, never copied. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <MeitouRepo Condition="'$(MeitouRepo)' == ''">$(MEITOU_REPO)</MeitouRepo>
+    <MeitouRepo Condition="'$(MeitouRepo)' == ''">$(MSBuildThisFileDirectory)../MeitouClient</MeitouRepo>
+    <MeitouGameDir Condition="'$(MeitouGameDir)' == ''">$(MEITOU_GAME_DIR)</MeitouGameDir>
+    <MeitouGameDir Condition="'$(MeitouGameDir)' == ''">$(MeitouRepo)/src/Meitou.Game/bin/Release/net11.0</MeitouGameDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MeitouAssembly Include="MeitouClient;Meitou.Core;Meitou.Data;Meitou.Simulation;Meitou.Lua;0Harmony;BepuPhysics;BepuUtilities" />
+    <Reference Include="@(MeitouAssembly)">
+      <HintPath>$(MeitouGameDir)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckMeitouAssemblies" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(MeitouGameDir)/MeitouClient.dll')"
+           Text="Meitou game assemblies not found in '$(MeitouGameDir)'. Build the game first (run 'meitou' once) or set MEITOU_GAME_DIR." />
+  </Target>
+
+</Project>

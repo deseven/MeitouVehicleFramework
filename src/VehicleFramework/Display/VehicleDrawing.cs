@@ -1,0 +1,347 @@
+using System.Globalization;
+using System.Numerics;
+using Meitou.Data.World;
+using Meitou.Modding;
+using Meitou.Simulation.Session;
+using VehicleFramework.Vehicles;
+
+namespace VehicleFramework.Display;
+
+/// <summary>
+/// The vehicles drawn each frame (README.md "Drawing"): every part, wheel and ramp plate of each vehicle as moving meshes
+/// (<see cref="ModContext.Meshes"/>), its pose between the last two snapshots by the frame's alpha; its stowed cargo
+/// (<see cref="CargoDrawing"/>) and its seats' turrets (<see cref="TurretSeatDrawing"/>) with it; a broken one's engine burning
+/// (<see cref="WreckEffects"/>); dust kicked where a driven wheel spins or pulls away (<see cref="ModContext.GroundEffect"/>); the lit vehicles'
+/// lamps (<see cref="VehicleLamps"/>), their glass glowing at night. Display only.
+/// </summary>
+sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
+{
+    /// <summary>
+    /// Half a turn about up: a mirrored wheel's mesh faces out.
+    /// </summary>
+    static readonly Quaternion HalfTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+    /// <summary>
+    /// A lamp's glow on its glass (README.md "Lights"): the framework's particle system, its size (units) and how long a renewal keeps it.
+    /// </summary>
+    const string GlowSystem = "meitou_lamp_glow";
+    const float GlowSize = 2.2f, GlowRenewal = 0.25f;
+    /// <summary>
+    /// How far a glow sits back into its lamp, as a share of its radius, and how far under a glow going out is moved to fade out of sight
+    /// (units).
+    /// </summary>
+    const float GlowSetBack = 0.33f, GlowHide = 200;
+    /// <summary>
+    /// The lamps glowing at the last frame, by vehicle and lamp.
+    /// </summary>
+    readonly HashSet<(int Vehicle, int Lamp)> _glowing = [];
+    /// <summary>
+    /// The seconds between two dust kicks of a wheel, and each kick's.
+    /// </summary>
+    const double KickEvery = 0.15;
+    /// <summary>
+    /// The seconds of one dust kick.
+    /// </summary>
+    const float KickSeconds = 0.25f;
+    /// <summary>
+    /// The speed (units/s) under which a vehicle counts as standing, and the seconds after it moves off during which its driven wheels kick dust.
+    /// </summary>
+    const float StillSpeed = 5;
+    /// <summary>
+    /// The seconds after a vehicle moves off during which its driven wheels kick dust.
+    /// </summary>
+    const double PullAwaySeconds = 1.2;
+    /// <summary>
+    /// How fast the ground slides across a wheel (units per second) before it kicks dust, and the share of its grip it must be using: a tyre
+    /// at its limit, sliding sideways (a turn taken too fast), not one cornering on its grip.
+    /// </summary>
+    const float SlideSpeed = 25, SlideGrip = 0.95f;
+    /// <summary>
+    /// The ground types a wheel kicks dust from: loose and dry ones (the original's Mud is mostly dry flats, its Snow ash); not grass, a floor,
+    /// a vehicle's deck (Metal) or water.
+    /// </summary>
+    static readonly HashSet<GroundType> Dusty = [GroundType.Sand, GroundType.Dirt, GroundType.Mud, GroundType.Snow];
+
+    /// <summary>
+    /// One mesh of a vehicle this frame.
+    /// </summary>
+    readonly record struct Piece(string Mesh, float Scale, Quaternion Turn, Vector3 Origin)
+    {
+        /// <summary>
+        /// Its stretch along its own z (a ramp's plate made longer).
+        /// </summary>
+        public float Stretch { get; init; } = 1;
+    }
+
+    /// <summary>
+    /// The vehicles of the snapshot before, by id.
+    /// </summary>
+    readonly Dictionary<VehicleId, VehicleSnapshot> _before = [];
+    /// <summary>
+    /// This vehicle's pieces, reused.
+    /// </summary>
+    readonly List<Piece> _pieces = [];
+    /// <summary>
+    /// This vehicle's meshes as drawn, reused.
+    /// </summary>
+    readonly List<ModMesh> _meshes = [];
+    /// <summary>
+    /// When each wheel may kick again (real seconds).
+    /// </summary>
+    readonly Dictionary<(int Vehicle, int Wheel), double> _kicks = [];
+    /// <summary>
+    /// When each vehicle last stood (real seconds).
+    /// </summary>
+    readonly Dictionary<VehicleId, double> _stillAt = [];
+    /// <summary>
+    /// The cargo on the vehicles' closed decks.
+    /// </summary>
+    readonly CargoDrawing _cargo = new(mod);
+    /// <summary>
+    /// The turrets of the vehicles' turret seats.
+    /// </summary>
+    readonly TurretSeatDrawing _turrets = new(mod);
+    /// <summary>
+    /// The broken vehicles' fire and smoke.
+    /// </summary>
+    readonly WreckEffects _wrecks = new(mod);
+    /// <summary>
+    /// The running engines' exhaust smoke.
+    /// </summary>
+    readonly ExhaustEffects _exhaust = new(mod, revs);
+    /// <summary>
+    /// This frame's lamps of the lit vehicles (README.md "Lights"), in the world's space.
+    /// </summary>
+    readonly List<WorldLight> _lamps = [];
+
+    /// <summary>
+    /// Once a frame: every vehicle drawn where it is between the last two snapshots.
+    /// </summary>
+    internal void Draw(ModFrame frame)
+    {
+        var now = frame.Snapshot.Vehicles;
+        _before.Clear();
+        foreach (var v in frame.PreviousSnapshot.Vehicles) _before[v.Id] = v;
+
+        double clock = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+        _lamps.Clear();
+        foreach (var v in now)
+        {
+            var (position, rotation) = Pose(v, _before.GetValueOrDefault(v.Id), frame.Alpha);
+            Kick(frame, v, clock);
+            Meshes(v);
+            _cargo.Draw(frame.Snapshot, v, position, rotation);
+            _turrets.Draw(v, position, rotation);
+            _wrecks.Burn(v, position, rotation);
+            _exhaust.Offer(v, position, rotation, frame.CameraEye);
+            Lamps(v, position, rotation);
+        }
+        VehicleLamps.Show(_lamps);
+        _exhaust.Show();
+
+        Forget(now);
+        _wrecks.Forget(now);
+    }
+
+    /// <summary>
+    /// The vehicle's pieces this frame (its parts, wheels and ramp plate between the two snapshots) and its pose.
+    /// </summary>
+    (Vector3 Position, Quaternion Rotation) Pose(VehicleSnapshot now, VehicleSnapshot? before, float alpha)
+    {
+        _pieces.Clear();
+        var position = before is null ? now.Position : Interp.Lerp(before.Position, now.Position, alpha);
+        var rotation = before is null ? now.Rotation : Quaternion.Slerp(before.Rotation, now.Rotation, alpha);
+        var definition = now.Definition;
+        foreach (var part in definition.Parts)
+            _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * part.Rotation, position + Vector3.Transform(part.Offset, rotation)));
+
+        var drivetrain = definition.Drivetrain;
+        float axleY = drivetrain?.Height ?? -definition.Size.Y / 2;
+        for (int w = 0; w < definition.Wheels.Count; w++)
+        {
+            var view = before is null || before.Wheels.Length <= w ? now.Wheels[w] : Mix(before.Wheels[w], now.Wheels[w], alpha);
+            var (centre, turn) = WheelPose(definition.Wheels[w], view);
+            if (definition.Wheels[w].Mesh is { } mesh) _pieces.Add(new Piece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)));
+            if (drivetrain is not null) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
+        }
+
+        // The ramp's plate where its slide and tilt have it, a plate that only tilts made as long as its fit, and its gate (README.md "Ramp").
+        if (definition.Ramp is { } ramp)
+        {
+            float lowered = before is null ? now.RampLowered : before.RampLowered + (now.RampLowered - before.RampLowered) * alpha;
+            if (ramp.Mesh is { } plate)
+            {
+                var (origin, turn, length) = ramp.Plate(lowered, now.RampFit);
+                _pieces.Add(new Piece(plate, 1, rotation * turn, position + Vector3.Transform(origin, rotation)) { Stretch = length / ramp.Length });
+            }
+
+            if (ramp.Gate is { Mesh: { } gate } && ramp.GateAt(lowered) is { } at)
+            {
+                var facing = ramp.AtFront ? HalfTurn : Quaternion.Identity;
+                _pieces.Add(new Piece(gate, 1, rotation * facing, position + Vector3.Transform(at, rotation)));
+            }
+        }
+
+        return (position, rotation);
+    }
+
+    /// <summary>
+    /// A drivetrain rod from <paramref name="from"/> to <paramref name="to"/> (the vehicle's space): its mesh turned from z onto the line and
+    /// stretched to its length.
+    /// </summary>
+    void Rod(DrivetrainDefinition drivetrain, Vector3 from, Vector3 to, Vector3 position, Quaternion rotation)
+    {
+        var line = to - from;
+        float length = line.Length();
+        if (length < 1e-3f) return;
+
+        var along = line / length;
+        var turn = along.Z < -0.9999f
+            ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI)
+            : Quaternion.Normalize(new Quaternion(Vector3.Cross(Vector3.UnitZ, along), 1 + along.Z));
+        _pieces.Add(new Piece(drivetrain.Mesh, drivetrain.Radius, rotation * turn, position + Vector3.Transform(from, rotation))
+        {
+            Stretch = length / drivetrain.Radius,
+        });
+    }
+
+    /// <summary>
+    /// <paramref name="v"/>'s lamps at its pose this frame, while its lights may shine: spots under the game's night rule, so they light only
+    /// when its outdoor lamps do.
+    /// </summary>
+    void Lamps(VehicleSnapshot v, Vector3 position, Quaternion rotation)
+    {
+        for (int i = 0; i < v.Definition.Lights.Count; i++)
+        {
+            var l = v.Definition.Lights[i];
+            Glow(v, i, l, position, rotation);
+            if (!v.LightsLit) continue;
+
+            _lamps.Add(new WorldLight(position + Vector3.Transform(l.Position, rotation), l.Colour, l.Brightness, l.Radius, WorldLightType.Spot,
+                Vector3.Normalize(Vector3.Transform(l.Direction, rotation)), l.Inner, l.Outer, l.Falloff, WorldLightEffect.None,
+                WorldLightRule.Night, false, 0, "vehicle light", VehicleFrameworkMod.Id, Key(v.Id)));
+        }
+    }
+
+    /// <summary>
+    /// Lamp <paramref name="lamp"/>'s glow while it shines (README.md "Lights"), set back into the lamp by a third of its radius along the lamp's
+    /// facing; renewed each frame, it goes out by itself. A stopped effect's particles stay where it last was, so a glow going out is renewed
+    /// once more under the ground (<see cref="GlowHide"/>): its last points follow it there out of sight instead of hanging where a moving
+    /// vehicle left them.
+    /// </summary>
+    void Glow(VehicleSnapshot v, int lamp, VehicleLight l, Vector3 position, Quaternion rotation)
+    {
+        var key = (v.Id.Value, lamp);
+        bool shines = v.LightsShine;
+        if (!shines && !_glowing.Remove(key)) return;
+
+        var glass = position + Vector3.Transform(l.Position - Vector3.Normalize(l.Direction) * (GlowSize / 2 * GlowSetBack), rotation);
+        if (shines) _glowing.Add(key);
+        var anchor = EffectAnchor.Tracked(string.Create(CultureInfo.InvariantCulture, $"lamp glow {v.Id.Value} {lamp}"),
+            shines ? glass : glass - Vector3.UnitY * GlowHide);
+        mod.KeepEffect(GlowSystem, anchor.Sized(GlowSize), GlowRenewal, l.Colour);
+    }
+
+    void Meshes(VehicleSnapshot v)
+    {
+        _meshes.Clear();
+        foreach (var p in _pieces)
+        {
+            var scale = Matrix4x4.CreateScale(p.Scale, p.Scale, p.Scale * p.Stretch);
+            _meshes.Add(new ModMesh(p.Mesh, scale * Matrix4x4.CreateFromQuaternion(p.Turn) * Matrix4x4.CreateTranslation(p.Origin)));
+        }
+
+        mod.Meshes.Draw(Key(v.Id), _meshes);
+    }
+
+    /// <summary>
+    /// Dust where a grounded wheel spins or slides (<see cref="Slides"/>), or where a driven one pulls the vehicle away from standing, every
+    /// <see cref="KickEvery"/> per wheel;
+    /// only on loose ground (<see cref="Dusty"/>), the ground's own dust.
+    /// </summary>
+    void Kick(ModFrame frame, VehicleSnapshot v, double clock)
+    {
+        var definition = v.Definition;
+        bool pulling = PullsAway(v, clock);
+        for (int w = 0; w < v.Wheels.Length; w++)
+        {
+            var view = v.Wheels[w];
+            bool kicks = view.Spinning || Slides(view) || pulling && definition.Wheels[w].Driven;
+            if (!kicks || !view.Grounded || !Dusty.Contains(view.Ground)) continue;
+            if (_kicks.TryGetValue((v.Id.Value, w), out double next) && clock < next) continue;
+
+            _kicks[(v.Id.Value, w)] = clock + KickEvery;
+            var wheel = definition.Wheels[w];
+            var foot = v.World(wheel.Mount - new Vector3(0, view.Drop + wheel.Radius, 0));
+            if (InView(frame, foot) && mod.GroundEffect(foot) is { } dust) mod.PlayEffect(dust, EffectAnchor.At(foot).Lit(), KickSeconds);
+        }
+    }
+
+    /// <summary>
+    /// Whether the wheel slides sideways: the ground crossing it at <see cref="SlideSpeed"/> or more while its push uses
+    /// <see cref="SlideGrip"/> of its grip.
+    /// </summary>
+    static bool Slides(WheelView view)
+    {
+        var f = view.Forces;
+        float used = MathF.Sqrt(f.Along * f.Along + f.Across * f.Across);
+        return MathF.Abs(f.Sideways) >= SlideSpeed && f.Limit > 0 && used >= SlideGrip * f.Limit;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="point"/> is on the screen, or within a quarter of it round it (the dust drifts in).
+    /// </summary>
+    static bool InView(ModFrame frame, Vector3 point)
+    {
+        if (frame.Project(point) is not { } pixel) return false;
+
+        var size = frame.ScreenSize;
+        return pixel.X > -size.X / 4 && pixel.X < size.X * 1.25f && pixel.Y > -size.Y / 4 && pixel.Y < size.Y * 1.25f;
+    }
+
+    /// <summary>
+    /// Whether the vehicle moved off from standing within the last <see cref="PullAwaySeconds"/>.
+    /// </summary>
+    bool PullsAway(VehicleSnapshot v, double clock)
+    {
+        if (v.Held || MathF.Abs(v.Speed) < StillSpeed)
+        {
+            _stillAt[v.Id] = clock;
+            return false;
+        }
+
+        return _stillAt.TryGetValue(v.Id, out double still) && clock - still < PullAwaySeconds;
+    }
+
+    /// <summary>
+    /// What was kept of vehicles that are gone.
+    /// </summary>
+    void Forget(IReadOnlyList<VehicleSnapshot> now)
+    {
+        if (_stillAt.Count > now.Count)
+            foreach (var id in _stillAt.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _stillAt.Remove(id);
+        foreach (var key in _kicks.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _kicks.Remove(key);
+        _glowing.RemoveWhere(k => !now.Any(v => v.Id.Value == k.Vehicle));
+    }
+
+    /// <summary>
+    /// The key of a vehicle's meshes.
+    /// </summary>
+    static string Key(VehicleId id) => "vehicle " + id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// A wheel's centre and turn in the vehicle's space: dropped by its suspension, steered, rolled (a mirrored one turned to face out).
+    /// </summary>
+    static (Vector3 Centre, Quaternion Turn) WheelPose(WheelDefinition wheel, WheelView view)
+    {
+        var steer = Quaternion.CreateFromAxisAngle(Vector3.UnitY, view.Steer);
+        var roll = Quaternion.CreateFromAxisAngle(Vector3.UnitX, view.Spin);
+        var turn = wheel.Mirrored ? steer * HalfTurn * Quaternion.Conjugate(roll) : steer * roll;
+        return (wheel.Mount - new Vector3(0, view.Drop, 0), turn);
+    }
+
+    /// <summary>
+    /// A wheel's view between two snapshots.
+    /// </summary>
+    static WheelView Mix(WheelView a, WheelView b, float alpha) =>
+        new(float.Lerp(a.Steer, b.Steer, alpha), Interp.LerpAngle(a.Spin, b.Spin, alpha), float.Lerp(a.Drop, b.Drop, alpha));
+}

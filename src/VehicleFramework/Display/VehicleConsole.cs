@@ -1,0 +1,283 @@
+using System.Globalization;
+using System.Numerics;
+using Meitou.Modding;
+using VehicleFramework.Vehicles;
+
+namespace VehicleFramework.Display;
+
+/// <summary>
+/// The framework's dev console commands (the agent channel runs them too): <c>vehicles</c> lists every vehicle, <c>vehicle</c> gives the orders
+/// and tests a vehicle's menu and info window give (README.md "Agent commands").
+/// </summary>
+static class VehicleConsole
+{
+    /// <summary>
+    /// The <c>vehicle</c> command's usage.
+    /// </summary>
+    const string Usage = "vehicle board <vehicle> [seat] | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
+        + "damage <vehicle> <amount> | vehicle attach <vehicle> <id|none> | vehicle lights <vehicle> auto|off | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
+        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle option <vehicle> <slot> <choice>";
+
+    /// <summary>
+    /// Registers the commands.
+    /// </summary>
+    internal static void Register(ModContext mod)
+    {
+        mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
+            + "wheels on the ground of all and how many spin, its riders, how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch), "
+            + "health (0..1, broken, flipped), its up, its mass and load (kg), its attachment, its inventory's items and size and the tick its horn last sounded (read-only)", List);
+        mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
+            + "first to seat [seat] (from 0) when given, as a right click on it does; leave: the selected characters get out; ramp: the ramp goes "
+            + "down or up, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; damage (a test): it "
+            + "takes that damage; attach: fits its attachment of that id, or none, as its info window does; lights: its lights on auto or off, as its menu row does; recover: a flipped one back on its "
+            + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; wheels "
+            + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; option: makes a choice in an option slot, as its info "
+            + "window does", Order);
+    }
+
+    /// <summary>
+    /// The <c>vehicles</c> command: a line per vehicle.
+    /// </summary>
+    static string List(ConsoleCommandContext c)
+    {
+        var vehicles = c.Snapshot.Vehicles;
+        return vehicles.Count == 0 ? "no vehicles" : string.Join('\n', vehicles.Select(Line));
+    }
+
+    /// <summary>
+    /// A vehicle's line of <c>vehicles</c>.
+    /// </summary>
+    static string Line(VehicleSnapshot v)
+    {
+        string goal = v.Goal is { } g ? $"{g.X:0},{g.Z:0}" : "none";
+        if (v.Column is not null) goal += " column " + v.Column;
+        if (v.SpeedCap < 1e6f) goal += string.Create(CultureInfo.InvariantCulture, $" cap {v.SpeedCap:0}");
+        string riders = string.Join(' ', v.Riders.Select(r => r.IsNone ? "-" : $"c:{r.Slot}.{r.Generation}"));
+        int grounded = v.Wheels.Count(w => w.Grounded);
+        int spinning = v.Wheels.Count(w => w.Spinning);
+        string ramp = v.Definition.Ramp is null ? "" : $" ramp {(v.RampDown ? "down" : "up")} {v.RampLowered:0.00} x{v.RampFit:0.00}";
+        string health = $" health {v.Health:0.00}{(v.Broken ? " broken" : "")}{(v.Recoverable ? " flipped" : "")}";
+        var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
+        health += $" up {up.X:0.00},{up.Y:0.00},{up.Z:0.00}";
+        health += $" mass {v.Definition.Mass + v.Load:0} load {v.Load:0}";
+        if (v.Definition.Attached is { } attached) health += " attachment " + attached.Id;
+        if (v.Definition.Lights.Count > 0) health += " lights " + (v.LightsOff ? "off" : v.LightsLit ? "lit" : "auto");
+        if (v.Definition.Chosen.Count > 0) health += " options " + string.Join(',', v.Definition.Chosen.Select(o => o.Key + "=" + o.Value));
+        if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {grid.Width}x{grid.Height}";
+        if (v.HornTick >= 0) health += $" horn {v.HornTick}";
+        var p = v.Position;
+        return string.Create(CultureInfo.InvariantCulture, $"{v.Id.Value} {v.Definition.Id} at {p.X:0.0},{p.Y:0.0},{p.Z:0.0} "
+            + $"speed {v.Speed:0.0} held {v.Held} goal {goal} path {v.PathLeft} wheels {grounded}/{v.Wheels.Length} spinning {spinning} riders {riders} "
+            + $"aboard {v.Aboard.Length}{ramp}{health}");
+    }
+
+    /// <summary>
+    /// The <c>vehicle</c> command: its sub-command's order queued; a usage error throws (shown as the console's error line).
+    /// </summary>
+    static string Order(ConsoleCommandContext c)
+    {
+        var a = c.Arguments;
+        string sub = a.Count > 0 ? a[0] : "";
+        if (sub == "far" && a.Count is 2 or 3) return Find(c, a) is { } seen ? Far(seen, a.Count == 3 ? (int)(Num(a[2]) ?? 60) : 60) : throw new ArgumentException("no such vehicle");
+        if (sub == "ground" && a.Count is 2 or 3) return Find(c, a) is { } on ? Ground(on, a.Count == 3 ? (int)(Num(a[2]) ?? 60) : 60) : throw new ArgumentException("no such vehicle");
+        if (sub == "wheels" && a.Count == 2) return Find(c, a) is { } shown ? Wheels(shown) : throw new ArgumentException("no such vehicle");
+
+        var (command, done) = sub switch
+        {
+            "board" when a.Count is 2 or 3 && Id(a, 1) is { } v => (Board(v, a, c.Tick), "board issued"),
+            "leave" when a.Count == 1 => (new LeaveVehicleOrder([]) { Tick = c.Tick }, "leave issued"),
+            "ramp" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "up" or "down" =>
+                (new RampOrder(v, a[2] == "down") { Tick = c.Tick }, "ramp " + a[2] + " issued"),
+            "repair" when a.Count == 2 && Id(a, 1) is { } v => (new RepairVehicleOrder([], v) { Tick = c.Tick }, "repair issued"),
+            "damage" when a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is > 0 and var amount =>
+                (new DamageVehicle(v, amount) { Tick = c.Tick }, "damage issued"),
+            "lights" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "auto" or "off" =>
+                (new VehicleLightsOrder(v, a[2] == "off") { Tick = c.Tick }, "lights " + a[2] + " issued"),
+            "attach" when a.Count == 3 && Id(a, 1) is { } v => (new AttachVehicle(v, a[2] == "none" ? null : a[2]) { Tick = c.Tick }, "attach issued"),
+            "option" when a.Count == 4 && Id(a, 1) is { } v => (new ConfigureVehicle(v, a[2], a[3]) { Tick = c.Tick }, "option issued"),
+            "recover" when a.Count == 2 && Id(a, 1) is { } v => (new RecoverVehicle(v) { Tick = c.Tick }, "recover issued"),
+            "tip" when a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? 180 : 180, c.Tick), "tip issued"),
+            "launch" when Launch(c, a) is { } tilt => (tilt, "launch issued"),
+            _ => ((SimCommand?)null, ""),
+        };
+
+        if (command is null) throw new ArgumentException("usage: " + Usage);
+
+        c.Enqueue(command);
+        return done;
+    }
+
+    /// <summary>
+    /// <c>wheels</c>: the vehicle's speed, its nose's and its roof's tilt, its driver's input, then a line per wheel: grounded, ground, load, grip
+    /// limit, drive asked, the push along and across (and their share of the limit) and the ground's speed under it along and across.
+    /// </summary>
+    static string Wheels(VehicleSnapshot v)
+    {
+        var forward = Vector3.Transform(Vector3.UnitZ, v.Rotation);
+        var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
+        float pitch = MathF.Asin(Math.Clamp(forward.Y, -1, 1)) * 180 / MathF.PI;
+        float tilt = MathF.Acos(Math.Clamp(up.Y, -1, 1)) * 180 / MathF.PI;
+        var lines = new List<string>
+        {
+            string.Create(CultureInfo.InvariantCulture,
+                $"{v.Id.Value} speed {v.Speed:0.0} pitch {pitch:0.0} tilt {tilt:0.0} throttle {v.Throttle:0.00} brake {v.Brake:0.00} steer {v.Steer:0.00}"),
+        };
+        for (int w = 0; w < v.Wheels.Length; w++)
+        {
+            var view = v.Wheels[w];
+            var f = view.Forces;
+            float used = f.Limit > 0 ? MathF.Sqrt(f.Along * f.Along + f.Across * f.Across) / f.Limit : 0;
+            string ground = view.Grounded ? view.Ground.ToString() : "air";
+            string push = string.Create(CultureInfo.InvariantCulture, $"along {f.Along:0} across {f.Across:0} used {used:0.00}");
+            string speeds = string.Create(CultureInfo.InvariantCulture, $"fwd {f.Forward:0.0} side {f.Sideways:0.0}{(view.Spinning ? " spin" : "")}");
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"  w{w} {ground} load {f.Load:0} limit {f.Limit:0} drive {f.Drive:0} {push} {speeds}"));
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// <c>ground</c>: the ground's costs round the vehicle as its searches see them (<see cref="GroundMap"/>), <paramref name="cells"/> each
+    /// way, north (+z) up: <c>.</c> open, <c>1</c>..<c>9</c> costlier, <c>#</c> closed, <c>*</c> its path, <c>G</c> its goal, <c>V</c> itself.
+    /// </summary>
+    static string Ground(VehicleSnapshot v, int cells)
+    {
+        if (GroundMap.Latest is not { } map) return "no ground search yet";
+
+        cells = Math.Clamp(cells, 8, 120);
+        int side = 2 * cells + 1, x0 = GroundMap.CellOf(v.Position.X) - cells, z0 = GroundMap.CellOf(v.Position.Z) - cells;
+        var costs = new byte[side * side];
+        map.Read(x0, z0, side, costs);
+        var rows = new char[side][];
+        for (int z = 0; z < side; z++)
+        {
+            rows[z] = new char[side];
+            for (int x = 0; x < side; x++)
+            {
+                byte cost = costs[z * side + x];
+                rows[z][x] = cost == GroundMap.Closed ? '#' : cost <= GroundMap.Unit ? '.' : (char)('0' + Math.Min(9, (int)(cost / GroundMap.Unit)));
+            }
+        }
+
+        void Mark(Vector3 p, char mark)
+        {
+            int x = GroundMap.CellOf(p.X) - x0, z = GroundMap.CellOf(p.Z) - z0;
+            if (x >= 0 && z >= 0 && x < side && z < side) rows[z][x] = mark;
+        }
+
+        var from = v.Position;
+        foreach (var point in v.PathAhead)
+        {
+            int steps = Math.Max(1, (int)(Vector3.Distance(from, point) / (GroundMap.Cell / 2)));
+            for (int i = 1; i <= steps; i++) Mark(Vector3.Lerp(from, point, i / (float)steps), '*');
+
+            from = point;
+        }
+
+        if (v.Goal is { } goal) Mark(goal, 'G');
+        Mark(v.Position, 'V');
+        return string.Join('\n', rows.Reverse().Select(r => new string(r)));
+    }
+
+    /// <summary>
+    /// <c>far</c>: the terrain's coarse costs round the vehicle (<see cref="CoarsePaths"/>, 5 m cells), <paramref name="cells"/> each way, north
+    /// up: <c>.</c> open, <c>1</c>..<c>9</c> costlier, <c>#</c> closed, <c>*</c> its way far ahead, <c>G</c> its goal, <c>V</c> itself.
+    /// </summary>
+    static string Far(VehicleSnapshot v, int cells)
+    {
+        if (CoarsePaths.Latest is not { } map) return "no far search yet";
+
+        cells = Math.Clamp(cells, 8, 120);
+        int side = 2 * cells + 1;
+        int x0 = (int)MathF.Floor(v.Position.X / CoarsePaths.Cell) - cells, z0 = (int)MathF.Floor(v.Position.Z / CoarsePaths.Cell) - cells;
+        var rows = new char[side][];
+        for (int z = 0; z < side; z++)
+        {
+            rows[z] = new char[side];
+            for (int x = 0; x < side; x++)
+            {
+                float cost = map.Refined.TryGetValue((x0 + x, z0 + z), out float refined) ? refined : Cost(map.At(x0 + x, z0 + z));
+                rows[z][x] = float.IsPositiveInfinity(cost) ? '#' : cost <= 1 ? '.' : (char)('0' + Math.Min(9, (int)cost));
+            }
+        }
+
+        void Mark(Vector3 p, char mark)
+        {
+            int x = (int)MathF.Floor(p.X / CoarsePaths.Cell) - x0, z = (int)MathF.Floor(p.Z / CoarsePaths.Cell) - z0;
+            if (x >= 0 && z >= 0 && x < side && z < side) rows[z][x] = mark;
+        }
+
+        var from = v.Position;
+        foreach (var point in v.FarAhead)
+        {
+            int steps = Math.Max(1, (int)(Vector3.Distance(from, point) / (CoarsePaths.Cell / 2)));
+            for (int i = 1; i <= steps; i++) Mark(Vector3.Lerp(from, point, i / (float)steps), '*');
+
+            from = point;
+        }
+
+        if (v.Goal is { } goal) Mark(goal, 'G');
+        Mark(v.Position, 'V');
+        return string.Join('\n', rows.Reverse().Select(r => new string(r)));
+    }
+
+    /// <summary>
+    /// A map byte as a cost (infinite: closed).
+    /// </summary>
+    static float Cost(byte cost) => cost == GroundMap.Closed ? float.PositiveInfinity : cost / GroundMap.Unit;
+
+    /// <summary>
+    /// <c>board</c>'s order, to the seat when given.
+    /// </summary>
+    static BoardOrder Board(VehicleId v, IReadOnlyList<string> a, long tick) =>
+        new([], v) { Seat = a.Count == 3 && Num(a[2]) is { } seat ? (int)seat : -1, Tick = tick };
+
+    /// <summary>
+    /// <c>tip</c>'s placing: the vehicle rolled about its length by <paramref name="degrees"/> a metre over where it is.
+    /// </summary>
+    static PlaceVehicle Tip(VehicleSnapshot v, float degrees, long tick)
+    {
+        var over = Quaternion.Normalize(v.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, degrees * MathF.PI / 180));
+        return new PlaceVehicle(v.Id, v.Position + new Vector3(0, 10, 0), over) { Tick = tick };
+    }
+
+    /// <summary>
+    /// <c>launch &lt;vehicle&gt; &lt;degrees&gt; &lt;m/s&gt; [seconds] [--yaw &lt;degrees&gt;]</c>'s tilt test (<see cref="TiltVehicle"/>); null for
+    /// bad words or no such vehicle.
+    /// </summary>
+    static TiltVehicle? Launch(ConsoleCommandContext c, IReadOnlyList<string> args)
+    {
+        var words = args.ToList();
+        float? yaw = null;
+        int at = words.IndexOf("--yaw");
+        if (at >= 0)
+        {
+            if (at + 1 >= words.Count || Num(words[at + 1]) is not { } deg) return null;
+
+            yaw = deg * MathF.PI / 180;
+            words.RemoveRange(at, 2);
+        }
+
+        if (words.Count is not (4 or 5) || Find(c, words) is not { } v || Num(words[2]) is not { } pitch || Num(words[3]) is not { } speed) return null;
+
+        float seconds = words.Count == 5 && Num(words[4]) is { } over ? over : 1.5f;
+        return new TiltVehicle(v.Id, pitch, seconds, speed) { Yaw = yaw, Tick = c.Tick };
+    }
+
+    /// <summary>
+    /// The vehicle of the second word in the snapshot, or null.
+    /// </summary>
+    static VehicleSnapshot? Find(ConsoleCommandContext c, IReadOnlyList<string> a) =>
+        Id(a, 1) is { } id ? c.Snapshot.Vehicles.FirstOrDefault(v => v.Id == id) : null;
+
+    /// <summary>
+    /// The vehicle id of word <paramref name="i"/>, or null.
+    /// </summary>
+    static VehicleId? Id(IReadOnlyList<string> a, int i) =>
+        int.TryParse(a[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? new VehicleId(value) : null;
+
+    /// <summary>
+    /// A number word, or null.
+    /// </summary>
+    static float? Num(string text) => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ? value : null;
+}
