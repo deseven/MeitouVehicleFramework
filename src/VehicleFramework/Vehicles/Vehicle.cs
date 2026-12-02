@@ -211,6 +211,17 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public float GroundSpeed;
     /// <summary>
+    /// The body's motion as it was when the vehicle was held in mid drive for ground not ready under it (null: not so held), and the
+    /// tick that began at: let go soon, it goes on as it went (<see cref="Paused"/>).
+    /// </summary>
+    internal BepuPhysics.BodyVelocity? Kept;
+    internal long KeptAt;
+
+    /// <summary>
+    /// Whether the vehicle is held for a moment in mid drive: it counts as moving on (its riders stay in, its speed is the one it had).
+    /// </summary>
+    public bool Paused => Held && Kept is not null;
+    /// <summary>
     /// The tick its driver last sounded the horn (<see cref="VehicleHorns"/>; negative: never).
     /// </summary>
     public long HornTick = -1;
@@ -365,37 +376,25 @@ internal sealed class VehicleRoute
     public (VehicleId Carrier, float X, float Depth)? Lane;
 
     /// <summary>
-    /// A ground vehicle's way over the navmesh to the goal <see cref="GuideFor"/> (README.md "Planning"; empty: none found, or not in yet): the
-    /// far points its near paths head for.
+    /// A ground vehicle's planned way (README.md "Planning"): the goal its <see cref="Path"/> was planned for (null: none yet, it waits),
+    /// the plan in flight (0: none), whether it must get back onto its path (pushed off it, or backed off something), how many tries at
+    /// that failed in a row, and the seconds since the plan was asked for.
     /// </summary>
-    public IReadOnlyList<Vector3> Guide = [];
+    public Vector3? PlanFor;
+    public long PlanRequest;
+    public bool Rejoin;
+    public int RejoinFails;
     /// <summary>
-    /// The index of the guide's point the vehicle has not passed yet.
+    /// Seconds since the driver's speed was last logged (<see cref="RouteTrace.Speed"/>).
     /// </summary>
-    public int GuideNext;
+    public float TraceClock;
     /// <summary>
-    /// The goal <see cref="Guide"/> is for, and the one its search in flight (<see cref="GuideRequest"/>; 0: none) was asked for.
+    /// Seconds the vehicle has stood though its driver wants it to go (<see cref="VehicleDriver"/> opens the throttle by it).
     /// </summary>
-    public Vector3? GuideFor, GuideAsked;
-    public long GuideRequest;
+    public float Stall;
     /// <summary>
-    /// Seconds since the guide was last asked for.
+    /// The target of its near search in flight (a column's follower's, or its way back onto its path).
     /// </summary>
-    public float SinceGuide = float.MaxValue;
-    /// <summary>
-    /// A ground vehicle's way far ahead over the terrain (<see cref="CoarsePaths"/>; empty: none yet), the index of its point not passed yet,
-    /// the goal it is for, its search in flight (0: none) and the seconds since it was last asked for.
-    /// </summary>
-    public IReadOnlyList<Vector3> Coarse = [];
-    public int CoarseNext;
-    public Vector3? CoarseFor;
-    public long CoarseRequest;
-    public float SinceCoarse = float.MaxValue;
-    /// <summary>
-    /// The points its near searches could not reach, closed round for its far searches (<see cref="CoarsePaths"/>; the newest kept), and the
-    /// target of its near search in flight.
-    /// </summary>
-    public List<Vector2> CoarseBlocks = [];
     public Vector3 NearTarget;
     /// <summary>
     /// Whether <see cref="Path"/> ends on the way to the goal, not at it, and how far its end is from the goal (units; 0 at it).
@@ -433,14 +432,10 @@ internal sealed class VehicleRoute
     public float Nearest = float.MaxValue, NoCloser;
     public bool CameIn;
     /// <summary>
-    /// The least way it had left on this order (along its way far ahead, then straight to the goal) and the seconds it drove since that last
-    /// shrank by <see cref="VehicleDriver"/>'s progress step; and the same for the straight distance to the goal.
+    /// The least way it had left on this order (along its path) and the seconds since that last shrank by <see cref="VehicleDriver"/>'s
+    /// progress step.
     /// </summary>
-    public float Best = float.MaxValue, SinceBest, BestStraight = float.MaxValue, SinceStraight;
-    /// <summary>
-    /// How many times its far way was closed where it made no progress since it last did (<see cref="VehicleDriver"/>).
-    /// </summary>
-    public int Reroutes;
+    public float Best = float.MaxValue, SinceBest;
     /// <summary>
     /// Whether the goal was dropped because it was reached (<see cref="Arrive"/>), not given up or stopped.
     /// </summary>
@@ -469,11 +464,10 @@ internal sealed class VehicleRoute
     {
         (Goal, Path, Next, Request, Stuck, Reversing, Retries, Backing, Escape) = (goal, [], 0, 0, 0, 0, 0, false, -1);
         (Final, Forced, Lane, Stale, Asked, Steering) = (null, 0, null, false, null, false);
-        (Guide, GuideNext, GuideFor, GuideAsked, GuideRequest, Partial, Beyond, Costs, Fails, StuckAt, Blocked) = ([], 0, null, null, 0, false, 0, [], 0, null, null);
+        (Partial, Beyond, Costs, Fails, StuckAt, Blocked) = (false, 0, [], 0, null, null);
         (Trailing, Chase, Nearest, NoCloser, CameIn, Reached, Best, SinceBest) = (false, null, float.MaxValue, 0, false, false, float.MaxValue, 0);
-        (Disagree, BestStraight, SinceStraight, Swing, Reroutes) = (0, float.MaxValue, 0, 0, 0);
-        (Coarse, CoarseNext, CoarseFor, CoarseRequest, SinceCoarse) = ([], 0, null, 0, float.MaxValue);
-        CoarseBlocks.Clear();
+        (Disagree, Swing) = (0, 0);
+        (PlanFor, PlanRequest, Rejoin, RejoinFails, Stall) = (null, 0, false, 0, 0);
         Blocks.Clear();
     }
 

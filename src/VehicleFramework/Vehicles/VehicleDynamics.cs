@@ -48,7 +48,7 @@ internal static class VehicleDynamics
     /// <summary>
     /// Watts in the world's units (kg units² / s³: a watt is 100 of them at 10 units a metre).
     /// </summary>
-    const float UnitsPerWatt = 100;
+    internal const float UnitsPerWatt = 100;
     /// <summary>
     /// How far below the water level a vehicle's origin is drowned: it is held by the water's drag (units).
     /// </summary>

@@ -1,0 +1,647 @@
+using System.Numerics;
+using Meitou.Simulation.Towns;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// A ground vehicle's whole way to its goal, worked out before it sets off (README.md "Planning"): stage after stage of a far search
+/// (<see cref="CoarsePaths"/>) toward the point its reach along the navmesh's guide, each driven ahead with the near search
+/// (<see cref="FarCheck"/>) from where the last one ended, then one near search to the goal itself. The answer is the points the driver
+/// follows as they are; no way to the goal is an answer too, and the vehicle does not set off. It waits for ground whose collision is
+/// still being read. Pure reads; safe on any thread, and long (seconds for a trip of kilometres).
+/// </summary>
+internal static class RoutePlanner
+{
+    /// <summary>
+    /// The stages a plan has at most, how short a stage's way may be before it counts as no way on (units), and how near an earlier
+    /// stage's end a later one may end before the plan counts as going in circles.
+    /// </summary>
+    const int MaxStages = 400;
+    /// <summary>
+    /// How near the goal a plan that cannot reach it may end and still count (units: a goal in a rock, on a roof).
+    /// </summary>
+    const float NearGoal = 500;
+    /// <summary>
+    /// How long a stage waits for ground to be read between tries (ms), how many tries, and the patches of closed ground kept.
+    /// </summary>
+    const int WaitMillis = 250, MaxWaits = 480, MaxBarriers = 64;
+
+    /// <summary>
+    /// What a plan is asked with: from where, heading where, to which goal, the navmesh's guide there (empty: none), the body's half width
+    /// and turning circle, the steepest ground it drives up by ground type, the level's roads and the patches closed for it.
+    /// </summary>
+    public sealed record Ask(Vector3 From, Vector2 Forward, Vector3 Goal, float HalfWidth, float Turn, float[] Climb,
+        RoadNetwork? Roads, IReadOnlyList<GroundPaths.Block> Blocks)
+    {
+        /// <summary>
+        /// The vehicle's top speed (units per second) and its body's length (units): what a plan's driving time is worked out with.
+        /// </summary>
+        public float TopSpeed { get; init; } = 160;
+        public float Length { get; init; } = 40;
+        /// <summary>
+        /// The even ground the vehicle (its whole convoy) needs round where it ends (units; <see cref="GoalFit"/>).
+        /// </summary>
+        public float Room { get; init; } = 30;
+        /// <summary>
+        /// The radius of the vehicle's tightest turn (units): the way's turns are ones it drives.
+        /// </summary>
+        public float Circle { get; init; }
+    }
+
+    /// <summary>
+    /// How many ways across the world a plan tries (each round what stopped the last one), how far ahead of where a stage stopped the
+    /// ground is closed for the next and how far round (units), and how near its target a stage must get.
+    /// </summary>
+    const int MaxTrips = 24;
+    const float TripBarrierAhead = 250, TripBarrierRadius = 450, StageShort = 400;
+
+    /// <summary>
+    /// A plan: the way's points from the vehicle on with each one's ground cost, whether it ends at the goal (or as near as the ground
+    /// lets it), why not (empty: it does), and for diagnostics its stages and its time.
+    /// </summary>
+    public sealed record Plan(IReadOnlyList<Vector3> Points, IReadOnlyList<float> Costs, bool Reached, string Why, int Stages, double Millis)
+    {
+        /// <summary>
+        /// Diagnostics (<see cref="RouteTrace"/>): a line per stage, and where the plan ended when it did not reach the goal.
+        /// </summary>
+        public IReadOnlyList<string> Log { get; init; } = [];
+        public Vector3? FailedAt { get; init; }
+        /// <summary>
+        /// The driving time it is taken for (s), the share of it over hard ground (steep, wet, bumpy), and the two as the one number
+        /// the candidates are compared by (the least is taken).
+        /// </summary>
+        public float Seconds { get; init; }
+        public float Risk { get; init; }
+        public float Score { get; init; } = float.MaxValue;
+    }
+
+    /// <summary>
+    /// The plan <paramref name="ask"/> asks for; given up once <paramref name="cancelled"/> (the goal changed). <paramref name="wait"/>:
+    /// whether ground not read yet is waited for (false: none ever is, the synchronous world).
+    /// </summary>
+    public static Plan Find(TripPaths.Map world, CoarsePaths.Map coarse, GroundMap fine, Ask ask, Func<bool> cancelled, bool wait, int workers = 1,
+        PlanProgress? progress = null)
+    {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        // Where it really heads: the goal, or the nearest spot round it the vehicle fits on.
+        var given = ask.Goal;
+        bool patient = GroundMap.Patient;
+        GroundMap.Patient = wait;
+        try
+        {
+            ask = ask with { Goal = GoalFit.Find(fine, given, ask.Room, ask.Climb) };
+        }
+        finally
+        {
+            GroundMap.Patient = patient;
+        }
+
+        progress?.MoveGoal(ask.Goal);
+        string moved = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"goal {At(given)} fitted to {At(ask.Goal)} ({Vector2.Distance(Flat(given), Flat(ask.Goal)):0} units off, room {ask.Room:0}) in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms");
+        int count = Math.Clamp(workers, 1, MostCandidates);
+        progress?.Start(count);
+        var plans = new Plan?[count];
+        bool stop = false;
+        var outer = cancelled;
+        cancelled = () => Volatile.Read(ref stop) || outer();
+        void Run(int k, TripPaths.Found way, HashSet<(int X, int Z)> before)
+        {
+            // The host keeps the collision of 24 zones at a time besides the loaded ones, and one candidate driving ahead asks for up to
+            // a dozen (its window's, and its far search's along a stage): more than two at once, each somewhere else, make the host
+            // read the same zones over and over and all of them wait (three took four times as long each).
+            s_driving.Wait();
+            try
+            {
+                plans[k] = One(world, coarse, fine, ask, way, before, k, progress, cancelled, wait);
+            }
+            finally
+            {
+                s_driving.Release();
+            }
+        }
+
+        // Each candidate's way across the world is looked for in turn, over ground the earlier ones did not take where the ground offers
+        // any (their cells and the cells beside them cost more), and driven ahead from the moment it is found, on a thread of its own
+        // below the game's in priority (one after the other when there is one worker).
+        var threads = new List<Thread>();
+        var ways = new List<string>();
+        var taken = new HashSet<(int X, int Z)>();
+        int budget = 1_500_000;
+        for (int k = 0; k < count && !cancelled(); k++)
+        {
+            int candidate = k;
+            var before = new HashSet<(int X, int Z)>(taken);
+            var way = TripPaths.Find(world, ask.From, ask.Goal, ask.Climb, [], cancelled, before, budget,
+                progress is null ? null : reach => progress.Probe(candidate, reach));
+            progress?.Probe(k, null);
+            ways.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"way {k}: found at {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds:0.0}s reached={way.Reached} cells-worked-out={way.Expanded}"));
+            if (way.Points.Count < 2 || k > 0 && !way.Reached) break;
+
+            var cells = way.Points.Select(TripPaths.CellOf).ToList();
+            if (k > 0 && cells.Count(taken.Contains) > SameWay * cells.Count) break;
+            if (k == 0) budget = Budget(way);
+
+            foreach (var (x, z) in cells)
+                for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++) taken.Add((x + dx, z + dz));
+
+            progress?.Way(k, way.Points);
+            if (workers <= 1)
+            {
+                Run(k, way, before);
+                continue;
+            }
+
+            var thread = new Thread(() => Run(candidate, way, before)) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = $"vehicle plan {k}" };
+            threads.Add(thread);
+            thread.Start();
+        }
+
+        // The candidates get so long once the first of them is there: the best of those there by then is taken.
+        double firstAt = -1;
+        while (threads.Any(t => t.IsAlive))
+        {
+            Thread.Sleep(50);
+            double now = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds;
+            if (firstAt < 0 && plans.Any(p => p is { Reached: true })) firstAt = now;
+            if (firstAt >= 0 && now - firstAt > Math.Clamp(firstAt * MoreShare, LeastMore, MostMore)) Volatile.Write(ref stop, true);
+            if (plans.Count(p => p is { Reached: true }) >= Enough) Volatile.Write(ref stop, true);
+        }
+
+        double millis = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+        var log = new List<string>();
+        int best = -1;
+        for (int k = 0; k < plans.Length; k++)
+        {
+            if (plans[k] is not { } plan) continue;
+
+            log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"candidate {k}: reached={plan.Reached} why=\"{plan.Why}\" points={plan.Points.Count} length={FarCheck.Length(plan.Points):0} seconds={plan.Seconds:0} risk={plan.Risk:0.00} score={plan.Score:0} stages={plan.Stages} ms={plan.Millis:0}"));
+            log.AddRange(plan.Log.Select(line => "  " + line));
+            if (plan.Reached && (best < 0 || plan.Score < plans[best]!.Score)) best = k;
+        }
+
+        log.Add(moved);
+        log.AddRange(ways);
+        log.Add($"taken: candidate {best} of {plans.Length}, {workers} workers, {Driving} driving ahead at once");
+        progress?.Finish(best, best >= 0 ? plans[best]!.Points : []);
+        if (best >= 0) return plans[best]! with { Log = log, Millis = millis };
+
+        // None reached: the one that got farthest tells why.
+        var nearest = plans.Where(p => p is not null).OrderBy(p => Vector2.Distance(Flat(p!.Points[^1]), Flat(ask.Goal))).FirstOrDefault();
+        return nearest is null
+            ? new Plan([ask.From], [1], false, "no way across the world", 0, millis) { Log = log, FailedAt = ask.From }
+            : nearest with { Log = log, Millis = millis };
+    }
+
+    /// <summary>
+    /// The cells another search for the same trip may work out: several times what the first took, and no fewer than a floor. A goal
+    /// the closed patches cut off made a search work out the whole world, on every worker at once, for minutes and gigabytes.
+    /// </summary>
+    static int Budget(TripPaths.Found first) => Math.Max(200_000, first.Expanded * 8);
+
+    /// <summary>
+    /// How long the other candidates get once the first is there: this share of the time that one took, within these bounds (s). The
+    /// first ways across the world are the likeliest best; the rest are cut off rather than waited for.
+    /// </summary>
+    const float MoreShare = 0.4f, LeastMore = 2, MostMore = 8;
+    /// <summary>
+    /// How many candidates there make the rest not worth waiting for.
+    /// </summary>
+    const int Enough = 3;
+
+    /// <summary>
+    /// How many candidates drive ahead at a time, over all plans.
+    /// </summary>
+    static readonly int Driving = int.TryParse(Environment.GetEnvironmentVariable("VEHICLE_PLAN_DRIVING"), out int driving) && driving > 0 ? driving : 6;
+    /// <summary>
+    /// The candidates of a plan at most: more are cut off by the time the first ones are there anyway.
+    /// </summary>
+    static readonly int MostCandidates = int.TryParse(Environment.GetEnvironmentVariable("VEHICLE_PLAN_CANDIDATES"), out int most) && most > 0 ? most : 6;
+    static readonly SemaphoreSlim s_driving = new(Driving, Driving);
+
+    /// <summary>
+    /// How much of a way's cells others took already makes it no new candidate.
+    /// </summary>
+    const float SameWay = 0.85f;
+
+    /// <summary>
+    /// One candidate's plan: <paramref name="first"/> driven stage by stage, and where a stage stops, another way across the world
+    /// round that (keeping off what the candidates before it took, <paramref name="taken"/>), up to <see cref="MaxTrips"/> ways.
+    /// </summary>
+    static Plan One(TripPaths.Map world, CoarsePaths.Map coarse, GroundMap fine, Ask ask, TripPaths.Found first, HashSet<(int X, int Z)> taken, int index,
+        PlanProgress? progress, Func<bool> cancelled, bool wait)
+    {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        PlanClock.Reset();
+        GroundMap.Patient = wait;
+        var log = new List<string>();
+        var barriers = new List<(Vector2 At, float Radius)>();
+        var tripBarriers = new List<(Vector2 At, float Radius)>();
+        var points = new List<Vector3> { ask.From };
+        var costs = new List<float> { 1 };
+        int stages = 0;
+
+        Plan Done(bool reached, string why)
+        {
+            int before = points.Count;
+            if (reached)
+            {
+                Straighten(points, costs);
+                int straightened = points.Count;
+                Pull(fine, ask, points, costs);
+                log.Add($"straightened {before} points to {straightened}, pulled straight to {points.Count}");
+            }
+            else if (!why.StartsWith("cancelled", StringComparison.Ordinal)) progress?.Fail(index);
+
+            if (reached) progress?.Reach(index, points);
+
+            log.Add(PlanClock.Report());
+            var (seconds, risk) = reached ? Drive(ask, points, costs) : (0, 0);
+            return new(points, costs, reached, why, stages, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds)
+            {
+                Log = log,
+                FailedAt = reached ? null : points[^1],
+                Seconds = seconds,
+                Risk = risk,
+                Score = reached ? seconds * (1 + RiskWeight * risk) : float.MaxValue,
+            };
+        }
+
+        string why = "no way";
+        for (int trip = 0; trip < MaxTrips; trip++)
+        {
+            long worldClock = PlanClock.Start();
+            var way = trip == 0 ? first : TripPaths.Find(world, ask.From, ask.Goal, ask.Climb, tripBarriers, cancelled, taken, Budget(first));
+            PlanClock.Stop(PlanClock.Work.World, worldClock);
+            if (cancelled()) return Done(false, "cancelled");
+            if (trip > 0 && !way.Reached) return Done(false, why + "; no other way across the world");
+
+            log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"trip {trip} reached={way.Reached} points={way.Points.Count} length={FarCheck.Length(way.Points):0} cells-worked-out={way.Expanded} closed-patches={tripBarriers.Count}"));
+            if (way.Points.Count < 2) return Done(false, "no way across the world");
+
+            progress?.Way(index, way.Points);
+            (points, costs) = ([ask.From], [1]);
+            var stopped = Stages(coarse, fine, ask, way.Points, points, costs, barriers, log, ref stages, cancelled, wait, out why,
+                progress is null ? null : driven => progress.Driven(index, driven));
+            if (stopped is not { } at) return Done(why.Length == 0, why);
+
+            // What stopped it lies ahead of where it got to: the next way across the world goes round that.
+            var ahead = Flat(at.Toward) - Flat(at.End);
+            ahead = ahead.LengthSquared() > 1 ? Vector2.Normalize(ahead) : Vector2.Zero;
+            tripBarriers.Add((Flat(at.End) + ahead * TripBarrierAhead, TripBarrierRadius));
+        }
+
+        return Done(false, why);
+    }
+
+    /// <summary>
+    /// How much a plan's share of hard ground counts against it: one all over hard ground is taken for that many times longer.
+    /// </summary>
+    const float RiskWeight = 2;
+    /// <summary>
+    /// The least speed a stretch is taken for (units per second), and the ground cost past flat that counts a stretch as wholly hard.
+    /// </summary>
+    const float LeastSpeed = 15, HardCost = 6;
+
+    /// <summary>
+    /// The time the driver takes for a path as it counts its speed (the top speed over the root of each stretch's ground cost, each
+    /// bend at the speed its radius allows; s), and the share of its length over hard ground, each stretch by how hard.
+    /// </summary>
+    static (float Seconds, float Risk) Drive(Ask ask, List<Vector3> points, List<float> costs)
+    {
+        float seconds = 0, hard = 0, total = 0, grip = VehicleDriver.CornerGrip * VehiclePhysics.Gravity;
+        for (int k = 1; k < points.Count; k++)
+        {
+            float length = Vector2.Distance(Flat(points[k - 1]), Flat(points[k]));
+            float speed = ask.TopSpeed / MathF.Sqrt(MathF.Max(1, costs[k]));
+            if (k + 1 < points.Count && VehicleDriver.BendRadius(Flat(points[k - 1]), Flat(points[k]), Flat(points[k + 1]), ask.Length) is { } radius)
+                speed = MathF.Min(speed, MathF.Sqrt(grip * radius));
+
+            seconds += length / MathF.Max(LeastSpeed, speed);
+            hard += length * Math.Clamp((costs[k] - 1) / HardCost, 0, 1);
+            total += length;
+        }
+
+        return (seconds, total > 0 ? hard / total : 0);
+    }
+
+    /// <summary>
+    /// Drives the way across the world (<paramref name="guide"/>) stage by stage into <paramref name="points"/>. Null: done, with
+    /// <paramref name="why"/> empty when it ends at the goal, else why it cannot; else where a stage stopped short and where it headed
+    /// (another way across the world is worth trying).
+    /// </summary>
+    static (Vector3 End, Vector3 Toward)? Stages(CoarsePaths.Map coarse, GroundMap fine, Ask ask, IReadOnlyList<Vector3> guide, List<Vector3> points,
+        List<float> costs, List<(Vector2 At, float Radius)> barriers, List<string> log, ref int stages, Func<bool> cancelled, bool wait, out string why,
+        Action<List<Vector3>>? driven = null)
+    {
+        var check = new FarCheck.Ask(ask.HalfWidth, ask.Blocks, ask.Climb)
+        {
+            Roads = ask.Roads,
+            Driven = driven is null ? null : partial => driven([.. points, .. partial.Skip(1)]),
+            Cancelled = cancelled,
+            Turn = ask.Circle,
+        };
+        float along = 0;
+        int waits = 0;
+        bool lastTried = false;
+        why = "";
+        for (int stage = 0; stage < MaxStages;)
+        {
+            if (cancelled())
+            {
+                why = "cancelled";
+                return null;
+            }
+
+            var from = points[^1];
+            float left = Vector2.Distance(Flat(from), Flat(ask.Goal));
+
+            // Within a near search's reach: the last leg, to the goal itself. When it finds no way there, one more far stage goes round.
+            if (left <= GroundPaths.Reach && !lastTried)
+            {
+                var last = GroundPaths.Find(fine, new GroundPaths.Ask(from, Heading(points, ask.Forward), ask.Goal, true, null, ask.HalfWidth,
+                    ask.Circle, ask.Blocks) { Climb = ask.Climb, Roads = ask.Roads });
+                if (!last.Whole && wait && waits++ < MaxWaits)
+                {
+                    Sleep();
+                    continue;
+                }
+
+                if (last.Final) Add(points, costs, last.Points, last.Costs);
+                if (last.Final || left <= NearGoal && points.Count > 1) return null;
+
+                lastTried = true;
+                stage++;
+                continue;
+            }
+
+            var target = Target(ask, guide, from, ref along);
+            var found = CoarsePaths.Find(coarse, fine, from, target, barriers, null, check with { Forward = Heading(points, ask.Forward) });
+            if (found.Unread)
+            {
+                if (!wait || waits++ >= MaxWaits)
+                {
+                    why = $"the ground round {At(from)} could not be read";
+                    return null;
+                }
+
+                Sleep();
+                continue;
+            }
+
+            stages++;
+            stage++;
+            barriers.AddRange(found.Barriers);
+            if (barriers.Count > MaxBarriers) barriers.RemoveRange(0, barriers.Count - MaxBarriers);
+
+            var end = found.DrivenPoints.Count > 1 ? found.DrivenPoints[^1] : from;
+            bool there = found.Reached && found.DrivenPoints.Count > 1 && Vector2.Distance(Flat(end), Flat(found.Points[^1])) <= StageShort;
+            if (RouteTrace.On)
+            {
+                log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"  stage {stage - 1} from={At(from)} target={At(target)} far-reached={found.Reached} far-length={FarCheck.Length(found.Points):0} driven={found.Driven:0} driven-end={At(end)} there={there} searches={found.Legs} new-barriers={string.Join(" ", found.Barriers.Select(b => $"({b.At.X:0},{b.At.Y:0})r{b.Radius:0}"))} ms={found.Millis:0}"));
+            }
+
+            Add(points, costs, found.DrivenPoints, found.DrivenCosts);
+            driven?.Invoke(points);
+            if (!there)
+            {
+                why = $"no way on from {At(end)}";
+                return (end, target);
+            }
+
+            lastTried = false;
+        }
+
+        why = "too long a way";
+        return null;
+    }
+
+    /// <summary>
+    /// How far a point may lie off the line between the points kept either side of it and be dropped (units: well within the room the
+    /// searches keep round the body), and how many points one line may replace.
+    /// </summary>
+    const float StraightWithin = 5;
+    const int StraightMost = 40;
+
+    /// <summary>
+    /// Drops the points that lie within <see cref="StraightWithin"/> of the line between their neighbours kept: the way is stitched
+    /// from many short searches, and where two meet it kinks a little; the driver brakes for each kink as for a bend, the harder the
+    /// shorter the legs (a car crawled through flat swamp at 10 km/h). A point kept takes the worst ground cost of those dropped
+    /// before it.
+    /// </summary>
+    static void Straighten(List<Vector3> points, List<float> costs)
+    {
+        var kept = new List<Vector3> { points[0] };
+        var keptCosts = new List<float> { costs[0] };
+        int from = 0;
+        while (from < points.Count - 1)
+        {
+            int to = from + 1;
+            for (int far = from + 2; far < points.Count && far <= from + StraightMost; far++)
+            {
+                if (!Straight(points, from, far)) break;
+
+                to = far;
+            }
+
+            float worst = 1;
+            for (int k = from + 1; k <= to; k++) worst = MathF.Max(worst, costs[k]);
+
+            kept.Add(points[to]);
+            keptCosts.Add(worst);
+            from = to;
+        }
+
+        points.Clear();
+        points.AddRange(kept);
+        costs.Clear();
+        costs.AddRange(keptCosts);
+    }
+
+    /// <summary>
+    /// Whether every point between two lies within <see cref="StraightWithin"/> of the line between them.
+    /// </summary>
+    static bool Straight(List<Vector3> points, int from, int to)
+    {
+        Vector2 a = Flat(points[from]), b = Flat(points[to]);
+        float length = Vector2.DistanceSquared(a, b);
+        for (int k = from + 1; k < to; k++)
+        {
+            var p = Flat(points[k]);
+            float t = length > 0 ? Math.Clamp(Vector2.Dot(p - a, b - a) / length, 0, 1) : 0;
+            if (Vector2.Distance(p, Vector2.Lerp(a, b, t)) > StraightWithin) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// How long a straight line may replace a stretch of the way (units), how many points it may skip, how far apart it is looked at
+    /// (units: a cell), the room kept round the body past its half width as the near search keeps it, and over how many samples a
+    /// climb is measured (three cells, as the near search's).
+    /// </summary>
+    const float PullMost = 2000, PullStep = GroundMap.Cell, PullMargin = 12;
+    const int PullPoints = 60, PullBase = 3;
+
+    /// <summary>
+    /// Pulls the way straight where the ground allows: each point is joined to the farthest later one a straight line reaches with the
+    /// body's width and its room clear of closed ground, over ground costing no more than the stretch it replaces, none of it steeper
+    /// than the vehicle drives up and no climb along it past its limit. A way found on a grid weaves in steps of 45 degrees over open
+    /// ground, and the driver brakes for each step (bends held a car to a third of its speed across a flat swamp).
+    /// </summary>
+    static void Pull(GroundMap fine, Ask ask, List<Vector3> points, List<float> costs)
+    {
+        var kept = new List<Vector3> { points[0] };
+        var keptCosts = new List<float> { costs[0] };
+        int from = 0;
+        while (from < points.Count - 1)
+        {
+            int to = from + 1;
+            float worst = MathF.Max(1, costs[to]), cost = worst;
+            for (int far = from + 2; far < points.Count && far <= from + PullPoints; far++)
+            {
+                worst = MathF.Max(worst, costs[far]);
+                if (Vector2.Distance(Flat(points[from]), Flat(points[far])) > PullMost) break;
+                if (Clear(fine, ask, points[from], points[far], worst)) (to, cost) = (far, worst);
+            }
+
+            if (to == from + 1) cost = costs[to];
+
+            kept.Add(points[to]);
+            keptCosts.Add(cost);
+            from = to;
+        }
+
+        points.Clear();
+        points.AddRange(kept);
+        costs.Clear();
+        costs.AddRange(keptCosts);
+    }
+
+    /// <summary>
+    /// Whether the body drives the straight line from <paramref name="a"/> to <paramref name="b"/> (<see cref="Pull"/>'s rules), over
+    /// ground costing no more than <paramref name="worst"/>.
+    /// </summary>
+    static bool Clear(GroundMap fine, Ask ask, Vector3 a, Vector3 b, float worst)
+    {
+        Vector2 start = Flat(a), way = Flat(b) - start;
+        float length = way.Length();
+        if (length < PullStep) return true;
+
+        var along = way / length;
+        var across = new Vector2(-along.Y, along.X);
+        int steps = (int)MathF.Ceiling(length / PullStep), room = (int)MathF.Ceiling((ask.HalfWidth + PullMargin) / GroundMap.Cell);
+        Span<float> heights = stackalloc float[PullBase + 1];
+        for (int i = 0; i <= steps; i++)
+        {
+            var p = start + along * MathF.Min(length, i * PullStep);
+
+            // The body's width and its room: every cell across the line here is open.
+            for (int k = -room; k <= room; k++)
+            {
+                var side = p + across * (k * GroundMap.Cell);
+                if (fine.CellAt(GroundMap.CellOf(side.X), GroundMap.CellOf(side.Y)).Cost == GroundMap.Closed) return false;
+            }
+
+            int x = GroundMap.CellOf(p.X), z = GroundMap.CellOf(p.Y);
+            var cell = fine.CellAt(x, z);
+            if (cell.Cost / GroundMap.Unit > worst * 1.05f) return false;
+
+            // Ground steeper than it drives up, whichever way it falls; and the climb along the line over the last cells.
+            float limit = ask.Climb[cell.Type];
+            float fallX = (fine.CellAt(x + 1, z).Height - fine.CellAt(x - 1, z).Height) / (2 * GroundMap.Cell);
+            float fallZ = (fine.CellAt(x, z + 1).Height - fine.CellAt(x, z - 1).Height) / (2 * GroundMap.Cell);
+            if (fallX * fallX + fallZ * fallZ > limit * limit) return false;
+
+            int back = Math.Min(i, PullBase);
+            if (back > 0 && (cell.Height - heights[(i - back) % (PullBase + 1)]) / (back * PullStep) > limit) return false;
+
+            heights[i % (PullBase + 1)] = cell.Height;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Waits a moment for ground to be read.
+    /// </summary>
+    static void Sleep()
+    {
+        long clock = PlanClock.Start();
+        Thread.Sleep(WaitMillis);
+        PlanClock.Stop(PlanClock.Work.Waiting, clock);
+        PlanClock.Count(PlanClock.Waits);
+    }
+
+    /// <summary>
+    /// Adds a stage's points (but its first, where the last one ended) and their costs.
+    /// </summary>
+    static void Add(List<Vector3> points, List<float> costs, IReadOnlyList<Vector3> more, IReadOnlyList<float> moreCosts)
+    {
+        for (int k = 1; k < more.Count; k++)
+        {
+            points.Add(more[k]);
+            costs.Add(k < moreCosts.Count ? moreCosts[k] : 1);
+        }
+    }
+
+    /// <summary>
+    /// Where the way heads at its end: along its last stretch, or <paramref name="start"/> while it has none.
+    /// </summary>
+    static Vector2 Heading(List<Vector3> points, Vector2 start)
+    {
+        if (points.Count < 2) return start;
+
+        var way = Flat(points[^1]) - Flat(points[^2]);
+        return way.LengthSquared() > 1e-6f ? Vector2.Normalize(way) : start;
+    }
+
+    /// <summary>
+    /// A stage's target from <paramref name="from"/>: the goal within a far search's reach or without a guide, else the point that reach
+    /// along the guide past the place on it nearest <paramref name="from"/> (looked for from <paramref name="along"/> on: the way never
+    /// turns back along the guide).
+    /// </summary>
+    static Vector3 Target(Ask ask, IReadOnlyList<Vector3> guide, Vector3 from, ref float along)
+    {
+        if (guide.Count < 2 || Vector2.Distance(Flat(from), Flat(ask.Goal)) <= CoarsePaths.Reach) return ask.Goal;
+
+        float start = 0, best = float.MaxValue, at = along;
+        for (int k = 0; k + 1 < guide.Count; k++)
+        {
+            Vector2 a = Flat(guide[k]), b = Flat(guide[k + 1]);
+            float length = Vector2.Distance(a, b);
+            if (start + length >= along && length > 0)
+            {
+                float t = Math.Clamp(Vector2.Dot(Flat(from) - a, b - a) / (length * length), 0, 1);
+                float place = MathF.Max(along, start + t * length);
+                float distance = Vector2.Distance(Flat(from), Vector2.Lerp(a, b, (place - start) / length));
+                if (distance < best) (best, at) = (distance, place);
+            }
+
+            start += length;
+            if (start > along + 3 * CoarsePaths.Reach) break;
+        }
+
+        along = at;
+        float to = along + CoarsePaths.Reach;
+        for (int k = 0; k + 1 < guide.Count; k++)
+        {
+            float length = Vector2.Distance(Flat(guide[k]), Flat(guide[k + 1]));
+            if (to <= length && length > 0) return Vector3.Lerp(guide[k], guide[k + 1], to / length);
+
+            to -= length;
+        }
+
+        return ask.Goal;
+    }
+
+    static string At(Vector3 p) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"({p.X:0},{p.Z:0})");
+
+    static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
+}

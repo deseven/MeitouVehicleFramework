@@ -38,14 +38,20 @@ internal static class CoarsePaths
     /// <summary>
     /// The terrain's costs, worked out a block at a time and kept (one for all the vehicles; the terrain does not change).
     /// </summary>
-    public sealed class Map(FullTerrain terrain)
+    public sealed class Map(FullTerrain terrain, GroundKinds? types = null)
     {
         /// <summary>
         /// The ground's height: the terrain at full resolution (<see cref="FullTerrain"/>).
         /// </summary>
         float Ground(float x, float z) => terrain.HeightAt(x, z);
 
-        readonly ConcurrentDictionary<(int X, int Z), byte[]> _blocks = new();
+        /// <summary>
+        /// A block's cells: each one's cost, its middle's height and its ground's type (<see cref="GroundType"/>; what a search's climb is
+        /// measured by, <see cref="ClimbLimits"/>).
+        /// </summary>
+        public sealed record Block(byte[] Costs, float[] Heights, byte[] Types);
+
+        readonly ConcurrentDictionary<(int X, int Z), Block> _blocks = new();
 
         /// <summary>
         /// The cells checked against the fine map (<see cref="Refine"/>), by cell: their cost from it (infinite: closed). Kept only where the
@@ -56,42 +62,59 @@ internal static class CoarsePaths
         /// <summary>
         /// The cost of cell (<paramref name="x"/>, <paramref name="z"/>).
         /// </summary>
-        public byte At(int x, int z)
+        public byte At(int x, int z) => BlockOf(x, z).Costs[Index(x, z)];
+
+        /// <summary>
+        /// A cell's place in its block's arrays.
+        /// </summary>
+        public static int Index(int x, int z) => (z & (Side - 1)) * Side + (x & (Side - 1));
+
+        /// <summary>
+        /// The block holding cell (<paramref name="x"/>, <paramref name="z"/>), worked out when it is not kept; kept once the terrain's
+        /// maps gave its ground types.
+        /// </summary>
+        public Block BlockOf(int x, int z)
         {
-            if (!_blocks.TryGetValue((x >> Shift, z >> Shift), out var block))
-            {
-                if (_blocks.Count > Kept) _blocks.Clear();
+            if (_blocks.TryGetValue((x >> Shift, z >> Shift), out var block)) return block;
+            if (_blocks.Count > Kept) _blocks.Clear();
 
-                block = _blocks[(x >> Shift, z >> Shift)] = Build(x >> Shift, z >> Shift);
-            }
+            block = Build(x >> Shift, z >> Shift, out bool typed);
+            if (typed) _blocks[(x >> Shift, z >> Shift)] = block;
 
-            return block[(z & (Side - 1)) * Side + (x & (Side - 1))];
+            return block;
         }
 
         /// <summary>
-        /// A block's costs from the terrain at its cells' corners and middles.
+        /// A block from the terrain at its cells' corners and middles; <paramref name="typed"/> false while the terrain's maps load (its
+        /// ground counts as dirt).
         /// </summary>
-        byte[] Build(int bx, int bz)
+        Block Build(int bx, int bz, out bool typed)
         {
             float x0 = (bx << Shift) * Cell, z0 = (bz << Shift) * Cell;
             var corners = new float[(Side + 1) * (Side + 1)];
             for (int k = 0; k <= Side; k++)
                 for (int i = 0; i <= Side; i++) corners[k * (Side + 1) + i] = Ground(x0 + i * Cell, z0 + k * Cell);
 
-            var block = new byte[Side * Side];
+            var block = new Block(new byte[Side * Side], new float[Side * Side], new byte[Side * Side]);
+            typed = true;
             for (int k = 0; k < Side; k++)
             {
                 for (int i = 0; i < Side; i++)
                 {
                     int c = k * (Side + 1) + i;
                     float a = corners[c], b = corners[c + 1], d = corners[c + Side + 1], e = corners[c + Side + 2];
-                    float middle = Ground(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell);
+                    float x = x0 + (i + 0.5f) * Cell, z = z0 + (k + 0.5f) * Cell;
+                    float middle = Ground(x, z);
 
                     // The steepest rise from the middle to a corner (half a diagonal) or between neighbouring corners (an edge).
                     float toCorner = MathF.Max(MathF.Max(MathF.Abs(a - middle), MathF.Abs(b - middle)), MathF.Max(MathF.Abs(d - middle), MathF.Abs(e - middle)));
                     float edge = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(e - d)), MathF.Max(MathF.Abs(d - a), MathF.Abs(e - b)));
                     float slope = MathF.Max(toCorner / (Cell * 0.70710678f), edge / Cell);
-                    block[k * Side + i] = GroundMap.Cost(slope, WorldWater.Height - middle);
+                    block.Costs[k * Side + i] = GroundMap.Cost(slope, WorldWater.Height - middle);
+                    block.Heights[k * Side + i] = middle;
+
+                    var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x, z);
+                    block.Types[k * Side + i] = (byte)type;
                 }
             }
 
@@ -102,7 +125,34 @@ internal static class CoarsePaths
     /// <summary>
     /// A search's answer: the way's points from the vehicle on (empty: none), and whether it ends at the target.
     /// </summary>
-    public readonly record struct Found(IReadOnlyList<Vector3> Points, bool Reached);
+    public readonly record struct Found(IReadOnlyList<Vector3> Points, bool Reached)
+    {
+        /// <summary>
+        /// Diagnostics (<see cref="RouteTrace"/>): the rounds of checking against the fine map, whether they ran out with the way still
+        /// changing, the way's cells, how many of them the fine map never checked whole (their collision not read), and the search's time.
+        /// </summary>
+        public int Rounds { get; init; }
+        public bool Exhausted { get; init; }
+        public int Cells { get; init; }
+        public int Unchecked { get; init; }
+        public double Millis { get; init; }
+
+        /// <summary>
+        /// Whether the way was driven ahead (<see cref="FarCheck"/>), how far from its start it got through (units), the ground it closed
+        /// where it did not (kept for the vehicle's next far searches), and for diagnostics the legs driven and whether it stopped at ground
+        /// not read yet.
+        /// </summary>
+        public bool Checked { get; init; }
+        public float Driven { get; init; }
+        public IReadOnlyList<(Vector2 At, float Radius)> Barriers { get; init; } = [];
+        public int Legs { get; init; }
+        public bool Unread { get; init; }
+        /// <summary>
+        /// What was driven ahead as it was driven, with each point's ground cost (empty: not checked): what a planned route is made of.
+        /// </summary>
+        public IReadOnlyList<Vector3> DrivenPoints { get; init; } = [];
+        public IReadOnlyList<float> DrivenCosts { get; init; } = [];
+    }
 
     /// <summary>
     /// What ground next to a closed cell costs more: one cell from it and two cells from it (narrow passes are taken when nothing wider leads
@@ -119,31 +169,133 @@ internal static class CoarsePaths
     /// What the cells of the way a vehicle is on cost (a share): a new way must be clearly better before it turns off this one.
     /// </summary>
     const float KeptShare = 0.75f;
+    /// <summary>
+    /// How many ways a far search drives ahead (<see cref="FarCheck"/>) at most, each round what stopped the last one, and how far round the
+    /// vehicle no patch closes the ground (units: patches all round it left no way out, and the search answered with none).
+    /// </summary>
+    const int CheckRounds = 6;
+    const float OpenRound = 150;
 
     /// <summary>
     /// The way from <paramref name="from"/> to <paramref name="target"/> (cut to <see cref="Reach"/>), the round patches of
     /// <paramref name="blocks"/> closed. The terrain alone does not see a field of rocks on the flat: each way found is checked against
     /// <paramref name="fine"/> (the buildings' and the foliage's collision too) cell by cell, and searched again round what it closes, for up
-    /// to <see cref="RefineRounds"/> rounds.
+    /// to <see cref="RefineRounds"/> rounds. With <paramref name="check"/> the way is then driven ahead (<see cref="FarCheck"/>) and searched
+    /// again round what stops it, for up to <see cref="CheckRounds"/> ways; the answer is the way as driven, then what of it was not.
     /// </summary>
     public static Found Find(Map map, GroundMap? fine, Vector3 from, Vector3 target, IReadOnlyList<(Vector2 At, float Radius)>? blocks = null,
-        IReadOnlyList<Vector2>? kept = null)
+        IReadOnlyList<Vector2>? kept = null, FarCheck.Ask? check = null)
     {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         var a = new Vector2(from.X, from.Z);
         var b = new Vector2(target.X, target.Z);
         if (Vector2.Distance(a, b) > Reach) b = a + Vector2.Normalize(b - a) * Reach;
 
         var window = new Window(map, a, b);
-        foreach (var (at, radius) in blocks ?? []) window.Close(at, radius);
+        foreach (var (at, radius) in blocks ?? []) window.Close(at, radius, a);
 
         window.Crowd();
         window.Keep(kept ?? []);
+        if (check is { } limits) window.Risk(limits.Climb);
+        if (check?.Roads is { } roads) window.Roads(roads);
         int start = window.CellOf(a), goal = window.CellOf(b);
-        var (cells, reached) = window.Search(start, goal);
-        for (int round = 0; fine is not null && round < RefineRounds && window.Refine(map, fine, cells); round++)
-            (cells, reached) = window.Search(start, goal);
+        var barriers = new List<(Vector2 At, float Radius)>();
+        for (int way = 1; ; way++)
+        {
+            long farClock = PlanClock.Start();
+            var (cells, reached) = window.Search(start, goal);
+            int rounds = 0;
+            bool changed = false;
+            for (; fine is not null && rounds < RefineRounds && (changed = window.Refine(map, fine, cells)); rounds++)
+                (cells, reached) = window.Search(start, goal);
 
-        return cells.Count < 2 ? new Found([], false) : new Found(window.Smooth(cells, from), reached);
+            PlanClock.Stop(PlanClock.Work.Far, farClock);
+
+            if (cells.Count < 2) return new Found([], false) { Barriers = barriers };
+
+            var found = new Found(window.Smooth(cells, from), reached)
+            {
+                Rounds = rounds,
+                Exhausted = changed,
+                Cells = cells.Count,
+                Unchecked = RouteTrace.On ? window.Unchecked(map, cells) : 0,
+                Barriers = barriers,
+            };
+            if (fine is null || check is not { } ask) return found with { Millis = Millis(began) };
+
+            long driveClock = PlanClock.Start();
+            var driven = FarCheck.Check(fine, found.Points, ask);
+            PlanClock.Stop(PlanClock.Work.Drive, driveClock);
+            found = found with
+            {
+                Checked = true, Driven = driven.Length, Legs = driven.Legs, Unread = driven.Unread, Millis = Millis(began),
+                DrivenPoints = driven.Points, DrivenCosts = driven.Costs,
+            };
+            if (driven.Barrier is not { } barrier)
+                return found with { Points = [.. driven.Points, .. FarCheck.Tail(found.Points, driven.Length).Skip(1)] };
+
+            barriers.Add(barrier);
+            window.Close(barrier.At, barrier.Radius, a);
+            if (way < CheckRounds) continue;
+
+            // Every way was stopped: what the last one got through, or, when that is nothing, the way as it is.
+            return driven.Points.Count > 1 ? found with { Points = driven.Points, Reached = false, Millis = Millis(began) } : found with { Reached = false };
+        }
+    }
+
+    static double Millis(long began) => System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+
+    /// <summary>
+    /// Diagnostics (<see cref="RouteTrace"/>): three pictures of the far map's cells within <paramref name="radius"/> cells of
+    /// <paramref name="at"/>, north up. The terrain's cost alone (<c>.</c> open, <c>1</c>..<c>9</c> costlier, <c>#</c> closed); what the check
+    /// against the fine map kept (<c>?</c> never checked, <c>X</c> closed by it); and the tenths of each cell's fine cells closed now
+    /// (<c>#</c> all, <c>~</c> their collision not read). <c>*</c> marks the cells of <paramref name="way"/> in the first, <c>V</c> the vehicle.
+    /// </summary>
+    public static string Describe(Map map, GroundMap? fine, Vector2 at, IReadOnlyList<Vector3> way, int radius)
+    {
+        const int Side = (int)(Cell / GroundMap.Cell);
+        int cx = (int)MathF.Floor(at.X / Cell), cz = (int)MathF.Floor(at.Y / Cell);
+        var onWay = new HashSet<(int, int)>();
+        for (int k = 0; k + 1 < way.Count; k++)
+        {
+            Vector2 a = new(way[k].X, way[k].Z), b = new(way[k + 1].X, way[k + 1].Z);
+            int steps = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(a, b) / (Cell / 2)));
+            for (int i = 0; i <= steps; i++)
+            {
+                var p = Vector2.Lerp(a, b, i / (float)steps);
+                onWay.Add(((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Y / Cell)));
+            }
+        }
+
+        static char Digit(float cost) => float.IsPositiveInfinity(cost) ? '#' : cost < 1.5f ? '.' : (char)('0' + Math.Clamp((int)MathF.Round(cost), 1, 9));
+
+        var text = new System.Text.StringBuilder();
+        text.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"  far map round cell ({cx},{cz}), {Cell:0} units a cell: terrain and way | kept check | fine cells closed (tenths)\n");
+        var costs = new byte[Side * Side];
+        for (int z = cz + radius; z >= cz - radius; z--)
+        {
+            var terrain = new System.Text.StringBuilder("  ");
+            var kept = new System.Text.StringBuilder(" | ");
+            var share = new System.Text.StringBuilder(" | ");
+            for (int x = cx - radius; x <= cx + radius; x++)
+            {
+                byte cost = map.At(x, z);
+                bool here = x == cx && z == cz;
+                terrain.Append(here ? 'V' : onWay.Contains((x, z)) ? '*' : cost == GroundMap.Closed ? '#' : Digit(cost / GroundMap.Unit));
+                kept.Append(here ? 'V' : !map.Refined.TryGetValue((x, z), out float refined) ? '?' : float.IsPositiveInfinity(refined) ? 'X' : Digit(refined));
+                if (fine is null) continue;
+
+                fine.Read(x * Side, z * Side, Side, costs);
+                int closed = costs.Count(c => c == GroundMap.Closed);
+                bool read = fine.TryAt((x + 0.5f) * Cell, (z + 0.5f) * Cell, out _);
+                share.Append(here ? 'V' : !read ? '~' : closed == costs.Length ? '#' : closed == 0 ? '.' : (char)('0' + Math.Min(9, closed * 10 / costs.Length)));
+            }
+
+            text.Append(terrain).Append(kept).Append(share).Append('\n');
+        }
+
+        return text.ToString();
     }
 
     /// <summary>
@@ -152,7 +304,17 @@ internal static class CoarsePaths
     sealed class Window
     {
         readonly int _x, _z, _width, _height;
-        readonly float[] _cost;
+        readonly float[] _cost, _ground;
+        readonly byte[] _type;
+
+        /// <summary>
+        /// The steepest ground the vehicle drives up, by ground type (<see cref="ClimbLimits"/>; null: any the costs leave open).
+        /// </summary>
+        public float[]? Climb;
+        /// <summary>
+        /// The cells on a road, when the window holds any (null: none; ground off them costs <see cref="RoadCells.OffRoad"/> times more).
+        /// </summary>
+        bool[]? _road;
 
         /// <summary>
         /// The window round the box of <paramref name="a"/> and <paramref name="b"/> grown by <see cref="Margin"/>, at most
@@ -168,13 +330,54 @@ internal static class CoarsePaths
             _x = (int)MathF.Floor(middle.X / Cell) - _width / 2;
             _z = (int)MathF.Floor(middle.Y / Cell) - _height / 2;
             _cost = new float[_width * _height];
+            _ground = new float[_width * _height];
+            _type = new byte[_width * _height];
             for (int z = 0; z < _height; z++)
             {
                 for (int x = 0; x < _width; x++)
                 {
-                    byte cost = map.At(_x + x, _z + z);
-                    _cost[z * _width + x] = map.Refined.TryGetValue((_x + x, _z + z), out float refined) ? refined
+                    var block = map.BlockOf(_x + x, _z + z);
+                    int at = Map.Index(_x + x, _z + z), c = z * _width + x;
+                    byte cost = block.Costs[at];
+                    (_ground[c], _type[c]) = (block.Heights[at], block.Types[at]);
+                    _cost[c] = map.Refined.TryGetValue((_x + x, _z + z), out float refined) ? refined
                         : cost == GroundMap.Closed ? float.PositiveInfinity : cost / GroundMap.Unit;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Marks the cells the level's roads cross.
+        /// </summary>
+        public void Roads(Meitou.Simulation.Towns.RoadNetwork roads)
+        {
+            var road = new bool[_cost.Length];
+            var middle = new Vector2((_x + _width / 2f) * Cell, (_z + _height / 2f) * Cell);
+            bool any = RoadCells.Visit(roads, middle, MathF.Max(_width, _height) * Cell, Cell / 2, p =>
+            {
+                int x = (int)MathF.Floor(p.X / Cell) - _x, z = (int)MathF.Floor(p.Y / Cell) - _z;
+                if (x >= 0 && z >= 0 && x < _width && z < _height) road[z * _width + x] = true;
+            });
+            if (any) _road = road;
+        }
+
+        /// <summary>
+        /// Sets the steepest ground the vehicle drives up (<see cref="Climb"/>); ground steeper than that (its fall line's grade, from the
+        /// cells either side) costs <see cref="ClimbLimits.RiskCost"/> times more whichever way it is crossed.
+        /// </summary>
+        public void Risk(float[] climb)
+        {
+            Climb = climb;
+            for (int z = 1; z < _height - 1; z++)
+            {
+                for (int x = 1; x < _width - 1; x++)
+                {
+                    int c = z * _width + x;
+                    float alongX = (_ground[c + 1] - _ground[c - 1]) / (2 * Cell), alongZ = (_ground[c + _width] - _ground[c - _width]) / (2 * Cell);
+                    float limit = climb[_type[c]];
+                    if (alongX * alongX + alongZ * alongZ > limit * limit) _cost[c] *= ClimbLimits.RiskCost;
+
+                    _cost[c] *= ClimbLimits.Bog(limit);
                 }
             }
         }
@@ -235,6 +438,11 @@ internal static class CoarsePaths
         }
 
         /// <summary>
+        /// Diagnostics: how many of the way's cells the fine map never checked whole.
+        /// </summary>
+        public int Unchecked(Map map, List<int> cells) => cells.Count(c => !map.Refined.ContainsKey((_x + c % _width, _z + c / _width)));
+
+        /// <summary>
         /// The way's cells and their neighbours: what is checked against the fine map, so the ground beside the way is known before the way
         /// turns onto it.
         /// </summary>
@@ -253,15 +461,20 @@ internal static class CoarsePaths
         }
 
         /// <summary>
-        /// Closes the cells whose middle lies within <paramref name="radius"/> of <paramref name="at"/>.
+        /// Closes the cells whose middle lies within <paramref name="radius"/> of <paramref name="at"/>, but those within
+        /// <see cref="OpenRound"/> of <paramref name="start"/>.
         /// </summary>
-        public void Close(Vector2 at, float radius)
+        public void Close(Vector2 at, float radius, Vector2 start)
         {
             int reach = (int)MathF.Ceiling(radius / Cell);
             int cx = (int)MathF.Floor(at.X / Cell) - _x, cz = (int)MathF.Floor(at.Y / Cell) - _z;
             for (int z = Math.Max(0, cz - reach); z <= Math.Min(_height - 1, cz + reach); z++)
                 for (int x = Math.Max(0, cx - reach); x <= Math.Min(_width - 1, cx + reach); x++)
-                    if (Vector2.DistanceSquared(Point(z * _width + x), at) <= radius * radius) _cost[z * _width + x] = float.PositiveInfinity;
+                {
+                    var p = Point(z * _width + x);
+                    if (Vector2.DistanceSquared(p, at) <= radius * radius && Vector2.DistanceSquared(p, start) > OpenRound * OpenRound)
+                        _cost[z * _width + x] = float.PositiveInfinity;
+                }
         }
 
         /// <summary>
@@ -356,8 +569,14 @@ internal static class CoarsePaths
                     bool diagonal = dx != 0 && dz != 0;
                     if (diagonal && (float.IsPositiveInfinity(_cost[cz * _width + x]) || float.IsPositiveInfinity(_cost[z * _width + cx]))) continue;
 
+                    // Ground that rises this way more than the vehicle drives up is closed this way only.
+                    float rise = _ground[next] - _ground[cell];
+                    if (Climb is not null && rise > 0) cost *= ClimbLimits.Cost(rise / (Cell * (diagonal ? 1.4142135f : 1)), Climb[_type[next]]);
+                    if (_road is not null && !_road[next]) cost *= RoadCells.OffRoad;
+                    if (float.IsPositiveInfinity(cost)) continue;
+
                     float step = run[cell] + cost * (diagonal ? 1.4142135f : 1);
-                    if (step >= run[next]) continue;
+                    if (!(step < run[next])) continue;
 
                     (run[next], from[next]) = (step, cell);
                     queue.Enqueue(next, step + Heuristic(next, goal));
@@ -417,11 +636,18 @@ internal static class CoarsePaths
         /// </summary>
         bool Clear(Vector2 a, Vector2 b, float worst)
         {
-            int steps = (int)MathF.Ceiling(Vector2.Distance(a, b) / (Cell / 2));
+            float length = Vector2.Distance(a, b);
+            int steps = (int)MathF.Ceiling(length / (Cell / 2));
             for (int i = 1; i < steps; i++)
             {
-                float cost = _cost[CellOf(Vector2.Lerp(a, b, i / (float)steps))];
-                if (cost > worst * 1.05f) return false;
+                int cell = CellOf(Vector2.Lerp(a, b, i / (float)steps));
+                if (_cost[cell] > worst * 1.05f) return false;
+                if (Climb is null) continue;
+
+                // The line's rise over the last two samples (a cell's length), as a step's is.
+                int back = Math.Max(0, i - 2);
+                float rise = _ground[cell] - _ground[CellOf(Vector2.Lerp(a, b, back / (float)steps))];
+                if (rise > 0 && rise / ((i - back) * length / steps) > Climb[_type[cell]]) return false;
             }
 
             return true;

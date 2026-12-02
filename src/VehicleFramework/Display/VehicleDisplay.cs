@@ -71,6 +71,8 @@ sealed class VehicleDisplay(ModContext mod)
         var menus = new VehicleMenus(mod, this);
         mod.AddObjectPanels(menus.Panel);
         mod.AddUi(menus);
+        UiPatches.Install(mod);
+        mod.AddUi(new RouteMap(mod));
         Info.Register();
         mod.AddPlacementRule(new PlacementRule { Refuse = Refuse });
         VehicleConsole.Register(mod);

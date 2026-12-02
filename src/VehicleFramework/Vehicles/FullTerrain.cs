@@ -15,7 +15,7 @@ internal sealed class FullTerrain : IDisposable
     /// <summary>
     /// Heightmap samples along a block, and the blocks kept before all are dropped (65 × 65 samples each, about 8 KB).
     /// </summary>
-    const int BlockSamples = 64, MaxBlocks = 1024;
+    const int BlockSamples = 64, MaxBlocks = 4096;
 
     /// <summary>
     /// The heightmap (null: it could not be opened), the lock its reads take, the blocks read, and the stand-in.
@@ -40,6 +40,62 @@ internal sealed class FullTerrain : IDisposable
         {
             Console.Error.WriteLine($"vehicles  the heightmap could not be opened, the searches use the coarse terrain: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Every <see cref="RoughStep"/>-th sample of the whole heightmap (72 units apart, 34 MB), read once in the background from the
+    /// first search on: the search across the world looks at hundreds of thousands of points all over it, and reading them block by
+    /// block from the file took it seconds a search.
+    /// </summary>
+    const int RoughStep = 4;
+    Task<(ushort[] Samples, int Size)?>? _rough;
+
+    /// <summary>
+    /// Starts reading the rough heights, when not started yet.
+    /// </summary>
+    public void WarmRough()
+    {
+        if (_map is null || _rough is not null) return;
+
+        lock (_read) _rough ??= Task.Run(ReadRough);
+    }
+
+    (ushort[] Samples, int Size)? ReadRough()
+    {
+        try
+        {
+            lock (_read)
+            {
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                var samples = _map!.Downsample(RoughStep, out int size);
+                RouteTrace.Write($"rough heights read in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms ({size} a side)");
+                return (samples, size);
+            }
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"vehicles  the rough heights could not be read, the searches read the heightmap as they go: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The terrain's height at a point from the rough heights (waiting for them to be read), good for a look at the lie of the land
+    /// over hundreds of units; the full heightmap's where they could not be read.
+    /// </summary>
+    public float RoughHeightAt(float x, float z)
+    {
+        WarmRough();
+        if (_rough?.Result is not { } rough) return HeightAt(x, z);
+
+        float spacing = WorldLayout.SampleSpacing * RoughStep;
+        float u = Math.Clamp((x + WorldLayout.HalfWorldSize) / spacing, 0, rough.Size - 1.001f), v = Math.Clamp((z + WorldLayout.HalfWorldSize) / spacing, 0, rough.Size - 1.001f);
+        int c = (int)u, r = (int)v;
+        float fu = u - c, fv = v - r;
+        int at = r * rough.Size + c;
+        float h = rough.Samples[at] * (1 - fu) * (1 - fv) + rough.Samples[at + 1] * fu * (1 - fv)
+            + rough.Samples[at + rough.Size] * (1 - fu) * fv + rough.Samples[at + rough.Size + 1] * fu * fv;
+        return h * (WorldLayout.MaxHeight / ushort.MaxValue);
     }
 
     /// <summary>

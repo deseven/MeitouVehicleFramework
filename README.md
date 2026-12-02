@@ -113,17 +113,15 @@ mostly dry: its biomes type cracked mud flats, tar flats and gritty mud rock as 
 ## Driving
 
 `VehicleDriver`, each tick for a vehicle with a driver and a goal:
-- The path comes from the vehicle's searches ([Planning](#planning); a water vehicle's from the water grid, [Water](#water)).
-- A path point is passed once the vehicle is past the line across its way in (the first point within the body's radius, or once past it along the first leg: a path that came in while the vehicle drove on started behind it), so a point slid
-  past is not driven back to. The aim is the point `max(length, 0.8 x speed)` along the path; the steering is pure pursuit's
-  atan(2 L sin a / d) (L the wheelbase).
-- **A new goal** (a move order) does not stop the driver: the old path is driven on (`VehicleRoute.Stale`) until the new one is in, and a
-  vehicle on a stale path asks again at most every 0.25 s (`VehiclePaths.AskGap`), for the newest goal. Without a path yet it holds its
-  brakes (it drove straight at the goal before, into whatever stood there).
+- The path is the vehicle's plan ([Planning](#planning); a water vehicle's from the water grid, [Water](#water)).
+- A path point is passed once the vehicle is past the line across its way in, or its body is over it (the first point within the
+  body's radius, or once past it along the first leg). The aim is the point `max(length, 0.8 x speed)` along the path; the steering
+  is pure pursuit's atan(2 L sin a / d) (L the wheelbase).
+- **A new goal** stops the vehicle while its plan is worked out. Steering (below) does not wait for one.
 - **Steering** (engine choice): move orders less than 0.5 s apart (`VehicleRoute.SteerGap`, the right button held on the ground) make the
   driver of a ground vehicle aim straight at a goal within 100 m (`VehicleDriver.SteerReach`), without a path, as a remote-controlled car:
   direct control over rough ground. It drives into what lies in the way (its crashes and stuck handling apply); 0.5 s after the last order
-  (the button let go) it follows the path again.
+  (the button let go) it follows its path again.
 - Speed: the least of `TopSpeed`, the corner speed (sideways pull 0.5 g on the steered arc), what the path has ahead (`Anticipated`) and
   the stopping speed sqrt(2 a x distance left) + 5, a half the brakes less the slope's pull downhill (at least a fifth of the brakes).
   What the path has ahead, reached by braking on half the brakes from here: each stretch's ground, `TopSpeed` over the root of its cost
@@ -136,38 +134,81 @@ mostly dry: its biomes type cracked mud flats, tar flats and gritty mud rock as 
   a car's in a rock), once the last point is within half the body's length + 4; the brakes then hold.
 - An aim more than ~110° off the nose with the goal within 4 body lengths is backed up to (pursuit of the rear, steering mirrored) until it
   is within ~60° of the nose; a farther one is reached by a loop at full lock at 35 units/s or less.
+- Standing though it wants to go, it opens the throttle further the longer it stands (full after 2 s); the speed for a turn is
+  counted for no more than the wheels' lock.
 - **Stuck** (throttle over half, under 3 units/s for 2.5 s, or for 1 s while the body touches something): the ground at the end it pushed with
   is closed for its searches for 30 s (a disc of its half width + 6), it backs 2 s the other way (at most 30 units/s, the nose swung toward
-  the aim on odd tries and away on even ones), and the next search leads round the spot. Before, it asked for the same path again and rammed
-  the same wall until it broke. After 4 tries within 30 m of each other the order is given up ([Failed orders](#failed-orders)).
+  the aim on odd tries and away on even ones), and a near search leads round the spot back onto its path. After 4 tries within 30 m of
+  each other the order is given up ([Failed orders](#failed-orders)).
+- **Ground not ready:** the physics ground is made ready round the vehicle and along where it heads. Held for ground still missing in
+  mid drive, it keeps its motion for up to 3 s and goes on as it went; its riders stay in.
 
 ### Planning
 
-Engine choice. A ground vehicle's way has two parts (`VehiclePaths`):
-- **The guide:** the navmesh path to the goal, from a path service of the vehicles' own, asked with half the body's width as the agent's
-  radius (a wider walker is asked again at 4.5, [pathfinding](../MeitouClient/docs/game/pathfinding.md)) and water costs 2 / 50 / 10000
-  (shallow / waist / deep), keyed by the driver. It is not driven: it only gives the far points to head for.
-- **The near search** (`GroundPaths`), every 0.5 s on a worker: A* over a 128 x 128 window of 1 m cells round the vehicle, to the goal
-  itself within 80 m (`GroundPaths.Reach`; failing that, along the guide), else to the point 80 m along the guide. So a goal within
-  80 m over open ground is driven to in a straight line, and a far one is planned again and again a short way ahead.
-- **The ground's costs** (`GroundMap`, worked out in blocks of 16 x 16 cells and kept; dropped when the buildings change): a cell is
-  closed where the terrain is steeper than 30°, the water deeper than 1.2 m, or a face of the buildings' or the foliage's collision steeper
-  than 30° (a wall, a rock's side, a tree's post) crosses the band 0.4..2.5 m above its ground. Open ground costs 1 up to 15° of slope,
-  rising to 8 at 30°; water costs 2, and 6 past 0.5 m.
-- **Room:** a cell nearer a closed one than the body's half width + 3 is closed too; up to 2 m farther out the ground costs up to 4 times
-  more, so a way keeps off walls where it can and squeezes past where it must. A vehicle standing too near something drives out the way
-  that takes it farther from it. The standing vehicles (under 2 units/s, waiting ones too) and the spots it got stuck at are closed.
-- **Turning:** for a goal farther than 4 body lengths the ground inside the vehicle's two turning circles and close behind it costs 5
-  times more: a way starts with a turn the vehicle can make.
-- The cells' way is cut down to the corners a straight line cannot skip over ground no worse than it crosses.
-- Characters are not obstacles ([the horn](#hitting-characters) moves those who would step aside).
-- `vehicle ground <vehicle> [cells]` prints the costs and the path round a vehicle ([Agent commands](#agent-commands)).
+Engine choice. A ground vehicle's whole way is worked out before it sets off, and then only followed (`RoutePlanner`, on workers; the
+vehicle stands and waits, a second or so for a few kilometres, about ten seconds for ten):
+- **Where it ends** (`GoalFit`): the goal as given when the vehicle (its whole convoy) fits there on even, open, dry ground it can
+  stand on, else the nearest such spot within 320 m. A goal set on the map lands on a mountain top or in a rock as often as not.
+  Whether the spot can be reached is the plan's to find out.
+- **The way across the world** (`TripPaths`): A* over the terrain in 20 m cells, as far as it takes, from a decimated copy of the
+  heightmap (72 units a sample, read once). A cell costs more the more of it is steeper than the vehicle drives up and on ground it
+  bogs down on, less on a road (`RoadCells`: the level's roads, ground off them x1.6), is closed where most of it is cliff or deep
+  water, and is not entered where the ground rises into it more than the vehicle climbs.
+- **Stages** of 1.5 km along that way, each a far search (`CoarsePaths`, 5 m cells, checked against the fine map) driven ahead with
+  the near search (`FarCheck`: `GroundPaths` toward the point 60 m on, 25 m of its answer taken, and again from there, each search
+  starting with a turn the vehicle can make). What it gets through is the path; where it makes no headway the far search goes round,
+  and where a stage ends short another way across the world is tried (up to 24).
+- **Candidates:** up to six ways across the world, each over ground the earlier ones did not take, are driven ahead at once. Once
+  three reach the goal, or shortly after the first (half its time again, 2 to 8 s), the one with the least driving time, counted as
+  the driver counts its speed and weighted by its share of hard ground, is taken.
+- **The path** is then straightened: points within 0.5 m of the line between their neighbours go, and stretches are replaced by one
+  line wherever the body with its room passes over ground no worse and no steeper (`RoutePlanner.Pull`).
+- No way to the goal ends the order before the vehicle moves ([Failed orders](#failed-orders)).
+
+**What a vehicle can do** (`ClimbLimits`): the steepest ground it drives up, by ground type, from its own tyres as the physics counts
+them (the load moved to the rear on a grade, the driven wheels' grip against the grade and every wheel's rolling resistance), its
+power against its mass as loaded, and 85 % of that; a convoy's is its weakest member's. A rear-drive car holds about 16 degrees on
+sand and 3 in shallow water, the same with all wheels driven about 22. Ground rising more than that the way a search goes is closed
+that way; ground steeper than that whichever way costs 8 times more (a vehicle there cannot turn back); a ground type it holds
+under 10 degrees on costs up to 12 times more (it bogs down).
+
+**The ground's costs** (`GroundMap`, 1 m cells in blocks of 16 x 16, kept; dropped when the buildings change): a cell is closed where
+the terrain is steeper than 30 degrees, a ridge would lift the wheels off it, the water is deeper than 1.2 m, or a face of the
+buildings' or the foliage's collision stands in the band 0.4..2.5 m above its ground. Open ground costs 1 up to 15 degrees, rising to
+30 at 30; a crest or dip by the speed it may be crossed at; water 2, and 6 past 0.5 m. The near search (`GroundPaths`, a 128 x 128
+window) keeps the body's half width + 1.2 m off closed cells, costs more up to 4 m farther out, and cuts its cells' way down to the
+corners a straight line cannot skip.
+
+**What the workers read:** the terrain's ground types from the host a 3.7 km square at a time (`GroundKinds`; read ahead round a
+driven vehicle), the collision in patches of 128 m, three askers at a time (`CollisionPatches`: the host keeps 24 zones' collision and
+reads a dropped one again), kept while plans are in the works.
+
+**Following:** the driver follows the path as it is (pure pursuit). More than 8 m off it (and 0.3 s of its speed), or after backing
+off something, one near search leads to the path's point 50 m on and into the rest of it (`VehiclePaths.Rejoin`); the path past that
+point never changes. A column's followers close up on the one ahead with near searches of their own, as before.
+
+**On screen** (`RouteMap`, PATCHES.md "Route map"): a plan that takes longer than 0.6 s shows the game's map picture, the part the
+candidates cross, at 80 % of the screen's height over everything, the interface hidden: a faint line where a search across the world
+reaches, the ground being read lit, each candidate grey as it is driven ahead, yellow once it reaches the goal, red when it fails,
+and at the end the one taken green and thicker while the map fades out over a second.
 
 ### Failed orders
 
-A driver gives its order up when it got stuck too often, when the navmesh has no way to a goal farther than 80 m, or after 4 near
-searches in a row that brought it no nearer (`RouteFailure`). A player's driver says so: "... got stuck and stopped.", "... found no way on
-and stopped.".
+An order ends, and a player's driver says so ("... found no way on and stopped.", "... got stuck and stopped."), when no plan
+reaches the goal (before the vehicle moves), when it got stuck 5 times within 30 m, when 4 searches in a row found no way back onto
+its path, or after 90 s without getting 50 m farther along it (`RouteFailure`).
+
+### Debugging
+
+Off unless asked for:
+- `VEHICLE_ROUTE_TRACE=<file>` (environment) writes a log of every plan (its candidates, each one's stages, where its time went and
+  why one failed, with the far and the fine map round the spot), every 2 s what holds a driver's speed back (bend, steering, ground,
+  stop, cap), each stuck event with the body's pitch, the ground under the wheels and its climb limits, each rejoin, each time a body
+  is held and why, a vehicle that shuffles ahead and back with what its driver sees, and why an order was given up (`RouteTrace`).
+- `VEHICLE_PLAN_CANDIDATES`, `VEHICLE_PLAN_DRIVING` (environment): how many candidates a plan has and how many are driven ahead at
+  once (6 and 6).
+- `vehicle ground <vehicle> [cells]` and `vehicle far <vehicle> [cells]` print the fine and the far map round a vehicle
+  ([Agent commands](#agent-commands)).
 
 ## Seats
 

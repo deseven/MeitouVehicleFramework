@@ -53,7 +53,17 @@ internal static class GroundPaths
     /// closed patches.
     /// </summary>
     public sealed record Ask(Vector3 From, Vector2 Forward, Vector3 Target, bool Final, Vector3? Other, float HalfWidth, float Turn,
-        IReadOnlyList<Block> Blocks);
+        IReadOnlyList<Block> Blocks)
+    {
+        /// <summary>
+        /// The steepest ground the vehicle drives up, by ground type (<see cref="ClimbLimits"/>; null: any the map leaves open).
+        /// </summary>
+        public float[]? Climb { get; init; }
+        /// <summary>
+        /// The level's roads, which the way keeps to where they lead its way (<see cref="RoadCells"/>; null: none).
+        /// </summary>
+        public Meitou.Simulation.Towns.RoadNetwork? Roads { get; init; }
+    }
 
     /// <summary>
     /// A search's answer: the way's points from the vehicle on (empty: none worth driving), whether it ends at the goal (or as near as the ground
@@ -62,6 +72,12 @@ internal static class GroundPaths
     public readonly record struct Found(IReadOnlyList<Vector3> Points, bool Final, IReadOnlyList<float> Costs)
     {
         public static Found None => new([], false, []);
+
+        /// <summary>
+        /// Whether the way got to its target (or near enough), and whether the window's ground was all known (its collision read).
+        /// </summary>
+        public bool Reached { get; init; }
+        public bool Whole { get; init; }
     }
 
     /// <summary>
@@ -69,7 +85,10 @@ internal static class GroundPaths
     /// </summary>
     sealed class Scratch
     {
-        public readonly byte[] Ground = new byte[Side * Side];
+        public readonly byte[] Ground = new byte[Side * Side], Type = new byte[Side * Side];
+        public readonly float[] Height = new float[Side * Side];
+        public float[]? Climb;
+        public readonly bool[] Road = new bool[Side * Side];
         public readonly float[] Cost = new float[Side * Side], Near = new float[Side * Side], Run = new float[Side * Side];
         public readonly int[] From = new int[Side * Side];
         public readonly PriorityQueue<int, float> Queue = new();
@@ -93,6 +112,7 @@ internal static class GroundPaths
         s.Need = (ask.HalfWidth + Margin) / GroundMap.Cell + 0.5f;
 
         Fill(map, s, ask);
+        bool whole = map.Known(s.X, s.Z, Side);
         int start = CellAt(s, from);
         var (cells, reached, worth) = Search(s, start, CellAt(s, Flat(ask.Target)));
         bool final = ask.Final && reached;
@@ -102,9 +122,10 @@ internal static class GroundPaths
             if (second.Worth || !worth) (cells, worth) = (second.Cells, second.Worth);
         }
 
-        if (!worth || cells.Count < 2) return Found.None;
+        if (!worth || cells.Count < 2) return Found.None with { Reached = reached, Whole = whole };
 
-        return Smooth(map, s, cells, ask.From, final && s.Near[CellAt(s, Flat(ask.Target))] >= s.Need ? ask.Target : null, final);
+        var end = final && s.Near[CellAt(s, Flat(ask.Target))] >= s.Need ? ask.Target : (Vector3?)null;
+        return Smooth(map, s, cells, ask.From, end, final) with { Reached = reached, Whole = whole };
     }
 
     #region The window
@@ -115,9 +136,12 @@ internal static class GroundPaths
     /// </summary>
     static void Fill(GroundMap map, Scratch s, Ask ask)
     {
-        map.Read(s.X, s.Z, Side, s.Ground);
+        map.Read(s.X, s.Z, Side, s.Ground, s.Height, s.Type);
+        s.Climb = ask.Climb;
         for (int c = 0; c < s.Cost.Length; c++) s.Cost[c] = s.Ground[c] == GroundMap.Closed ? float.PositiveInfinity : s.Ground[c] / GroundMap.Unit;
 
+        if (s.Climb is not null) Risk(s);
+        if (ask.Roads is not null) Roads(s, ask.Roads);
         foreach (var block in ask.Blocks) Close(s, block);
         if (ask.Turn > 0) Turning(s, Flat(ask.From), ask.Forward, ask.Turn);
         Distances(s);
@@ -128,6 +152,46 @@ internal static class GroundPaths
             float past = s.Near[c] - s.Need;
             if (past >= 0 && past < comfort) s.Cost[c] *= 1 + (ComfortCost - 1) * (1 - past / comfort);
         }
+    }
+
+    /// <summary>
+    /// Ground steeper than the vehicle drives up (its fall line's grade, from the cells either side) costs <see cref="ClimbLimits.RiskCost"/>
+    /// times more whichever way it is crossed.
+    /// </summary>
+    static void Risk(Scratch s)
+    {
+        for (int z = 1; z < Side - 1; z++)
+        {
+            for (int x = 1; x < Side - 1; x++)
+            {
+                int c = z * Side + x;
+                float alongX = (s.Height[c + 1] - s.Height[c - 1]) / (2 * GroundMap.Cell), alongZ = (s.Height[c + Side] - s.Height[c - Side]) / (2 * GroundMap.Cell);
+                float limit = s.Climb![s.Type[c]];
+                if (alongX * alongX + alongZ * alongZ > limit * limit) s.Cost[c] *= ClimbLimits.RiskCost;
+
+                s.Cost[c] *= ClimbLimits.Bog(limit);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ground off the roads costs <see cref="RoadCells.OffRoad"/> times more, when the window holds a road.
+    /// </summary>
+    static void Roads(Scratch s, Meitou.Simulation.Towns.RoadNetwork roads)
+    {
+        Array.Clear(s.Road);
+        int reach = (int)(RoadCells.HalfWidth / GroundMap.Cell);
+        var middle = new Vector2((s.X + Side / 2) * GroundMap.Cell, (s.Z + Side / 2) * GroundMap.Cell);
+        bool any = RoadCells.Visit(roads, middle, Side * GroundMap.Cell, GroundMap.Cell, p =>
+        {
+            int cx = GroundMap.CellOf(p.X) - s.X, cz = GroundMap.CellOf(p.Y) - s.Z;
+            for (int z = Math.Max(0, cz - reach); z <= Math.Min(Side - 1, cz + reach); z++)
+                for (int x = Math.Max(0, cx - reach); x <= Math.Min(Side - 1, cx + reach); x++) s.Road[z * Side + x] = true;
+        });
+        if (!any) return;
+
+        for (int c = 0; c < s.Cost.Length; c++)
+            if (!s.Road[c]) s.Cost[c] *= RoadCells.OffRoad;
     }
 
     /// <summary>
@@ -272,13 +336,32 @@ internal static class GroundPaths
 
                 if (dx != 0 && dz != 0 && (float.IsPositiveInfinity(s.Cost[cz * Side + x]) || float.IsPositiveInfinity(s.Cost[z * Side + cx]))) continue;
 
+                if (s.Climb is not null && (cost *= Climb(s, cx, cz, dx, dz)) == float.PositiveInfinity) continue;
+
                 float run = s.Run[cell] + cost * (dx != 0 && dz != 0 ? 1.4142135f : 1);
-                if (run >= s.Run[next]) continue;
+                if (!(run < s.Run[next])) continue;
 
                 (s.Run[next], s.From[next]) = (run, cell);
                 s.Queue.Enqueue(next, run + Heuristic(next, toward));
             }
         }
+    }
+
+    /// <summary>
+    /// What the step from cell (<paramref name="cx"/>, <paramref name="cz"/>) by (<paramref name="dx"/>, <paramref name="dz"/>) costs more
+    /// for the ground's rise that way (<see cref="ClimbLimits.Cost"/>; infinite: too steep to drive up), measured from the cell behind to
+    /// the cell past it (about a wheelbase: a bump of one cell is no grade).
+    /// </summary>
+    static float Climb(Scratch s, int cx, int cz, int dx, int dz)
+    {
+        int x = cx + dx, z = cz + dz;
+        var (fromX, fromZ, toX, toZ) = (cx - dx, cz - dz, x + dx, z + dz);
+        if (fromX < 0 || fromZ < 0 || fromX >= Side || fromZ >= Side) (fromX, fromZ) = (cx, cz);
+        if (toX < 0 || toZ < 0 || toX >= Side || toZ >= Side) (toX, toZ) = (x, z);
+
+        float run = MathF.Sqrt((toX - fromX) * (toX - fromX) + (toZ - fromZ) * (toZ - fromZ)) * GroundMap.Cell;
+        float grade = (s.Height[toZ * Side + toX] - s.Height[fromZ * Side + fromX]) / run;
+        return grade <= 0 ? 1 : ClimbLimits.Cost(grade, s.Climb![s.Type[z * Side + x]]);
     }
 
     /// <summary>
@@ -375,11 +458,19 @@ internal static class GroundPaths
     /// </summary>
     static bool Clear(Scratch s, Vector2 a, Vector2 b, float worst)
     {
-        int steps = (int)MathF.Ceiling(Vector2.Distance(a, b) / (GroundMap.Cell / 2));
+        // The line's rise is measured over this many samples (three cells), as a step's is (Climb).
+        const int Base = 6;
+        float length = Vector2.Distance(a, b);
+        int steps = (int)MathF.Ceiling(length / (GroundMap.Cell / 2));
         for (int i = 1; i < steps; i++)
         {
             int cell = CellAt(s, Vector2.Lerp(a, b, i / (float)steps));
             if (s.Near[cell] < s.Need || s.Cost[cell] > worst * 1.05f) return false;
+            if (s.Climb is null) continue;
+
+            int back = Math.Max(0, i - Base);
+            float rise = s.Height[cell] - s.Height[CellAt(s, Vector2.Lerp(a, b, back / (float)steps))];
+            if (rise > 0 && rise / ((i - back) * length / steps) > s.Climb[s.Type[cell]]) return false;
         }
 
         return true;

@@ -62,7 +62,7 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float SpeedCap { get; init; }
     /// <summary>
-    /// Its way far ahead still to go (the dev console's far view).
+    /// Its planned path still to go (the dev console's far view).
     /// </summary>
     public IReadOnlyList<Vector3> FarAhead { get; init; } = [];
     /// <summary>

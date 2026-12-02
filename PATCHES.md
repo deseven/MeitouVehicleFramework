@@ -86,3 +86,34 @@ failed and is off`). `the tyre tracks patch runs.` is logged on its first call. 
 **Engine integration (proposal).** A host-thread `ModContext.PressGround(stamp)` (or a smaller public record: centre, direction, length, width,
 depth, kind) that queues a mark through the host's own `Press`, so it takes the engine's checks (the biome layer's `GroundSoftness`, the
 height over the terrain, the water line, cut rooms) and is dropped while the switch is off. Inert without a mod using it.
+
+## Route map
+
+**Code:** `src/VehicleFramework/Display/UiPatches.cs`, installed from `VehicleDisplay.Register`; used by `Display/RouteMap.cs`.
+
+**Why.** While a vehicle's way is planned, the framework shows the game's map picture over the screen with the candidate routes drawn on
+it as lines, and nothing else of the interface. A mod's `UiNode` has panels and pictures only, laid out upright: no line, no turned
+picture. And nothing lets a mod hide the game's interface (the F7 switch).
+
+**What.**
+- *Turned pictures.* A postfix on `UiHost.Control(UiNode, ...)` (private; it makes a node's drawn `UiControl`): for a picture node whose
+  `Argument` starts with `vehicle-turn:` it adds the painter's `ImageAngle` property (radians clockwise about the box's middle, what the
+  world map's camera marker uses). A route is a chain of 32 pixel square nodes, each showing a picture of a horizontal line turned along
+  its stretch (`mod/ui/line3.png`, `line5.png`), tinted.
+- *Hidden interface.* A prefix on `AgentChannel.PollControl` (internal, called every frame) remembers the channel object; the map then
+  sets its `InterfaceHidden` field (what F7 toggles) while it shows and puts back the value it had. The map's own node is drawn then as
+  `ShowWithHudHidden` allows.
+
+**Safety.** Both are looked up by name and shape and checked before patching; a mismatch or an exception logs why (`the route map's lines
+are not available: ...`, `the route map does not hide the interface: ...`) and that part is off: no lines (the map and its marks still
+show), or the interface stays visible under the map. A fault inside the postfix turns the lines off for the session; a fault setting the
+field turns the hiding off. The game's own methods always run unchanged. If the map stops showing for any reason, the next frame puts the
+interface back.
+
+**Observed** (2026-12-02, macOS, Metal, a 9 km plan): both patches apply; the map shows centred with grey and yellow route lines, the HUD
+is gone while it shows and back after it fades.
+
+**Engine integration (proposal).** `UiNode.ImageAngle` (an init property passed through as the painter's `ImageAngle`) for a mod's turned
+pictures, or a line node kind; and a host-thread switch on the mod's context to hide the game's interface while a mod shows a full-screen
+view of its own, counted per mod so two mods do not fight over it.
+

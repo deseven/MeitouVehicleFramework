@@ -33,7 +33,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// read on a worker, and the body is held while a tile it needs waits for them, so a big body crossing into fresh tiles stopped dead every few
     /// seconds.
     /// </summary>
-    const float TileLead = 2 * Physics.StaticTiles.TileSize, TileLeadSeconds = 1;
+    const float TileLead = 2 * Physics.StaticTiles.TileSize, TileLeadSeconds = 1.5f;
+    /// <summary>
+    /// The spots along its way ahead the ground is made ready round, and how long a vehicle held in mid drive keeps its motion (ticks).
+    /// </summary>
+    const int TileLeadSteps = 3, KeepTicks = 90;
     /// <summary>
     /// Physics steps per tick (each of the solver's two substeps).
     /// </summary>
@@ -398,7 +402,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Repairs.Step(world);
 
         _environment ??= new WalkabilityEnvironment(world.Walkability);
-        _paths ??= new VehiclePaths(world.Walkability, _environment, _synchronousPaths);
+        _paths ??= new VehiclePaths(world.Walkability, _environment, _ground, _data?.Roads, _synchronousPaths);
         int budget = TileBudget;
         // An order given up when a search answered: its column stops with it, before the column would take the vehicle out.
         foreach (var v in _vehicles)
@@ -449,8 +453,16 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         VehicleWeights.Update(world, _physics!, v, _vehicles);
         VehicleCargo.Gather(world, v);
         VehicleLoads.Check(this, _physics!, v);
+        // The ground round it first, then along where it heads: a disc wide enough for its speed all round took more tiles a tick than
+        // the budget gives where every tile has trees, the ground under a fast car was not ready, and it was stopped dead for it.
         float reach = v.Definition.Radius + TileMargin;
-        _physics!.Tiles.Cover(v.Position, reach + TileLead + v.GroundSpeed * TileLeadSeconds, _environment!, world.Tick, ref budget);
+        _physics!.Tiles.Cover(v.Position, reach + TileLead, _environment!, world.Tick, ref budget);
+        if (v.GroundSpeed > VehicleExits.ExitSpeed && !v.Paused)
+        {
+            var heading = v.Forward * v.Speed;
+            for (int step = 1; step <= TileLeadSteps; step++)
+                _physics.Tiles.Cover(v.Position + heading * (step * TileLeadSeconds / TileLeadSteps), reach + TileLead / 2, _environment!, world.Tick, ref budget);
+        }
         VehicleRamps.Move(world, v, world.TickSeconds);
         bool aground = Aground(world, v);
         if (aground && !v.Aground && v.Route.Goal is not null) v.Route.Set(null);   // ran aground: the move ends there
@@ -469,7 +481,20 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         bool parked = v.StillTicks > ParkTicks && UnderParked(v);
         if (v.Tilt is { Done: true }) v.Tilt = null;
         bool moved = v.Tilt is not null || v.Carrier is not null;   // put where a test or a carrier has it
-        Hold(v, moved || !_physics.Tiles.Covered(v.Position, reach) || parked || open || DriverAway(world, v));
+        bool uncovered = !_physics.Tiles.Covered(v.Position, reach), away = DriverAway(world, v);
+        bool hold = moved || uncovered || parked || open || away;
+        if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > 5))
+        {
+            RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"hold {v.Definition.Id}#{v.Id.Value} {(hold ? "held" : "let go")} at tick {world.Tick} at=({v.Position.X:0},{v.Position.Z:0}) speed={v.Speed:0} why: moved={moved} tiles-not-ready={uncovered} parked={parked} ramp-open={open} driver-asleep={away} collision-generation={_environment!.Generation}"));
+        }
+
+        // Held only for ground not ready while it drives: a pause, its motion kept for when the ground is there.
+        bool pause = hold && !v.Held && uncovered && !moved && !parked && !open && !away && v.GroundSpeed > VehicleExits.ExitSpeed;
+        if (v.Paused && world.Tick - v.KeptAt > KeepTicks) v.Kept = null;
+
+        Hold(v, hold, pause, world.Tick);
+        if (RouteTrace.On) RouteTrace.Shuffle(v, world.Tick);
     }
 
     /// <summary>
@@ -545,13 +570,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// Holds the body still (kinematic) or lets it move again.
     /// </summary>
-    void Hold(Vehicle v, bool held)
+    void Hold(Vehicle v, bool held, bool pause = false, long tick = 0)
     {
         if (held == v.Held) return;
 
         var body = _physics!.Simulation.Bodies[v.Body];
         if (held)
         {
+            (v.Kept, v.KeptAt) = (pause ? body.Velocity : null, tick);
             body.Velocity = default;
             body.BecomeKinematic();
         }
@@ -559,6 +585,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         {
             body.SetLocalInertia(VehiclePhysics.InertiaOf(v.Definition, v.Mass));
             v.BodyMass = v.Mass;
+            if (v.Kept is { } kept) body.Velocity = kept;
+
+            v.Kept = null;
         }
 
         v.Held = held;
@@ -661,10 +690,16 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         VehicleLoads.Carry(this, _physics!, v);
         v.Tilt?.Step(_physics!, v, world.TickSeconds);
         var body = _physics!.Simulation.Bodies[v.Body];
+        if (Blown(body)) Restore(v, body);
+
         v.Rotation = body.Pose.Orientation;
         v.Position = body.Pose.Position - Vector3.Transform(v.Definition.CentreOfMass, v.Rotation);
-        v.Speed = Vector3.Dot(body.Velocity.Linear, v.Forward);
-        v.GroundSpeed = new Vector2(body.Velocity.Linear.X, body.Velocity.Linear.Z).Length();
+        if (!v.Paused)
+        {
+            v.Speed = Vector3.Dot(body.Velocity.Linear, v.Forward);
+            v.GroundSpeed = new Vector2(body.Velocity.Linear.X, body.Velocity.Linear.Z).Length();
+        }
+
         var touch = _physics.TakeTouch(v.Body);
         v.Touching = touch.Touched;
         _crashes.Step(world, this, v, body.Velocity.Linear, touch);
@@ -675,6 +710,25 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         VehicleDecks.Carry(world, v, body.Velocity, body.Pose.Position, world.TickSeconds);
         VehicleCargo.Carry(world, v);
         Plate(v, body);
+    }
+
+    /// <summary>
+    /// Whether the solver left a body with a pose or a velocity that is no number: its speed then reached for every ground tile of the world
+    /// and the tick never ended (a car crawling over rocks hung the game).
+    /// </summary>
+    static bool Blown(BepuPhysics.BodyReference body) =>
+        !float.IsFinite(body.Pose.Position.LengthSquared()) || !float.IsFinite(body.Pose.Orientation.LengthSquared())
+        || !float.IsFinite(body.Velocity.Linear.LengthSquared()) || !float.IsFinite(body.Velocity.Angular.LengthSquared());
+
+    /// <summary>
+    /// Puts a body the solver broke (<see cref="Blown"/>) back where the vehicle was a tick ago, standing still, and logs what it had.
+    /// </summary>
+    static void Restore(Vehicle v, BepuPhysics.BodyReference body)
+    {
+        Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: its body broke (position {body.Pose.Position}, velocity {body.Velocity.Linear}, "
+            + $"spin {body.Velocity.Angular}); put back at {v.Position}, speed {v.Speed:0.0}, touching {v.Touching}, input {v.Input}");
+        body.Pose = new BepuPhysics.RigidPose(v.Position + Vector3.Transform(v.Definition.CentreOfMass, v.Rotation), v.Rotation);
+        body.Velocity = default;
     }
 
     /// <summary>
@@ -770,7 +824,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 : !column.Followers[v].Started ? $"waiting #{column.Members.IndexOf(v)}"
                 : $"{(v.Route.Trailing ? "trail" : "rejoin")} {column.Followers[v].Behind:0} #{column.Members.IndexOf(v)} c{column.Followers[v].Cap:0}",
             SpeedCap = v.SpeedCap,
-            FarAhead = v.Route.Coarse.Count > v.Route.CoarseNext ? [.. v.Route.Coarse.Skip(v.Route.CoarseNext)] : [],
+            FarAhead = v.Route.PlanFor is not null && v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
             PathAhead = v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
             Held = v.Held,
             RampLowered = v.RampLowered,

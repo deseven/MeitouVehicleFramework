@@ -1,0 +1,248 @@
+using System.Collections.Concurrent;
+using System.Numerics;
+using Meitou.Data.World;
+using Meitou.Simulation.Ground;
+using Meitou.Simulation.Towns;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// A ground vehicle's way across the world (README.md "Planning"): A* over the terrain in cells of <see cref="Cell"/> units, from the
+/// vehicle to its goal however far, over as much of the world as it takes (it widens by itself: the cells are worked out as the search
+/// reaches them, up to <see cref="MaxExpansions"/>). A cell costs more the more of it is steeper than the vehicle drives up, is closed
+/// where most of it is cliff or deep water, is not entered where the ground rises into it more than the vehicle climbs, and costs less on
+/// a road. It gives the far searches (<see cref="CoarsePaths"/>) the points to head for: the navmesh's way is a walker's, up slopes no car
+/// takes. Safe on any thread.
+/// </summary>
+internal static class TripPaths
+{
+    /// <summary>
+    /// A cell's edge (units), and the squares along it its steepness is sampled in.
+    /// </summary>
+    public const float Cell = 200;
+    const int Sub = 4;
+    /// <summary>
+    /// The cells a search works out at most, how much the straight distance left counts for more than the way so far (a search that
+    /// leans toward the goal reaches it sooner, by a way at most that much longer than the best), what a cell all too steep to drive up
+    /// costs more, the share of cliff and deep water that closes a cell, and the steepest ground any vehicle takes (rise over run).
+    /// </summary>
+    const int MaxExpansions = 4_000_000;
+    const float Lean = 1.2f, HardCost = 8, ClosedShare = 0.7f, Steep = 0.577f, Deep = 12;
+    /// <summary>
+    /// What a cell another candidate's way took costs more (<see cref="Find"/>'s <c>taken</c>): the candidates of one plan go different
+    /// ways where the ground offers any.
+    /// </summary>
+    const float TakenCost = 3;
+    /// <summary>
+    /// How many cells apart a search tells where it is at (<see cref="Find"/>'s <c>probe</c>).
+    /// </summary>
+    const int ProbeEvery = 600;
+    /// <summary>
+    /// A square's steepness as kept: rise over run times this, in a byte.
+    /// </summary>
+    const float Scale = 200;
+
+    /// <summary>
+    /// A cell: its middle's height, its ground type there, and its squares' steepness (<see cref="Scale"/>; 255: deep water).
+    /// </summary>
+    public readonly record struct Info(float Height, byte Type, ulong SlopesLow, ulong SlopesHigh)
+    {
+        /// <summary>
+        /// How many of the squares are steeper than <paramref name="grade"/> (rise over run).
+        /// </summary>
+        public int Steeper(float grade)
+        {
+            byte limit = (byte)MathF.Min(254, grade * Scale);
+            int count = 0;
+            for (int k = 0; k < 8; k++)
+            {
+                if ((byte)(SlopesLow >> (8 * k)) > limit) count++;
+                if ((byte)(SlopesHigh >> (8 * k)) > limit) count++;
+            }
+
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// The world's cells, worked out as they are asked for and kept (the terrain does not change), and the cells its roads cross.
+    /// </summary>
+    public sealed class Map(FullTerrain terrain, GroundKinds? types, RoadNetwork? roads)
+    {
+        readonly ConcurrentDictionary<(int X, int Z), Info> _cells = new();
+        readonly Lazy<HashSet<(int X, int Z)>> _roads = new(() => RoadCellsOf(roads));
+
+        /// <summary>
+        /// Whether a road crosses cell (<paramref name="x"/>, <paramref name="z"/>), and whether the level has roads at all.
+        /// </summary>
+        public bool OnRoad(int x, int z) => _roads.Value.Contains((x, z));
+        public bool HasRoads => _roads.Value.Count > 0;
+
+        /// <summary>
+        /// Cell (<paramref name="x"/>, <paramref name="z"/>); kept once the terrain's maps gave its ground type.
+        /// </summary>
+        public Info At(int x, int z)
+        {
+            if (_cells.TryGetValue((x, z), out var known)) return known;
+
+            Span<float> heights = stackalloc float[(Sub + 1) * (Sub + 1)];
+            float step = Cell / Sub, x0 = x * Cell, z0 = z * Cell;
+            for (int k = 0; k <= Sub; k++)
+                for (int i = 0; i <= Sub; i++) heights[k * (Sub + 1) + i] = terrain.RoughHeightAt(x0 + i * step, z0 + k * step);
+
+            ulong low = 0, high = 0;
+            for (int k = 0; k < Sub; k++)
+            {
+                for (int i = 0; i < Sub; i++)
+                {
+                    int c = k * (Sub + 1) + i;
+                    float a = heights[c], b = heights[c + 1], d = heights[c + Sub + 1], e = heights[c + Sub + 2];
+                    float rise = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(e - d)), MathF.Max(MathF.Abs(d - a), MathF.Abs(e - b)));
+                    bool drowned = WorldWater.Height - (a + b + d + e) / 4 > Deep;
+                    ulong slope = drowned ? 255UL : (ulong)MathF.Min(254, rise / step * Scale);
+                    int square = k * Sub + i;
+                    if (square < 8) low |= slope << (8 * square);
+                    else high |= slope << (8 * (square - 8));
+                }
+            }
+
+            float middle = heights[(Sub / 2) * (Sub + 1) + Sub / 2];
+            var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x0 + Cell / 2, z0 + Cell / 2);
+            var info = new Info(middle, (byte)type, low, high);
+            _cells[(x, z)] = info;
+            return info;
+        }
+
+        /// <summary>
+        /// The cells the level's roads cross.
+        /// </summary>
+        static HashSet<(int X, int Z)> RoadCellsOf(RoadNetwork? roads)
+        {
+            var cells = new HashSet<(int X, int Z)>();
+            for (int road = 0; roads is not null && road < roads.Count; road++)
+            {
+                var points = roads.PointsOf(road);
+                for (int k = 0; k + 1 < points.Length; k++)
+                {
+                    int steps = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(points[k], points[k + 1]) / (Cell / 2)));
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        var p = Vector2.Lerp(points[k], points[k + 1], i / (float)steps);
+                        cells.Add(((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Y / Cell)));
+                    }
+                }
+            }
+
+            return cells;
+        }
+    }
+
+    /// <summary>
+    /// A search's answer: the way's points from the vehicle on (the cells' middles, then the goal when it got there), whether it got
+    /// there, and the cells it worked out.
+    /// </summary>
+    public readonly record struct Found(List<Vector3> Points, bool Reached, int Expanded);
+
+    /// <summary>
+    /// The way from <paramref name="from"/> to <paramref name="goal"/> for a vehicle that drives up <paramref name="climb"/> (rise over
+    /// run by ground type), the round patches of <paramref name="closed"/> shut; to the cell reached nearest the goal when none leads
+    /// there. Given up (empty) once <paramref name="cancelled"/>.
+    /// </summary>
+    public static Found Find(Map map, Vector3 from, Vector3 goal, float[] climb, IReadOnlyList<(Vector2 At, float Radius)> closed, Func<bool> cancelled,
+        IReadOnlySet<(int X, int Z)>? taken = null, int most = MaxExpansions, Action<List<Vector3>>? probe = null)
+    {
+        var start = CellOf(from);
+        var end = CellOf(goal);
+        var run = new Dictionary<(int X, int Z), float> { [start] = 0 };
+        var came = new Dictionary<(int X, int Z), (int X, int Z)>();
+        var done = new HashSet<(int X, int Z)>();
+        var queue = new PriorityQueue<(int X, int Z), float>();
+        queue.Enqueue(start, 0);
+        var best = start;
+        float bestLeft = Left(start, end);
+        bool roads = map.HasRoads;
+        int expanded = 0;
+        while (queue.TryDequeue(out var cell, out _))
+        {
+            if (cell == end) return new Found(Trace(map, came, cell, from, goal), true, expanded);
+            if (!done.Add(cell)) continue;
+            if (++expanded > most || (expanded & 4095) == 0 && cancelled()) break;
+
+            float left = Left(cell, end);
+            if (left < bestLeft) (best, bestLeft) = (cell, left);
+
+            // Where the search is at, for the map: the way to the cell it works out now.
+            if (probe is not null && expanded % ProbeEvery == 0) probe(Trace(map, came, cell, from, null));
+
+            var here = map.At(cell.X, cell.Z);
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if ((dx | dz) == 0) continue;
+
+                    var next = (X: cell.X + dx, Z: cell.Z + dz);
+                    if (done.Contains(next)) continue;
+
+                    float cost = Cost(map, here, next, dx != 0 && dz != 0, climb, closed, roads);
+                    if (float.IsPositiveInfinity(cost)) continue;
+                    if (taken is not null && taken.Contains(next)) cost *= TakenCost;
+
+                    float to = run[cell] + cost;
+                    if (run.TryGetValue(next, out float known) && known <= to) continue;
+
+                    (run[next], came[next]) = (to, cell);
+                    queue.Enqueue(next, to + Lean * Left(next, end));
+                }
+            }
+        }
+
+        return cancelled() ? new Found([], false, expanded) : new Found(Trace(map, came, best, from, null), false, expanded);
+    }
+
+    /// <summary>
+    /// What the step into <paramref name="next"/> costs from the cell <paramref name="here"/> (infinite: not taken).
+    /// </summary>
+    static float Cost(Map map, Info here, (int X, int Z) next, bool diagonal, float[] climb, IReadOnlyList<(Vector2 At, float Radius)> closed, bool roads)
+    {
+        var info = map.At(next.X, next.Z);
+        const float Squares = Sub * Sub;
+        if (info.Steeper(Steep) / Squares >= ClosedShare) return float.PositiveInfinity;
+
+        float limit = climb[info.Type], length = diagonal ? 1.4142135f : 1;
+        float uphill = ClimbLimits.Cost((info.Height - here.Height) / (Cell * length), limit);
+        if (float.IsPositiveInfinity(uphill)) return float.PositiveInfinity;
+
+        var middle = new Vector2((next.X + 0.5f) * Cell, (next.Z + 0.5f) * Cell);
+        foreach (var (at, radius) in closed)
+            if (Vector2.DistanceSquared(middle, at) <= radius * radius) return float.PositiveInfinity;
+
+        float cost = (1 + HardCost * info.Steeper(limit) / Squares) * uphill * ClimbLimits.Bog(limit);
+        if (roads && !map.OnRoad(next.X, next.Z)) cost *= RoadCells.OffRoad;
+
+        return cost * length;
+    }
+
+    /// <summary>
+    /// The points from <paramref name="from"/> through the cells' middles to <paramref name="cell"/>, then <paramref name="goal"/>.
+    /// </summary>
+    static List<Vector3> Trace(Map map, Dictionary<(int X, int Z), (int X, int Z)> came, (int X, int Z) cell, Vector3 from, Vector3? goal)
+    {
+        var points = new List<Vector3>();
+        if (goal is { } last) points.Add(last);
+
+        for (var c = cell; came.ContainsKey(c); c = came[c])
+            points.Add(new Vector3((c.X + 0.5f) * Cell, map.At(c.X, c.Z).Height, (c.Z + 0.5f) * Cell));
+
+        points.Add(from);
+        points.Reverse();
+        return points;
+    }
+
+    internal static (int X, int Z) CellOf(Vector3 p) => ((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Z / Cell));
+
+    /// <summary>
+    /// The straight distance between two cells (cells).
+    /// </summary>
+    static float Left((int X, int Z) a, (int X, int Z) b) => MathF.Sqrt((a.X - b.X) * (float)(a.X - b.X) + (a.Z - b.Z) * (float)(a.Z - b.Z));
+}

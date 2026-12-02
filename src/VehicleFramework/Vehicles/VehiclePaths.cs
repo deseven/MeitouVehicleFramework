@@ -4,33 +4,25 @@ using Meitou.Simulation.Movement;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The vehicles' path searches (README.md "Planning", "Water"): a ground vehicle's guide over the world's navmesh through a path service of their
-/// own (so the characters' service does not take their answers), asked with the body's half width as the agent's radius and deep water all but
-/// closed, and its near searches over the ground's costs (<see cref="GroundPaths"/>), on a worker; a water vehicle's over the water grid (<see cref="WaterPaths"/>), on a worker (answered at once when the searches are synchronous). Each answer
-/// is taken in at the first tick after it is ready. Made at the first search.
+/// The vehicles' path searches (README.md "Planning", "Water"): a ground vehicle's whole way to its goal, planned before it sets off
+/// (<see cref="RoutePlanner"/>) and then only got back onto when it is pushed off it (<see cref="Rejoin"/>); a column's follower's near
+/// searches to the one ahead (<see cref="GroundPaths"/>); a water vehicle's way over the water grid (<see cref="WaterPaths"/>). All on
+/// workers (at once when the searches are synchronous); each answer is taken in at the first tick after it is ready.
 /// </summary>
-internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEnvironment? buildings, bool synchronous) : IDisposable
+internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEnvironment? buildings, Meitou.Simulation.Ground.IGroundTypes? ground,
+    Meitou.Simulation.Towns.RoadNetwork? roads, bool synchronous) : IDisposable
 {
-    /// <summary>
-    /// What water costs a ground vehicle's path: shallow water a little, waist-deep much, deep water all but never.
-    /// </summary>
-    static readonly WaterCost Water = new(2, 50, 10000);
-
     /// <summary>
     /// The water clearance round a hull: its half width and a unit more.
     /// </summary>
     const float HullMargin = 1;
 
     /// <summary>
-    /// The navmesh service (null until the first ground search).
-    /// </summary>
-    PathService? _service;
-    /// <summary>
     /// The water searches' answers by request id, from the workers.
     /// </summary>
     readonly ConcurrentQueue<(long Id, IReadOnlyList<System.Numerics.Vector3> Points)> _water = new();
     /// <summary>
-    /// The last water request id handed out (negative, so they never meet the navmesh service's).
+    /// The last request id handed out, for every kind of search (negative).
     /// </summary>
     long _waterIds;
 
@@ -40,8 +32,8 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     const float AskGap = 0.25f;
 
     /// <summary>
-    /// The least time between two near searches of a vehicle on its way (s), the near searches in a row without a way worth driving that end
-    /// the order, and how long a spot it got stuck at stays closed (ticks).
+    /// The least time between two near searches of a column's follower (s), the near searches in a row without a way worth driving that
+    /// end its order, and how long a spot a vehicle got stuck at stays closed (ticks).
     /// </summary>
     const float Replan = 0.5f;
     const int MaxFails = 8;
@@ -51,11 +43,6 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// </summary>
     const float TurnOff = 1.05f, HeadingLengths = 2;
     const int Agree = 3;
-    /// <summary>
-    /// How many points a near search could not reach a vehicle's far searches keep closed, and the radius closed round each (units).
-    /// </summary>
-    const int MaxCoarseBlocks = 8;
-    const float CoarseBlockRadius = 250;
     const long BlockTicks = 900;
     /// <summary>
     /// The speed (units per second) under which another vehicle stands still, closed ground for the searches wherever it is; a moving one is
@@ -68,27 +55,49 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// </summary>
     GroundMap? _map;
     /// <summary>
-    /// How often a vehicle on its way asks for its way far ahead again (s), and how soon after the last one it asks while its near searches find
-    /// no way on.
-    /// </summary>
-    const float CoarseGap = 3, CoarseRetry = 0.5f;
-
-    /// <summary>
-    /// The terrain's coarse costs (null until the first far search) and the far searches' answers by request id, from the workers.
+    /// The terrain's coarse costs for the plans' far searches (null until the first plan).
     /// </summary>
     CoarsePaths.Map? _coarseMap;
-    readonly ConcurrentQueue<(long Id, System.Numerics.Vector3 Goal, CoarsePaths.Found Found)> _coarse = new();
 
     /// <summary>
     /// The ground's costs, made when first asked for.
     /// </summary>
-    public GroundMap Map => _map ??= GroundMap.Latest = new GroundMap(Terrain, buildings);
+    public GroundMap Map => _map ??= GroundMap.Latest = new GroundMap(Terrain, buildings, Kinds);
 
     /// <summary>
     /// The terrain at full resolution for the searches (made when first asked for).
     /// </summary>
     FullTerrain Terrain => _terrain ??= new FullTerrain(walkability);
+
+    /// <summary>
+    /// The level's roads (null: none, or a world without a navmesh).
+    /// </summary>
+    Meitou.Simulation.Towns.RoadNetwork? Roads => roads;
+
+    /// <summary>
+    /// The plans' answers by request id, from the workers, and what each rejoin search in flight was asked with: the path it joins and the
+    /// index of that path's first point past where it joins.
+    /// </summary>
+    readonly ConcurrentQueue<(long Id, System.Numerics.Vector3 Goal, RoutePlanner.Plan Plan)> _plans = new();
+    /// <summary>
+    /// The world's cells for the plans' ways across it (null until the first plan).
+    /// </summary>
+    TripPaths.Map? _world;
+    readonly Dictionary<long, (IReadOnlyList<System.Numerics.Vector3> Path, int From)> _rejoins = [];
+
+    /// <summary>
+    /// How far off its path a vehicle may be before it searches its way back onto it (units, and seconds of its speed more), how far along
+    /// the path it joins it again, the least time between two such searches (s), and how many may fail in a row before the order ends.
+    /// </summary>
+    const float OffPath = 80, OffPathSeconds = 0.3f, RejoinAhead = 500, RejoinGap = 0.5f;
+    const int MaxRejoinFails = 4;
     FullTerrain? _terrain;
+
+    /// <summary>
+    /// The terrain's ground types for the searches (made when first asked for).
+    /// </summary>
+    GroundKinds Kinds => _kinds ??= new GroundKinds(ground);
+    GroundKinds? _kinds;
 
     /// <summary>
     /// The near searches' answers by request id, from the workers.
@@ -98,12 +107,20 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// <summary>
     /// Asks for what <paramref name="v"/> needs to go on to its goal, with a driver and no search of that kind in flight. A water vehicle: its
     /// path, when it has none or a stale one (<see cref="VehicleRoute.Stale"/>) and <see cref="AskGap"/> passed. A ground vehicle (not on a
-    /// deck lane's straight leg): its guide over the navmesh for this goal (keyed by its driver: a newer search of the same driver replaces
-    /// an older one), and every <see cref="Replan"/> a near search (<see cref="AskNear"/>).
+    /// deck lane's straight leg): its plan for a new goal (<see cref="AskPlan"/>), then only its way back onto the planned path when it
+    /// is off it (<see cref="Rejoin"/>); a column's follower, every <see cref="Replan"/> a near search to the one ahead.
     /// </summary>
     public void Ask(Vehicle v, IReadOnlyList<Vehicle> vehicles, long tick)
     {
         var route = v.Route;
+
+        // A driven ground vehicle's plans are near: what they need of the world is read ahead of the first order.
+        if (!v.Driver.IsNone && v.Definition.Medium == VehicleMedium.Ground)
+        {
+            Kinds.Warm(v.Position.X, v.Position.Z);
+            Terrain.WarmRough();
+        }
+
         if (route.Goal is not { } goal || v.Driver.IsNone) return;
 
         if (v.Definition.Medium == VehicleMedium.Water)
@@ -123,57 +140,238 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         if (route.Forced != 0 || route.Trailing) return;
 
-        if (route.Chase is null && route.GuideFor != goal && route.GuideRequest == 0 && route.SinceGuide >= AskGap)
-        {
-            _service ??= new PathService(walkability, synchronous);
-            (route.GuideAsked, route.SinceGuide) = (goal, 0);
-            route.GuideRequest = _service.Submit(v.Driver, v.Position, goal, v.Definition.Size.X / 2, Water);
-        }
+        if (RouteTrace.On && tick % 300 == 0 && v.GroundSpeed < 3) RouteTrace.Idle(v);
 
-        if (route.Chase is null) AskCoarse(v, goal);
-        if (route.Request == 0 && route.SinceAsk >= (route.Path.Count == 0 || route.Stale ? AskGap : Replan)) AskNear(v, goal, vehicles, tick);
-    }
-
-    /// <summary>
-    /// A near search for <paramref name="v"/> (README.md "Planning"), on a worker unless synchronous: to the goal itself within
-    /// <see cref="GroundPaths.Reach"/> (failing that, along the guide), else to the point that far along its guide; nothing while a far goal's
-    /// guide is not in, and the order ends when the navmesh has no way to a far goal.
-    /// </summary>
-    void AskNear(Vehicle v, System.Numerics.Vector3 goal, IReadOnlyList<Vehicle> vehicles, long tick)
-    {
-        var route = v.Route;
-        var at = Flat(v.Position);
-        if (route.Chase is { } chase) goal = chase;
-
-        // The point a near search's reach along the way far ahead, or, until that is in, along the navmesh's.
-        System.Numerics.Vector3? carrot = null;
-        if (route.Chase is null && route.CoarseFor == goal && route.Coarse.Count > 1)
+        // A column's follower closes up on the one ahead with near searches of its own.
+        if (route.Chase is not null)
         {
-            VehicleDriver.Advance(route.Coarse, ref route.CoarseNext, at, v.Definition.Radius);
-            var aim = VehicleDriver.Aim(route.Coarse, route.CoarseNext, at, GroundPaths.Reach);
-            carrot = new System.Numerics.Vector3(aim.X, goal.Y, aim.Y);
-        }
-        else if (route.Chase is null && route.GuideFor == goal && route.Guide.Count > 1)
-        {
-            VehicleDriver.Advance(route.Guide, ref route.GuideNext, at, v.Definition.Radius);
-            var aim = VehicleDriver.Aim(route.Guide, route.GuideNext, at, GroundPaths.Reach);
-            carrot = new System.Numerics.Vector3(aim.X, goal.Y, aim.Y);
-        }
-
-        bool near = route.Chase is not null || System.Numerics.Vector2.Distance(at, Flat(goal)) <= GroundPaths.Reach;
-        if (!near && carrot is null)
-        {
-            if (route.GuideFor == goal && route.CoarseRequest == 0 && route.CoarseFor == goal) Fail(v, RouteFailure.NoWay);
+            if (route.Request == 0 && route.SinceAsk >= (route.Path.Count == 0 || route.Stale ? AskGap : Replan)) AskNear(v, vehicles, tick);
 
             return;
         }
 
-        var target = near ? goal : carrot!.Value;
-        var other = near && carrot is { } c && System.Numerics.Vector2.Distance(Flat(c), Flat(goal)) > 2 * GroundMap.Cell ? carrot : null;
+        if (route.PlanFor != goal) AskPlan(v, goal, vehicles, tick);
+        else Rejoin(v, goal, vehicles, tick);
+    }
+
+    /// <summary>
+    /// The whole way of <paramref name="v"/> to a new goal (<see cref="RoutePlanner"/>), on a worker unless synchronous. The vehicle
+    /// stops and waits for it: the way is from where it stands.
+    /// </summary>
+    void AskPlan(Vehicle v, System.Numerics.Vector3 goal, IReadOnlyList<Vehicle> vehicles, long tick)
+    {
+        var route = v.Route;
+        if (route.PlanRequest != 0) return;
+
+        // The old path is not driven on while the new one is worked out.
+        (route.Path, route.Costs, route.Next, route.Stale, route.Request) = ([], [], 0, false, 0);
+        if (_coarseMap is null) RouteTrace.Write($"roads {(Roads is { } known ? known.Count : -1)} (-1: none known)");
+
+        var coarse = _coarseMap ??= CoarsePaths.Latest = new CoarsePaths.Map(Terrain, Kinds);
+        var fine = Map;
+        // A convoy's way is its widest member's, and where it ends there is room for all of them.
+        float halfWidth = v.Definition.Size.X / 2, area = 0;
+        foreach (var other in vehicles)
+        {
+            if (other != v && (v.Convoy == 0 || other.Convoy != v.Convoy)) continue;
+
+            halfWidth = MathF.Max(halfWidth, other.Definition.Size.X / 2);
+            area += (other.Definition.Size.X + 20) * (other.Definition.Size.Z + 20);
+        }
+
+        float room = MathF.Max(new System.Numerics.Vector2(v.Definition.Size.X, v.Definition.Size.Z).Length() / 2 + 10, MathF.Sqrt(area / MathF.PI));
+
         var forward = Flat(v.Forward);
         forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitY;
-        var ask = new GroundPaths.Ask(v.Position, forward, target, near && route.Chase is null, other, v.Definition.Size.X / 2, VehicleDriver.TurnRadius(v, goal),
-            Blocks(v, vehicles, tick));
+        var world = _world ??= new TripPaths.Map(Terrain, Kinds, Roads);
+        var ask = new RoutePlanner.Ask(v.Position, forward, goal, halfWidth, VehicleDriver.TurnRadius(v, goal), ClimbLimits.Of(v, vehicles),
+            Roads, Blocks(v, vehicles, tick)) { TopSpeed = v.Definition.TopSpeed, Length = v.Definition.Size.Z, Room = room, Circle = VehicleDriver.TurningCircle(v.Definition) };
+
+        // Every core but two works on a plan: the game's own threads keep theirs.
+        int workers = synchronous ? 1 : Math.Max(1, Environment.ProcessorCount - 2);
+        var progress = new PlanProgress(v.Id, v.Position, goal);
+        PlanProgress.Latest = progress;
+        long id = -Interlocked.Increment(ref _waterIds);
+        route.PlanRequest = id;
+        RouteTrace.Write($"plan-ask {v.Definition.Id}#{v.Id.Value} from {v.Position} to {goal}");
+        void Search()
+        {
+            var plan = new RoutePlanner.Plan([], [], false, "the search failed", 0, 0);
+            try
+            {
+                plan = RoutePlanner.Find(world, coarse, fine, ask, () => Volatile.Read(ref route.PlanRequest) != id, !synchronous, workers, progress);
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"vehicles  route plan failed: {e}");
+            }
+
+            _plans.Enqueue((id, goal, plan));
+        }
+
+        if (synchronous) Search();
+        else Task.Run(Search);
+    }
+
+    /// <summary>
+    /// A plan's answer for the vehicle that asked: its path from here on, followed as it is; no way to the goal ends the order before the
+    /// vehicle sets off.
+    /// </summary>
+    static void TakePlan(IReadOnlyList<Vehicle> vehicles, long id, System.Numerics.Vector3 goal, RoutePlanner.Plan plan)
+    {
+        foreach (var v in vehicles)
+        {
+            var route = v.Route;
+            if (route.PlanRequest != id) continue;
+
+            route.PlanRequest = 0;
+            RouteTrace.Plan(v, goal, plan);
+            if (route.Goal != goal) continue;
+
+            if (!plan.Reached || plan.Points.Count < 2)
+            {
+                Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: no way from {v.Position} to {goal} ({plan.Why}); it stays");
+                RouteTrace.GiveUp(v, "no way planned: " + plan.Why);
+                Fail(v, RouteFailure.NoWay);
+                continue;
+            }
+
+            (route.Path, route.Costs, route.Next, route.Stale, route.Partial, route.Beyond) = (plan.Points, plan.Costs, 0, false, false, 0);
+            (route.PlanFor, route.Rejoin, route.RejoinFails, route.Fails) = (goal, false, 0, 0);
+
+            // Its headway is measured along this path from here on.
+            (route.Best, route.SinceBest) = (float.MaxValue, 0);
+        }
+    }
+
+    /// <summary>
+    /// Keeps <paramref name="v"/> on its planned path: when it is off it by more than <see cref="OffPath"/> (a bump, a spin) or backed
+    /// off something (<see cref="VehicleRoute.Rejoin"/>), a near search to the path's point <see cref="RejoinAhead"/> on, whose way then
+    /// leads into the rest of the path. The path past that point never changes.
+    /// </summary>
+    void Rejoin(Vehicle v, System.Numerics.Vector3 goal, IReadOnlyList<Vehicle> vehicles, long tick)
+    {
+        var route = v.Route;
+        if (route.Path.Count < 2 || route.Request != 0 || route.Reversing > 0 || route.SinceAsk < RejoinGap) return;
+
+        var at = Flat(v.Position);
+        int next = Math.Min(route.Next, route.Path.Count - 1);
+        if (!route.Rejoin && Off(route.Path, next, at) <= OffPath + MathF.Abs(v.Speed) * OffPathSeconds) return;
+
+        // The point to join at, and the first of the path's points past it.
+        float reach = RejoinAhead;
+        var from = at;
+        int join = next;
+        var target = route.Path[^1];
+        for (; join < route.Path.Count; join++)
+        {
+            float length = System.Numerics.Vector2.Distance(from, Flat(route.Path[join]));
+            if (length >= reach)
+            {
+                var p = from + (Flat(route.Path[join]) - from) * (reach / length);
+                target = new System.Numerics.Vector3(p.X, route.Path[join].Y, p.Y);
+                break;
+            }
+
+            reach -= length;
+            from = Flat(route.Path[join]);
+        }
+
+        var forward = Flat(v.Forward);
+        forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitY;
+        bool last = join >= route.Path.Count;
+        var ask = new GroundPaths.Ask(v.Position, forward, target, last, null, v.Definition.Size.X / 2, VehicleDriver.TurnRadius(v, goal),
+            Blocks(v, vehicles, tick)) { Climb = ClimbLimits.Of(v, vehicles), Roads = Roads };
+        var map = Map;
+        long id = -Interlocked.Increment(ref _waterIds);
+        (route.Asked, route.SinceAsk, route.Request, route.NearTarget) = (goal, 0, id, target);
+        _rejoins[id] = (route.Path, join);
+        void Search()
+        {
+            var found = GroundPaths.Found.None;
+            try
+            {
+                found = GroundPaths.Find(map, ask);
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"vehicles  rejoin search failed: {e}");
+            }
+
+            _near.Enqueue((id, found));
+        }
+
+        if (synchronous) Search();
+        else Task.Run(Search);
+    }
+
+    /// <summary>
+    /// How far <paramref name="at"/> is from the path's stretch into its point <paramref name="next"/> (units; from that point at the
+    /// path's start).
+    /// </summary>
+    static float Off(IReadOnlyList<System.Numerics.Vector3> path, int next, System.Numerics.Vector2 at)
+    {
+        var b = Flat(path[next]);
+        if (next == 0) return System.Numerics.Vector2.Distance(at, b);
+
+        var a = Flat(path[next - 1]);
+        float length = System.Numerics.Vector2.DistanceSquared(a, b);
+        float t = length > 0 ? Math.Clamp(System.Numerics.Vector2.Dot(at - a, b - a) / length, 0, 1) : 0;
+        return System.Numerics.Vector2.Distance(at, System.Numerics.Vector2.Lerp(a, b, t));
+    }
+
+    /// <summary>
+    /// A rejoin search's answer: its way, then the path from where it joins; one that did not get there is tried again, and
+    /// <see cref="MaxRejoinFails"/> in a row end the order. False when <paramref name="id"/> is no rejoin search.
+    /// </summary>
+    bool TakeRejoin(IReadOnlyList<Vehicle> vehicles, long id, GroundPaths.Found found)
+    {
+        if (!_rejoins.Remove(id, out var asked)) return false;
+
+        foreach (var v in vehicles)
+        {
+            var route = v.Route;
+            if (route.Request != id) continue;
+
+            route.Request = 0;
+            if (!ReferenceEquals(route.Path, asked.Path) || route.PlanFor != route.Goal) continue;
+
+            if (found.Reached && found.Points.Count > 1)
+            {
+                route.Path = [.. found.Points, .. asked.Path.Skip(asked.From)];
+                route.Costs = [.. found.Costs, .. route.Costs.Skip(asked.From)];
+                (route.Next, route.Rejoin, route.RejoinFails, route.Best) = (0, false, 0, float.MaxValue);
+                RouteTrace.Write($"rejoin {v.Definition.Id}#{v.Id.Value} at {v.Position}: {found.Points.Count} points, then the path from its point {asked.From}");
+            }
+            else if (++route.RejoinFails >= MaxRejoinFails)
+            {
+                Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: no way back onto its path from {v.Position}; it stops");
+                RouteTrace.GiveUp(v, "no way back onto its path");
+                Fail(v, RouteFailure.NoWay);
+            }
+            else
+            {
+                route.Rejoin = true;
+                RouteTrace.Write($"rejoin-fail {v.Definition.Id}#{v.Id.Value} at {v.Position} to {route.NearTarget} fails={route.RejoinFails}");
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A near search for a column's follower (README.md "Columns"), on a worker unless synchronous: to the point of the trail it closes
+    /// up on (<see cref="VehicleRoute.Chase"/>).
+    /// </summary>
+    void AskNear(Vehicle v, IReadOnlyList<Vehicle> vehicles, long tick)
+    {
+        var route = v.Route;
+        if (route.Chase is not { } target) return;
+
+        var forward = Flat(v.Forward);
+        forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitY;
+        var ask = new GroundPaths.Ask(v.Position, forward, target, false, null, v.Definition.Size.X / 2, VehicleDriver.TurnRadius(v, target),
+            Blocks(v, vehicles, tick)) { Climb = ClimbLimits.Of(v, vehicles), Roads = Roads };
 
         var map = Map;
         long id = -Interlocked.Increment(ref _waterIds);
@@ -191,61 +389,6 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             }
 
             _near.Enqueue((id, found));
-        }
-
-        if (synchronous) Search();
-        else Task.Run(Search);
-    }
-
-    /// <summary>
-    /// A far search for <paramref name="v"/> (README.md "Planning"), on a worker unless synchronous: for a goal farther than a near search
-    /// reaches, every <see cref="CoarseGap"/> (<see cref="CoarseRetry"/> while its near searches find no way on, at once for a new goal), to
-    /// the goal within <see cref="CoarsePaths.Reach"/>, else to the point that far along its guide (nothing while a far goal's guide is not in;
-    /// toward the goal itself when the navmesh has no way there).
-    /// </summary>
-    void AskCoarse(Vehicle v, System.Numerics.Vector3 goal)
-    {
-        var route = v.Route;
-        var at = Flat(v.Position);
-        float distance = System.Numerics.Vector2.Distance(at, Flat(goal));
-        if (route.CoarseRequest != 0 || distance <= GroundPaths.Reach) return;
-
-        bool fresh = route.CoarseFor == goal && route.Coarse.Count > 0;
-        if (fresh && route.SinceCoarse < (route.Fails > 0 ? CoarseRetry : CoarseGap)) return;
-
-        var target = goal;
-        if (distance > CoarsePaths.Reach)
-        {
-            if (route.GuideFor != goal) return;
-
-            if (route.Guide.Count > 1)
-            {
-                VehicleDriver.Advance(route.Guide, ref route.GuideNext, at, v.Definition.Radius);
-                var aim = VehicleDriver.Aim(route.Guide, route.GuideNext, at, CoarsePaths.Reach);
-                target = new System.Numerics.Vector3(aim.X, goal.Y, aim.Y);
-            }
-        }
-
-        var map = _coarseMap ??= CoarsePaths.Latest = new CoarsePaths.Map(Terrain);
-        var fine = Map;
-        var from = v.Position;
-        var blocks = route.CoarseBlocks.Select(b => (b, CoarseBlockRadius)).ToList();
-        var kept = route.CoarseFor == goal ? route.Coarse.Skip(route.CoarseNext).Select(Flat).ToList() : [];
-        long id = -Interlocked.Increment(ref _waterIds);
-        (route.CoarseRequest, route.SinceCoarse) = (id, 0);
-        void Search()
-        {
-            var found = new CoarsePaths.Found([], false);
-            try
-            {
-                found = CoarsePaths.Find(map, fine, from, target, blocks, kept);
-            }
-            catch (Exception e)
-            {
-                Console.Error.WriteLine($"vehicles  far search failed: {e}");
-            }
-
-            _coarse.Enqueue((id, goal, found));
         }
 
         if (synchronous) Search();
@@ -330,47 +473,23 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     public void Answer(IReadOnlyList<Vehicle> vehicles)
     {
         _map?.Refresh();
-        if (_service is not null)
-            foreach (var answer in _service.Drain()) TakeGuide(vehicles, answer.Id, answer.Path.Points);
 
         while (_water.TryDequeue(out var water)) Take(vehicles, water.Id, water.Points);
-        while (_near.TryDequeue(out var near)) TakeNear(vehicles, near.Id, near.Found);
-        while (_coarse.TryDequeue(out var far)) TakeCoarse(vehicles, far.Id, far.Goal, far.Found);
-    }
+        while (_near.TryDequeue(out var near))
+            if (!TakeRejoin(vehicles, near.Id, near.Found)) TakeNear(vehicles, near.Id, near.Found);
 
-    /// <summary>
-    /// A navmesh answer for the vehicle whose guide it is: kept for the goal it was asked for when that is still the goal (none found: an empty
-    /// one), else dropped, and the goal's own is asked next.
-    /// </summary>
-    static void TakeGuide(IReadOnlyList<Vehicle> vehicles, long id, IReadOnlyList<System.Numerics.Vector3> points)
-    {
-        foreach (var v in vehicles)
+        bool planned = false;
+        while (_plans.TryDequeue(out var plan))
         {
-            var route = v.Route;
-            if (route.GuideRequest != id) continue;
-
-            route.GuideRequest = 0;
-            if (route.GuideAsked == route.Goal) (route.Guide, route.GuideNext, route.GuideFor) = (points, 0, route.Goal);
+            TakePlan(vehicles, plan.Id, plan.Goal, plan.Plan);
+            planned = true;
         }
-    }
 
-    /// <summary>
-    /// A far search's answer for the vehicle that asked: its way far ahead for its goal now (an empty one: none, the navmesh's guide is used);
-    /// a longer one resets its measure of progress.
-    /// </summary>
-    static void TakeCoarse(IReadOnlyList<Vehicle> vehicles, long id, System.Numerics.Vector3 goal, CoarsePaths.Found found)
-    {
-        foreach (var v in vehicles)
-        {
-            var route = v.Route;
-            if (route.CoarseRequest != id) continue;
+        // The collision kept for the plans goes once none is in the works.
+        if (planned && !vehicles.Any(v => v.Route.PlanRequest != 0)) _map?.PlansDone();
 
-            (route.CoarseRequest, route.Coarse, route.CoarseNext, route.CoarseFor) = (0, found.Points, 0, goal);
-
-            // A longer plan (a detour round what closed the last one) is its new measure of progress, not wandering.
-            float left = VehicleDriver.PlanLeft(v, goal);
-            if (route.Best != float.MaxValue && left > route.Best + VehicleDriver.ProgressStep) (route.Best, route.SinceBest) = (left, 0);
-        }
+        // The map shows a finished plan while its vehicle drives it.
+        if (PlanProgress.Latest is { Done: true } shown && !vehicles.Any(v => v.Id == shown.Vehicle && v.Route.PlanFor is not null)) PlanProgress.Latest = null;
     }
 
     /// <summary>
@@ -414,16 +533,11 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
                 (route.Path, route.Costs, route.Next, route.Stale, route.Partial, route.Fails) = (found.Points, found.Costs, 0, !current, !found.Final, 0);
                 route.Beyond = found.Final || route.Goal is not { } goal ? 0 : System.Numerics.Vector2.Distance(Flat(found.Points[^1]), Flat(goal));
             }
-            else if (current && ++route.Fails < MaxFails)
-            {
-                // The point it could not reach is closed for its next far search, which goes round it.
-                if (route.CoarseBlocks.Count >= MaxCoarseBlocks) route.CoarseBlocks.RemoveAt(0);
-                route.CoarseBlocks.Add(Flat(route.NearTarget));
-                route.SinceCoarse = float.MaxValue;
-            }
+            else if (current && ++route.Fails < MaxFails) RouteTrace.NearFail(v, route.NearTarget, route.Fails);
             else if (current)
             {
                 Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: no way on from {v.Position} to {route.Goal}; it stops");
+                RouteTrace.GiveUp(v, "near searches found no way");
                 Fail(v, RouteFailure.NoWay);
             }
         }
@@ -460,7 +574,6 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// </summary>
     public void Dispose()
     {
-        _service?.Dispose();
         _terrain?.Dispose();
     }
 }

@@ -12,7 +12,7 @@ namespace VehicleFramework.Vehicles;
 /// collision, safe on any thread; a block whose collision is still being read is worked out without it, at least <see cref="UnknownCost"/>
 /// a cell, and not kept.
 /// </summary>
-internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironment? statics)
+internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironment? statics, GroundKinds? types = null)
 {
     /// <summary>
     /// A cell's edge (units).
@@ -68,14 +68,21 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// </summary>
     const float UnknownCost = 6;
     /// <summary>
-    /// The blocks kept before all are dropped.
+    /// The blocks kept before all are dropped (1.5 KB each; a far way checked ahead takes a couple of thousand).
     /// </summary>
-    const int Kept = 8192;
+    const int Kept = 16384;
 
     /// <summary>
     /// The blocks worked out, by block column and row.
     /// </summary>
-    readonly ConcurrentDictionary<(int X, int Z), byte[]> _blocks = new();
+    readonly ConcurrentDictionary<(int X, int Z), Block> _blocks = new();
+
+    /// <summary>
+    /// A block's cells: each one's cost, its ground's height and its ground's type (<see cref="GroundType"/>; what a search's climb is
+    /// measured by, <see cref="ClimbLimits"/>).
+    /// </summary>
+    sealed record Block(byte[] Costs, float[] Heights, byte[] Types);
+
     /// <summary>
     /// The collision's generation the blocks were worked out from.
     /// </summary>
@@ -85,6 +92,18 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// The map of the last ground search (the dev console's ground view; null before the first).
     /// </summary>
     internal static GroundMap? Latest;
+
+    /// <summary>
+    /// Whether this thread waits for collision still being read when it works a block out (a plan's worker; never the simulation's
+    /// thread), and how many milliseconds at most.
+    /// </summary>
+    [ThreadStatic] internal static bool Patient;
+
+    /// <summary>
+    /// The collision kept for the plans' workers (null until one asks), and dropping it once no plan is in the works.
+    /// </summary>
+    CollisionPatches? _patches;
+    public void PlansDone() => _patches?.Clear();
 
     /// <summary>
     /// This thread's list of a block's collision triangles.
@@ -122,7 +141,12 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// Copies the costs of the cells from column <paramref name="x"/> and row <paramref name="z"/> on, <paramref name="side"/> each way, into
     /// <paramref name="costs"/> (row by row).
     /// </summary>
-    public void Read(int x, int z, int side, byte[] costs)
+    public void Read(int x, int z, int side, byte[] costs) => Read(x, z, side, costs, null, null);
+
+    /// <summary>
+    /// As <see cref="Read(int, int, int, byte[])"/>, with each cell's ground height and type too.
+    /// </summary>
+    public void Read(int x, int z, int side, byte[] costs, float[]? heights, byte[]? types)
     {
         for (int bz = z >> Shift; bz <= (z + side - 1) >> Shift; bz++)
         {
@@ -132,9 +156,38 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 int x0 = Math.Max(x, bx << Shift), x1 = Math.Min(x + side, (bx + 1) << Shift);
                 int z0 = Math.Max(z, bz << Shift), z1 = Math.Min(z + side, (bz + 1) << Shift);
                 for (int cz = z0; cz < z1; cz++)
-                    Array.Copy(block, (cz - (bz << Shift)) * Side + x0 - (bx << Shift), costs, (cz - z) * side + x0 - x, x1 - x0);
+                {
+                    int from = (cz - (bz << Shift)) * Side + x0 - (bx << Shift), to = (cz - z) * side + x0 - x;
+                    Array.Copy(block.Costs, from, costs, to, x1 - x0);
+                    if (heights is not null) Array.Copy(block.Heights, from, heights, to, x1 - x0);
+                    if (types is not null) Array.Copy(block.Types, from, types, to, x1 - x0);
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// The cell in column <paramref name="x"/> and row <paramref name="z"/>: its cost, its ground's height and type, its block worked out
+    /// when it is not kept.
+    /// </summary>
+    public (byte Cost, float Height, byte Type) CellAt(int x, int z)
+    {
+        var block = _blocks.TryGetValue((x >> Shift, z >> Shift), out var known) ? known : Build(x >> Shift, z >> Shift);
+        int at = (z & (Side - 1)) * Side + (x & (Side - 1));
+        return (block.Costs[at], block.Heights[at], block.Types[at]);
+    }
+
+    /// <summary>
+    /// Whether every block under the cells from column <paramref name="x"/> and row <paramref name="z"/> on, <paramref name="side"/> each
+    /// way, is worked out and kept (its collision was read).
+    /// </summary>
+    public bool Known(int x, int z, int side)
+    {
+        for (int bz = z >> Shift; bz <= (z + side - 1) >> Shift; bz++)
+            for (int bx = x >> Shift; bx <= (x + side - 1) >> Shift; bx++)
+                if (!_blocks.ContainsKey((bx, bz))) return false;
+
+        return true;
     }
 
     /// <summary>
@@ -144,7 +197,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     {
         int cx = CellOf(x), cz = CellOf(z);
         bool known = _blocks.TryGetValue((cx >> Shift, cz >> Shift), out var block);
-        cost = known ? block![(cz & (Side - 1)) * Side + (cx & (Side - 1))] : Closed;
+        cost = known ? block!.Costs[(cz & (Side - 1)) * Side + (cx & (Side - 1))] : Closed;
         return known;
     }
 
@@ -152,7 +205,24 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// Works a block out: each cell's cost by the ground at its corners (<see cref="Ground"/>: its slope and its bend, <see cref="Bend"/>) and
     /// the water over it at its middle, then the cells a steep collision face (a rock's side, a wall) closes in the band above that ground.
     /// </summary>
-    byte[] Build(int bx, int bz)
+    Block Build(int bx, int bz)
+    {
+        long clock = PlanClock.Start();
+        try
+        {
+            var built = BuildNow(bx, bz, out bool kept);
+            PlanClock.Count(PlanClock.Built);
+            if (!kept) PlanClock.Count(PlanClock.NotKept);
+
+            return built;
+        }
+        finally
+        {
+            PlanClock.Stop(PlanClock.Work.Blocks, clock);
+        }
+    }
+
+    Block BuildNow(int bx, int bz, out bool kept)
     {
         // The corners, and BendSpan more round the block for the bend.
         const int Wide = Side + 1 + 2 * BendSpan;
@@ -162,7 +232,9 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
             for (int i = 0; i < Wide; i++) heights[k * Wide + i] = Ground(x0 + (i - BendSpan) * Cell, z0 + (k - BendSpan) * Cell);
 
         var block = new byte[Side * Side];
-        Span<float> grounds = stackalloc float[Side * Side];
+        var grounds = new float[Side * Side];
+        var kinds = new byte[Side * Side];
+        bool typed = true;
         for (int k = 0; k < Side; k++)
         {
             for (int i = 0; i < Side; i++)
@@ -177,19 +249,35 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 float ridge = MathF.Max(MathF.Max(Ridge(heights, corner, Wide), Ridge(heights, corner + 1, Wide)),
                     MathF.Max(Ridge(heights, corner + Wide, Wide), Ridge(heights, corner + Wide + 1, Wide)));
                 block[k * Side + i] = ridge > Clearance ? Closed : Cost(rise / Cell, depth, bend);
+                kinds[k * Side + i] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, rise / Cell, depth, ref typed);
             }
         }
 
         bool whole = Stand(block, grounds, x0, z0);
-        if (whole) _blocks[(bx, bz)] = block;
-        else
+        if (!whole)
         {
             byte unknown = (byte)(UnknownCost * Unit);
             for (int c = 0; c < block.Length; c++)
                 if (block[c] < unknown) block[c] = unknown;
         }
 
-        return block;
+        var built = new Block(block, grounds, kinds);
+        kept = whole && typed;
+        if (kept) _blocks[(bx, bz)] = built;
+
+        return built;
+    }
+
+    /// <summary>
+    /// The ground's type at a point as a wheel there meets it (<see cref="VehicleDynamics.Surfaces"/>): water under the water level, else
+    /// the terrain's where it is that steep; dirt, and <paramref name="known"/> false, while the terrain's maps load.
+    /// </summary>
+    GroundType Type(float x, float z, float slope, float depth, ref bool known)
+    {
+        if (depth > 0) return GroundType.Water;
+        if (types is null) return GroundType.Dirt;
+
+        return types.At(x, z);
     }
 
     /// <summary>
@@ -241,7 +329,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// building's only when steep (its floors are driven on). False while some of the collision is not
     /// known yet.
     /// </summary>
-    bool Stand(byte[] block, Span<float> grounds, float x0, float z0)
+    bool Stand(byte[] block, float[] grounds, float x0, float z0)
     {
         if (statics is null) return true;
 
@@ -249,9 +337,21 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         triangles.Clear();
         var min = new Vector3(x0, 0, z0);
         var max = new Vector3(x0 + Side * Cell, 0, z0 + Side * Cell);
-        bool whole = statics.Buildings(min, max, triangles);
-        int buildings = triangles.Count;
-        whole &= statics.Foliage(min, max, triangles);
+        long clock = PlanClock.Start();
+        bool whole;
+        int buildings;
+
+        // A plan's worker takes the collision from the patches kept for the plans (CollisionPatches: it waits for them); any other
+        // thread asks the host for this block alone and goes on without what is not read yet.
+        if (Patient) whole = (_patches ??= new CollisionPatches(statics)).Block((int)MathF.Round(x0 / (Side * Cell)), (int)MathF.Round(z0 / (Side * Cell)), triangles, out buildings);
+        else
+        {
+            whole = statics.Buildings(min, max, triangles);
+            buildings = triangles.Count;
+            whole &= statics.Foliage(min, max, triangles);
+        }
+
+        PlanClock.Stop(PlanClock.Work.Collision, clock);
 
         var extent = new Vector3(Cell / 2, (Top - Step) / 2, Cell / 2);
         for (int t = 0; t + 2 < triangles.Count; t += 3)

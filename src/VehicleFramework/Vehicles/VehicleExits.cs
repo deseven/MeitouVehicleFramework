@@ -37,7 +37,7 @@ internal sealed class VehicleExits
     /// <summary>
     /// Whether <paramref name="v"/> goes too fast for anyone to get out.
     /// </summary>
-    public static bool Moving(Vehicle v) => !v.Held && v.GroundSpeed > ExitSpeed;
+    public static bool Moving(Vehicle v) => (!v.Held || v.Paused) && v.GroundSpeed > ExitSpeed;
 
     /// <summary>
     /// Whether the rider of <paramref name="seat"/> may get out of <paramref name="v"/> now: the vehicle slow enough and, but for the player's

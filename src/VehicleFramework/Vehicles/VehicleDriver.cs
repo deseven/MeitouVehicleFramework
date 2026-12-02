@@ -15,7 +15,7 @@ internal static class VehicleDriver
     /// <summary>
     /// The share of gravity a turn may ask of the tyres sideways before the driver slows for it.
     /// </summary>
-    const float CornerGrip = 0.5f;
+    internal const float CornerGrip = 0.5f;
     /// <summary>
     /// The speed the driver keeps while it turns round toward a point behind it, and the fastest it backs up (units per second).
     /// </summary>
@@ -70,6 +70,10 @@ internal static class VehicleDriver
     /// </summary>
     const float SpeedGain = 1 / 20f;
     /// <summary>
+    /// How fast the throttle grows while the vehicle stands though it wants to go (per second: full after 2 s).
+    /// </summary>
+    const float StallGain = 0.5f;
+    /// <summary>
     /// How hard the driver brakes per unit per second over the speed it wants (full brake 6 over): a brake that only grew over 20 units per second
     /// let gravity outrun it downhill.
     /// </summary>
@@ -95,20 +99,10 @@ internal static class VehicleDriver
     /// </summary>
     internal const float ProgressStep = 500;
     /// <summary>
-    /// The seconds of driving without progress after which the order is given up (it wanders: a way it hoped for closed, another one too), and
-    /// the speed under which it is not driving (units per second; waiting for a column, held).
+    /// The seconds without progress after which the order is given up, and the speed under which it is not driving (units per second;
+    /// waiting for a column, held).
     /// </summary>
     const float ProgressSeconds = 90, DrivingSpeed = 3;
-    /// <summary>
-    /// The seconds of driving without getting <see cref="ProgressStep"/> nearer the goal in a straight line after which the order is given up
-    /// whatever its plans say (they kept changing and none led on).
-    /// </summary>
-    const float StraightSeconds = 300;
-    /// <summary>
-    /// The seconds of driving without progress after which its far way is closed where it tries to go and searched again (the first time at
-    /// this, then at twice this), before it gives up at <see cref="ProgressSeconds"/>.
-    /// </summary>
-    const float RerouteSeconds = 30;
     /// <summary>
     /// The slack (units) and seconds of an order that starts within <see cref="ArriveSlack"/> (a short move, behind the vehicle too).
     /// </summary>
@@ -129,8 +123,6 @@ internal static class VehicleDriver
         var route = v.Route;
         route.SinceOrder += dt;
         route.SinceAsk += dt;
-        route.SinceGuide += dt;
-        route.SinceCoarse += dt;
         if (route.SinceOrder > VehicleRoute.SteerGap) route.Steering = false;
 
         if (route.Goal is not { } goal) return DriveInput.Hold;
@@ -144,6 +136,7 @@ internal static class VehicleDriver
 
         if (Wanders(v, route, goal, dt))
         {
+            RouteTrace.GiveUp(v, "no progress");
             route.Set(null);
             route.Failure = RouteFailure.NoWay;
             return DriveInput.Hold;
@@ -204,49 +197,31 @@ internal static class VehicleDriver
     }
 
     /// <summary>
-    /// Whether the vehicle wanders (README.md "Failed orders"): it drove <see cref="ProgressSeconds"/> without its way left
-    /// (<see cref="PlanLeft"/>: along its plan, a canyon that first leads away counts) getting <see cref="ProgressStep"/> shorter than it ever
-    /// was on this order, or <see cref="StraightSeconds"/> without getting that much nearer in a straight line. It gives the order up rather
-    /// than wander; before, at <see cref="RerouteSeconds"/> and twice that, the far search is made to go round where it tries to go. Not a column's follower (its leader answers for it), nor on a deck's lane; the time counts only while it drives.
+    /// Whether the vehicle gets nowhere (README.md "Failed orders"): <see cref="ProgressSeconds"/> passed without its way left
+    /// (<see cref="PlanLeft"/>, along its path) getting <see cref="ProgressStep"/> shorter than it ever was on this order. The time counts
+    /// while it drives, and on a planned path while it stands too, unless a column holds it back. Not a column's follower (its leader
+    /// answers for it), nor on a deck's lane.
     /// </summary>
     static bool Wanders(Vehicle v, VehicleRoute route, Vector3 goal, float dt)
     {
         if (route.Forced != 0 || route.Final is not null || route.Trailing || route.Chase is not null) return false;
 
-        bool driving = v.GroundSpeed > DrivingSpeed;
-        float left = PlanLeft(v, goal), straight = Vector2.Distance(Flat(v.Position), Flat(goal));
-        if (left < route.Best - ProgressStep || route.Best == float.MaxValue) (route.Best, route.SinceBest, route.Reroutes) = (left, 0, 0);
+        bool driving = v.GroundSpeed > DrivingSpeed || route.PlanFor is not null && Cap(v) > SoftLeast && !v.Held;
+        float left = PlanLeft(v, goal);
+        if (left < route.Best - ProgressStep || route.Best == float.MaxValue) (route.Best, route.SinceBest) = (left, 0);
         else if (driving) route.SinceBest += dt;
 
-        // No progress: the spot it tries to reach is closed for the far search, which must find another way (a car shuffled in front of a
-        // strip too rough to drive that the far search took for a way in).
-        if (route.SinceBest > RerouteSeconds * (route.Reroutes + 1) && route.Reroutes < 2)
-        {
-            route.Reroutes++;
-            route.CoarseBlocks.Add(Flat(route.NearTarget));
-            route.SinceCoarse = float.MaxValue;
-        }
-
-        if (straight < route.BestStraight - ProgressStep || route.BestStraight == float.MaxValue) (route.BestStraight, route.SinceStraight) = (straight, 0);
-        else if (driving) route.SinceStraight += dt;
-
-        return route.SinceBest > ProgressSeconds || route.SinceStraight > StraightSeconds;
+        return route.SinceBest > ProgressSeconds;
     }
 
     /// <summary>
-    /// The way <paramref name="v"/> has left to <paramref name="goal"/>: along its way far ahead (<see cref="VehicleRoute.Coarse"/>) from the
-    /// point it heads for, then straight from its end; straight there without one.
+    /// The way <paramref name="v"/> has left to <paramref name="goal"/>: along its path, or straight there while it has none.
     /// </summary>
     internal static float PlanLeft(Vehicle v, Vector3 goal)
     {
         var route = v.Route;
         var at = Flat(v.Position);
-        if (route.CoarseFor != goal || route.Coarse.Count < 2 || route.CoarseNext >= route.Coarse.Count) return Vector2.Distance(at, Flat(goal));
-
-        float left = Vector2.Distance(at, Flat(route.Coarse[route.CoarseNext]));
-        for (int k = route.CoarseNext; k + 1 < route.Coarse.Count; k++) left += Vector2.Distance(Flat(route.Coarse[k]), Flat(route.Coarse[k + 1]));
-
-        return left + Vector2.Distance(Flat(route.Coarse[^1]), Flat(goal));
+        return route.Path.Count > 0 && route.Next < route.Path.Count ? Left(route, at) : Vector2.Distance(at, Flat(goal));
     }
 
     /// <summary>
@@ -300,9 +275,11 @@ internal static class VehicleDriver
             // The first point (where the vehicle was when the path was asked for) is passed within the radius, or once the vehicle is past it
             // along the first leg: a path that came in while it drove on started behind it, and it turned back for it.
             var point = Flat(path[next]);
+            // A later point is passed once the body is over it too: beside a point where the path turns back sharply the vehicle was
+            // never past its line, and kept trying to turn onto it on the spot.
             bool passed = next == 0
                 ? Vector2.Distance(at, point) < radius || Vector2.Dot(at - point, Flat(path[1]) - point) > 0
-                : Vector2.Dot(at - point, point - Flat(path[next - 1])) >= 0;
+                : Vector2.Dot(at - point, point - Flat(path[next - 1])) >= 0 || Vector2.Distance(at, point) < radius;
             if (!passed) break;
 
             next++;
@@ -488,8 +465,14 @@ internal static class VehicleDriver
         bool behind = MathF.Abs(angle) > MathF.PI / 2;
         float steer = behind ? MathF.Sign(angle) : Math.Clamp(turn / definition.MaxSteer, -1, 1);
         float wanted = MathF.Min(MathF.Min(definition.TopSpeed, CornerSpeed(definition, turn)), StopSpeed(v, left, 1));
-        if (planned) wanted = MathF.Min(wanted, Anticipated(v, route));
+        float ground = float.MaxValue, bend = float.MaxValue;
+        if (planned) wanted = MathF.Min(wanted, Anticipated(v, route, out ground, out bend));
         if (behind) wanted = MathF.Min(wanted, TurningSpeed);
+        if (RouteTrace.On && (route.TraceClock += dt) >= 2)
+        {
+            route.TraceClock = 0;
+            RouteTrace.Speed(v, wanted, CornerSpeed(definition, turn), StopSpeed(v, left, 1), ground, bend, behind);
+        }
 
         // A column's cap: the throttle eases off over it, the brakes only come on well past it.
         float cap = Cap(v);
@@ -501,6 +484,11 @@ internal static class VehicleDriver
 
         float throttle = Math.Clamp((wanted - v.Speed) * SpeedGain, 0, 1);
         float brake = Brake(v, v.Speed, braked, 1);
+
+        // Standing while it wants to go: more throttle the longer it stands. The throttle is a share of the speed it lacks, and for a
+        // slow turn at full lock that share did not move it through water: it stood for minutes, not even counted as stuck.
+        route.Stall = MathF.Abs(v.Speed) < StuckSpeed && wanted > StuckSpeed && brake <= 0 ? route.Stall + dt : 0;
+        throttle = MathF.Max(throttle, MathF.Min(1, route.Stall * StallGain));
         WatchStuck(v, route, throttle, v.Speed, 1, dt);
         return new DriveInput(brake > 0 ? 0 : throttle, brake, steer);
     }
@@ -533,27 +521,28 @@ internal static class VehicleDriver
     /// of its brakes: on a long descent the brakes it counted on were not there and it ran wide at the bend below). No cap without a path of
     /// known costs.
     /// </summary>
-    static float Anticipated(Vehicle v, VehicleRoute route)
+    static float Anticipated(Vehicle v, VehicleRoute route, out float byGround, out float byBend)
     {
+        (byGround, byBend) = (float.MaxValue, float.MaxValue);
         var path = route.Path;
         if (route.Costs.Count != path.Count || route.Next >= path.Count) return float.MaxValue;
 
         var d = v.Definition;
         float braking = MathF.Max(d.Braking * 0.5f - Downhill(v, 1), d.Braking * 0.2f), grip = CornerGrip * VehiclePhysics.Gravity;
-        float look = v.Speed * v.Speed / (2 * braking) + d.Size.Z, cap = float.MaxValue, far = 0;
+        float look = v.Speed * v.Speed / (2 * braking) + d.Size.Z, far = 0;
         var from = Flat(v.Position);
         for (int k = route.Next; k < path.Count && far <= look; k++)
         {
-            cap = MathF.Min(cap, Reached(d.TopSpeed / MathF.Sqrt(MathF.Max(1, route.Costs[k])), braking, far));
+            byGround = MathF.Min(byGround, Reached(d.TopSpeed / MathF.Sqrt(MathF.Max(1, route.Costs[k])), braking, far));
             var to = Flat(path[k]);
             far += Vector2.Distance(from, to);
             if (k + 1 < path.Count && BendRadius(from, to, Flat(path[k + 1]), d.Size.Z) is { } radius)
-                cap = MathF.Min(cap, Reached(MathF.Sqrt(grip * radius), braking, far));
+                byBend = MathF.Min(byBend, Reached(MathF.Sqrt(grip * radius), braking, far));
 
             from = to;
         }
 
-        return cap;
+        return MathF.Min(byGround, byBend);
     }
 
     /// <summary>
@@ -561,7 +550,7 @@ internal static class VehicleDriver
     /// meets both legs at half the shorter one (no more than two body lengths, a long leg's turn is driven close to the corner), so a curve of
     /// close points gives its own radius and a sharp corner a tight one; null for a bend under 0.05 rad.
     /// </summary>
-    static float? BendRadius(Vector2 a, Vector2 b, Vector2 c, float length)
+    internal static float? BendRadius(Vector2 a, Vector2 b, Vector2 c, float length)
     {
         var first = b - a;
         var second = c - b;
@@ -599,7 +588,10 @@ internal static class VehicleDriver
     {
         if (MathF.Abs(turn) < 0.02f) return float.MaxValue;
 
-        float radius = Wheelbase(definition) / MathF.Tan(MathF.Abs(turn));
+        // The wheels turn no further than their lock: the turn asked for an aim close beside the vehicle is far past it, and its
+        // speed, counted for that turn, was a crawl too slow to move the vehicle at all (it stood beside a path point, going back
+        // and forth by a hand's width).
+        float radius = Wheelbase(definition) / MathF.Tan(MathF.Min(MathF.Abs(turn), MathF.Max(definition.MaxSteer, 0.05f)));
         return MathF.Sqrt(CornerGrip * VehiclePhysics.Gravity * radius);
     }
 
@@ -644,6 +636,11 @@ internal static class VehicleDriver
     }
 
     /// <summary>
+    /// The radius of the tightest turn a vehicle of <paramref name="d"/> drives (units).
+    /// </summary>
+    internal static float TurningCircle(VehicleDefinition d) => Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, 0.05f));
+
+    /// <summary>
     /// The radius of the vehicle's tightest turn (units), for a search whose goal is too far to back up to (0: near enough, or it backs now:
     /// the search lets it turn freely).
     /// </summary>
@@ -668,8 +665,10 @@ internal static class VehicleDriver
         route.Stuck = 0;
         var at = Flat(v.Position);
         route.StuckAt = at;
+        RouteTrace.Stuck(v, route.Retries + 1);
         if (++route.Retries > MaxRetries)
         {
+            RouteTrace.GiveUp(v, "stuck too often");
             route.Set(null);
             route.Failure = RouteFailure.Stuck;
             return;
@@ -692,7 +691,9 @@ internal static class VehicleDriver
         route.Reversing -= dt;
         var toward = route.Path.Count > 0 ? route.Path[route.Next] : route.Goal ?? v.Position;
         var (angle, _) = Pursuit(v, Flat(v.Position), Flat(toward));
-        if (route.Reversing <= 0 && route.Forced == 0) (route.Path, route.Next, route.Request, route.Stale, route.SinceAsk) = ([], 0, 0, false, float.MaxValue);
+        // Backed off: a planned path is got back onto round the spot (VehiclePaths.Rejoin); any other is asked for again from here.
+        if (route.Reversing <= 0 && route.Forced == 0 && route.PlanFor is not null && route.Chase is null) (route.Rejoin, route.SinceAsk) = (true, float.MaxValue);
+        else if (route.Reversing <= 0 && route.Forced == 0) (route.Path, route.Next, route.Request, route.Stale, route.SinceAsk) = ([], 0, 0, false, float.MaxValue);
 
         float swing = route.Retries % 2 == 1 ? MathF.Sign(angle) : -MathF.Sign(angle);
         float speed = v.Speed * route.Escape;
