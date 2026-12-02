@@ -199,7 +199,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             var plan = new RoutePlanner.Plan([], [], false, "the search failed", 0, 0);
             try
             {
-                plan = RoutePlanner.Find(world, coarse, fine, ask, () => Volatile.Read(ref route.PlanRequest) != id, !synchronous, workers, progress);
+                plan = RoutePlanner.Find(world, coarse, fine, ask, () => progress.Cancelled || Volatile.Read(ref route.PlanRequest) != id, !synchronous, workers, progress);
             }
             catch (Exception e)
             {
@@ -487,6 +487,13 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         // The collision kept for the plans goes once none is in the works.
         if (planned && !vehicles.Any(v => v.Route.PlanRequest != 0)) _map?.PlansDone();
+
+        // A plan the player called off: its vehicle's order ends, without a word.
+        if (PlanProgress.Latest is { Cancelled: true } off)
+        {
+            PlanProgress.Latest = null;
+            if (vehicles.FirstOrDefault(v => v.Id == off.Vehicle) is { } v && v.Route.PlanRequest != 0) Fail(v, RouteFailure.Cancelled);
+        }
 
         // The map shows a finished plan while its vehicle drives it.
         if (PlanProgress.Latest is { Done: true } shown && !vehicles.Any(v => v.Id == shown.Vehicle && v.Route.PlanFor is not null)) PlanProgress.Latest = null;

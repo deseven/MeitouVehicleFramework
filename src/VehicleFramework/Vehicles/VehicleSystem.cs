@@ -535,6 +535,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var why = v.Route.Failure;
         v.Route.Failure = RouteFailure.None;
         bool convoy = Columns.Cancel(v).Count > 0;
+        if (why == RouteFailure.Cancelled) return;
         if (!world.Characters.TryResolveNext(v.Driver, out int slot) || world.Characters.Cold(slot) is not { IsPlayer: true }) return;
 
         world.Post((why, convoy) switch

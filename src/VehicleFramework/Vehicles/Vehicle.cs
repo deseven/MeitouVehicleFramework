@@ -294,6 +294,10 @@ internal enum RouteFailure
     /// No way leads on from where it is.
     /// </summary>
     NoWay,
+    /// <summary>
+    /// The player called its plan off.
+    /// </summary>
+    Cancelled,
 }
 
 /// <summary>

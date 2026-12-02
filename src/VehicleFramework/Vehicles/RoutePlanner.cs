@@ -49,11 +49,24 @@ internal static class RoutePlanner
     }
 
     /// <summary>
-    /// How many ways across the world a plan tries (each round what stopped the last one), how far ahead of where a stage stopped the
-    /// ground is closed for the next and how far round (units), and how near its target a stage must get.
+    /// How far along the way across the world past where a stage stopped the ground is closed for the next one and how far round
+    /// (units; twice as far round each time it stops near there again), how near its target a stage must get, and how far back along what is driven a candidate takes up a new way across the world from
+    /// (units, from where the two ways part: room to turn onto the new one), and how far beside the old way the new one still counts
+    /// as the same.
     /// </summary>
-    const int MaxTrips = 24;
-    const float TripBarrierAhead = 250, TripBarrierRadius = 450, StageShort = 400;
+    const float TripBarrierAhead = 250, TripBarrierRadius = 450, StageShort = 400, BranchBack = 600, BesideWay = 2.5f * TripPaths.Cell;
+
+    /// <summary>
+    /// What a plan's candidates share: when one last got farther.
+    /// </summary>
+    sealed class Watch
+    {
+        long _advanced = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        public void Advance() => Volatile.Write(ref _advanced, System.Diagnostics.Stopwatch.GetTimestamp());
+
+        public double Still => System.Diagnostics.Stopwatch.GetElapsedTime(Volatile.Read(ref _advanced)).TotalSeconds;
+    }
 
     /// <summary>
     /// A plan: the way's points from the vehicle on with each one's ground cost, whether it ends at the goal (or as near as the ground
@@ -103,6 +116,7 @@ internal static class RoutePlanner
         int count = Math.Clamp(workers, 1, MostCandidates);
         progress?.Start(count);
         var plans = new Plan?[count];
+        var watch = new Watch();
         bool stop = false;
         var outer = cancelled;
         cancelled = () => Volatile.Read(ref stop) || outer();
@@ -114,7 +128,7 @@ internal static class RoutePlanner
             s_driving.Wait();
             try
             {
-                plans[k] = One(world, coarse, fine, ask, way, before, k, progress, cancelled, wait);
+                plans[k] = One(world, coarse, fine, ask, way, before, k, progress, watch, cancelled, wait);
             }
             finally
             {
@@ -160,15 +174,19 @@ internal static class RoutePlanner
             thread.Start();
         }
 
-        // The candidates get so long once the first of them is there: the best of those there by then is taken.
-        double firstAt = -1;
+        // The candidates run until they end by themselves, or there are enough of them at the goal (fewer do once the plan took
+        // long), or the plan is given up: nothing got any farther for too long.
+        string gaveUp = "";
         while (threads.Any(t => t.IsAlive))
         {
             Thread.Sleep(50);
-            double now = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds;
-            if (firstAt < 0 && plans.Any(p => p is { Reached: true })) firstAt = now;
-            if (firstAt >= 0 && now - firstAt > Math.Clamp(firstAt * MoreShare, LeastMore, MostMore)) Volatile.Write(ref stop, true);
-            if (plans.Count(p => p is { Reached: true }) >= Enough) Volatile.Write(ref stop, true);
+            if (Volatile.Read(ref stop)) continue;
+
+            int there = plans.Count(p => p is { Reached: true });
+            if (there >= Enough || there > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds >= LongPlan) Volatile.Write(ref stop, true);
+            else if (watch.Still > StandStill) gaveUp = $"no way got any farther for {StandStill:0} s";
+
+            if (gaveUp.Length > 0) Volatile.Write(ref stop, true);
         }
 
         double millis = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
@@ -194,7 +212,7 @@ internal static class RoutePlanner
         var nearest = plans.Where(p => p is not null).OrderBy(p => Vector2.Distance(Flat(p!.Points[^1]), Flat(ask.Goal))).FirstOrDefault();
         return nearest is null
             ? new Plan([ask.From], [1], false, "no way across the world", 0, millis) { Log = log, FailedAt = ask.From }
-            : nearest with { Log = log, Millis = millis };
+            : nearest with { Log = log, Millis = millis, Why = gaveUp.Length > 0 ? gaveUp : nearest.Why };
     }
 
     /// <summary>
@@ -204,14 +222,16 @@ internal static class RoutePlanner
     static int Budget(TripPaths.Found first) => Math.Max(200_000, first.Expanded * 8);
 
     /// <summary>
-    /// How long the other candidates get once the first is there: this share of the time that one took, within these bounds (s). The
-    /// first ways across the world are the likeliest best; the rest are cut off rather than waited for.
-    /// </summary>
-    const float MoreShare = 0.4f, LeastMore = 2, MostMore = 8;
-    /// <summary>
-    /// How many candidates there make the rest not worth waiting for.
+    /// How many candidates at the goal make the rest not worth waiting for, and from when on (s) one is enough.
     /// </summary>
     const int Enough = 3;
+    const float LongPlan = 30;
+    /// <summary>
+    /// How many ways of a candidate may end nowhere before it is given up, and how long no candidate may get any farther before the
+    /// plan is (s).
+    /// </summary>
+    const int MostDeadEnds = 10;
+    const float StandStill = 60;
 
     /// <summary>
     /// How many candidates drive ahead at a time, over all plans.
@@ -230,10 +250,11 @@ internal static class RoutePlanner
 
     /// <summary>
     /// One candidate's plan: <paramref name="first"/> driven stage by stage, and where a stage stops, another way across the world
-    /// round that (keeping off what the candidates before it took, <paramref name="taken"/>), up to <see cref="MaxTrips"/> ways.
+    /// round that (keeping off what the candidates before it took, <paramref name="taken"/>), driven on from where it leaves the last
+    /// one: what is driven up to there stays.
     /// </summary>
     static Plan One(TripPaths.Map world, CoarsePaths.Map coarse, GroundMap fine, Ask ask, TripPaths.Found first, HashSet<(int X, int Z)> taken, int index,
-        PlanProgress? progress, Func<bool> cancelled, bool wait)
+        PlanProgress? progress, Watch watch, Func<bool> cancelled, bool wait)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         PlanClock.Reset();
@@ -241,6 +262,7 @@ internal static class RoutePlanner
         var log = new List<string>();
         var barriers = new List<(Vector2 At, float Radius)>();
         var tripBarriers = new List<(Vector2 At, float Radius)>();
+        var deadEnds = new List<(Vector2 At, float Radius)>();
         var points = new List<Vector3> { ask.From };
         var costs = new List<float> { 1 };
         int stages = 0;
@@ -271,32 +293,109 @@ internal static class RoutePlanner
             };
         }
 
-        string why = "no way";
-        for (int trip = 0; trip < MaxTrips; trip++)
+        string why;
+        var way = first;
+        float along = 0;
+        for (int trip = 0; ; trip++)
         {
-            long worldClock = PlanClock.Start();
-            var way = trip == 0 ? first : TripPaths.Find(world, ask.From, ask.Goal, ask.Climb, tripBarriers, cancelled, taken, Budget(first));
-            PlanClock.Stop(PlanClock.Work.World, worldClock);
             if (cancelled()) return Done(false, "cancelled");
-            if (trip > 0 && !way.Reached) return Done(false, why + "; no other way across the world");
 
             log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"trip {trip} reached={way.Reached} points={way.Points.Count} length={FarCheck.Length(way.Points):0} cells-worked-out={way.Expanded} closed-patches={tripBarriers.Count}"));
+                $"trip {trip} reached={way.Reached} points={way.Points.Count} length={FarCheck.Length(way.Points):0} cells-worked-out={way.Expanded} closed-patches={tripBarriers.Count} kept-points={points.Count}"));
             if (way.Points.Count < 2) return Done(false, "no way across the world");
 
-            progress?.Way(index, way.Points);
-            (points, costs) = ([ask.From], [1]);
-            var stopped = Stages(coarse, fine, ask, way.Points, points, costs, barriers, log, ref stages, cancelled, wait, out why,
+            var stopped = Stages(coarse, fine, ask, way.Points, points, costs, barriers, log, ref stages, along, watch, cancelled, wait, out why,
                 progress is null ? null : driven => progress.Driven(index, driven));
             if (stopped is not { } at) return Done(why.Length == 0, why);
 
-            // What stopped it lies ahead of where it got to: the next way across the world goes round that.
-            var ahead = Flat(at.Toward) - Flat(at.End);
-            ahead = ahead.LengthSquared() > 1 ? Vector2.Normalize(ahead) : Vector2.Zero;
-            tripBarriers.Add((Flat(at.End) + ahead * TripBarrierAhead, TripBarrierRadius));
+            // What stopped it lies ahead of where it got to: the way across the world is closed there, so the next one goes another
+            // way; wider each time it stops near there again (it backs out of a pocket the cells do not show). Never over the start
+            // or the goal.
+            var end = Flat(at.End);
+            float radius = TripBarrierRadius;
+            foreach (var (was, round) in deadEnds)
+                if (Vector2.Distance(was, end) <= round) radius = MathF.Max(radius, round * 2);
+
+            deadEnds.Add((end, radius));
+            if (deadEnds.Count >= MostDeadEnds) return Done(false, why + "; too many ways ended nowhere");
+
+            var closed = Ahead(way.Points, end);
+            float room = MathF.Min(Vector2.Distance(closed, Flat(ask.From)), Vector2.Distance(closed, Flat(ask.Goal))) - 2 * TripPaths.Cell;
+            tripBarriers.Add((closed, MathF.Min(radius, MathF.Max(0, room))));
+
+            long worldClock = PlanClock.Start();
+            var next = TripPaths.Find(world, ask.From, ask.Goal, ask.Climb, tripBarriers, cancelled, taken, Budget(first));
+            PlanClock.Stop(PlanClock.Work.World, worldClock);
+            if (cancelled()) return Done(false, "cancelled");
+            if (!next.Reached) return Done(false, why + "; no other way across the world");
+
+            (int keep, along) = Shared(way.Points, next.Points, points);
+            var left = points.GetRange(keep - 1, points.Count - keep + 1);
+            points.RemoveRange(keep, points.Count - keep);
+            costs.RemoveRange(keep, costs.Count - keep);
+            progress?.Branch(index, next.Points, points, left);
+            watch.Advance();
+            way = next;
+        }
+    }
+
+    /// <summary>
+    /// The point of the way across the world <see cref="TripBarrierAhead"/> past its point nearest <paramref name="end"/>.
+    /// </summary>
+    static Vector2 Ahead(IReadOnlyList<Vector3> way, Vector2 end)
+    {
+        int nearest = 0;
+        float best = float.MaxValue;
+        for (int k = 0; k < way.Count; k++)
+        {
+            float distance = Vector2.DistanceSquared(Flat(way[k]), end);
+            if (distance < best) (best, nearest) = (distance, k);
         }
 
-        return Done(false, why);
+        float along = 0;
+        for (; nearest + 1 < way.Count && along < TripBarrierAhead; nearest++) along += Vector2.Distance(Flat(way[nearest]), Flat(way[nearest + 1]));
+
+        return Flat(way[nearest]);
+    }
+
+    /// <summary>
+    /// What a candidate keeps when its way across the world changes from <paramref name="old"/> to <paramref name="next"/>: how many of
+    /// the points it has <paramref name="driven"/> (those up to <see cref="BranchBack"/> before the place the two ways part; at least
+    /// the first), and how far along the new way it looks for its next target from.
+    /// </summary>
+    static (int Keep, float Along) Shared(IReadOnlyList<Vector3> old, IReadOnlyList<Vector3> next, List<Vector3> driven)
+    {
+        // The ways part where the new one first leaves the old one's side (the same ground by other cells is the same way).
+        int same = 0;
+        for (int from = 0; same < next.Count; same++)
+        {
+            int near = -1;
+            for (int k = from; k < old.Count && near < 0; k++)
+                if (Vector2.DistanceSquared(Flat(old[k]), Flat(next[same])) <= BesideWay * BesideWay) near = k;
+
+            if (near < 0) break;
+
+            from = near;
+        }
+
+        if (same < 2) return (1, 0);
+
+        float length = 0;
+        for (int k = 1; k < same; k++) length += Vector2.Distance(Flat(next[k - 1]), Flat(next[k]));
+
+        var parting = Flat(next[same - 1]);
+        int nearest = 0;
+        float best = float.MaxValue;
+        for (int k = 0; k < driven.Count; k++)
+        {
+            float distance = Vector2.DistanceSquared(Flat(driven[k]), parting);
+            if (distance < best) (best, nearest) = (distance, k);
+        }
+
+        float back = 0;
+        for (; nearest > 0 && back < BranchBack; nearest--) back += Vector2.Distance(Flat(driven[nearest]), Flat(driven[nearest - 1]));
+
+        return (nearest + 1, MathF.Max(0, length - CoarsePaths.Reach));
     }
 
     /// <summary>
@@ -333,20 +432,24 @@ internal static class RoutePlanner
     /// <summary>
     /// Drives the way across the world (<paramref name="guide"/>) stage by stage into <paramref name="points"/>. Null: done, with
     /// <paramref name="why"/> empty when it ends at the goal, else why it cannot; else where a stage stopped short and where it headed
-    /// (another way across the world is worth trying).
+    /// (another way across the world is worth trying). <paramref name="along"/>: how far along the guide its targets are looked for
+    /// from (a candidate that goes on from what it has driven of another way).
     /// </summary>
     static (Vector3 End, Vector3 Toward)? Stages(CoarsePaths.Map coarse, GroundMap fine, Ask ask, IReadOnlyList<Vector3> guide, List<Vector3> points,
-        List<float> costs, List<(Vector2 At, float Radius)> barriers, List<string> log, ref int stages, Func<bool> cancelled, bool wait, out string why,
+        List<float> costs, List<(Vector2 At, float Radius)> barriers, List<string> log, ref int stages, float along, Watch watch, Func<bool> cancelled, bool wait, out string why,
         Action<List<Vector3>>? driven = null)
     {
         var check = new FarCheck.Ask(ask.HalfWidth, ask.Blocks, ask.Climb)
         {
             Roads = ask.Roads,
-            Driven = driven is null ? null : partial => driven([.. points, .. partial.Skip(1)]),
+            Driven = partial =>
+            {
+                watch.Advance();
+                driven?.Invoke([.. points, .. partial.Skip(1)]);
+            },
             Cancelled = cancelled,
             Turn = ask.Circle,
         };
-        float along = 0;
         int waits = 0;
         bool lastTried = false;
         why = "";
@@ -409,6 +512,7 @@ internal static class RoutePlanner
 
             Add(points, costs, found.DrivenPoints, found.DrivenCosts);
             driven?.Invoke(points);
+            if (found.DrivenPoints.Count > 1) watch.Advance();
             if (!there)
             {
                 why = $"no way on from {At(end)}";

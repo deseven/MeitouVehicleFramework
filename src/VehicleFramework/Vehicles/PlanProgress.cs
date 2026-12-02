@@ -27,6 +27,8 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
     readonly object _lock = new();
     readonly List<(Vector2[] Way, Vector2[] Driven, bool Failed, bool Reached)> _candidates = [];
     readonly Dictionary<int, Vector2[]> _probes = [];
+    readonly List<Vector2[]> _deadEnds = [];
+    volatile bool _cancelled;
     long _doneAt;
 
     /// <summary>
@@ -57,6 +59,14 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
     public int Chosen => _chosen;
 
     /// <summary>
+    /// Whether the player called the plan off (<see cref="Cancel"/>, host thread): its workers stop, the map goes, and the vehicle's
+    /// order ends at the next tick.
+    /// </summary>
+    public bool Cancelled => _cancelled;
+
+    public void Cancel() => _cancelled = true;
+
+    /// <summary>
     /// Makes room for <paramref name="count"/> candidates.
     /// </summary>
     public void Start(int count)
@@ -66,7 +76,7 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
     }
 
     /// <summary>
-    /// Candidate <paramref name="index"/>'s way across the world (a new one: what was driven of the last is dropped).
+    /// Candidate <paramref name="index"/>'s way across the world.
     /// </summary>
     public void Way(int index, IReadOnlyList<Vector3> way)
     {
@@ -75,6 +85,27 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
             _probes.Remove(index);
             if (index < _candidates.Count) _candidates[index] = (Flat(way), [], false, false);
         }
+    }
+
+    /// <summary>
+    /// Candidate <paramref name="index"/> ended nowhere and goes on by another way across the world, <paramref name="way"/>, from
+    /// what it has driven up to where the two part, <paramref name="kept"/>; <paramref name="left"/>: what it leaves behind.
+    /// </summary>
+    public void Branch(int index, IReadOnlyList<Vector3> way, IReadOnlyList<Vector3> kept, IReadOnlyList<Vector3> left)
+    {
+        lock (_lock)
+        {
+            if (index < _candidates.Count) _candidates[index] = (Flat(way), Flat(kept), false, false);
+            if (left.Count > 1) _deadEnds.Add(Flat(left));
+        }
+    }
+
+    /// <summary>
+    /// The stretches the candidates left behind where they ended nowhere.
+    /// </summary>
+    public Vector2[][] DeadEnds()
+    {
+        lock (_lock) return [.. _deadEnds];
     }
 
     /// <summary>

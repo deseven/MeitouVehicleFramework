@@ -157,10 +157,14 @@ vehicle stands and waits, a second or so for a few kilometres, about ten seconds
 - **Stages** of 1.5 km along that way, each a far search (`CoarsePaths`, 5 m cells, checked against the fine map) driven ahead with
   the near search (`FarCheck`: `GroundPaths` toward the point 60 m on, 25 m of its answer taken, and again from there, each search
   starting with a turn the vehicle can make). What it gets through is the path; where it makes no headway the far search goes round,
-  and where a stage ends short another way across the world is tried (up to 24).
-- **Candidates:** up to six ways across the world, each over ground the earlier ones did not take, are driven ahead at once. Once
-  three reach the goal, or shortly after the first (half its time again, 2 to 8 s), the one with the least driving time, counted as
+  and where a stage ends short another way across the world is looked for round that spot and driven on from where it leaves the
+  last one (60 m before, along what is driven): what is driven up to there stays.
+- **Candidates:** up to six ways across the world, each over ground the earlier ones did not take, are driven ahead at once, each until it ends by itself: no time limit. Once
+  three reach the goal, or one does and the plan has taken 30 s, or all have ended, the one with the least driving time, counted as
   the driver counts its speed and weighted by its share of hard ground, is taken.
+- **Given up:** a candidate after 10 of its ways ended nowhere (the way across the world is closed 45 m round the spot ahead of
+  each, twice as far each time it stops near there again, so it backs out of a pocket), the plan when all are or when no candidate
+  got any farther for 60 s.
 - **The path** is then straightened: points within 0.5 m of the line between their neighbours go, and stretches are replaced by one
   line wherever the body with its room passes over ground no worse and no steeper (`RoutePlanner.Pull`).
 - No way to the goal ends the order before the vehicle moves ([Failed orders](#failed-orders)).
@@ -189,8 +193,10 @@ point never changes. A column's followers close up on the one ahead with near se
 
 **On screen** (`RouteMap`, PATCHES.md "Route map"): a plan that takes longer than 0.6 s shows the game's map picture, the part the
 candidates cross, at 80 % of the screen's height over everything, the interface hidden: a faint line where a search across the world
-reaches, the ground being read lit, each candidate grey as it is driven ahead, yellow once it reaches the goal, red when it fails,
-and at the end the one taken green and thicker while the map fades out over a second.
+reaches, the ground being read lit, each candidate one smooth curve, grey as it is driven ahead, yellow once it reaches the goal, red when it fails (and the stretch
+a candidate leaves behind where it ended nowhere stays red), and at the end the one taken green and thicker while the map fades out
+over a second. The curve shows where the way goes, not its every turn. Esc while the map shows a plan in the works calls it off: the
+searches stop, the map goes and the vehicle's order (its convoy's) ends.
 
 ### Failed orders
 

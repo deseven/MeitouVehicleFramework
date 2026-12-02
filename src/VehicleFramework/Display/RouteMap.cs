@@ -26,12 +26,14 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     /// </summary>
     const float Extent = 147456, LeastShare = 0.08f, Margin = 1.8f;
     /// <summary>
-    /// A line piece's box (pixels: the line pictures' size) and the length of route it covers.
+    /// A line piece's box (pixels: the line pictures' size) and the length of route it covers, for the rough lines; for a curve, how
+    /// far apart its pieces sit along it and how long each is (pixels: they overlap), and the most pieces one has.
     /// </summary>
-    const float Piece = 32, Chord = 24;
+    const float Piece = 32, Chord = 24, Step = 8, Dab = 11;
+    const int MostDabs = 400;
 
     static readonly Vector4 Probing = new(0.85f, 0.9f, 1, 0.35f);
-    static readonly Vector4 Working = new(0.72f, 0.72f, 0.72f, 0.95f), Rough = new(0.55f, 0.55f, 0.55f, 0.45f), Reached = new(1, 0.85f, 0.15f, 1),
+    static readonly Vector4 Working = new(0.72f, 0.72f, 0.72f, 1), Rough = new(0.55f, 0.55f, 0.55f, 0.45f), Reached = new(1, 0.85f, 0.15f, 1),
         Failed = new(0.95f, 0.2f, 0.15f, 1), Taken = new(0.3f, 1, 0.3f, 1);
 
     string _frame = "", _mark = "", _reading = "";
@@ -50,6 +52,18 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         _mark = registration.RegisterStyle("route-mark", new UiStyle { Background = new Vector4(1, 1, 1, 1) });
         _reading = registration.RegisterStyle("route-reading", new UiStyle { Background = new Vector4(0.85f, 0.92f, 1, 0.22f) });
         registration.Contribute(UiSlots.Overlay, Build);
+        registration.AddKeyInput(Key);
+    }
+
+    /// <summary>
+    /// Esc while the map shows a plan in the works calls the plan off (and the vehicle's order with it).
+    /// </summary>
+    bool Key(UiKeyInput input)
+    {
+        if (!input.Cancel || _shown is not { Done: false, Cancelled: false } plan || !ReferenceEquals(plan, PlanProgress.Latest)) return false;
+
+        plan.Cancel();
+        return true;
     }
 
     /// <summary>
@@ -60,7 +74,7 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         var plan = PlanProgress.Latest;
         long now = Environment.TickCount64;
         float fade = plan is { Done: true } ? 1 - (now - plan.DoneAt) / (FadeSeconds * 1000) : 1;
-        bool show = plan is not null && fade > 0 && (ReferenceEquals(plan, _shown) || !plan.Done && now - plan.StartedAt > ShowAfter * 1000);
+        bool show = plan is { Cancelled: false } && fade > 0 && (ReferenceEquals(plan, _shown) || !plan.Done && now - plan.StartedAt > ShowAfter * 1000);
         if (!show || plan is null)
         {
             if (_shown is not null && _interfaceWas is { } was) UiPatches.Hide(was);
@@ -108,6 +122,7 @@ sealed class RouteMap(ModContext mod) : IUiExtension
             });
         }
 
+        // The searches' rough lines under the candidates' curves, and what ended nowhere under what goes on.
         for (int k = 0; k < candidates.Length; k++)
         {
             var c = candidates[k];
@@ -115,11 +130,24 @@ sealed class RouteMap(ModContext mod) : IUiExtension
 
             Line(map, $"probe-{k}", c.Probe, Place, Probing, false);
             if (!c.Reached && !c.Failed) Line(map, $"rough-{k}", c.Way, Place, Rough, false);
-            Line(map, $"driven-{k}", c.Driven, Place, c.Failed ? Failed : c.Reached ? Reached : Working, false);
+        }
+
+        var deadEnds = plan.DeadEnds();
+        for (int k = 0; k < deadEnds.Length; k++) Curve(map, $"dead-{k}", deadEnds[k], Place, Failed, false);
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            for (int k = 0; k < candidates.Length; k++)
+            {
+                var c = candidates[k];
+                if (plan.Done && k == plan.Chosen || pass != (c.Failed ? 0 : c.Reached ? 2 : 1)) continue;
+
+                Curve(map, $"driven-{k}", c.Driven, Place, c.Failed ? Failed : c.Reached ? Reached : Working, false);
+            }
         }
 
         // The one taken last, over the others.
-        if (plan.Done && plan.Chosen >= 0 && plan.Chosen < candidates.Length) Line(map, "taken", candidates[plan.Chosen].Driven, Place, Taken, true);
+        if (plan.Done && plan.Chosen >= 0 && plan.Chosen < candidates.Length) Curve(map, "taken", candidates[plan.Chosen].Driven, Place, Taken, true);
 
         Mark(map, "from", Place(plan.From), 10);
         Mark(map, "goal", Place(plan.Goal), 14);
@@ -182,19 +210,60 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     }
 
     /// <summary>
-    /// A line's points on screen, rounded off: the points nearer than a few pixels to the last dropped, then each corner cut twice
-    /// (a quarter in from either end of every stretch), so the grid's steps and the stitches of a planned way read as a curve.
+    /// One smooth curve along world points: the way's points on screen thinned out and rounded off, then pieces of the line picture
+    /// squeezed to <see cref="Dab"/> pixels every <see cref="Step"/> along it from its start, each turned along the curve there. A
+    /// curve that grows keeps the pieces it has. It shows where the way goes, not its every turn.
     /// </summary>
-    static List<Vector2> Smooth(Vector2[] world, Func<Vector2, Vector2> place)
+    static void Curve(UiNode map, string id, Vector2[] world, Func<Vector2, Vector2> place, Vector4 colour, bool thick)
+    {
+        if (world.Length < 2 || !UiPatches.Turns || s_lines is not { } lines) return;
+
+        var points = Smooth(world, place, 12, 3);
+        float total = 0;
+        for (int k = 1; k < points.Count; k++) total += Vector2.Distance(points[k - 1], points[k]);
+
+        // Longer than the pieces allow: they sit farther apart and are longer.
+        float step = MathF.Max(Step, total / MostDabs), dab = Dab * step / Step;
+        int piece = 0, at = 1;
+        float before = 0;
+        for (float along = step / 2; along < total && at < points.Count; along += step)
+        {
+            float length = Vector2.Distance(points[at - 1], points[at]);
+            while (before + length < along && at < points.Count - 1)
+            {
+                before += length;
+                at++;
+                length = Vector2.Distance(points[at - 1], points[at]);
+            }
+
+            if (length <= 0) continue;
+
+            var middle = Vector2.Lerp(points[at - 1], points[at], Math.Clamp((along - before) / length, 0, 1));
+            float angle = MathF.Atan2(points[at].Y - points[at - 1].Y, points[at].X - points[at - 1].X);
+            map.Children.Add(new UiNode($"vehicle-routes-{id}-{piece++}", UiNodeKind.Image)
+            {
+                Image = thick ? lines.Thick : lines.Thin, Tint = colour, Pickable = false,
+                Argument = UiPatches.Turn + (angle == 0 ? 1e-4f : angle).ToString("0.####", CultureInfo.InvariantCulture),
+                Placement = new UiPlacement(dab, Piece, middle.X - dab / 2, middle.Y - Piece / 2),
+            });
+        }
+    }
+
+    /// <summary>
+    /// A line's points on screen, rounded off: the points nearer than <paramref name="apart"/> pixels to the last dropped, then each
+    /// corner cut <paramref name="rounds"/> times (a quarter in from either end of every stretch), so the grid's steps and the
+    /// stitches of a planned way read as a curve.
+    /// </summary>
+    static List<Vector2> Smooth(Vector2[] world, Func<Vector2, Vector2> place, float apart = 5, int rounds = 2)
     {
         var points = new List<Vector2> { place(world[0]) };
         for (int k = 1; k < world.Length; k++)
         {
             var p = place(world[k]);
-            if (Vector2.Distance(points[^1], p) >= 5 || k == world.Length - 1) points.Add(p);
+            if (Vector2.Distance(points[^1], p) >= apart || k == world.Length - 1) points.Add(p);
         }
 
-        for (int round = 0; round < 2 && points.Count > 2; round++)
+        for (int round = 0; round < rounds && points.Count > 2; round++)
         {
             var cut = new List<Vector2>(points.Count * 2) { points[0] };
             for (int k = 0; k + 1 < points.Count; k++)
