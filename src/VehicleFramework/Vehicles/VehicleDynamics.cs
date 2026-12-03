@@ -75,7 +75,7 @@ internal static class VehicleDynamics
         var definition = v.Definition;
         var body = physics.Simulation.Bodies[v.Body];
         var frame = new Frame(definition, body.Pose, body.Velocity);
-        float watts = definition.Power.WattsFor(strength) * UnitsPerWatt / definition.Wheels.Count(w => w.Driven);
+        float watts = definition.Power.WattsFor(strength) * UnitsPerWatt / Math.Max(1, definition.Wheels.Count(w => w.Driven));
         var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip };
 
         v.Under = 0;

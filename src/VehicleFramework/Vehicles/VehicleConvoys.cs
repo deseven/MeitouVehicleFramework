@@ -137,7 +137,7 @@ internal static class VehicleConvoys
     static float RunCap(Vehicle v)
     {
         var d = v.Definition;
-        if (v.Wheels.Length == 0) return d.TopSpeed * RunShare;
+        if (v.Wheels.Length == 0 || v.Flight is not null) return d.TopSpeed * RunShare;
 
         var response = d.Ground ?? GroundResponse.Default;
         float grip = 0;

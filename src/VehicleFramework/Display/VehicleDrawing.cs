@@ -127,12 +127,14 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         foreach (var v in frame.PreviousSnapshot.Vehicles) _before[v.Id] = v;
 
         double clock = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+        _seconds = (float)(frame.Seconds * frame.Speed);
         _lamps.Clear();
         HullWakes.Begin();
         foreach (var v in now)
         {
             var (position, rotation) = Pose(v, _before.GetValueOrDefault(v.Id), frame.Alpha);
             Kick(frame, v, clock);
+            Wash(frame, v, position, clock);
             Meshes(v);
             _cargo.Draw(frame.Snapshot, v, position, rotation);
             _turrets.Draw(v, position, rotation);
@@ -162,6 +164,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         foreach (var part in definition.Parts)
             _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * part.Rotation, position + Vector3.Transform(part.Offset, rotation)));
 
+        Rotors(now, before, alpha, position, rotation);
         var drivetrain = definition.Drivetrain;
         float axleY = drivetrain?.Height ?? -definition.Size.Y / 2;
         for (int w = 0; w < definition.Wheels.Count; w++)
@@ -190,6 +193,63 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         }
 
         return (position, rotation);
+    }
+
+    /// <summary>
+    /// The game seconds of this frame.
+    /// </summary>
+    float _seconds;
+    /// <summary>
+    /// How far each drawn rotor has turned (radians), by vehicle and rotor.
+    /// </summary>
+    readonly Dictionary<(int Vehicle, int Rotor), float> _turned = [];
+    /// <summary>
+    /// The most a rotor is drawn turning in one frame, as a share of the angle between two of its blades: past half of it the blades
+    /// seem to stand or turn backwards.
+    /// </summary>
+    const float RotorStep = 0.38f;
+
+    /// <summary>
+    /// An air vehicle's rotors (README.md "Flight", drawing): each turned on about its axis by this frame's share of its speed.
+    /// </summary>
+    void Rotors(VehicleSnapshot now, VehicleSnapshot? before, float alpha, Vector3 position, Quaternion rotation)
+    {
+        if (now.Definition.Flight is not { Rotors.Count: > 0 } flight || now.Flight is not { } state) return;
+
+        float speed = before?.Flight is { } was ? float.Lerp(was.Rotor, state.Rotor, alpha) : state.Rotor;
+        for (int r = 0; r < flight.Rotors.Count; r++)
+        {
+            var rotor = flight.Rotors[r];
+            float step = MathF.Min(rotor.Rpm / 60 * MathF.Tau * speed * _seconds, RotorStep * MathF.Tau / Math.Max(1, rotor.Blades));
+            float angle = (_turned.GetValueOrDefault((now.Id.Value, r)) + step) % MathF.Tau;
+            _turned[(now.Id.Value, r)] = angle;
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(rotor.Axis), angle);
+            _pieces.Add(new Piece(rotor.Mesh, 1, rotation * turn, position + Vector3.Transform(rotor.Position, rotation)));
+        }
+    }
+
+    /// <summary>
+    /// The height (units) under which a turning rotor raises the ground's dust, the seconds between two puffs, and the rotor speed from
+    /// which it does.
+    /// </summary>
+    const float WashHeight = 90, WashSpeed = 0.6f;
+    const double WashEvery = 0.12;
+    readonly Dictionary<VehicleId, double> _washed = [];
+    readonly Random _random = new(7);
+
+    /// <summary>
+    /// The rotor's wash (README.md "Flight", drawing): low over loose ground, the ground's own dust at points round under its sweep.
+    /// </summary>
+    void Wash(ModFrame frame, VehicleSnapshot v, Vector3 position, double clock)
+    {
+        if (v.Flight is not { Rotor: >= WashSpeed, Above: < WashHeight } state || v.Definition.Flight is not { } flight) return;
+        if (_washed.TryGetValue(v.Id, out double next) && clock < next) return;
+
+        _washed[v.Id] = clock + WashEvery;
+        float angle = (float)(_random.NextDouble() * Math.Tau), far = flight.RotorRadius * (0.5f + 0.5f * (float)_random.NextDouble());
+        var under = position + Vector3.Transform(flight.Hub with { Y = 0 }, v.Rotation);
+        var foot = new Vector3(under.X + MathF.Cos(angle) * far, position.Y + FlightSpots.Bottom(v.Definition) - state.Above, under.Z + MathF.Sin(angle) * far);
+        if (InView(frame, foot) && mod.GroundEffect(foot) is { } dust) mod.PlayEffect(dust, EffectAnchor.At(foot).Lit(), KickSeconds);
     }
 
     /// <summary>
@@ -329,6 +389,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             foreach (var id in _stillAt.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _stillAt.Remove(id);
         foreach (var key in _kicks.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _kicks.Remove(key);
         _glowing.RemoveWhere(k => !now.Any(v => v.Id.Value == k.Vehicle));
+        foreach (var key in _turned.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _turned.Remove(key);
+        foreach (var id in _washed.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _washed.Remove(id);
     }
 
     /// <summary>

@@ -5,13 +5,16 @@ using VehicleFramework.Vehicles;
 // Renders engine sounds to 16-bit mono WAV files: a run of idle, a pull to the top at full throttle, a hold there, the throttle closed and
 // the fall back to idle. Usage: EngineSound [kind...|all|horn] [--turbo] [--idle rpm] [--max rpm] [--seconds pull] [--out folder].
 // "horn" renders a horn (horn.wav) instead: [--pitch hz] [--interval ratio] [--harmonics n], the defaults a car's.
+// "rotor" renders a helicopter's rotor (rotor.wav): its run-up, a hover, a pull at full lift and its run-down: [--blades n] [--rpm n].
 const int Rate = 48000, Block = Rate / 60;
 
 var kinds = new List<EngineKind>();
 string folder = "dist/enginesound";
 float? idle = null, max = null;
 float pull = 5;
-bool turbo = false, horn = false;
+bool turbo = false, horn = false, rotor = false;
+int blades = 3;
+float rotorRpm = 260;
 float pitch = 420, interval = 1.25f;
 int harmonics = 8;
 for (int i = 0; i < args.Length; i++)
@@ -24,6 +27,9 @@ for (int i = 0; i < args.Length; i++)
         case "--seconds": pull = float.Parse(args[++i]); break;
         case "--out": folder = args[++i]; break;
         case "horn": horn = true; break;
+        case "rotor": rotor = true; break;
+        case "--blades": blades = int.Parse(args[++i]); break;
+        case "--rpm": rotorRpm = float.Parse(args[++i]); break;
         case "--pitch": pitch = float.Parse(args[++i]); break;
         case "--interval": interval = float.Parse(args[++i]); break;
         case "--harmonics": harmonics = int.Parse(args[++i]); break;
@@ -47,6 +53,35 @@ if (horn)
     new HornSynth(Rate, pitch, interval, harmonics).Read(beep);
     WriteWav(Path.Combine(folder, "horn.wav"), [.. beep]);
     Console.WriteLine($"{Path.Combine(folder, "horn.wav")}: {HornSynth.Seconds:0.0} s, peak {beep.Max(MathF.Abs):0.000}");
+    if (kinds.Count == 0) return 0;
+}
+
+if (rotor)
+{
+    var synth = new RotorSynth(Rate, blades, rotorRpm);
+    // (seconds, the rotor's speed at its end, its lift).
+    (float Seconds, float Speed, float Lift)[] parts = [(3, 1, 0.1f), (4, 1, 0.85f), (3, 1, 1), (2, 1, 0.85f), (6, 0, 0)];
+    var samples = new List<float>();
+    var block = new float[Block];
+    float speed = 0;
+    foreach (var (seconds, target, lift) in parts)
+    {
+        int blocks = (int)(seconds * Rate / Block);
+        float from = speed;
+        for (int b = 0; b < blocks; b++)
+        {
+            speed = from + (target - from) * (b + 1) / blocks;
+            (synth.Speed, synth.Lift) = (speed, lift);
+            synth.Read(block);
+            samples.AddRange(block);
+        }
+    }
+
+    string path = Path.Combine(folder, "rotor.wav");
+    WriteWav(path, samples);
+    float peak = samples.Max(MathF.Abs);
+    Console.WriteLine($"{path}: {blades} blades at {rotorRpm:0} rpm, {samples.Count / (double)Rate:0.0} s, peak {peak:0.000}{(peak > 1 ? " (clipped)" : "")}, "
+        + $"rms hover {Rms(samples, 4, 7):0.0000} pull {Rms(samples, 7.5f, 10):0.0000}");
     if (kinds.Count == 0) return 0;
 }
 

@@ -121,9 +121,10 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             Kinds.Warm(v.Position.X, v.Position.Z);
             Terrain.WarmRough();
         }
-        else if (!v.Driver.IsNone) Terrain.WarmChart();
+        else if (!v.Driver.IsNone && v.Definition.Medium == VehicleMedium.Water) Terrain.WarmChart();
 
-        if (route.Goal is not { } goal || v.Driver.IsNone) return;
+        // An air vehicle flies straight there (FlightPilot): no search.
+        if (route.Goal is not { } goal || v.Driver.IsNone || v.Definition.Medium == VehicleMedium.Air) return;
 
         if (v.Definition.Medium == VehicleMedium.Water)
         {

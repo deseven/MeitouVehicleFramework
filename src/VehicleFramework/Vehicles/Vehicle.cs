@@ -211,6 +211,23 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public float GroundSpeed;
     /// <summary>
+    /// Its body's velocity at the end of the last step (units per second).
+    /// </summary>
+    public Vector3 Velocity;
+    /// <summary>
+    /// An air vehicle's flight (README.md "Flight"; null for the others).
+    /// </summary>
+    internal FlightState? Flight { get; } = definition.Medium == VehicleMedium.Air ? new FlightState() : null;
+    /// <summary>
+    /// Whether it is an air vehicle off the ground or about to be (<see cref="FlightState.Airborne"/>).
+    /// </summary>
+    internal bool Airborne => Flight is { Airborne: true };
+    /// <summary>
+    /// Whether it is an air vehicle well off the ground (<see cref="AloftHeight"/>): whoever leaves it falls.
+    /// </summary>
+    internal bool Aloft => Flight is { Airborne: true, Above: > AloftHeight };
+    internal const float AloftHeight = 15;
+    /// <summary>
     /// The body's motion as it was when the vehicle was held in mid drive for ground not ready under it (null: not so held), and the
     /// tick that began at: let go soon, it goes on as it went (<see cref="Paused"/>).
     /// </summary>

@@ -144,3 +144,30 @@ msgstr "{1} a besoin d'eau pour être placé."
 
 msgid "{1} can't be put in deep water."
 msgstr "{1} ne peut pas être placé en eau profonde."
+
+msgid "Set mode: fly and hover"
+msgstr "Mode : voler et rester en vol stationnaire"
+
+msgid "Set mode: fly and land"
+msgstr "Mode : voler et atterrir"
+
+msgid "Mode:"
+msgstr "Mode :"
+
+msgid "Fly and hover"
+msgstr "Voler et rester en vol stationnaire"
+
+msgid "Fly and land"
+msgstr "Voler et atterrir"
+
+msgid "Height:"
+msgstr "Hauteur :"
+
+msgid "{1,num} m"
+msgstr "{1,num} m"
+
+msgid "{1} is too heavy to take off."
+msgstr "{1} est trop lourd pour décoller."
+
+msgid "{1} finds no place to land and stays in the air."
+msgstr "{1} ne trouve pas où se poser et reste en l'air."

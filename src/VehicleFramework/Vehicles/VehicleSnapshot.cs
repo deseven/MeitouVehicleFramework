@@ -142,6 +142,11 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     public long HornTick { get; init; } = -1;
 
     /// <summary>
+    /// An air vehicle's flight (README.md "Flight"; null for the others).
+    /// </summary>
+    public FlightView? Flight { get; init; }
+
+    /// <summary>
     /// Whether its seats can be used: not broken and not overturned (README.md "Seats").
     /// </summary>
     public bool Usable => !Broken && Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast;
@@ -156,6 +161,12 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public Vector3 World(Vector3 local) => Position + Vector3.Transform(local, Rotation);
 }
+
+/// <summary>
+/// An air vehicle's flight as published: its mode, its phase, its rotor's speed (0 to 1), the share of its most lift it gives and
+/// its height over what lies under it (units).
+/// </summary>
+public sealed record FlightView(FlightMode Mode, FlightPhase Phase, float Rotor, float Lift, float Above);
 
 /// <summary>
 /// A character's place in a vehicle (the framework's state of the character, <see cref="CharacterCold.Mod{T}"/>): the vehicle and the seat's
@@ -228,4 +239,9 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// Its lights are switched off.
     /// </summary>
     public bool LightsOff { get; init; }
+    /// <summary>
+    /// An air vehicle's mode, and whether it was flying.
+    /// </summary>
+    public FlightMode FlightMode { get; init; }
+    public bool Flying { get; init; }
 }

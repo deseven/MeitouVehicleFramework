@@ -38,6 +38,10 @@ sealed class VehicleDisplay(ModContext mod)
     /// </summary>
     VehicleEngineAudio Engines => field ??= new VehicleEngineAudio(mod, _revs);
     /// <summary>
+    /// The rotors' sounds.
+    /// </summary>
+    VehicleRotorAudio Rotors => field ??= new VehicleRotorAudio(mod);
+    /// <summary>
     /// The horns.
     /// </summary>
     VehicleHornAudio Horns => field ??= new VehicleHornAudio(mod);
@@ -91,6 +95,7 @@ sealed class VehicleDisplay(ModContext mod)
         _revs.Update(frame);
         Drawing.Draw(frame);
         Engines.Update(frame);
+        Rotors.Update(frame);
         Horns.Update(frame);
         Tracks.Update(frame);
         _nav.Update(frame.Snapshot);

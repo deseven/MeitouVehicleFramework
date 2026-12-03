@@ -27,6 +27,11 @@ static class VehicleSave
         /// is the first point's, which is still written for it).
         /// </summary>
         public Dictionary<string, string>? Attachments { get; init; }
+        /// <summary>
+        /// An air vehicle's mode (README.md "Flight"; <see cref="FlightMode"/>'s number) and whether it was in the air.
+        /// </summary>
+        public int FlightMode { get; init; }
+        public bool Flying { get; init; }
     }
 
     /// <summary>
@@ -42,6 +47,8 @@ static class VehicleSave
             Options = v.Options is { Count: > 0 } options ? new Dictionary<string, string>(options) : null,
             LightsOff = v.LightsOff,
             Attachments = v.Attachments is { Count: > 0 } fitted ? new Dictionary<string, string>(fitted) : null,
+            FlightMode = (int)v.FlightMode,
+            Flying = v.Flying,
         }).ToList();
         JsonSerializer.Serialize(stream, entries);
     }
@@ -64,6 +71,8 @@ static class VehicleSave
                 Attachments = e.Attachments,
                 Options = e.Options,
                 LightsOff = e.LightsOff,
+                FlightMode = e.FlightMode == (int)FlightMode.Hover ? FlightMode.Hover : FlightMode.Land,
+                Flying = e.Flying,
             }, e.Items);
         }
     }

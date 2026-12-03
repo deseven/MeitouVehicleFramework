@@ -31,7 +31,7 @@ internal static class VehicleLoads
             return;
         }
 
-        if (v.Definition.Deck is not null) return;
+        if (v.Definition.Deck is not null || v.Airborne) return;
 
         // Held, its wheels do not look at what they stand on, and that is not saved: one parked on a deck when the game was saved was
         // left hanging in the air as its carrier drove off. The deck it stands over is found from where it is.

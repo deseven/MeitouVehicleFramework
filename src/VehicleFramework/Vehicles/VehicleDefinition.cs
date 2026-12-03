@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Where a vehicle moves (README.md): on the ground or on water, never both.
+/// Where a vehicle moves (README.md): on the ground, on water or through the air.
 /// </summary>
 public enum VehicleMedium : byte
 {
@@ -16,6 +16,11 @@ public enum VehicleMedium : byte
     /// Afloat on its <see cref="VehicleDefinition.Hull"/>, never on land.
     /// </summary>
     Water,
+
+    /// <summary>
+    /// Through the air on its <see cref="VehicleDefinition.Flight"/>'s rotor, standing on its wheels when it is down (README.md "Flight").
+    /// </summary>
+    Air,
 }
 
 /// <summary>
@@ -914,6 +919,10 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public WaterHull? Hull { get; init; }
     /// <summary>
+    /// An air vehicle's rotor and how it flies (README.md "Flight"; the others have none).
+    /// </summary>
+    public FlightDefinition? Flight { get; init; }
+    /// <summary>
     /// How the body meets characters (null: it passes through them, as a cart or a bicycle may).
     /// </summary>
     public CharacterImpacts? Impacts { get; init; }
@@ -1166,7 +1175,33 @@ public sealed record VehicleDefinition(string Id)
             return "A crash definition needs a positive least jolt and break speed, a full rider jolt above the rider's least, "
                 + "and no negative damage.";
 
-        return Medium == VehicleMedium.Water ? WaterProblem() : GroundProblem();
+        return Medium switch
+        {
+            VehicleMedium.Water => WaterProblem(),
+            VehicleMedium.Air => AirProblem(),
+            _ => GroundProblem(),
+        };
+    }
+
+    /// <summary>
+    /// What is wrong with an air vehicle's flight and landing gear, or null.
+    /// </summary>
+    string? AirProblem()
+    {
+        if (Flight is not { } flight) return "An air vehicle needs its flight definition.";
+        if (Wheels.Count < 3) return "An air vehicle needs at least three wheels to stand on.";
+        if (Wheels.Any(w => !(w.Radius > 0) || !(w.Travel > 0) || !(w.Frequency > 0))) return "A wheel's radius, travel and frequency must be positive.";
+        if (Drivetrain is not null || Deck is not null || Ramp is not null) return "An air vehicle has no drivetrain, deck or ramp.";
+        if (Power.Source != PowerSource.Engine) return "An air vehicle needs an engine.";
+        if (!(flight.RotorRadius > 0 && flight.Efficiency is > 0 and <= 1 && flight.CruiseHeight > 0 && flight.Clearance > 0
+              && flight.MaxTilt is > 0 and < 1.2f && flight.TurnRate > 0 && flight.MaxClimb > 0 && flight.SinkRate > 0 && flight.TouchRate > 0
+              && flight.SpoolSeconds > 0))
+            return "A flight definition needs a positive rotor radius, efficiency (at most 1), heights, tilt (under 1.2 rad), turn rate, climb, sink and touch rates and spool time.";
+        if (flight.Rotors.Any(r => string.IsNullOrWhiteSpace(r.Mesh) || !(r.Axis.LengthSquared() > 0) || !(r.Rpm > 0)))
+            return "A drawn rotor needs a mesh, an axis and a positive speed.";
+        if (flight.Sound is { } sound && !(sound.Blades >= 1 && sound.Rpm > 0 && sound.Reach > 0)) return "A rotor sound needs blades, a speed and a reach.";
+
+        return null;
     }
 
     /// <summary>
@@ -1259,6 +1294,134 @@ public sealed record VehicleDefinition(string Id)
 
         return null;
     }
+}
+
+/// <summary>
+/// How an air vehicle flies (README.md "Flight"): a helicopter's rotor. What it lifts and how fast it climbs come from its engine's power
+/// (<see cref="VehicleDefinition.Power"/>), the rotor's size and its mass with its load, by the momentum theory of a hovering rotor; the
+/// rest is how its pilot flies it.
+/// </summary>
+public sealed record FlightDefinition
+{
+    /// <summary>
+    /// The air's density (kg/m³), gravity (m/s²) and world units a metre.
+    /// </summary>
+    const float Air = 1.2f, G = 9.81f, Metre = 10;
+
+    /// <summary>
+    /// The lifting rotor's radius (units): a larger disc lifts more with the same power.
+    /// </summary>
+    public float RotorRadius { get; init; } = 42;
+    /// <summary>
+    /// The share of the engine's power that becomes lift (the rotor's figure of merit, the tail rotor's and the gears' losses taken out).
+    /// </summary>
+    public float Efficiency { get; init; } = 0.62f;
+    /// <summary>
+    /// The height it flies at over the ground (units), and the least it keeps over anything standing on the ground (buildings, trees,
+    /// rocks, other vehicles).
+    /// </summary>
+    public float CruiseHeight { get; init; } = 220;
+    public float Clearance { get; init; } = 70;
+    /// <summary>
+    /// The most it leans to speed up, slow down and turn (radians), and the fastest its nose turns (radians per second).
+    /// </summary>
+    public float MaxTilt { get; init; } = 0.35f;
+    public float TurnRate { get; init; } = 1.2f;
+    /// <summary>
+    /// The fastest it climbs whatever power it has to spare, the fastest it comes down, and how fast it comes down over the last stretch
+    /// before its wheels touch (units per second).
+    /// </summary>
+    public float MaxClimb { get; init; } = 80;
+    public float SinkRate { get; init; } = 35;
+    public float TouchRate { get; init; } = 6;
+    /// <summary>
+    /// The seconds its rotor takes to come up to speed before it lifts off, and to run down.
+    /// </summary>
+    public float SpoolSeconds { get; init; } = 3;
+    /// <summary>
+    /// How far it wanders round its line and its height so it does not hang still (units; 0: none): slow waves of its own.
+    /// </summary>
+    public float Wander { get; init; } = 5;
+    /// <summary>
+    /// How hard the air knocks it about (units per second squared at its design mass; 0: still air): gusts that push it off its line
+    /// and tip it, which its pilot only corrects after they are felt. A machine laden near what it can lift has less to answer with.
+    /// </summary>
+    public float Gusts { get; init; } = 14;
+    /// <summary>
+    /// The rotors drawn turning (README.md "Flight", drawing; none: nothing turns).
+    /// </summary>
+    public IReadOnlyList<RotorDefinition> Rotors { get; init; } = [];
+    /// <summary>
+    /// The lifting rotor's hub in the vehicle's space: where the lift acts and the height its blades sweep at.
+    /// </summary>
+    public Vector3 Hub { get; init; } = new(0, 10, 0);
+    /// <summary>
+    /// How its blades sound (null: silent).
+    /// </summary>
+    public RotorSoundDefinition? Sound { get; init; }
+
+    /// <summary>
+    /// The most the rotor lifts on <paramref name="watts"/> of engine power, as a force in world units (kg units/s²): a hovering
+    /// rotor's, the cube root of twice the air's density times its disc's area times the square of the power it turns into lift.
+    /// </summary>
+    public float Thrust(float watts)
+    {
+        float radius = RotorRadius / Metre, area = MathF.PI * radius * radius, power = Efficiency * watts;
+        return MathF.Cbrt(2 * Air * area * power * power) * Metre;
+    }
+
+    /// <summary>
+    /// The engine power (watts) it takes to hover with <paramref name="mass"/> kilograms.
+    /// </summary>
+    public float HoverPower(float mass)
+    {
+        float radius = RotorRadius / Metre, area = MathF.PI * radius * radius, weight = mass * G;
+        return weight * MathF.Sqrt(weight / (2 * Air * area)) / Efficiency;
+    }
+
+    /// <summary>
+    /// How fast it climbs with <paramref name="mass"/> kilograms on <paramref name="watts"/> (units per second): the power left over
+    /// from hovering lifts its weight, no faster than <see cref="MaxClimb"/>; 0 or less when it cannot hover.
+    /// </summary>
+    public float Climb(float watts, float mass) =>
+        MathF.Min(MaxClimb, Efficiency * (watts - HoverPower(mass)) / (mass * G) * Metre);
+}
+
+/// <summary>
+/// A rotor drawn turning with an air vehicle (README.md "Flight", drawing): its mesh, its hub's place in the vehicle's space and the
+/// axis it turns about, at <see cref="Rpm"/> when up to speed.
+/// </summary>
+/// <param name="Mesh">The rotor's mesh, its origin at the hub's middle.</param>
+/// <param name="Position">Where its hub sits in the vehicle's space.</param>
+/// <param name="Axis">The axis it turns about, in the vehicle's space (not normalised).</param>
+public sealed record RotorDefinition(string Mesh, Vector3 Position, Vector3 Axis)
+{
+    /// <summary>
+    /// Its turns a minute when up to speed.
+    /// </summary>
+    public float Rpm { get; init; } = 260;
+    /// <summary>
+    /// How many blades it has, evenly round its hub (the drawing keeps a fast one's steps between frames under what would show it
+    /// standing or turning backwards).
+    /// </summary>
+    public int Blades { get; init; } = 3;
+}
+
+/// <summary>
+/// How an air vehicle's rotor sounds (README.md "Flight", sound): its blades' beat on top of the engine sound.
+/// </summary>
+public sealed record RotorSoundDefinition
+{
+    /// <summary>
+    /// The blades of the rotor heard and its turns a minute when up to speed (the beat is their product).
+    /// </summary>
+    public int Blades { get; init; } = 3;
+    public float Rpm { get; init; } = 260;
+    /// <summary>
+    /// Its loudness (dB on top of the mix) and how far it is heard (units, as an engine sound's).
+    /// </summary>
+    public float VolumeDb { get; init; }
+    public float Reach { get; init; } = 2500;
 }
 
 /// <summary>

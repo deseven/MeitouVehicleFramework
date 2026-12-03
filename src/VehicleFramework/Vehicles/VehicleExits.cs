@@ -37,7 +37,7 @@ internal sealed class VehicleExits
     /// <summary>
     /// Whether <paramref name="v"/> goes too fast for anyone to get out.
     /// </summary>
-    public static bool Moving(Vehicle v) => (!v.Held || v.Paused) && v.GroundSpeed > ExitSpeed;
+    public static bool Moving(Vehicle v) => (!v.Held || v.Paused) && v.GroundSpeed > ExitSpeed || v.Airborne;
 
     /// <summary>
     /// Whether the rider of <paramref name="seat"/> may get out of <paramref name="v"/> now: the vehicle slow enough and, but for the player's
@@ -56,7 +56,12 @@ internal sealed class VehicleExits
         _held.Add(new Held(character, v.Id, order));
         if (world.Characters.TryResolveNext(character, out int slot) && world.Characters.Cold(slot)?.Riding is { } seat
             && seat.Seat == v.Definition.DriverSeat)
+        {
             v.Route.Set(null);
+
+            // One in the air lands first.
+            if (v.Flight is { Airborne: true } flight) flight.LandAsked = true;
+        }
     }
 
     /// <summary>

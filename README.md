@@ -16,9 +16,9 @@ Layout: `src/VehicleFramework/` (code), `mod/` (installed as is: manifest, `Vehi
 ## Definitions
 
 `VehicleDefinition` (public, built by a mod and registered with `VehicleFramework.AddVehicle`): medium (`Ground` on wheels, `Water` on a
-`Hull`), body box `Size`, `Mass` (kg, empty), `DesignLoad` (kg, [Load](#load)), `CentreOfMass`, `Parts` (meshes drawn with the body), `Wheels` (ground: three or more, one driven;
+`Hull`, `Air` on a rotor, [Flight](#flight)), body box `Size`, `Mass` (kg, empty), `DesignLoad` (kg, [Load](#load)), `CentreOfMass`, `Parts` (meshes drawn with the body), `Wheels` (ground: three or more, one driven;
 water: none), optional `Drivetrain` (ground, drawn only, [Drawing](#drawing)), `Seats` (in the order they are taken, each with a `Name` the menus show, the mod's own English; exactly one `Driver`), `Power`, `MaxSteer`, `TopSpeed`, `Braking`, `Drag`, optional `Ground` table, optional `Hull`
-(`WaterHull`: `Draft`, `Drag`, `SideDrag`, `TurnRate`, `TurnLengths`, `Wash`, `Class`), optional `Impacts` (`CharacterImpacts`: hits on characters, their damage and blame, [Hitting characters](#hitting-characters)), `Boxes` (more solid boxes, [Physics](#physics)), `Ramp` ([Ramp](#ramp)), `Deck` ([Deck](#deck)), optional `Inventory` ([Inventory](#inventory)), optional `EngineSound` ([Engine sound](#engine-sound)), optional `Horn` (`HornDefinition`, [Hitting characters](#hitting-characters)), `Exhausts` and optional `Smoke` ([Exhaust](#exhaust)), `Attachments` ([Attachments](#attachments)) and optional `WreckFire` ([Wrecks](#wrecks)). Vehicle space: x across, y up, z forward, origin at
+(`WaterHull`: `Draft`, `Drag`, `SideDrag`, `TurnRate`, `TurnLengths`, `Wash`, `Class`), optional `Flight` (`FlightDefinition`, an air vehicle's), optional `Impacts` (`CharacterImpacts`: hits on characters, their damage and blame, [Hitting characters](#hitting-characters)), `Boxes` (more solid boxes, [Physics](#physics)), `Ramp` ([Ramp](#ramp)), `Deck` ([Deck](#deck)), optional `Inventory` ([Inventory](#inventory)), optional `EngineSound` ([Engine sound](#engine-sound)), optional `Horn` (`HornDefinition`, [Hitting characters](#hitting-characters)), `Exhausts` and optional `Smoke` ([Exhaust](#exhaust)), `Attachments` ([Attachments](#attachments)) and optional `WreckFire` ([Wrecks](#wrecks)). Vehicle space: x across, y up, z forward, origin at
 the body box's middle; units are the world's (10 a metre). `Problem()` names what keeps a definition from being built.
 
 ## Physics
@@ -218,6 +218,8 @@ Off unless asked for:
   `tools/hullplot.py <trace> <out dir> [--bumps [n]] [--at HH:MM:SS ...] [--every s] [--trail s]` draws them from above (PNG through
   macOS Quick Look or ImageMagick, else SVG): each hull's rectangle, name, speed and cap, a line to the point it steers for, a dashed
   line to its place, its track; red the two that bumped. Look at these before guessing why hulls collide.
+- With the trace on, an air vehicle off the ground writes a `flight` line every 10 ticks: its phase, place, height over what lies
+  under it, velocity, what its pilot asks (velocity, rise), lift, lean, heading, station, landing spot and health.
 - `VEHICLE_PLAN_CANDIDATES`, `VEHICLE_PLAN_DRIVING` (environment): how many candidates a plan has and how many are driven ahead at
   once (6 and 6).
 - `vehicle ground <vehicle> [cells]` and `vehicle far <vehicle> [cells]` print the fine and the far map round a vehicle
@@ -767,7 +769,7 @@ as `VehicleSnapshot.Health` 0..1 and `Broken`):
   ray) boards the selected characters not in it into its free seats in their order; when all of them sit in it already, the menu opens. Held,
   the menu opens (`VehicleMenus`, the rows of a mod object's menu): "Sit: " and the name of each free seat, which sends the first selected character there
   (walking, or moving seats at once when it sits in the vehicle), the driver's ramp row, the lights row ([Lights](#lights)), Repair while it is damaged ([Health](#health)),
-  Recover while it lies flipped ([Recover](#recover)), Exit vehicle, Inventory for one with its own ([Inventory](#inventory)), then Vehicle
+  "Set mode: fly and hover" or "Set mode: fly and land" for an air vehicle ([Flight](#flight)), Recover while it lies flipped ([Recover](#recover)), Exit vehicle, Inventory for one with its own ([Inventory](#inventory)), then Vehicle
   info. Pointer `use`.
 - **Vehicle info** (`VehicleInfoWindow`, `VehicleInfoLayout`, engine choice): a window captioned with its name: Condition (its health now of
   the definition's, and broken), Mass (the total, the definition's base and the load), Power (an engine's kW and mechanical hp, 745.7 W each, or pedalled), Top speed and Speed (the HUD's unit), RPM (the
@@ -779,7 +781,7 @@ as `VehicleSnapshot.Health` 0..1 and `Broken`):
   characters in its vehicle.
 - **Selecting** (`VehicleMenus.Panel`, a mod object's panel, engine choice): a left click on a vehicle's body (its box and other body boxes, after the characters as
   nearest under the cursor, before the buildings) selects it as a building is (a gate): the building panels show its name, `Speed:` (km/h over
-  the ground, along its heading), `RPM:` for one with an engine sound (as the info window's), the status word (Broken, else Normal) and a Condition bar of its health left (its number, the share as the
+  the ground, along its heading), `RPM:` for one with an engine sound (as the info window's), for an air vehicle its `Mode:` and its `Height:` over what lies under it, the status word (Broken, else Normal) and a Condition bar of its health left (its number, the share as the
   bar, a tooltip of its state). Its selection is a building's under the vehicle's object key
   (`mod:VehicleFramework/vehicle <id>`), dropped when the vehicle is gone. `VehicleFrameworkMod.SelectedVehicle` gives a mod the selected
   vehicle (the one whose panel the host asked for in this frame or the last).
@@ -1026,19 +1028,114 @@ A hull under way marks the water in two ways, both display only and both the gam
 field's foam two hull lengths behind it and a line of foam patches along its track for about 40 m; the sampan at 3.6 m/s: foam at both ends
 and a faint trail. The corvette's and the barge's were not looked at; the fresh foam's brightness was set once by eye (`meitou_wake.pu`).
 
+## Flight
+
+Engine choice, all of it: the original has nothing that flies. An `Air` vehicle is a helicopter (`FlightDefinition` on
+`VehicleDefinition.Flight`; `FlightPilot`, `FlightDynamics`, `FlightSpots`, `FlightState`), with the same scene, orders, seats, crashes
+and health as the others. It stands on its `Wheels` as a ground vehicle does (at least three, none driven, brakes on: it does not taxi).
+It is meant to be risky: light, knocked about by the air, broken by a hard knock, and whoever leaves it in the air falls.
+
+- **Lift:** from its engine's `Power`, its `RotorRadius` and its mass with its load, by the momentum theory of a hovering rotor
+  (`FlightDefinition.Thrust`, `HoverPower`, `Climb`; `Efficiency` 0.62 of the power becomes lift): the most it lifts is the cube root
+  of 2 x the air's density x the disc's area x that power squared, and it climbs at what the power left over from hovering lifts
+  its weight by, `MaxClimb` at most (80 units/s). A stronger engine or a larger rotor lifts more and climbs faster; a heavy pilot
+  with a full backpack climbs slower, and one it cannot hover with by 4 % to spare or climb with at 4 units/s does not take off
+  ("... is too heavy to take off."). The lift acts along the body's up at its centre of mass.
+- **Flying** (`FlightDynamics`, each physics step): the rotor gives the lift that holds its weight and the rise its pilot asks
+  (answered at 3 /s, within half of gravity either way, within the most it lifts). To move over the ground it leans: toward the
+  speed it lacks (1.2 /s) and against the drag at the speed it has (`Drag` x speed²), no more than `MaxTilt` (0.35 rad). Its
+  attitude is set by turning the body's spin toward the one that closes the lean (3 /s of the angle, 1.6 rad/s at most) and the
+  heading (`TurnRate`, 1.2 rad/s), followed at 4 /s: loose enough to sway and overshoot. On its wheels with the rotor carrying
+  under 0.6 of its weight the ground sets its attitude.
+- **Gusts** (`Gusts`, 14 units/s² on its design mass; 0: still air): a push that wanders in strength and direction over a few
+  seconds, blowing harder now and then, each vehicle's its own, tipping the body as it pushes. The pilot only answers what it has
+  done, so the machine drifts a metre or two off its line, more when light, and sets down a little off its spot.
+- **A flight** (`FlightPilot`, each tick; `FlightPhase`): sent somewhere while `Parked`, it runs its rotor up (`Spool`,
+  `SpoolSeconds` 3), rises straight up over where it stood (`Climb`: 12 units/s at first, faster with height) to 0.6 of its
+  `CruiseHeight`, then flies there (`Cruise`) at its `TopSpeed` or what its speed mode allows ([Convoys](#convoys); several
+  sent together each fly to their own place, in no column), nose first, slowing to stop there; within 30 units and under
+  40 units/s it has arrived. No search: it goes over everything. A leg heads up to 0.3 rad to one side of its goal at first (the
+  side by the goal and the vehicle) and comes round to it over the last 900 units: no pilot flies a ruler's line.
+- **Height** (`FlightPilot.Level`): over the ground it is over and has ahead (3 s of its speed past two rotor radii, under the
+  middle and both edges of its sweep) it keeps `CruiseHeight` (220) over the terrain or the water and `Clearance` (70) over
+  whatever stands there, read off the physics scene by looks straight down (`VehiclePhysics.Top`: buildings, rocks, trees,
+  other vehicles; the terrain alone where the scene has no ground yet). Where it cannot climb in time to be clear of a point by
+  the time its rotor is over it, it slows (20 units/s at least). It wanders round its line and its height by `Wander` (5 units,
+  two slow waves each way, none near the ground) so it never hangs still.
+- **Modes** (`FlightMode`, the menu's "Set mode: fly and land" / "fly and hover", `FlightModeOrder`; saved): in **fly and land**
+  (the default) it lands where it arrives; in **fly and hover** it stays in the air there (`Hover`). Set to land while it hovers
+  with nowhere to go, it lands where it is; set to hover while it looks for a spot or comes down, it stays up.
+- **Landing** (`FlightSpots`): hovering over the point, it looks for the nearest spot that takes it, the point itself first,
+  then rings 25 units apart out to 250 (wider on later looks, every 1.5 s; after three without one the player is told once: "...
+  finds no place to land and stays in the air."). A spot is the bare terrain (dry, walkable: its pilot gets out there) or **the
+  open deck of a vehicle whose ramp is down** ([Parked deck](#parked-deck)), ground and water carriers alike; what lies under each
+  wheel is the same kind and level (within a tenth of the wheels' spread), nothing rises 6 units under the body's ends, and
+  nothing reaches to 8 units under the blades within the rotor's sweep and 8 units past it (a deck's fence stays under them, its
+  tower and the vehicles parked on it do not). It moves over the spot, nose toward it, and comes straight down (`Descend`):
+  `SinkRate` (35 units/s) from 15 m up, slower the lower, `TouchRate` (6) over the last 2.5 m. When a wheel touches, the pilot
+  lets the lift go, the body settles as the ground lies, and it is `Parked`; its rotor runs down. Standing on a deck it is taken
+  on when the deck closes as any vehicle is ([Vehicles on a deck](#vehicles-on-a-deck)), and let go when it takes off.
+- **By hand:** move orders less than 0.5 s apart (the right button held) are flown straight at, faster the farther the point
+  (its top speed from 60 m on, none within 2.5 m), never arriving. A second or more of that, then no orders: it stops where it
+  is, hovers, and in fly and land lands there.
+- **Stop** leaves it hovering where it comes to a stop.
+- **Its pilot's other orders** (README.md "Seats", getting out): anything that takes the pilot out of its seat is held as for a
+  moving vehicle; the machine first lands where it is, then the pilot gets out and carries the order out. A pilot drawn into a fight
+  while it hovers with nowhere to go lands too (not on its way somewhere: it flies on).
+- **Exit vehicle in the air** is taken at once (its height over what lies under it more than 1.5 m): the rider leaves its seat
+  clear of the frame, beside the body on its seat's side, knocked out, its ragdoll moving on as the machine moved and pushed out
+  from it (`VehicleSystem.Drop`), and is hurt when its fall ends (`FlightFalls`: the engine's ragdolls take nothing from a fall,
+  so the framework counts a free fall's landing speed: 12 blunt per m/s past 5, over three body parts; 22 m is about 190). A rider
+  who dies or is knocked out in its seat in the air falls the same way.
+- **Falling** (`Falling`): broken, or with nobody at its controls, it has no pilot's lift. As the controls are let go it lurches:
+  a shove of 35 units/s some way and a tumble over that side (by the tick and the vehicle). Its rotor runs down over four spool
+  times and still lifts meanwhile (up to 0.8 of its weight), and the air it sinks through keeps driving it (its whole weight's
+  worth at 15 m/s of sink with the rotor at speed, 0.35 of that with it standing), so it comes down slower than a body falls,
+  turning about its mast with its tail rotor's hold gone, and hits hard all the same. A broken one is not stopped in the air as
+  one on the ground is, its landing counts as a crash ([Crashes](#crashes): its riders are hurt and thrown, out by their seat's
+  side), and its riders stay seated until it lies still.
+- **Drawing** (`VehicleDrawing.Rotors`, display only): each `RotorDefinition` of `Flight.Rotors` (a mesh, its hub's place, its
+  axis, `Rpm`, `Blades`) turns about its axis by the frame's game time times the rotor's speed (0 standing to 1), no more in one
+  frame than 0.38 of the angle between two blades (past half of it they seem to stand or turn backwards). Low over the ground
+  (under 9 m) a turning rotor raises the ground's own dust at points under its sweep.
+- **Sound** (`VehicleRotorAudio`, `RotorSynth`, display only): `Flight.Sound` (`RotorSoundDefinition`: `Blades`, `Rpm`,
+  `VolumeDb`, `Reach` 2500) adds the blades' beat to the engine's sound, the four nearest: at each blade's passing a low thump (a
+  damped tone of 46 to 62 Hz, lower and longer under more lift) and a slap of noise under about 700 Hz, over a rush of air that
+  swells with each pass; all of it grows with the rotor's speed, which sets the beat (13 a second for three blades at 260 rpm),
+  and with its lift. The engine's own speed follows the rotor's (`EngineRevs`). By the numbers, not yet by ear:
+  `tools/EngineSound rotor [--blades n] [--rpm n]` renders a run-up, a hover, a pull and the run-down to `rotor.wav`.
+- **Options:** an option may change the rotor (`RotorRadius`, the drawn mesh) and anything else; the body's solid boxes are made
+  when the vehicle is spawned or loaded, so a sweep box an option widens is the new one only from the next load.
+- **Saving:** its mode, and whether it was flying: one saved in the air hovers where it was once its pilot is seated again.
+
+**Observed** (macOS, Metal, 2026-12-04, the `air` save, the example mod's Fly with its stock parts, 551 kg with its pilot):
+- Sent 630 units: rotor up in 3 s, straight up at about 2 m/s, off at 14 m, leaning 20° to speed up, 11 m/s reached, stopped over
+  the goal, found level ground 7 m off, came down in 14 s and stood on four wheels; its rotor ran down.
+- Sent 2.2 km across a bay onto the open deck of the example carrier barge: 20 m/s over the water at about 22 m, landed on the
+  deck 2.5 m from the point asked, clear of the two cars parked there and the tower.
+- Exit vehicle while hovering at 22 m: the pilot left by the side and lay on the ground 2 s later with a limb at -48 %; the
+  machine lurched off, came down at about 7 m/s some 30 m away, broke and tumbled down the slope.
+- 1000 damage in flight: it fell with its pilot, who lay knocked out beside the wreck with a limb at -17 %.
+- Orders every 0.12 s at a point, then at another behind it: it flew at the first, turned and flew at the second; left alone
+  (fly and land) it stopped, found a spot and landed.
+- Saved while hovering and loaded: it hovered on; set to land, it landed. `meitou-tools mod-check` on that save: 300 ticks agree
+  run to run and across thread counts.
+- Not looked at: a flight over a town or a forest (the clearance over buildings and trees), a landing among obstacles, a pilot
+  drawn into a fight, an overloaded take-off, a landing on a deck that then closes and drives off, the rotor's sound by ear.
+
 ## Saving
 
 The framework's part of the mod sidecar file (`VehicleSystem` is the mod's `IModSaveData`, [save](../MeitouClient/docs/formats/save.md#mod-data)): a JSON
-list of each vehicle's definition, pose (origin and turn), riders (each seat's lasting id, hexadecimal; seated again at the first step once they
+list of each vehicle's definition, pose (origin and turn), an air vehicle's mode and whether it was flying, riders (each seat's lasting id, hexadecimal; seated again at the first step once they
 are in the world), ramp, damage, attachment, lights switched off and its inventory's items (the engine's container format). A vehicle whose definition no loaded mod
 registers is dropped with a log line.
 
 ## Agent commands
 
 Dev console commands (the agent's `c <command>` too, `VehicleConsole`): `vehicles` lists each vehicle (id, definition, pose, speed, goal,
-path, grounded and spinning wheels, riders, deck passengers, ramp, health, mass and load (kg), attachment, lights (`off`, `auto`, or `lit`: on auto with its driver in), items). `vehicle board <vehicle> [seat] | leave | ramp <vehicle>
+path, grounded and spinning wheels, riders, deck passengers, ramp, health, mass and load (kg), attachment, lights (`off`, `auto`, or `lit`: on auto with its driver in), items, and an air vehicle's flight: its phase, mode, rotor speed, lift share and height over what lies under it). `vehicle board <vehicle> [seat] | leave | ramp <vehicle>
 up|down | repair <vehicle> | damage <vehicle> <amount> | attach <vehicle> [point] <id|none> | lights <vehicle> auto|off | recover <vehicle> | tip <vehicle> [degrees] | launch
-<vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>]` gives the orders the menus and the info window give, for the selected characters;
+<vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | mode <vehicle> land|hover` gives the orders the menus and the info window give, for the selected characters;
 `damage`, `tip` and `launch` are tests; `vehicle option <vehicle> <slot> <choice>` makes a choice as the info window does, and `vehicles`
 lists the choices made. `vehicle sea <vehicle> [cells]` (read-only) prints the waters round it as a hull's far searches see them (`SeaChart`, 14.4 m cells: `.` open, `1`..`4` dearer near the shore, `:` not deep enough all over for it, `#` nowhere deep enough, `*` its path, `G`, `V`; north up). `vehicle ground <vehicle> [cells]` (read-only) prints the ground's costs round it as its searches see them (`.` open, `1`..`9` costlier, `#` closed, `*` its path, `G` its goal, `V` itself; north up), and `vehicles` shows a convoy member's part (`column lead|trail|rejoin|parted`) and each driver's speed cap. `vehicle wheels <vehicle>` (read-only diagnostics) prints its speed, pitch and tilt, its driver's input
 and each wheel's tyre at its last step (`WheelForces`: ground, load, grip limit, drive asked, push along and across and their share of the
@@ -1059,4 +1156,4 @@ limit, the ground's speed under it along and across, spinning).
 
 ## State hash
 
-`VehicleSystem` is `IStateHashed`: each vehicle's id, pose, speed, held flag, lights switch, wheel compressions, riders and route goal, the walks to seats and the cheats on.
+`VehicleSystem` is `IStateHashed`: each vehicle's id, pose, speed, held flag, lights switch, wheel compressions, riders and route goal, an air vehicle's mode, phase and rotor speed, the walks to seats, how many are falling from air vehicles and the cheats on.

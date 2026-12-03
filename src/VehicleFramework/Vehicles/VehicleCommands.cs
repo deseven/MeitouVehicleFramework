@@ -141,6 +141,11 @@ public sealed record AttachVehicle(VehicleId Vehicle, string? Attachment) : SimC
 public sealed record VehicleLightsOrder(VehicleId Vehicle, bool Off) : SimCommand, IPausedCommand;
 
 /// <summary>
+/// Sets what an air vehicle does where it is sent (README.md "Flight"): its menu's mode row. Taken while paused too.
+/// </summary>
+public sealed record FlightModeOrder(VehicleId Vehicle, FlightMode Mode) : SimCommand, IPausedCommand;
+
+/// <summary>
 /// The framework's cheats (README.md "Cheats"): switched for every vehicle of the world until it is left; not saved.
 /// </summary>
 public enum VehicleCheat

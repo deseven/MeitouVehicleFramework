@@ -40,7 +40,8 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     {
         var state = v.Crash;
         state.Note(touch);
-        if (v.Held || v.Broken || v.Carrier is not null || v.Tilt is not null)
+        // A broken one's hard stop is no crash; one falling out of the air has none, and its landing counts.
+        if (v.Held || v.Broken && !v.Airborne || v.Carrier is not null || v.Tilt is not null)
         {
             state.Clear();
             return;
@@ -146,7 +147,10 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     /// </summary>
     static void ThrowOut(World world, Vehicle v, int seat, int slot, CharacterCold cold, Vector3 before)
     {
-        var over = v.Definition.Seats[seat].Position + new Vector3(0, v.Definition.Size.Y, 0);
+        var place = v.Definition.Seats[seat];
+        // An air vehicle's frame has a rotor over it and nothing beside its seat: its rider goes out by the seat's side.
+        var over = v.Flight is null ? place.Position + new Vector3(0, v.Definition.Size.Y, 0)
+            : place.Position with { X = (place.Side == 0 ? -1 : place.Side) * (v.Definition.Size.X / 2 + 3) };
         var at = v.Position + Vector3.Transform(over, v.Rotation);
         VehicleRiders.Throw(world, v, seat, slot, cold, at, before, v.Definition.Crashes.ThrownSeconds);
     }

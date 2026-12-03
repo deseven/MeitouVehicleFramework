@@ -236,7 +236,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         body.Velocity = new BepuPhysics.BodyVelocity(place.Velocity, Vector3.Zero);
         body.Awake = true;
         var flat = new Vector2(place.Velocity.X, place.Velocity.Z);
-        (v.Position, v.Rotation, v.Speed, v.GroundSpeed, v.StillTicks) = (place.Position, rotation, 0, flat.Length(), 0);
+        (v.Position, v.Rotation, v.Speed, v.GroundSpeed, v.StillTicks, v.Velocity) = (place.Position, rotation, 0, flat.Length(), 0, place.Velocity);
         v.Crash.Clear();   // put there: no jolt
     }
 
@@ -380,6 +380,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is RemoveVehicle remove) Remove(world, remove.Vehicle);
             else if (command is RampOrder ramp && Find(ramp.Vehicle) is { } rampVehicle) VehicleRamps.Order(world, rampVehicle, ramp.Lower);
             else if (command is VehicleLightsOrder lights && Find(lights.Vehicle) is { } lit) lit.LightsOff = lights.Off;
+            else if (command is FlightModeOrder mode && Find(mode.Vehicle) is { Flight: { } flight }) SetMode(flight, mode.Mode);
             else if (command is DamageVehicle hit && Find(hit.Vehicle) is { } hurt && hit.Damage > 0) Hurt(world, hurt, hit.Damage);
             else if (command is RecoverVehicle recover && Find(recover.Vehicle) is { } flipped) Recover(world, flipped, recover.At);
             else if (command is PlaceVehicle place && Find(place.Vehicle) is { } placed) Place(placed, place);
@@ -391,6 +392,35 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         }
 
         _paths?.Answer(_vehicles);
+    }
+
+    /// <summary>
+    /// An air vehicle's mode set (README.md "Flight"): to land, one hovering with nowhere to go lands where it is; to hover, one
+    /// looking for its spot or coming down stays in the air.
+    /// </summary>
+    static void SetMode(FlightState flight, FlightMode mode)
+    {
+        flight.Mode = mode;
+        if (flight.Target is not null) return;
+
+        if (mode == FlightMode.Land && flight is { Phase: FlightPhase.Hover, Landing: false }) flight.LandAsked = true;
+        else if (mode == FlightMode.Hover && flight.Phase is FlightPhase.Hover or FlightPhase.Descend)
+            (flight.Phase, flight.Landing, flight.Spot, flight.LandAsked) = (FlightPhase.Hover, false, null, false);
+    }
+
+    /// <summary>
+    /// Ground tile units a tick an air vehicle's look for a landing spot may build.
+    /// </summary>
+    const int SpotBudget = 16;
+
+    /// <summary>
+    /// Makes the physics ground round <paramref name="at"/> ready within <paramref name="reach"/>, a few tiles a call (an air vehicle's
+    /// look for a landing spot).
+    /// </summary>
+    internal void Cover(World world, Vector3 at, float reach)
+    {
+        int budget = SpotBudget;
+        _physics!.Tiles.Cover(at, reach, _environment!, world.Tick, ref budget);
     }
 
     /// <summary>
@@ -448,7 +478,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         for (int step = 0; step < Steps; step++)
         {
             foreach (var v in _vehicles)
-                if (!v.Held) StepOne(v, surfaces, DriverStrength(world, v), dt);
+                if (!v.Held) StepOne(v, surfaces, DriverStrength(world, v), dt, (world.Tick + step / (float)Steps) * world.TickSeconds);
 
             _physics!.Step(dt);
         }
@@ -456,6 +486,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         foreach (var v in _vehicles) _collisions.Step(world, v, _physics!);
         foreach (var v in _vehicles) Settle(world, v);
         foreach (var v in _vehicles) Flood(world, v);
+        Falls.Step(world, _data);
         _obstacles.Step(world, _vehicles, _physics!);
         _physics!.Tiles.Sweep(world.Tick);
         if (world.Tick % 60 == 0) _collisions.Forget(world.Tick);
@@ -464,12 +495,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// One vehicle's forces for one physics step: its wheels', or its hull's.
     /// </summary>
-    void StepOne(Vehicle v, VehicleDynamics.Surfaces surfaces, float strength, float dt)
+    void StepOne(Vehicle v, VehicleDynamics.Surfaces surfaces, float strength, float dt, float time)
     {
-        // Broken: it stops hard, whatever its wheels or hull do.
-        if (v.Broken) _physics!.Simulation.Bodies[v.Body].Velocity.Linear *= MathF.Exp(-BrokenStop * dt);
+        // Broken: it stops hard, whatever its wheels or hull do; one in the air falls.
+        if (v.Broken && !v.Airborne) _physics!.Simulation.Bodies[v.Body].Velocity.Linear *= MathF.Exp(-BrokenStop * dt);
 
-        if (v.Definition.Medium == VehicleMedium.Water) HullDynamics.Step(v, _physics!, v.Input, strength, dt);
+        if (v.Definition.Medium == VehicleMedium.Air) FlightDynamics.Step(v, _physics!, surfaces, dt, time);
+        else if (v.Definition.Medium == VehicleMedium.Water) HullDynamics.Step(v, _physics!, v.Input, strength, dt);
         else VehicleDynamics.Step(v, _physics!, surfaces, v.Input, strength, dt, _cheats.Contains(VehicleCheat.MaxGrip));
     }
 
@@ -490,8 +522,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         _physics!.Tiles.Cover(v.Position, reach + TileLead, _environment!, world.Tick, ref budget);
         if (v.GroundSpeed > VehicleExits.ExitSpeed && !v.Paused)
         {
-            var heading = v.Forward * v.Speed;
-            for (int step = 1; step <= TileLeadSteps; step++)
+            // An air vehicle goes any way, and looks farther ahead for what it has to climb over.
+            bool flying = v.Flight is not null;
+            var heading = flying ? v.Velocity with { Y = 0 } : v.Forward * v.Speed;
+            int steps = flying ? 2 * TileLeadSteps : TileLeadSteps;
+            for (int step = 1; step <= steps; step++)
                 _physics.Tiles.Cover(v.Position + heading * (step * TileLeadSeconds / TileLeadSteps), reach + TileLead / 2, _environment!, world.Tick, ref budget);
         }
         VehicleRamps.Move(world, v, world.TickSeconds);
@@ -511,12 +546,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         v.Aground = aground;
         var map = v.Definition.Medium == VehicleMedium.Ground ? _paths!.Map : null;
-        v.Input = v.Driver.IsNone || v.Broken || !VehicleRamps.Up(v) ? DriveInput.Hold : VehicleDriver.Drive(v, world.TickSeconds, map);
+        v.Input = v.Flight is not null ? FlightPilot.Fly(world, this, _physics, v, world.TickSeconds)
+            : v.Driver.IsNone || v.Broken || !VehicleRamps.Up(v) ? DriveInput.Hold : VehicleDriver.Drive(v, world.TickSeconds, map);
         if (v.Route.Goal is null && v.Route.Final is not null) VehicleDeckRoutes.Plan(this, v);   // a stage ended: the next one
         _paths!.Ask(v, _vehicles, world.Tick);
         if (v.Route.Failure != RouteFailure.None) GiveUp(world, v);
 
-        bool going = v.Route.Goal is not null && !v.Driver.IsNone;
+        bool going = v.Route.Goal is not null && !v.Driver.IsNone || v.Airborne;
         // A kneeling ramp on the move keeps the body free: held, it would not sink or rise on its springs.
         bool kneeling = v.Definition.Ramp is { Kneel: > 0 } && v.RampLowered is > 0 and < 1;
         v.StillTicks = going || kneeling || MathF.Abs(v.Speed) > 1 ? 0 : v.StillTicks + 1;
@@ -694,7 +730,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     void CheckRiders(World world, Vehicle v)
     {
         var table = world.Characters;
-        bool wrecked = !VehicleRiders.Usable(v) && v.GroundSpeed <= VehicleExits.ExitSpeed;
+        bool wrecked = !VehicleRiders.Usable(v) && v.GroundSpeed <= VehicleExits.ExitSpeed && !v.Airborne;
         bool upturned = VehicleRiders.Upturned(v);
         for (int s = 0; s < v.Riders.Length; s++)
         {
@@ -712,8 +748,36 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
             bool gunner = v.Definition.Seats[s].Turret is not null;
             bool stays = !wrecked && seated && (gunner || !cold!.InCombat || !VehicleExits.MayLeave(world, v, s, ordered: false));
-            if (!stays) VehicleRiders.Leave(world, v, s, found && cold?.Riding?.Vehicle == v.Id ? slot : -1);
+            if (stays) continue;
+
+            // Out of one in the air (down, dead): it falls from its seat.
+            int own = found && cold?.Riding?.Vehicle == v.Id ? slot : -1;
+            if (own >= 0 && v.Aloft) Drop(world, v, s, own, cold!);
+            else VehicleRiders.Leave(world, v, s, own);
         }
+    }
+
+    /// <summary>
+    /// The riders falling from air vehicles (<see cref="FlightFalls"/>).
+    /// </summary>
+    internal FlightFalls Falls { get; } = new();
+
+    /// <summary>
+    /// The rider of <paramref name="seat"/> leaves an air vehicle in the air (README.md "Flight", getting out): out of its seat and
+    /// clear of the frame, beside the body on its seat's side at the seat's height, down for the crashes'
+    /// <see cref="CrashDefinition.ThrownSeconds"/>, its ragdoll moving on as the vehicle moved, pushed out from it and up a little (as one
+    /// thrown in a rollover), and hurt by the fall when it lands (<see cref="FlightFalls"/>).
+    /// </summary>
+    internal void Drop(World world, Vehicle v, int seat, int slot, CharacterCold cold)
+    {
+        var place = v.Definition.Seats[seat];
+        float side = place.Side == 0 ? -1 : place.Side;
+        var at = v.Position + Vector3.Transform(place.Position with { X = side * (v.Definition.Size.X / 2 + RollGap) }, v.Rotation);
+        var away = Vector3.Transform(new Vector3(side, 0, 0), v.Rotation) with { Y = 0 };
+        var fling = v.Velocity + (away.LengthSquared() > 1e-4f ? Vector3.Normalize(away) : Vector3.UnitX) * RollPush + new Vector3(0, RollLift, 0);
+        var id = world.Characters.IdOf(slot);
+        VehicleRiders.Throw(world, v, seat, slot, cold, at, fling, v.Definition.Crashes.ThrownSeconds);
+        Falls.Add(world, id, at, fling.Y);
     }
 
     /// <summary>
@@ -777,6 +841,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         {
             v.Speed = Vector3.Dot(body.Velocity.Linear, v.Forward);
             v.GroundSpeed = new Vector2(body.Velocity.Linear.X, body.Velocity.Linear.Z).Length();
+            v.Velocity = body.Velocity.Linear;
         }
 
         var touch = _physics.TakeTouch(v.Body);
@@ -920,6 +985,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Brake = v.Input.Brake,
             Steer = v.Input.Steer,
             HornTick = v.HornTick,
+            Flight = v.Flight is { } f ? new FlightView(f.Mode, f.Phase, f.Rotor, f.Lift, f.Above) : null,
         };
     }
 
@@ -959,6 +1025,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 Options = new Dictionary<string, string>(v.Definition.Chosen),
                 Inventory = v.Inventory,
                 LightsOff = v.LightsOff,
+                FlightMode = v.Flight?.Mode ?? FlightMode.Land,
+                Flying = v.Flight is { Flown: true },
             };
         }
     }
@@ -999,6 +1067,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         (v.RampDown, v.RampLowered) = d.Ramp is null ? (false, 0) : (saved.RampDown, saved.RampDown ? 1 : 0);
         (v.Damage, v.Broken) = (Math.Clamp(saved.Damage, 0, d.Health), saved.Damage >= d.Health);
         v.LightsOff = saved.LightsOff;
+        if (v.Flight is { } flight)
+        {
+            // Saved in the air: it hovers where it was (its pilot is seated at its first step).
+            flight.Mode = saved.FlightMode;
+            if (saved.Flying) (flight.Phase, flight.Rotor, flight.Station, flight.Yaw) = (FlightPhase.Hover, 1, saved.Position, v.Yaw);
+        }
+
         _vehicles.Add(v);
         return v.Inventory;
     }
@@ -1046,6 +1121,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Broken);
             hasher.Add(v.Route.Goal ?? Vector3.Zero);
             hasher.Add(v.Route.Next);
+            if (v.Flight is not { } flight) continue;
+
+            hasher.Add((int)flight.Mode);
+            hasher.Add((int)flight.Phase);
+            hasher.Add(flight.Rotor);
         }
 
         Orders.Hash(ref hasher);
@@ -1053,6 +1133,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         hasher.Add(Repairs.Count);
         hasher.Add(_collisions.Count);
         hasher.Add(Horns.Count);
+        hasher.Add(Falls.Count);
         foreach (var cheat in _cheats.Order()) hasher.Add((int)cheat);
     }
 

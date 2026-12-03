@@ -144,3 +144,30 @@ msgstr "{1}은(는) 물 위에만 놓을 수 있습니다."
 
 msgid "{1} can't be put in deep water."
 msgstr "{1}은(는) 깊은 물에 놓을 수 없습니다."
+
+msgid "Set mode: fly and hover"
+msgstr "모드: 비행 후 제자리 비행"
+
+msgid "Set mode: fly and land"
+msgstr "모드: 비행 후 착륙"
+
+msgid "Mode:"
+msgstr "모드:"
+
+msgid "Fly and hover"
+msgstr "비행 후 제자리 비행"
+
+msgid "Fly and land"
+msgstr "비행 후 착륙"
+
+msgid "Height:"
+msgstr "고도:"
+
+msgid "{1,num} m"
+msgstr "{1,num} m"
+
+msgid "{1} is too heavy to take off."
+msgstr "{1}은(는) 너무 무거워 이륙할 수 없다."
+
+msgid "{1} finds no place to land and stays in the air."
+msgstr "{1}은(는) 착륙할 곳을 찾지 못해 공중에 머문다."

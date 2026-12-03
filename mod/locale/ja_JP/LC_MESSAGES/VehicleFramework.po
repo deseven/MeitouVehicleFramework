@@ -144,3 +144,30 @@ msgstr "{1}は水の上にしか置けません。"
 
 msgid "{1} can't be put in deep water."
 msgstr "{1}は深い水の中には置けません。"
+
+msgid "Set mode: fly and hover"
+msgstr "モード：飛行してホバリング"
+
+msgid "Set mode: fly and land"
+msgstr "モード：飛行して着陸"
+
+msgid "Mode:"
+msgstr "モード："
+
+msgid "Fly and hover"
+msgstr "飛行してホバリング"
+
+msgid "Fly and land"
+msgstr "飛行して着陸"
+
+msgid "Height:"
+msgstr "高度："
+
+msgid "{1,num} m"
+msgstr "{1,num} m"
+
+msgid "{1} is too heavy to take off."
+msgstr "{1}は重すぎて離陸できない。"
+
+msgid "{1} finds no place to land and stays in the air."
+msgstr "{1}は着陸場所が見つからず、空中にとどまる。"

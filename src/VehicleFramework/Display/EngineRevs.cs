@@ -109,6 +109,9 @@ sealed class EngineRevs
     /// </summary>
     static float TargetRpm(VehicleSnapshot v, EngineSoundDefinition engine)
     {
+        // An air vehicle's engine turns its rotor: its speed is the rotor's, a little more under more lift.
+        if (v.Flight is { } flight) return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * Math.Clamp(flight.Rotor * (0.75f + 0.25f * flight.Lift), 0, 1);
+
         float throttle = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
         float speed = v.Definition.TopSpeed > 0 ? Math.Clamp(MathF.Abs(v.Speed) / v.Definition.TopSpeed, 0, 1) : 0;
         float share = Math.Clamp(MathF.Max(speed, 0.4f * throttle) + 0.1f * throttle, 0, 1);

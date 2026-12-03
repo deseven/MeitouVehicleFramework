@@ -1,0 +1,154 @@
+using System.Numerics;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// The forces on an air vehicle (README.md "Flight"), one physics step at a time. Its wheels hold it up on the ground as a ground
+/// vehicle's do, brakes on. While its pilot flies it, the rotor lifts along the body's up: as much as holds its weight and gives the rise
+/// the pilot asks, within what its engine's power lifts with that rotor (<see cref="FlightDefinition.Thrust"/>); the body leans toward
+/// the way it is to speed up (the lift's flat part is all that moves it over the ground, against the air's drag) and turns its nose to
+/// its heading. Without lift (broken, nobody at the controls) it falls, turning about its mast while the rotor runs down.
+/// </summary>
+internal static class FlightDynamics
+{
+    /// <summary>
+    /// How hard the lean answers the speed it lacks over the ground (per second), and the rise it lacks (per second), and the most of
+    /// gravity the rise may ask for or give up.
+    /// </summary>
+    const float VelocityGain = 1.2f, RiseGain = 3, RiseShare = 0.5f;
+    /// <summary>
+    /// How fast the body turns toward the attitude it wants (per second of the angle off), the fastest it leans over (radians per
+    /// second), and how fast its spin follows (per second).
+    /// </summary>
+    const float AttitudeGain = 3, LeanRate = 1.6f, SpinResponse = 4;
+    /// <summary>
+    /// The share of its weight the rotor carries from which the body's attitude is the rotor's to set (on its wheels with less lift, the
+    /// ground's), and the span over which that comes in.
+    /// </summary>
+    const float AuthorityFrom = 0.6f, AuthoritySpan = 0.3f;
+    /// <summary>
+    /// How fast a falling one is turned about its mast by its rotor still running (radians per second squared at full speed).
+    /// </summary>
+    const float FallSpin = 2.5f;
+
+    /// <summary>
+    /// One step of <paramref name="dt"/> seconds: the wheels and the air's drag, then the rotor's lift and the body's attitude.
+    /// </summary>
+    public static void Step(Vehicle v, VehiclePhysics physics, VehicleDynamics.Surfaces surfaces, float dt, float time)
+    {
+        VehicleDynamics.Step(v, physics, surfaces, DriveInput.Hold, 0, dt);
+        if (v.Flight is not { } f || v.Definition.Flight is not { } flight) return;
+
+        var body = physics.Simulation.Bodies[v.Body];
+        var up = Vector3.Transform(Vector3.UnitY, body.Pose.Orientation);
+        f.Lift = 0;
+        float mass = v.Mass, weight = mass * VehiclePhysics.Gravity;
+        float most = flight.Thrust(v.Definition.Power.Watts) * f.Rotor * f.Rotor;
+        if (!f.Flown)
+        {
+            if (f.Phase == FlightPhase.Falling) Fall(body, up, weight, most, f.Rotor, dt);
+            if (f.Lurch is { } way)
+            {
+                // Its controls let go: a shove that way and a tumble over that side.
+                var off = new Vector3(MathF.Sin(way), 0, MathF.Cos(way));
+                body.Velocity.Linear += off * LurchPush;
+                body.Velocity.Angular += new Vector3(off.Z, 0, -off.X) * LurchTumble;
+                f.Lurch = null;
+            }
+
+            return;
+        }
+
+        var velocity = body.Velocity.Linear;
+        var flat = new Vector2(velocity.X, velocity.Z);
+
+        // The lean: toward the speed it lacks, and against the drag that holds it back at the speed it has.
+        var push = (f.Velocity - flat) * VelocityGain + flat * (v.Definition.Drag * velocity.Length() / mass);
+        float reach = VehiclePhysics.Gravity * MathF.Tan(flight.MaxTilt);
+        if (push.Length() > reach) push *= reach / push.Length();
+
+        float rise = Math.Clamp((f.Rise - velocity.Y) * RiseGain, -RiseShare * VehiclePhysics.Gravity, RiseShare * VehiclePhysics.Gravity);
+        float lift = Math.Clamp(mass * (VehiclePhysics.Gravity + rise) / MathF.Max(up.Y, 0.5f), 0, most);
+        body.ApplyImpulse(up * (lift * dt), Vector3.Zero);
+        f.Lift = most > 0 ? lift / flight.Thrust(v.Definition.Power.Watts) : 0;
+
+        Gust(v, body, flight, time, dt);
+        float authority = Math.Clamp((lift / weight - AuthorityFrom) / AuthoritySpan, 0, 1);
+        if (authority > 0) Turn(body, flight, new Vector3(push.X, VehiclePhysics.Gravity, push.Y), f.Yaw, authority, dt);
+    }
+
+    /// <summary>
+    /// A falling one's rotor: the share of its weight it still carries at most while it runs down, the sink (units per second) at
+    /// which the air through a rotor standing still would carry its whole weight, and the share of that a standing rotor does carry.
+    /// </summary>
+    const float FallLift = 0.8f, FallSink = 150, FallStill = 0.35f;
+    /// <summary>
+    /// The lurch of one whose controls are let go: the speed it is shoved off at (units per second) and the tumble over that side
+    /// (radians per second).
+    /// </summary>
+    const float LurchPush = 35, LurchTumble = 0.9f;
+
+    /// <summary>
+    /// Without power in the air (README.md "Flight", falling): the rotor still turns and lifts as it runs down, and the air it sinks
+    /// through keeps driving it, more the faster it sinks; so it comes down slower than a body falls, and hits hard all the same. The
+    /// rotor still running turns the body about its mast, its tail rotor's hold gone.
+    /// </summary>
+    static void Fall(BepuPhysics.BodyReference body, Vector3 up, float weight, float most, float rotor, float dt)
+    {
+        float sink = MathF.Max(0, -body.Velocity.Linear.Y) / FallSink;
+        float lift = MathF.Min(most, FallLift * weight) + weight * sink * sink * (FallStill + (1 - FallStill) * rotor);
+        if (up.Y > 0) body.ApplyImpulse(up * (MathF.Min(lift, 1.5f * weight) * dt), Vector3.Zero);
+        body.Velocity.Angular += up * (FallSpin * rotor * dt);
+    }
+
+    /// <summary>
+    /// The share of a gust's push that also tips the body (radians per second squared per unit per second squared).
+    /// </summary>
+    const float GustTip = 0.012f;
+
+    /// <summary>
+    /// The air's knocks (README.md "Flight", gusts): a push that wanders in strength and direction over a few seconds, each vehicle's
+    /// its own (waves of periods that never line up, by its id), as a force of the definition's <see cref="FlightDefinition.Gusts"/>
+    /// on its design mass, so a lighter load is thrown about more, and tipping the body with it.
+    /// </summary>
+    static void Gust(Vehicle v, BepuPhysics.BodyReference body, FlightDefinition flight, float time, float dt)
+    {
+        if (flight.Gusts <= 0) return;
+
+        float phase = v.Id.Value * 2.399f;
+        static float Wave(float t, float a, float b, float c, float phase) =>
+            0.5f * MathF.Sin(MathF.Tau * t / a + phase) + 0.3f * MathF.Sin(MathF.Tau * t / b + 1.7f * phase) + 0.2f * MathF.Sin(MathF.Tau * t / c + 2.9f * phase);
+
+        // Now and then it blows harder: the square of a slow wave.
+        float blow = 0.35f + 0.65f * MathF.Pow(0.5f + 0.5f * MathF.Sin(MathF.Tau * time / 11.3f + phase), 2);
+        var push = new Vector3(Wave(time, 2.3f, 3.7f, 0.9f, phase), 0.5f * Wave(time, 1.9f, 4.3f, 0.7f, phase + 1), Wave(time, 2.9f, 3.1f, 1.1f, phase + 2))
+            * (flight.Gusts * blow);
+        body.ApplyImpulse(push * (v.Definition.DesignMass * dt), Vector3.Zero);
+        body.Velocity.Angular += new Vector3(push.Z, 0, -push.X) * (GustTip * dt);
+    }
+
+    /// <summary>
+    /// Turns the body toward the attitude whose up is along <paramref name="lean"/> and whose nose heads <paramref name="yaw"/>: its
+    /// spin follows the one that closes the angle, the turn about up no faster than the definition's, the lean no faster than
+    /// <see cref="LeanRate"/>.
+    /// </summary>
+    static void Turn(BepuPhysics.BodyReference body, FlightDefinition flight, Vector3 lean, float yaw, float authority, float dt)
+    {
+        // The lean and the turn about up are closed apart: as one rotation, the lean's part came out turned by half the heading's
+        // error, and a machine swinging its nose round leaned across the way it meant to go.
+        var up = Vector3.Normalize(lean);
+        var has = Vector3.Transform(Vector3.UnitY, body.Pose.Orientation);
+        var tip = Vector3.Cross(has, up);
+        float sine = tip.Length();
+        var over = sine < 1e-5f ? Vector3.Zero : tip / sine * (MathF.Atan2(sine, Vector3.Dot(has, up)) * AttitudeGain);
+        if (over.Length() > LeanRate) over *= LeanRate / over.Length();
+
+        var nose = Vector3.Transform(Vector3.UnitZ, body.Pose.Orientation);
+        float off = yaw - MathF.Atan2(nose.X, nose.Z);
+        off -= MathF.Tau * MathF.Round(off / MathF.Tau);
+        float about = Math.Clamp(off * AttitudeGain, -flight.TurnRate, flight.TurnRate);
+
+        var now = body.Velocity.Angular;
+        body.Velocity.Angular = now + (over + new Vector3(0, about, 0) - now) * (MathF.Min(1, SpinResponse * dt) * authority);
+    }
+}

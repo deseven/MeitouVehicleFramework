@@ -15,7 +15,7 @@ static class VehicleConsole
     /// The <c>vehicle</c> command's usage.
     /// </summary>
     const string Usage = "vehicle board <vehicle> [seat] | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
-        + "damage <vehicle> <amount> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
+        + "damage <vehicle> <amount> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
         + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle option <vehicle> <slot> <choice>";
 
     /// <summary>
@@ -29,7 +29,7 @@ static class VehicleConsole
         mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
             + "first to seat [seat] (from 0) when given, as a right click on it does; leave: the selected characters get out; ramp: the ramp goes "
             + "down or up, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; damage (a test): it "
-            + "takes that damage; attach: fits its attachment of that id, or none, as its info window does; lights: its lights on auto or off, as its menu row does; recover: a flipped one back on its "
+            + "takes that damage; attach: fits its attachment of that id, or none, as its info window does; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
             + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; wheels "
             + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; option: makes a choice in an option slot, as its info "
             + "window does", Order);
@@ -66,6 +66,8 @@ static class VehicleConsole
         if (v.Definition.Chosen.Count > 0) health += " options " + string.Join(',', v.Definition.Chosen.Select(o => o.Key + "=" + o.Value));
         if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {grid.Width}x{grid.Height}";
         if (v.HornTick >= 0) health += $" horn {v.HornTick}";
+        if (v.Flight is { } flight)
+            health += string.Create(CultureInfo.InvariantCulture, $" flight {flight.Phase} mode {flight.Mode} rotor {flight.Rotor:0.00} lift {flight.Lift:0.00} above {flight.Above:0}");
         var p = v.Position;
         return string.Create(CultureInfo.InvariantCulture, $"{v.Id.Value} {v.Definition.Id} at {p.X:0.0},{p.Y:0.0},{p.Z:0.0} "
             + $"speed {v.Speed:0.0} held {v.Held} goal {goal} path {v.PathLeft} wheels {grounded}/{v.Wheels.Length} spinning {spinning} riders {riders} "
@@ -95,6 +97,8 @@ static class VehicleConsole
                 (new DamageVehicle(v, amount) { Tick = c.Tick }, "damage issued"),
             "lights" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "auto" or "off" =>
                 (new VehicleLightsOrder(v, a[2] == "off") { Tick = c.Tick }, "lights " + a[2] + " issued"),
+            "mode" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "land" or "hover" =>
+                (new FlightModeOrder(v, a[2] == "hover" ? FlightMode.Hover : FlightMode.Land) { Tick = c.Tick }, "mode " + a[2] + " issued"),
             "attach" when a.Count == 3 && Id(a, 1) is { } v => (new AttachVehicle(v, a[2] == "none" ? null : a[2]) { Tick = c.Tick }, "attach issued"),
             "attach" when a.Count == 4 && Id(a, 1) is { } v =>
                 (new AttachVehicle(v, a[3] == "none" ? null : a[3]) { Point = a[2], Tick = c.Tick }, "attach issued"),

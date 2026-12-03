@@ -76,6 +76,11 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     {
         var lines = new List<(string, string)> { (Texts.Tr("Speed:"), Texts.Tr("{1,num} km/h", (int)MathF.Round(MathF.Abs(v.Speed) * 0.36f))) };
         if (v.Definition.EngineSound is not null) lines.Add((Texts.Tr("RPM:"), VehicleInfoWindow.Rpm(v, revs)));
+        if (v.Flight is { } flight)
+        {
+            lines.Add((Texts.Tr("Mode:"), flight.Mode == FlightMode.Hover ? Texts.Tr("Fly and hover") : Texts.Tr("Fly and land")));
+            lines.Add((Texts.Tr("Height:"), Texts.Tr("{1,num} m", (int)MathF.Round(MathF.Max(0, flight.Above) / 10))));
+        }
 
         return lines;
     }
@@ -120,6 +125,14 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
             bool off = !vehicle.LightsOff;
             verbs.Add(new(off ? Texts.Tr("Turn lights off") : Texts.Tr("Turn lights on"),
                 () => enqueue(new VehicleLightsOrder(vehicle.Id, off) { Tick = tick })));
+        }
+
+        // Its flight mode (README.md "Flight"): what it does where it is sent.
+        if (vehicle.Flight is { } flight)
+        {
+            var next = flight.Mode == FlightMode.Land ? FlightMode.Hover : FlightMode.Land;
+            verbs.Add(new(next == FlightMode.Hover ? Texts.Tr("Set mode: fly and hover") : Texts.Tr("Set mode: fly and land"),
+                () => enqueue(new FlightModeOrder(vehicle.Id, next) { Tick = tick })));
         }
 
         // Repair (README.md "Health"): the selected characters not seated walk to it and mend it.

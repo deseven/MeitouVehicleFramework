@@ -271,6 +271,37 @@ internal struct WheelSweep : ISweepHitHandler
 }
 
 /// <summary>
+/// What a ray straight down meets first (<see cref="VehiclePhysics.Top"/>): its height, and whether it is another vehicle's body
+/// (<see cref="Vehicle"/> its id's value) or a static, a building's or the foliage's (<see cref="Building"/>) or the ground's.
+/// </summary>
+internal readonly record struct TopHit(float Y, int Vehicle, bool Building);
+
+/// <summary>
+/// A ray against the statics and the other vehicles' solid bodies (not a skirt): the nearest hit.
+/// </summary>
+internal struct TopRay : IRayHitHandler
+{
+    public CollidableProperty<VehicleTag> Tags;
+    public int Own;
+    public float T;
+    public CollidableReference Hit;
+
+    public readonly bool AllowTest(CollidableReference collidable) =>
+        collidable.Mobility == CollidableMobility.Static || Tags[collidable.BodyHandle].Owner != Own;
+
+    public readonly bool AllowTest(CollidableReference collidable, int childIndex) =>
+        collidable.Mobility == CollidableMobility.Static || childIndex < Tags[collidable.BodyHandle].Ghosts;
+
+    public void OnRayHit(in RayData ray, ref float maximumT, float t, in Vector3 normal, CollidableReference collidable, int childIndex)
+    {
+        if (t >= T) return;
+
+        (T, Hit) = (t, collidable);
+        maximumT = t;
+    }
+}
+
+/// <summary>
 /// The physics scene of the vehicles (README.md "Physics"): a deterministic Bepu simulation of its own, stepped in game time (the ragdolls'
 /// scene steps in real time, so the two cannot share one), the vehicle bodies, and static ground and building tiles round them.
 /// </summary>
@@ -464,6 +495,28 @@ internal sealed class VehiclePhysics : IDisposable
         var cylinder = new Cylinder(radius, width);
         Simulation.Sweep(cylinder, new RigidPose(origin, axle), new BodyVelocity(direction), length, Pool, ref sweep);
         return sweep.T <= length ? sweep : null;
+    }
+
+    /// <summary>
+    /// How far over <c>nearY</c> a look down starts, and how far under it it reaches (units).
+    /// </summary>
+    const float TopOver = 2000, TopUnder = 1500;
+
+    /// <summary>
+    /// What lies topmost at (<paramref name="x"/>, <paramref name="z"/>) for vehicle <paramref name="owner"/> (not its own bodies): the
+    /// first thing a ray straight down from well over <paramref name="nearY"/> meets; null where nothing is in the scene (the ground
+    /// there is not built yet).
+    /// </summary>
+    public TopHit? Top(float x, float z, float nearY, int owner)
+    {
+        var ray = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        Simulation.RayCast(new Vector3(x, nearY + TopOver, z), -Vector3.UnitY, TopOver + TopUnder, ref ray);
+        if (ray.T == float.MaxValue) return null;
+
+        float y = nearY + TopOver - ray.T;
+        return ray.Hit.Mobility == CollidableMobility.Static
+            ? new TopHit(y, 0, Tiles.IsBuilding(ray.Hit.StaticHandle))
+            : new TopHit(y, _tags[ray.Hit.BodyHandle].Owner, false);
     }
 
     /// <summary>

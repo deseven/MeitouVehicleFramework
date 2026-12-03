@@ -118,6 +118,14 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         var table = world.Characters;
         var riding = table.TryResolveNext(id, out int slot) ? table.Cold(slot)?.Riding : null;
         var v = riding is { } r ? vehicles.Find(r.Vehicle) : null;
+
+        // Out of one in the air at once, as told: the rider falls (and with nobody at its controls, so does the vehicle).
+        if (v is { Aloft: true })
+        {
+            vehicles.Drop(world, v, riding!.Seat, slot, table.Cold(slot)!);
+            return;
+        }
+
         if (v is null || VehicleExits.MayLeave(world, v, riding!.Seat, ordered: true))
         {
             vehicles.Unseat(world, id);
