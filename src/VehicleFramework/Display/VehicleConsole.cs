@@ -15,8 +15,8 @@ static class VehicleConsole
     /// The <c>vehicle</c> command's usage.
     /// </summary>
     const string Usage = "vehicle board <vehicle> [seat] | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
-        + "damage <vehicle> <amount> | vehicle attach <vehicle> <id|none> | vehicle lights <vehicle> auto|off | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
-        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle option <vehicle> <slot> <choice>";
+        + "damage <vehicle> <amount> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
+        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle option <vehicle> <slot> <choice>";
 
     /// <summary>
     /// Registers the commands.
@@ -60,7 +60,8 @@ static class VehicleConsole
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
         health += $" up {up.X:0.00},{up.Y:0.00},{up.Z:0.00}";
         health += $" mass {v.Definition.Mass + v.Load:0} load {v.Load:0}";
-        if (v.Definition.Attached is { } attached) health += " attachment " + attached.Id;
+        if (v.Definition.Fitted.Count > 0)
+            health += " attachment " + string.Join(',', v.Definition.Fitted.Select(f => f.Key.Length > 0 ? f.Key + "=" + f.Value.Id : f.Value.Id));
         if (v.Definition.Lights.Count > 0) health += " lights " + (v.LightsOff ? "off" : v.LightsLit ? "lit" : "auto");
         if (v.Definition.Chosen.Count > 0) health += " options " + string.Join(',', v.Definition.Chosen.Select(o => o.Key + "=" + o.Value));
         if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {grid.Width}x{grid.Height}";
@@ -79,6 +80,7 @@ static class VehicleConsole
         var a = c.Arguments;
         string sub = a.Count > 0 ? a[0] : "";
         if (sub == "far" && a.Count is 2 or 3) return Find(c, a) is { } seen ? Far(seen, a.Count == 3 ? (int)(Num(a[2]) ?? 60) : 60) : throw new ArgumentException("no such vehicle");
+        if (sub == "sea" && a.Count is 2 or 3) return Find(c, a) is { } afloat ? Sea(afloat, a.Count == 3 ? (int)(Num(a[2]) ?? 40) : 40) : throw new ArgumentException("no such vehicle");
         if (sub == "ground" && a.Count is 2 or 3) return Find(c, a) is { } on ? Ground(on, a.Count == 3 ? (int)(Num(a[2]) ?? 60) : 60) : throw new ArgumentException("no such vehicle");
         if (sub == "wheels" && a.Count == 2) return Find(c, a) is { } shown ? Wheels(shown) : throw new ArgumentException("no such vehicle");
 
@@ -94,6 +96,8 @@ static class VehicleConsole
             "lights" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "auto" or "off" =>
                 (new VehicleLightsOrder(v, a[2] == "off") { Tick = c.Tick }, "lights " + a[2] + " issued"),
             "attach" when a.Count == 3 && Id(a, 1) is { } v => (new AttachVehicle(v, a[2] == "none" ? null : a[2]) { Tick = c.Tick }, "attach issued"),
+            "attach" when a.Count == 4 && Id(a, 1) is { } v =>
+                (new AttachVehicle(v, a[3] == "none" ? null : a[3]) { Point = a[2], Tick = c.Tick }, "attach issued"),
             "option" when a.Count == 4 && Id(a, 1) is { } v => (new ConfigureVehicle(v, a[2], a[3]) { Tick = c.Tick }, "option issued"),
             "recover" when a.Count == 2 && Id(a, 1) is { } v => (new RecoverVehicle(v) { Tick = c.Tick }, "recover issued"),
             "tip" when a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? 180 : 180, c.Tick), "tip issued"),
@@ -169,6 +173,52 @@ static class VehicleConsole
         foreach (var point in v.PathAhead)
         {
             int steps = Math.Max(1, (int)(Vector3.Distance(from, point) / (GroundMap.Cell / 2)));
+            for (int i = 1; i <= steps; i++) Mark(Vector3.Lerp(from, point, i / (float)steps), '*');
+
+            from = point;
+        }
+
+        if (v.Goal is { } goal) Mark(goal, 'G');
+        Mark(v.Position, 'V');
+        return string.Join('\n', rows.Reverse().Select(r => new string(r)));
+    }
+
+    /// <summary>
+    /// <c>sea</c>: the waters round the vehicle as its far searches see them (<see cref="SeaChart"/>, 14.4 m cells), <paramref name="cells"/>
+    /// each way, north up: <c>.</c> open water, <c>1</c>..<c>4</c> dearer for the shore's nearness, <c>:</c> not deep enough all over for
+    /// its hull, <c>#</c> nowhere deep enough, <c>*</c> its path, <c>G</c> its goal, <c>V</c> itself.
+    /// </summary>
+    static string Sea(VehicleSnapshot v, int cells)
+    {
+        if (SeaChart.Latest is not { } chart) return "no sea chart yet";
+
+        cells = Math.Clamp(cells, 8, 120);
+        int side = 2 * cells + 1, middle = chart.CellOf(v.Position.X, v.Position.Z);
+        int x0 = middle % chart.Size - cells, z0 = middle / chart.Size - cells;
+        float depth = VehiclePaths.HoldOf(v.Definition, 0).Depth;
+        var rows = new char[side][];
+        for (int z = 0; z < side; z++)
+        {
+            rows[z] = new char[side];
+            for (int x = 0; x < side; x++)
+            {
+                int cx = x0 + x, cz = z0 + z, cell = cz * chart.Size + cx;
+                bool inside = cx >= 0 && cz >= 0 && cx < chart.Size && cz < chart.Size;
+                rows[z][x] = !inside || !chart.Passable(cell, depth) ? '#' : !chart.Deep(cell, depth) ? ':'
+                    : chart.Coast(cell) < 1.5f ? '.' : (char)('0' + Math.Min(9, (int)MathF.Round(chart.Coast(cell)) - 1));
+            }
+        }
+
+        void Mark(Vector3 p, char mark)
+        {
+            int cell = chart.CellOf(p.X, p.Z), x = cell % chart.Size - x0, z = cell / chart.Size - z0;
+            if (x >= 0 && z >= 0 && x < side && z < side) rows[z][x] = mark;
+        }
+
+        var from = v.Position;
+        foreach (var point in v.PathAhead)
+        {
+            int steps = Math.Max(1, (int)(Vector3.Distance(from, point) / (SeaChart.Cell / 2)));
             for (int i = 1; i <= steps; i++) Mark(Vector3.Lerp(from, point, i / (float)steps), '*');
 
             from = point;

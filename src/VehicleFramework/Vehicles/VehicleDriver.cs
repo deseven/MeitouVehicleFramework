@@ -107,27 +107,54 @@ internal static class VehicleDriver
     /// The slack (units) and seconds of an order that starts within <see cref="ArriveSlack"/> (a short move, behind the vehicle too).
     /// </summary>
     const float ShortSlack = 80, ShortSeconds = 4;
-
     /// <summary>
-    /// How near a goal the driver aims straight at it while steering (units; README.md "Driving").
+    /// A hull steered by hand (README.md "Water", helm): how far from its side the goal asks for its full speed (body lengths, and units at
+    /// least), the share of its top speed it backs at, the angle off the nose under which it goes ahead again (radians, about 80 degrees;
+    /// it backs from <see cref="BackAngle"/>), the angle off its way that asks for its full turn, and the seconds of steering after which
+    /// the end of the orders stops it.
     /// </summary>
-    const float SteerReach = 1000;
+    const float HelmLengths = 3, HelmLeast = 300, HelmAstern = 0.5f, HelmAhead = 1.4f, HelmTurn = 0.6f, HelmSeconds = 1;
+    /// <summary>
+    /// A hull's turns: the angle off its bow from which it slows for the turn and the one from which it is down to its turning share of
+    /// its top speed (radians: about 30 and 85 degrees).
+    /// </summary>
+    const float HullTurnFrom = 0.5f, HullTurnFull = 1.5f, HullTurnShare = 0.4f;
+    /// <summary>
+    /// How near a goal a hull is done at least, as <see cref="Near"/> has it (body lengths).
+    /// </summary>
+    const float HullSlack = 1.5f;
+    /// <summary>
+    /// How many times harder than a car's a hull's throttle answers the speed it lacks.
+    /// </summary>
+    const float HullGain = 5;
 
     /// <summary>
     /// What the driver does this tick: brakes held without a goal or a path, else the throttle, brake and steering that follow the path, a stale
-    /// one too while the goal's own is searched; straight at the goal (<see cref="Toward"/>) on the ground while steering at a near goal. A goal
-    /// touched ends the route.
+    /// one too while the goal's own is searched; straight at the goal (<see cref="Toward"/>) on the ground while steering (not a column's
+    /// follower). A goal touched ends the route.
     /// </summary>
     public static DriveInput Drive(Vehicle v, float dt, GroundMap? map)
     {
         var route = v.Route;
         route.SinceOrder += dt;
         route.SinceAsk += dt;
-        if (route.SinceOrder > VehicleRoute.SteerGap) route.Steering = false;
+        bool water = v.Definition.Medium == VehicleMedium.Water;
+        if (route.Steering && route.SinceOrder > VehicleRoute.SteerGap)
+        {
+            route.Steering = false;
+            // The helm let go: a hull stays where it was brought (against a shore, its goal is on the land).
+            if (water && route.Steered >= HelmSeconds && route.Goal is not null && !route.Trailing && route.Chase is null)
+            {
+                route.Arrive();
+                return DriveInput.Hold;
+            }
+        }
 
         if (route.Goal is not { } goal) return DriveInput.Hold;
         // A column's follower is done when its column says so (it closes up behind the one ahead).
         bool following = route.Trailing || route.Chase is not null;
+        if (water && route.Steering && !following) return Helm(v, route, goal, dt);
+
         if (route.Forced != 0 ? Passed(v, route, goal) : !following && (Touches(v, goal) || Near(v, route, goal, dt)))
         {
             route.Arrive();
@@ -137,16 +164,20 @@ internal static class VehicleDriver
         if (Wanders(v, route, goal, dt))
         {
             RouteTrace.GiveUp(v, "no progress");
-            route.Set(null);
-            route.Failure = RouteFailure.NoWay;
+            if (route.Lenient) route.Arrive();   // a column's spot: it stays where it got to
+            else
+            {
+                route.Set(null);
+                route.Failure = RouteFailure.NoWay;
+            }
+
             return DriveInput.Hold;
         }
 
         if (route.Reversing > 0) return BackOff(v, route, dt);
 
         bool ground = v.Definition.Medium == VehicleMedium.Ground && route.Forced == 0;
-        bool near = Vector2.Distance(Flat(v.Position), Flat(goal)) <= SteerReach;
-        if (ground && route.Steering && near) return Toward(v, route, goal, dt);
+        if (ground && route.Steering && !following) return Toward(v, route, goal, dt);
         if (route.Path.Count == 0) return DriveInput.Hold;
 
         var at = Flat(v.Position);
@@ -156,7 +187,7 @@ internal static class VehicleDriver
 
         // A path that ends short of the goal (a boat's goal on land: its last point is the nearest water; a car's in a rock: the nearest open
         // ground) ends at its last point; a stale one's end is not the goal's, nor is the end of one on the way to it.
-        if (route.Forced == 0 && route.Next == route.Path.Count - 1 && left - route.Beyond < v.Definition.Size.Z / 2 + Touch)
+        if (route.Forced == 0 && route.Chase is null && route.Next == route.Path.Count - 1 && left - route.Beyond < v.Definition.Size.Z / 2 + Touch)
         {
             if (route.Stale || route.Partial) return DriveInput.Hold;
 
@@ -165,6 +196,7 @@ internal static class VehicleDriver
         }
         var aim = Aim(route.Path, route.Next, at, MathF.Max(v.Definition.Size.Z, MathF.Abs(v.Speed) * 0.8f));
         if (map is not null && route.Forced == 0) aim = ClearAim(v, route, map, at, aim);
+        route.Aim = aim;
         var (angle, turn) = Pursuit(v, at, aim);
         if (Swings(v, route, angle, left, map)) return Swing(v, route, angle, dt);
 
@@ -184,6 +216,37 @@ internal static class VehicleDriver
         var (angle, turn) = Pursuit(v, at, aim);
         bool backing = Backing(v, route, angle, left);
         return backing ? Back(v, route, angle, aim, at, left, dt) : Ahead(v, route, angle, turn, left, dt, planned: false);
+    }
+
+    /// <summary>
+    /// A hull steered by hand (README.md "Water", helm): straight at <paramref name="goal"/>, whatever lies between, faster the farther
+    /// the goal is from its side (its top speed from <see cref="HelmLengths"/> on, none with the goal over it), astern while the goal lies
+    /// behind it (from <see cref="BackAngle"/> off the nose until within <see cref="HelmAhead"/>), its stern then turned toward it. It
+    /// neither arrives nor counts as stuck: pushing against a shore is what it is for.
+    /// </summary>
+    static DriveInput Helm(Vehicle v, VehicleRoute route, Vector3 goal, float dt)
+    {
+        var d = v.Definition;
+        route.Steered += dt;
+        var local = Vector3.Transform(goal - v.Position, Quaternion.Conjugate(v.Rotation));
+        float out_ = new Vector2(MathF.Max(0, MathF.Abs(local.X) - d.Size.X / 2), MathF.Max(0, MathF.Abs(local.Z) - d.Size.Z / 2)).Length();
+        if (out_ <= 0) return new DriveInput(0, MathF.Abs(v.Speed) > StuckSpeed ? 1 : 0, 0);
+
+        float angle = MathF.Atan2(local.X, local.Z), off = MathF.Abs(angle);
+        route.Backing = route.Backing ? off > HelmAhead : off > BackAngle;
+        float way = route.Backing ? -1 : 1;
+        float share = MathF.Min(1, out_ / MathF.Max(HelmLengths * d.Size.Z, HelmLeast));
+        float wanted = MathF.Min(d.TopSpeed * share * (route.Backing ? HelmAstern : 1), Cap(v));
+
+        // The nose's turn: toward the goal ahead, away from it astern (the stern swings to it); the rudder works the other way round
+        // going astern, whichever way it wants to go.
+        float turn = Math.Clamp((route.Backing ? angle - MathF.PI * MathF.Sign(angle) : angle) / HelmTurn, -1, 1);
+        float steer = turn * (MathF.Abs(v.Speed) > 1 ? MathF.Sign(v.Speed) : way);
+
+        float speed = v.Speed * way;
+        if (speed < -StuckSpeed || speed > wanted + SlopeBand) return new DriveInput(0, Math.Clamp(MathF.Abs(speed - wanted) * BrakeGain, 0, 1), steer);
+
+        return new DriveInput(way * Math.Clamp((wanted - speed) * SpeedGain * 2, 0, 1), 0, steer);
     }
 
     /// <summary>
@@ -236,6 +299,10 @@ internal static class VehicleDriver
 
         float distance = Vector2.Distance(Flat(v.Position), Flat(goal));
         float slack = route.CameIn ? ArriveSlack : ShortSlack, seconds = route.CameIn ? SlackSeconds : ShortSeconds;
+
+        // A hull's arc is wider than a short move's slack: it circled a spot beside it that it could not turn onto.
+        if (v.Definition.Medium == VehicleMedium.Water) slack = MathF.Max(slack, HullSlack * v.Definition.Size.Z);
+
         if (distance > ArriveSlack) route.CameIn = true;
         if (distance > slack)
         {
@@ -462,12 +529,17 @@ internal static class VehicleDriver
     static DriveInput Ahead(Vehicle v, VehicleRoute route, float angle, float turn, float left, float dt, bool planned)
     {
         var definition = v.Definition;
+        bool hull = definition.Medium == VehicleMedium.Water;
+
+        // A hull heads off its way to keep clear of another (HullEvasion), and steers by the angle to its aim: it has no wheels to lock.
+        if (hull) angle = Math.Clamp(angle + v.EvadeTurn, -MathF.PI, MathF.PI);
+
         bool behind = MathF.Abs(angle) > MathF.PI / 2;
-        float steer = behind ? MathF.Sign(angle) : Math.Clamp(turn / definition.MaxSteer, -1, 1);
-        float wanted = MathF.Min(MathF.Min(definition.TopSpeed, CornerSpeed(definition, turn)), StopSpeed(v, left, 1));
+        float steer = behind ? MathF.Sign(angle) : hull ? Math.Clamp(angle / HelmTurn, -1, 1) : Math.Clamp(turn / definition.MaxSteer, -1, 1);
+        float wanted = MathF.Min(MathF.Min(definition.TopSpeed, hull ? HullTurnSpeed(definition, angle) : CornerSpeed(definition, turn)), StopSpeed(v, left, 1));
         float ground = float.MaxValue, bend = float.MaxValue;
         if (planned) wanted = MathF.Min(wanted, Anticipated(v, route, out ground, out bend));
-        if (behind) wanted = MathF.Min(wanted, TurningSpeed);
+        if (behind && !hull) wanted = MathF.Min(wanted, TurningSpeed);
         if (RouteTrace.On && (route.TraceClock += dt) >= 2)
         {
             route.TraceClock = 0;
@@ -482,7 +554,9 @@ internal static class VehicleDriver
         // Rolling back while it wants ahead (down a slope it lost): the brakes stop it first; the engine's pull, power over speed, is weak at speed.
         if (v.Speed < -StuckSpeed) return new DriveInput(0, 1, steer);
 
-        float throttle = Math.Clamp((wanted - v.Speed) * SpeedGain, 0, 1);
+        // A hull's drive is the power over the speed against the water's drag: on a car's gain it held a third of its throttle a
+        // quarter under the speed it wanted and never made its own speed.
+        float throttle = Math.Clamp((wanted - v.Speed) * SpeedGain * (hull ? HullGain : 1), 0, 1);
         float brake = Brake(v, v.Speed, braked, 1);
 
         // Standing while it wants to go: more throttle the longer it stands. The throttle is a share of the speed it lacks, and for a
@@ -503,7 +577,7 @@ internal static class VehicleDriver
         float rear = angle - MathF.PI * MathF.Sign(angle);
         float distance = MathF.Max(Vector2.Distance(aim, at), 1);
         float turn = MathF.Atan(2 * Wheelbase(definition) * MathF.Sin(rear) / distance);
-        float steer = -Math.Clamp(turn / definition.MaxSteer, -1, 1);
+        float steer = definition.Medium == VehicleMedium.Water ? -Math.Clamp(rear / HelmTurn, -1, 1) : -Math.Clamp(turn / definition.MaxSteer, -1, 1);
         float wanted = MathF.Min(MathF.Min(BackingSpeed, StopSpeed(v, left, -1)), Cap(v));
 
         if (v.Speed > StuckSpeed) return new DriveInput(0, 1, steer);
@@ -596,6 +670,17 @@ internal static class VehicleDriver
     }
 
     /// <summary>
+    /// The fastest a hull takes a turn toward an aim <paramref name="angle"/> off its bow: its top speed up to
+    /// <see cref="HullTurnFrom"/>, down to <see cref="HullTurnShare"/> of it from <see cref="HullTurnFull"/> on (slow, with the engine
+    /// pushing, it turns short on the screw's wash; fast, it would run a wide arc).
+    /// </summary>
+    static float HullTurnSpeed(VehicleDefinition d, float angle)
+    {
+        float sharp = Math.Clamp((MathF.Abs(angle) - HullTurnFrom) / (HullTurnFull - HullTurnFrom), 0, 1);
+        return d.TopSpeed * (1 - (1 - HullTurnShare) * sharp);
+    }
+
+    /// <summary>
     /// The fastest the vehicle may go <paramref name="way"/> (1 ahead, -1 backing) with <paramref name="left"/> units to the goal and stop there on
     /// half its brakes, less what the slope pulls it on downhill (at least a fifth of its brakes).
     /// </summary>
@@ -669,8 +754,13 @@ internal static class VehicleDriver
         if (++route.Retries > MaxRetries)
         {
             RouteTrace.GiveUp(v, "stuck too often");
-            route.Set(null);
-            route.Failure = RouteFailure.Stuck;
+            if (route.Lenient) route.Arrive();
+            else
+            {
+                route.Set(null);
+                route.Failure = RouteFailure.Stuck;
+            }
+
             return;
         }
 

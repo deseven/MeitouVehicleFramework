@@ -22,6 +22,11 @@ static class VehicleSave
         /// </summary>
         public Dictionary<string, string>? Options { get; init; }
         public bool LightsOff { get; init; }
+        /// <summary>
+        /// Its attachment at each point, by point id (README.md "Attachments"; null in a save from before the points: <see cref="Attachment"/>
+        /// is the first point's, which is still written for it).
+        /// </summary>
+        public Dictionary<string, string>? Attachments { get; init; }
     }
 
     /// <summary>
@@ -36,6 +41,7 @@ static class VehicleSave
         {
             Options = v.Options is { Count: > 0 } options ? new Dictionary<string, string>(options) : null,
             LightsOff = v.LightsOff,
+            Attachments = v.Attachments is { Count: > 0 } fitted ? new Dictionary<string, string>(fitted) : null,
         }).ToList();
         JsonSerializer.Serialize(stream, entries);
     }
@@ -55,6 +61,7 @@ static class VehicleSave
             yield return (new SavedVehicle(e.Definition, new Vector3(p[0], p[1], p[2]), rotation, riders, e.RampDown, e.Damage)
             {
                 Attachment = e.Attachment,
+                Attachments = e.Attachments,
                 Options = e.Options,
                 LightsOff = e.LightsOff,
             }, e.Items);

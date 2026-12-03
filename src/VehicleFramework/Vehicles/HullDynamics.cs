@@ -7,7 +7,8 @@ namespace VehicleFramework.Vehicles;
 /// The forces on a water vehicle's hull (README.md "Water"), one physics step at a time. Nine points of the body box's bottom (its corners,
 /// edge middles and middle) each push up in proportion to how deep they lie below the water level, so the hull floats at its draft and rights
 /// itself, with a damper on their vertical motion. Afloat, the drive pushes along the hull (the power over the speed), the water drags along it
-/// (quadratic) and many times harder across it (its keel), and the steering sets the turn rate. Aground, only the body's collision holds it.
+/// (quadratic) and many times harder across it (its keel), the brake slows it (the screw astern) and the steering turns it as it moves. Aground,
+/// only the body's collision holds it.
 /// </summary>
 internal static class HullDynamics
 {
@@ -23,6 +24,11 @@ internal static class HullDynamics
     /// The buoyancy's damping ratio, and how fast the turn rate follows the steering (per second).
     /// </summary>
     const float Damping = 0.6f, TurnResponse = 3;
+    /// <summary>
+    /// How far from its middle the hull's pivot point lies (a share of its length), the throttle from which the screw's wash turns it
+    /// in full, and the share of that wash going astern (the screw then pulls the water off the rudder).
+    /// </summary>
+    const float PivotShare = 0.25f, WashThrottle = 0.04f, AsternWash = 0.35f;
     /// <summary>
     /// The points of the bottom, in half sizes of the body (x, z).
     /// </summary>
@@ -46,11 +52,22 @@ internal static class HullDynamics
         var forward = Vector3.Transform(Vector3.UnitZ, pose.Orientation);
         var across = Vector3.Transform(Vector3.UnitX, pose.Orientation);
         var velocity = body.Velocity.Linear;
-        float along = Vector3.Dot(velocity, forward), side = Vector3.Dot(velocity, across);
+        float along = Vector3.Dot(velocity, forward);
+
+        // The keel holds the hull at its pivot point, a quarter of its length toward the end it moves to, not at its middle: turning,
+        // the other end swings out, as a ship's stern does.
+        float way = MathF.Abs(along) > 1 ? MathF.Sign(along) : MathF.Sign(input.Throttle);
+        var pivot = forward * (PivotShare * d.Size.Z * Math.Clamp(MathF.Abs(along) / LowSpeed, MathF.Abs(input.Throttle), 1) * way);
+        float side = Vector3.Dot(velocity + Vector3.Cross(body.Velocity.Angular, pivot), across);
         float push = Drive(d, input, along, strength) - hull.Drag * along * MathF.Abs(along);
+
+        // The driver's brake is the screw astern: the definition's braking against the way it goes, never past a stop.
+        if (input.Brake > 0)
+            push -= MathF.Sign(along) * MathF.Min(input.Brake * d.Braking, MathF.Abs(along) / dt) * v.Mass;
+
         float hold = -hull.Drag * hull.SideDrag * side * MathF.Abs(side) - side * v.Mass * 0.5f;
         body.ApplyImpulse((forward * push + across * hold) * dt, Vector3.Zero);
-        Turn(body, hull, input.Steer, along, dt);
+        Turn(body, d, hull, input, along, way, dt);
     }
 
     /// <summary>
@@ -93,16 +110,36 @@ internal static class HullDynamics
     }
 
     /// <summary>
-    /// The turn rate about up follows the steering's share of the hull's turn rate (positive steering swings the nose toward the hull's +x, as
-    /// the wheels do; backwards the other way round, as a rudder turns it), keeping the spin about the other axes.
+    /// The rudder turns the hull by the water that passes it (README.md "Water", turning): the hull's own way through the water (the turn
+    /// rate that keeps its arc's radius at <see cref="WaterHull.TurnLengths"/> body lengths, no more than its turn rate), or the screw's
+    /// wash on it while the engine pushes (<see cref="WaterHull.Wash"/> of its turn rate from <see cref="WashThrottle"/> on, a third of
+    /// that astern), whichever is more: a ship turns short with a kick of the engine, slowly, and not at all lying still with it idle.
+    /// Positive steering swings the nose toward the hull's +x going ahead and the other way going astern. The spin about the other
+    /// axes is kept.
     /// </summary>
-    static void Turn(BepuPhysics.BodyReference body, WaterHull hull, float steer, float along, float dt)
+    static void Turn(BepuPhysics.BodyReference body, VehicleDefinition d, WaterHull hull, DriveInput input, float along, float way, float dt)
     {
         var up = Vector3.Transform(Vector3.UnitY, body.Pose.Orientation);
         var spin = body.Velocity.Angular;
         float now = Vector3.Dot(spin, up);
-        float wanted = Math.Clamp(steer, -1, 1) * hull.TurnRate * (along < -1 ? -1 : 1);
+        float flow = MathF.Min(hull.TurnRate, MathF.Abs(along) / (MathF.Max(hull.TurnLengths, 0.1f) * d.Size.Z));
+        float wash = hull.TurnRate * hull.Wash * MathF.Min(1, MathF.Abs(input.Throttle) / WashThrottle) * (input.Throttle < 0 ? AsternWash : 1);
+        float wanted = Math.Clamp(input.Steer, -1, 1) * way * MathF.Max(flow, wash);
         float next = now + (wanted - now) * MathF.Min(1, TurnResponse * dt);
         body.Velocity.Angular = spin + up * (next - now);
+    }
+
+    /// <summary>
+    /// The speed the hull makes at full throttle (units per second): where the drive, the power over the speed, meets the water's drag,
+    /// no more than its top speed.
+    /// </summary>
+    public static float Attainable(VehicleDefinition d, float strength)
+    {
+        var hull = d.Hull ?? new WaterHull();
+        float power = d.Power.WattsFor(strength) * UnitsPerWatt;
+        float speed = MathF.Cbrt(power / hull.Drag);
+        if (speed < LowSpeed) speed = MathF.Sqrt(power / (LowSpeed * hull.Drag));
+
+        return MathF.Min(speed, d.TopSpeed);
     }
 }

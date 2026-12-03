@@ -1,25 +1,35 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's attachment changed (README.md "Attachments"): it takes its bare definition with the new one
-/// (<see cref="VehicleDefinition.With"/>); the riders of seats it no longer has get out, and the items its inventory no longer holds are dropped
+/// A vehicle's attachment at one of its points changed (README.md "Attachments"): it takes its bare definition with the new one
+/// (<see cref="VehicleDefinition.WithAttachment"/>); the riders of seats it no longer has get out, and the items its inventory no longer holds are dropped
 /// beside it (<see cref="VehicleInventories.Refit"/>). Serial phases.
 /// </summary>
 internal static class VehicleAttachments
 {
     /// <summary>
-    /// Fits <paramref name="attachment"/> (null or empty: none) to <paramref name="v"/>; nothing when it is fitted already or the definition has no
-    /// such attachment.
+    /// Fits <paramref name="attachment"/> (null or empty: none) to <paramref name="v"/> at <paramref name="point"/> (null: the point that has
+    /// such an attachment, the first one for none); nothing when it is fitted already or the definition has no such point or attachment.
+    /// The riders of the point's seats the new one no longer has get out; when its seat count changes, so do the riders of the later points'
+    /// seats (their seats' numbers move).
     /// </summary>
-    public static void Attach(World world, Vehicle v, string? attachment)
+    public static void Attach(World world, Vehicle v, string? attachment, string? point = null)
     {
-        var bare = v.Definition.Bare;
-        var picked = string.IsNullOrEmpty(attachment) ? null : bare.Attachments.FirstOrDefault(a => a.Id == attachment);
-        if (picked is null && !string.IsNullOrEmpty(attachment)) return;
-        if (picked?.Id == v.Definition.Attached?.Id) return;
+        var points = v.Definition.Bare.AttachmentPoints;
+        bool none = string.IsNullOrEmpty(attachment);
+        var at = point is not null ? points.FirstOrDefault(p => p.Id == point)
+            : none ? points.FirstOrDefault()
+            : points.FirstOrDefault(p => p.Attachments.Any(a => a.Id == attachment));
+        if (at is null) return;
 
-        var next = v.Definition.With(picked);
-        Unseat(world, v, next.Seats.Count);
+        var picked = none ? null : at.Attachments.FirstOrDefault(a => a.Id == attachment);
+        if (picked is null && !none) return;
+        if (picked?.Id == v.Definition.Fitted.GetValueOrDefault(at.Id)?.Id) return;
+
+        var (first, had) = v.Definition.SeatsOf(at.Id);
+        int has = picked?.Seats.Count ?? 0;
+        var next = v.Definition.WithAttachment(at.Id, picked);
+        Unseat(world, v, has == had ? next.Seats.Count : first + Math.Min(had, has));
         v.Redefine(next);
         VehicleInventories.Refit(world, v);
     }

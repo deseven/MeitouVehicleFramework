@@ -209,9 +209,13 @@ public static class VehicleSnapshots
 internal readonly record struct SavedVehicle(string Definition, Vector3 Position, Quaternion Rotation, LastingId[] Riders, bool RampDown, float Damage)
 {
     /// <summary>
-    /// The id of its attachment (null: none).
+    /// The id of its first point's attachment (null: none).
     /// </summary>
     public string? Attachment { get; init; }
+    /// <summary>
+    /// Its attachment's id at each point, by point id (null: a save from before the points, <see cref="Attachment"/> alone).
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Attachments { get; init; }
     /// <summary>
     /// Its choice in each option slot, by slot id (null: the first ones).
     /// </summary>

@@ -13,9 +13,10 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     Meitou.Simulation.Towns.RoadNetwork? roads, bool synchronous) : IDisposable
 {
     /// <summary>
-    /// The water clearance round a hull: its half width and a unit more.
+    /// The water a hull keeps under it past its draft (units, and a share of the draft), and the room round its middle line past its half
+    /// width (a share of the width, and units).
     /// </summary>
-    const float HullMargin = 1;
+    const float HullMargin = 1, DraftShare = 0.15f, BeamShare = 0.25f, BeamMargin = 2;
 
     /// <summary>
     /// The water searches' answers by request id, from the workers.
@@ -120,15 +121,18 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             Kinds.Warm(v.Position.X, v.Position.Z);
             Terrain.WarmRough();
         }
+        else if (!v.Driver.IsNone) Terrain.WarmChart();
 
         if (route.Goal is not { } goal || v.Driver.IsNone) return;
 
         if (v.Definition.Medium == VehicleMedium.Water)
         {
+            // Steered by hand it goes straight at the goal (README.md "Water", helm): no search for a goal that moves every tick.
+            if (route.Steering && route.Chase is null) return;
             if (route.Trailing || route.Request != 0 || route.Path.Count > 0 && !(route.Stale && route.SinceAsk >= AskGap)) return;
 
             (route.Asked, route.SinceAsk) = (goal, 0);
-            route.Request = AskWater(v, goal);
+            route.Request = AskWater(v, route.Chase ?? goal, vehicles);
             return;
         }
 
@@ -434,15 +438,54 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     }
 
     /// <summary>
-    /// A water search for <paramref name="v"/>, on a worker unless synchronous; its request id.
+    /// A water search for <paramref name="v"/>, on a worker unless synchronous; its request id. A convoy's way is its deepest and widest
+    /// member's.
     /// </summary>
-    long AskWater(Vehicle v, System.Numerics.Vector3 goal)
+    long AskWater(Vehicle v, System.Numerics.Vector3 goal, IReadOnlyList<Vehicle> vehicles)
     {
         long id = -Interlocked.Increment(ref _waterIds);
         var from = v.Position;
-        var hold = HoldOf(v.Definition, v.Definition.Size.X / 2 + HullMargin);
-        bool beaches = v.Definition.Hull is { Beaches: true };
-        void Search() => _water.Enqueue((id, Beached(WaterPaths.Find(walkability, buildings, from, goal, hold, beaches), goal, beaches)));
+        var hold = HoldOf(v);
+        bool own = v.Route.Chase is not null;   // its way to its place in a column: its own water, to a point in the water
+        foreach (var other in vehicles)
+        {
+            if (own || other == v || v.Convoy == 0 || other.Convoy != v.Convoy || other.Definition.Medium != VehicleMedium.Water) continue;
+
+            var theirs = HoldOf(other);
+            hold = new WaterPaths.Hold(MathF.Max(hold.Depth, theirs.Depth), MathF.Max(hold.Clearance, theirs.Clearance), MathF.Max(hold.Top, theirs.Top), MathF.Max(hold.Turn, theirs.Turn));
+        }
+
+        // The hulls that lie still with nowhere to go, or until their turn in a column comes, are closed water (those under way are kept clear of as they come, HullEvasion).
+        var blocks = new List<WaterPaths.Block>();
+        foreach (var other in vehicles)
+        {
+            if (other == v || other.Definition.Medium != VehicleMedium.Water || other.Carrier is not null) continue;
+            if (other.Route.Goal is not null && !other.Route.Lying || other.GroundSpeed >= ParkedSpeed) continue;
+
+            var size = other.Definition.Size;
+            int count = Math.Max(1, (int)MathF.Ceiling(size.Z / size.X));
+            for (int k = 0; k < count; k++)
+                blocks.Add(new WaterPaths.Block(Flat(other.Position) + Flat(other.Forward) * (count == 1 ? 0 : (k / (float)(count - 1) - 0.5f) * (size.Z - size.X)), size.X / 2));
+        }
+
+        bool beaches = !own && v.Definition.Hull is { Beaches: true };
+        var terrain = Terrain;
+        void Search()
+        {
+            IReadOnlyList<System.Numerics.Vector3> path = [];
+            try
+            {
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                path = Beached(WaterPaths.Find(terrain.Chart(), (x, z) => SeaBed(terrain, x, z), buildings, from, goal, hold, beaches, blocks), goal, beaches);
+                RouteTrace.Write($"water-path from {from} to {goal} depth {hold.Depth:0.#} clearance {hold.Clearance:0.#}: {path.Count} points in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms");
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"vehicles  water search failed: {e}");
+            }
+
+            _water.Enqueue((id, path));
+        }
 
         if (synchronous) Search();
         else Task.Run(Search);
@@ -464,6 +507,51 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     {
         float draft = (d.Hull ?? new WaterHull()).Draft;
         return new WaterPaths.Hold(draft + HullMargin, clearance, d.Size.Y - draft);
+    }
+
+    /// <summary>
+    /// How deep <paramref name="v"/> floats as it is loaded (units): its draft by its mass over its design mass (README.md "Load"), no
+    /// deeper than its body is high.
+    /// </summary>
+    public static float Draught(Vehicle v)
+    {
+        var d = v.Definition;
+        return MathF.Min((d.Hull ?? new WaterHull()).Draft * v.Mass / MathF.Max(d.DesignMass, 1), d.Size.Y);
+    }
+
+    /// <summary>
+    /// What <paramref name="v"/> needs of the water on its way, as it is loaded: its depth under the water and
+    /// <see cref="HullMargin"/> + <see cref="DraftShare"/> of it more, its half width and <see cref="BeamShare"/> of its width +
+    /// <see cref="BeamMargin"/> round its middle line, its body's height above the water, the radius it turns on.
+    /// </summary>
+    /// <summary>
+    /// How much wider than its tightest turn a hull's bends are laid: its helm is not hard over all the way through one.
+    /// </summary>
+    const float EasyTurn = 1.8f;
+
+    public static WaterPaths.Hold HoldOf(Vehicle v)
+    {
+        var d = v.Definition;
+        float draught = Draught(v);
+        // The radius it turns on at its own speed: its way through the water over its turn rate there (HullDynamics.Turn).
+        var hull = d.Hull ?? new WaterHull();
+        float speed = v.Attainable > 0 ? v.Attainable : d.TopSpeed;
+        float rate = MathF.Min(hull.TurnRate, speed / (MathF.Max(hull.TurnLengths, 0.1f) * d.Size.Z));
+        return new WaterPaths.Hold(draught * (1 + DraftShare) + HullMargin, d.Size.X * (0.5f + BeamShare) + BeamMargin, d.Size.Y - draught, EasyTurn * speed / MathF.Max(rate, 0.01f));
+    }
+
+    /// <summary>
+    /// The terrain's height at a point at full resolution, for the columns' look at the water round them.
+    /// </summary>
+    public float TerrainAt(float x, float z) => SeaBed(Terrain, x, z);
+
+    /// <summary>
+    /// The bed under the water for the hulls' ways: the terrain, and past the world's edge deep open sea (README.md "Water", paths).
+    /// </summary>
+    static float SeaBed(FullTerrain terrain, float x, float z)
+    {
+        const float half = Meitou.Data.World.WorldLayout.HalfWorldSize;
+        return MathF.Abs(x) > half || MathF.Abs(z) > half ? -1e4f : terrain.HeightAt(x, z);
     }
 
     /// <summary>
@@ -566,8 +654,15 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
             var route = v.Route;
             bool current = route.Asked == route.Goal;
-            if (points.Count > 0) (route.Path, route.Next, route.Request, route.Stale) = (points, 0, 0, !current);
+            if (points.Count > 0)
+            {
+                (route.Path, route.Next, route.Request, route.Stale, route.Partial, route.Beyond, route.Costs) = (points, 0, 0, !current, false, 0, []);
+
+                // Its headway is measured along this path from here on (until now: straight to the goal, which is shorter).
+                (route.Best, route.SinceBest) = (float.MaxValue, 0);
+            }
             else if (!current) route.Request = 0;   // an earlier goal's search found none: this goal is asked next
+            else if (route.Lenient) route.Arrive();   // a column's station: it stays where it is and goes on with the column
             else
             {
                 Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: no path from {v.Position} to {route.Goal}; it stops");

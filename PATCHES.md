@@ -117,3 +117,26 @@ is gone while it shows and back after it fades.
 pictures, or a line node kind; and a host-thread switch on the mod's context to hide the game's interface while a mod shows a full-screen
 view of its own, counted per mod so two mods do not fight over it.
 
+## Hull wakes
+
+**Code:** `src/VehicleFramework/Display/HullWakes.cs`, installed from `VehicleDisplay.Register`.
+
+**Why.** A moving hull should raise waves in the game's wave field (the `contactfoam` switch, `docs/render-water.md` "Contact foam, wakes
+and ripples" in the engine) as a swimmer does: the host gives the field the characters' posed bodies each frame (`WaterRipples.AddBody`),
+but no mod API gives it a body of the mod's own.
+
+**What.** A postfix on the host's `GameHost.UpdateWakes()` (internal; both the Vulkan frame and the Metal loop call it, after it started the
+field's frame and added the characters) adds each offered hull as one more body through the public `WaterRipples.AddBody`. The framework
+makes the capsules from its frame callback (host thread) under a lock, only while `WaterContact.Enabled`: per hull afloat within the field's
+reach of the camera's target, rows along its water line within the field's own limits (a radius under its largest, a length under four of
+those, both ends near the window; it drops and counts anything else itself). The field's limits on bodies (32 groups, 192 capsules) are
+shared with the characters; a hull takes 1 to 20.
+
+**Safety.** The host type, its single parameterless `UpdateWakes`, its `Gpu` field and that type's `Water` field (a `WaterRenderer`) are
+looked up by name and checked before patching; Harmony's patch info is checked after. Any mismatch or exception logs `the boats' waves are
+not available: <reason>` and no hull pushes the water. A fault inside the postfix turns it off for the session (`the hull wakes patch failed
+and is off`). `the hull wakes patch runs.` is logged on its first call. Display only: nothing in the simulation or the save changes, and
+with the switch off nothing is made or added.
+
+**Engine integration (proposal).** A host-thread `ModContext.PushWater(capsules)` that queues a body of a mod's own for the frame's wave
+field through the host's own update, dropped while the switch is off or no field exists. Inert without a mod using it.

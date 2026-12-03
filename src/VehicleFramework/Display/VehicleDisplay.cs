@@ -78,6 +78,7 @@ sealed class VehicleDisplay(ModContext mod)
         VehicleConsole.Register(mod);
         VehicleLamps.Install(mod);
         TyreTracks.Install(mod);
+        HullWakes.Install(mod);
     }
 
     /// <summary>

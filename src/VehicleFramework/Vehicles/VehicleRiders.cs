@@ -66,6 +66,10 @@ internal static class VehicleRiders
         if (cold.ModHold?.By != v.Id.Carrier) cold.ModHold = new CharacterHold(v.Id.Carrier);
         cold.ModClip = new ModClip(v.Definition.Seats[seat].Clip, long.MaxValue);
         cold.CarriedTurret = null;
+
+        // The engine finds a character's water state in its own movement step, which a held one skips: whoever swam to a boat kept the
+        // swimmer's state on its seat (the swimming idle clip, no shooting from its turret). A seat is dry.
+        cold.WaterState = 0;
     }
 
     /// <summary>

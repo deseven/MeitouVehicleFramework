@@ -226,9 +226,22 @@ public sealed record WaterHull
     /// </summary>
     public float SideDrag { get; init; } = 40;
     /// <summary>
-    /// The fastest the hull turns at full steering (radians per second).
+    /// The fastest the hull turns (radians per second), with its way on or under the screw's wash; never lying still with the engine idle.
     /// </summary>
     public float TurnRate { get; init; } = 0.8f;
+    /// <summary>
+    /// The radius of the tightest arc its own way through the water turns it on, in body lengths (the screw's wash turns it tighter).
+    /// </summary>
+    public float TurnLengths { get; init; } = 1;
+    /// <summary>
+    /// The share of <see cref="TurnRate"/> the screw's wash on the rudder gives while the engine pushes, whatever the hull's speed (0: it
+    /// turns only by its way).
+    /// </summary>
+    public float Wash { get; init; } = 0.5f;
+    /// <summary>
+    /// Its class, which gives it its place in a convoy (README.md "Columns", at sea).
+    /// </summary>
+    public HullClass Class { get; init; } = HullClass.Small;
     /// <summary>
     /// Whether it runs onto the shore (README.md "Water", beaching): a goal on land is driven on to past the last open water, and a move
     /// ends as soon as the hull touches the ground.
@@ -423,7 +436,7 @@ public sealed record ExhaustSmoke
 }
 
 /// <summary>
-/// An attachment a vehicle may take at its attachment point (README.md "Attachments"): its name, its meshes, its mass, the seats it adds after
+/// An attachment a vehicle may take at an attachment point (README.md "Attachments"): its name, its meshes, its mass, the seats it adds after
 /// the vehicle's own, and the inventory it gives the vehicle instead of the vehicle's own (null: the vehicle's).
 /// </summary>
 /// <param name="Id">Its id among the vehicle's attachments.</param>
@@ -449,6 +462,22 @@ public sealed record AttachmentDefinition(string Id)
     /// The inventory it gives the vehicle (null: the vehicle's own).
     /// </summary>
     public InventoryDefinition? Inventory { get; init; }
+}
+
+/// <summary>
+/// One of a vehicle's attachment points (README.md "Attachments"): a place that takes one of its attachments at a time, or none.
+/// </summary>
+/// <param name="Id">Its id among the vehicle's points (a save names it).</param>
+public sealed record AttachmentPoint(string Id)
+{
+    /// <summary>
+    /// The name the interface shows (the mod's own text, not translated; empty: "Attachment").
+    /// </summary>
+    public string Name { get; init; } = "";
+    /// <summary>
+    /// The attachments it may take.
+    /// </summary>
+    public IReadOnlyList<AttachmentDefinition> Attachments { get; init; } = [];
 }
 
 /// <summary>
@@ -869,6 +898,7 @@ public sealed record VehicleDefinition(string Id)
     public float TopSpeed { get; init; } = 160;
     /// <summary>
     /// The brakes' deceleration on firm ground (units per second squared, 0.8 g; the tyres' grip may hold less, as a car's brakes lock its wheels).
+    /// A water vehicle's: its screw astern (README.md "Water"), a boat's a tenth to a third of that.
     /// </summary>
     public float Braking { get; init; } = 80;
     /// <summary>
@@ -933,13 +963,33 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public Vector3? WreckFire { get; init; }
     /// <summary>
-    /// The attachments it may take (README.md "Attachments"; none: it has no attachment point).
+    /// The attachments its one attachment point may take (README.md "Attachments"; none: it has no such point). A vehicle with several
+    /// points names them in <see cref="Points"/> instead.
     /// </summary>
     public IReadOnlyList<AttachmentDefinition> Attachments { get; init; } = [];
     /// <summary>
-    /// The attachment this definition was made with (<see cref="With"/>; null: none, the definition as the mod gave it).
+    /// The most attachment points a definition may have (the info window's lines).
     /// </summary>
-    public AttachmentDefinition? Attached { get; init; }
+    public const int MaxPoints = 2;
+    /// <summary>
+    /// Its attachment points when it has more than one, each taking one of its own attachments (README.md "Attachments"; instead of
+    /// <see cref="Attachments"/>, at most <see cref="MaxPoints"/>).
+    /// </summary>
+    public IReadOnlyList<AttachmentPoint> Points { get; init; } = [];
+    /// <summary>
+    /// Every attachment point: <see cref="Points"/>, or the one of <see cref="Attachments"/> (its id empty), or none.
+    /// </summary>
+    public IReadOnlyList<AttachmentPoint> AttachmentPoints =>
+        Points.Count > 0 ? Points : Attachments.Count > 0 ? [new AttachmentPoint("") { Attachments = Attachments }] : [];
+    /// <summary>
+    /// The attachment at each point this definition was made with, by point id (<see cref="WithFitted"/>; empty: none, the definition as the
+    /// mod gave it).
+    /// </summary>
+    public IReadOnlyDictionary<string, AttachmentDefinition> Fitted { get; init; } = new Dictionary<string, AttachmentDefinition>();
+    /// <summary>
+    /// The attachment at its first point (null: none).
+    /// </summary>
+    public AttachmentDefinition? Attached => Bare.AttachmentPoints is [var first, ..] ? Fitted.GetValueOrDefault(first.Id) : null;
 
     /// <summary>
     /// The most option slots a definition may have (the info window's lines).
@@ -956,34 +1006,62 @@ public sealed record VehicleDefinition(string Id)
     public IReadOnlyDictionary<string, string> Chosen { get; init; } = new Dictionary<string, string>();
 
     /// <summary>
-    /// This definition with <paramref name="attachment"/> (one of <see cref="Attachments"/>; null: none), its choices kept.
+    /// This definition with <paramref name="attachment"/> at its first point (null: none), its other points and its choices kept.
     /// </summary>
-    public VehicleDefinition With(AttachmentDefinition? attachment) => With(attachment, Chosen);
+    public VehicleDefinition With(AttachmentDefinition? attachment) =>
+        WithAttachment(Bare.AttachmentPoints is [var first, ..] ? first.Id : "", attachment);
 
     /// <summary>
-    /// This definition with <paramref name="choice"/> made in slot <paramref name="slot"/> (an unknown one: the slot's first), its attachment and
+    /// This definition with <paramref name="attachment"/> (one of the point's; null: none) at the point <paramref name="point"/>, its other
+    /// points and its choices kept.
+    /// </summary>
+    public VehicleDefinition WithAttachment(string point, AttachmentDefinition? attachment)
+    {
+        var fitted = new Dictionary<string, AttachmentDefinition>(Fitted);
+        if (attachment is null) fitted.Remove(point);
+        else fitted[point] = attachment;
+        return WithFitted(fitted, Chosen);
+    }
+
+    /// <summary>
+    /// This definition with <paramref name="choice"/> made in slot <paramref name="slot"/> (an unknown one: the slot's first), its attachments and
     /// other choices kept.
     /// </summary>
-    public VehicleDefinition With(string slot, string choice) => With(Attached, new Dictionary<string, string>(Chosen) { [slot] = choice });
+    public VehicleDefinition With(string slot, string choice) => WithFitted(Fitted, new Dictionary<string, string>(Chosen) { [slot] = choice });
 
     /// <summary>
-    /// The definition as a vehicle has it: made from the mod's (<see cref="Bare"/>) with <paramref name="attachment"/> (null: none; its seats after
-    /// the vehicle's own, its meshes with the body's, its inventory instead of the vehicle's when it has one), then each slot's choice in
+    /// The definition as a vehicle has it, with <paramref name="attachment"/> at its first point (null: none): <see cref="WithFitted"/>.
+    /// </summary>
+    public VehicleDefinition With(AttachmentDefinition? attachment, IReadOnlyDictionary<string, string> chosen) =>
+        WithFitted(attachment is not null && Bare.AttachmentPoints is [var first, ..]
+            ? new Dictionary<string, AttachmentDefinition> { [first.Id] = attachment }
+            : new Dictionary<string, AttachmentDefinition>(), chosen);
+
+    /// <summary>
+    /// The definition as a vehicle has it: made from the mod's (<see cref="Bare"/>) with each point's attachment in <paramref name="fitted"/>
+    /// (by point id; a point not named: none; in the points' order their seats after the vehicle's own, their meshes with the body's, their
+    /// masses added, and the first one's inventory that has one instead of the vehicle's), then each slot's choice in
     /// <paramref name="chosen"/> (a slot not named or an unknown choice: its first) applied in the slots' order.
     /// </summary>
-    public VehicleDefinition With(AttachmentDefinition? attachment, IReadOnlyDictionary<string, string> chosen)
+    public VehicleDefinition WithFitted(IReadOnlyDictionary<string, AttachmentDefinition> fitted, IReadOnlyDictionary<string, string> chosen)
     {
         var bare = Bare;
         var d = bare;
-        if (attachment is not null)
+        var kept = new Dictionary<string, AttachmentDefinition>();
+        bool grid = false;
+        foreach (var point in bare.AttachmentPoints)
         {
+            if (!fitted.TryGetValue(point.Id, out var attachment)) continue;
+
+            kept[point.Id] = attachment;
             d = d with
             {
-                Seats = [.. bare.Seats, .. attachment.Seats],
-                Parts = [.. bare.Parts, .. attachment.Parts],
-                Inventory = attachment.Inventory ?? bare.Inventory,
-                Mass = bare.Mass + attachment.Mass,
+                Seats = [.. d.Seats, .. attachment.Seats],
+                Parts = [.. d.Parts, .. attachment.Parts],
+                Inventory = grid ? d.Inventory : attachment.Inventory ?? bare.Inventory,
+                Mass = d.Mass + attachment.Mass,
             };
+            grid |= attachment.Inventory is not null;
         }
 
         var made = new Dictionary<string, string>();
@@ -994,7 +1072,26 @@ public sealed record VehicleDefinition(string Id)
             if (choice.Apply is { } apply) d = apply(d);
         }
 
-        return d with { Attached = attachment, Chosen = made, Plain = bare };
+        return d with { Fitted = kept, Chosen = made, Plain = bare };
+    }
+
+    /// <summary>
+    /// The first seat of the attachment at <paramref name="point"/> among this definition's seats (the vehicle's own, then each point's in the
+    /// points' order), and how many it has.
+    /// </summary>
+    public (int First, int Count) SeatsOf(string point)
+    {
+        var bare = Bare;
+        int first = bare.Seats.Count;
+        foreach (var p in bare.AttachmentPoints)
+        {
+            int count = Fitted.TryGetValue(p.Id, out var attachment) ? attachment.Seats.Count : 0;
+            if (p.Id == point) return (first, count);
+
+            first += count;
+        }
+
+        return (first, 0);
     }
 
     /// <summary>
@@ -1107,11 +1204,18 @@ public sealed record VehicleDefinition(string Id)
     {
         static bool Bad(InventoryDefinition? grid) => grid is { } g && !(g.Width > 0 && g.Height > 0);
 
-        if (Bad(Inventory) || Attachments.Any(a => Bad(a.Inventory))) return "An inventory needs a positive width and height.";
-        if (Attachments.Any(a => string.IsNullOrWhiteSpace(a.Id)) || Attachments.DistinctBy(a => a.Id).Count() != Attachments.Count)
-            return "Every attachment needs an id of its own.";
-        if (Attachments.Any(a => a.Seats.Any(s => s.Driver))) return "An attachment's seat cannot be the driver's.";
-        if (Attachments.Any(a => !(a.Mass >= 0)) || !(DesignLoad >= 0)) return "An attachment's mass and the design load cannot be negative.";
+        if (Points.Count > 0 && Attachments.Count > 0) return "A vehicle with attachment points lists its attachments in them.";
+        if (Points.Count > MaxPoints) return $"A vehicle has at most {MaxPoints} attachment points.";
+        if (Points.Any(p => string.IsNullOrWhiteSpace(p.Id) || p.Attachments.Count == 0) || Points.DistinctBy(p => p.Id).Count() != Points.Count)
+            return "Every attachment point needs an id of its own and an attachment to take.";
+
+        var attachments = AttachmentPoints.SelectMany(p => p.Attachments).ToList();
+        if (Bad(Inventory) || attachments.Any(a => Bad(a.Inventory))) return "An inventory needs a positive width and height.";
+        if (attachments.Any(a => string.IsNullOrWhiteSpace(a.Id))
+            || AttachmentPoints.Any(p => p.Attachments.DistinctBy(a => a.Id).Count() != p.Attachments.Count))
+            return "Every attachment needs an id of its own at its point.";
+        if (attachments.Any(a => a.Seats.Any(s => s.Driver))) return "An attachment's seat cannot be the driver's.";
+        if (attachments.Any(a => !(a.Mass >= 0)) || !(DesignLoad >= 0)) return "An attachment's mass and the design load cannot be negative.";
         if (EngineSound is { } engine && !(engine.IdleRpm > 0 && engine.MaxRpm > engine.IdleRpm && engine.Reach > 0 && Enum.IsDefined(engine.Kind)))
             return "An engine sound needs a positive idle rpm under its top rpm, a positive reach and a known kind.";
         if (Horn is { } horn && !(horn.Pitch is > 20 and < 4000 && horn.Interval is >= 1 and <= 4 && horn.Harmonics is >= 1 and <= 32 && horn.Reach > 0))
@@ -1122,7 +1226,7 @@ public sealed record VehicleDefinition(string Id)
                 && s.Tint.X is >= 0 and <= 4 && s.Tint.Y is >= 0 and <= 4 && s.Tint.Z is >= 0 and <= 4))
             return "An exhaust smoke needs positive sizes, an idle density from 0 to 1, a puff of 0 or more and a tint from 0 to 4.";
 
-        var seats = Seats.Concat(Attachments.SelectMany(a => a.Seats));
+        var seats = Seats.Concat(attachments.SelectMany(a => a.Seats));
         if (seats.Any(s => s.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building))) return "A turret seat needs its turret's building.";
 
         return null;
@@ -1155,4 +1259,16 @@ public sealed record VehicleDefinition(string Id)
 
         return null;
     }
+}
+
+/// <summary>
+/// A water vehicle's class (README.md "Columns", at sea): what it is in a convoy, whatever its size. A carrier is one the convoy is
+/// there to bring across (a ferry, a landing craft).
+/// </summary>
+public enum HullClass
+{
+    Small,
+    Medium,
+    Large,
+    Carrier,
 }

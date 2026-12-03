@@ -116,6 +116,8 @@ internal static class VehicleDecks
             if (!deck.Holds(local)) continue;
 
             cold.Aboard = new DeckPlace(v.Id, local with { Y = deck.Height }, v.Yaw);
+            // As a seat's rider (VehicleRiders.Hold): the engine no longer finds its water state, and a deck is dry.
+            cold.WaterState = 0;
             v.Aboard.Add(table.IdOf(s));
             Ai.TaskStart.Stand(table, s);
         }

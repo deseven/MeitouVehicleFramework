@@ -251,7 +251,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         if (!_definitions.TryGetValue(definition, out var registered)) return VehicleId.None;
 
         // A new vehicle has each option slot's first choice.
-        var d = registered.With(null, new Dictionary<string, string>());
+        var d = registered.WithFitted(new Dictionary<string, AttachmentDefinition>(), new Dictionary<string, string>());
         if (Placed(world, d, at) is not { } origin) return VehicleId.None;
 
         var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
@@ -383,7 +383,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is DamageVehicle hit && Find(hit.Vehicle) is { } hurt && hit.Damage > 0) Hurt(world, hurt, hit.Damage);
             else if (command is RecoverVehicle recover && Find(recover.Vehicle) is { } flipped) Recover(world, flipped, recover.At);
             else if (command is PlaceVehicle place && Find(place.Vehicle) is { } placed) Place(placed, place);
-            else if (command is AttachVehicle attach && Find(attach.Vehicle) is { } fitted) VehicleAttachments.Attach(world, fitted, attach.Attachment);
+            else if (command is AttachVehicle attach && Find(attach.Vehicle) is { } fitted) VehicleAttachments.Attach(world, fitted, attach.Attachment, attach.Point);
             else if (command is ConfigureVehicle part && Find(part.Vehicle) is { } refit) VehicleOptions.Fit(_physics!, refit, part.Slot, part.Choice);
             else if (command is TiltVehicle tilt && Find(tilt.Vehicle) is { } tilted) tilted.Tilt = new VehicleTilt(tilt, tilted.Position, TiltTurn(tilt, tilted));
             else if (command is SetVehicleCheat cheat && cheat.On) _cheats.Add(cheat.Cheat);
@@ -437,9 +437,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         foreach (var v in _vehicles)
             if (v.Route.Failure != RouteFailure.None) GiveUp(world, v);
 
-        foreach (var lost in Columns.Step(world, _paths.Map, world.TickSeconds))
+        foreach (var lost in Columns.Step(world, _paths.Map, _paths.TerrainAt, world.TickSeconds))
             world.Post(Texts.Tr("The convoy stopped: {1} lost its driver.", lost.Definition.Name));
         VehicleConvoys.Step(world, _vehicles, Columns);
+        HullEvasion.Run(_vehicles, Columns, world.TickSeconds);
         foreach (var v in _vehicles) Prepare(world, v, ref budget);
 
         float dt = world.TickSeconds / Steps;
@@ -494,8 +495,20 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 _physics.Tiles.Cover(v.Position + heading * (step * TileLeadSeconds / TileLeadSteps), reach + TileLead / 2, _environment!, world.Tick, ref budget);
         }
         VehicleRamps.Move(world, v, world.TickSeconds);
+        if (v.Definition.Medium == VehicleMedium.Water) v.Attainable = HullDynamics.Attainable(v.Definition, DriverStrength(world, v));
+
         bool aground = Aground(world, v);
-        if (aground && !v.Aground && v.Route.Goal is not null) v.Route.Set(null);   // ran aground: the move ends there
+        if (aground && !v.Aground && v.Route.Goal is not null && !v.Route.Steering)
+        {
+            // Ran aground: the move ends there (not one steered by hand); on a convoy's way, the convoy stops for it.
+            if (Columns.Sailing(v))
+            {
+                v.Route.Set(null);
+                v.Route.Failure = RouteFailure.Aground;
+            }
+            else v.Route.Arrive();
+        }
+
         v.Aground = aground;
         var map = v.Definition.Medium == VehicleMedium.Ground ? _paths!.Map : null;
         v.Input = v.Driver.IsNone || v.Broken || !VehicleRamps.Up(v) ? DriveInput.Hold : VehicleDriver.Drive(v, world.TickSeconds, map);
@@ -542,6 +555,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         {
             (RouteFailure.Stuck, false) => Texts.Tr("{1} got stuck and stopped.", v.Definition.Name),
             (RouteFailure.Stuck, true) => Texts.Tr("The convoy stopped: {1} got stuck.", v.Definition.Name),
+            (RouteFailure.Aground, false) => Texts.Tr("{1} ran aground and stopped.", v.Definition.Name),
+            (RouteFailure.Aground, true) => Texts.Tr("The convoy stopped: {1} ran aground.", v.Definition.Name),
             (_, false) => Texts.Tr("{1} found no way on and stopped.", v.Definition.Name),
             (_, true) => Texts.Tr("The convoy stopped: {1} found no way on.", v.Definition.Name),
         });
@@ -887,7 +902,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 : v.Route.Reached ? "done"
                 : column.Members[0] == v ? $"lead {column.Stretch:0}{(column.Waiting ? " waiting" : "")}{(column.Finishing ? " finishing" : "")} c{column.LeaderCap:0}"
                 : !column.Followers[v].Started ? $"waiting #{column.Members.IndexOf(v)}"
-                : $"{(v.Route.Trailing ? "trail" : "rejoin")} {column.Followers[v].Behind:0} #{column.Members.IndexOf(v)} c{column.Followers[v].Cap:0}",
+                : $"{(v.Route.Trailing ? "trail" : "rejoin")} {column.Followers[v].Behind:0} #{column.Members.IndexOf(v)} c{column.Followers[v].Cap:0}{(column.Water ? $" {(column.Followers[v].Own ? "own" : "line")} wide {column.Followers[v].Wide:0.00}" : "")}",
             SpeedCap = v.SpeedCap,
             FarAhead = v.Route.PlanFor is not null && v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
             PathAhead = v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
@@ -940,6 +955,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             yield return new SavedVehicle(v.Definition.Id, v.Position, v.Rotation, riders, v.RampDown, v.Damage)
             {
                 Attachment = v.Definition.Attached?.Id,
+                Attachments = v.Definition.Fitted.ToDictionary(f => f.Key, f => f.Value.Id),
                 Options = new Dictionary<string, string>(v.Definition.Chosen),
                 Inventory = v.Inventory,
                 LightsOff = v.LightsOff,
@@ -948,7 +964,23 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// Puts a saved vehicle back: its body at the pose with its attachment (one its definition no longer has: none), its riders seated at its first
+    /// A saved vehicle's attachments by point: each point's saved id it still has; a save from before the points names only the first point's.
+    /// </summary>
+    static Dictionary<string, AttachmentDefinition> Fitted(VehicleDefinition bare, SavedVehicle saved)
+    {
+        var fitted = new Dictionary<string, AttachmentDefinition>();
+        var points = bare.AttachmentPoints;
+        for (int p = 0; p < points.Count; p++)
+        {
+            string? id = saved.Attachments is { } named ? named.GetValueOrDefault(points[p].Id) : p == 0 ? saved.Attachment : null;
+            if (points[p].Attachments.FirstOrDefault(a => a.Id == id) is { } attachment) fitted[points[p].Id] = attachment;
+        }
+
+        return fitted;
+    }
+
+    /// <summary>
+    /// Puts a saved vehicle back: its body at the pose with its attachments (one its definition no longer has: none), its riders seated at its first
     /// step once they are in the world (a definition no mod registers now is dropped with a log line); the caller fills its inventory, returned.
     /// </summary>
     Items.Inventory? Restore(SavedVehicle saved)
@@ -959,7 +991,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             return null;
         }
 
-        var d = bare.With(bare.Attachments.FirstOrDefault(a => a.Id == saved.Attachment), saved.Options ?? new Dictionary<string, string>());
+        var d = bare.WithFitted(Fitted(bare, saved), saved.Options ?? new Dictionary<string, string>());
         _physics ??= new VehiclePhysics();
         var id = new VehicleId(++_lastId);
         var v = new Vehicle(id, d, _physics.AddBody(d, saved.Position, saved.Rotation, id.Value)) { Position = saved.Position, Rotation = saved.Rotation };

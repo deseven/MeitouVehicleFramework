@@ -32,6 +32,41 @@ internal sealed class VehicleColumn
         public int At;
         public bool Started;
         public float Rejoin, Cap, Arc, Behind, Farthest = float.MinValue, Still;
+        /// <summary>
+        /// A flanking hull's share of its place abreast now (1: at its side, 0: tucked in astern of the hull it flanks, in narrow water).
+        /// </summary>
+        public float Wide = 1;
+        /// <summary>
+        /// A hull: whether it finds its own way to its line, and whether it sails in its place.
+        /// </summary>
+        public bool Own, Joined;
+        /// <summary>
+        /// A hull in the outer lane at the formation's side, not abreast of its place: which side (1: right; 0: it is in its own
+        /// lane); whether it is a flanker waiting astern of them all to cross to its side; and how far to the route's right its
+        /// line is now (it slides toward its lane).
+        /// </summary>
+        public float Aside, Line;
+        public bool Cross;
+        /// <summary>
+        /// A hull: whether its turn to set off has come (until then it lies still).
+        /// </summary>
+        public bool Released;
+        /// <summary>
+        /// A hull's place now, for the trace.
+        /// </summary>
+        public Vector2 Spot;
+        /// <summary>
+        /// A hull of the middle: how far off the route to its right it sails now, eased (its flankers keep their places by it).
+        /// </summary>
+        public float Drift;
+        /// <summary>
+        /// A hull's place across the trail now (units to its right).
+        /// </summary>
+        public float Across;
+        /// <summary>
+        /// How far along the column's route a hull's place is now (units).
+        /// </summary>
+        public float Place;
         public Vector3? Parking;
     }
 
@@ -41,6 +76,33 @@ internal sealed class VehicleColumn
     /// </summary>
     public readonly List<Vector2> Trail = [];
     public readonly List<float> Arc = [], Cost = [];
+    /// <summary>
+    /// A column of hulls: how far the water is open for all of them to the trail's left and right at each point (units).
+    /// </summary>
+    public readonly List<(float Left, float Right)> Room = [];
+    public bool Water => Members.Count > 0 && Members[0].Definition.Medium == VehicleMedium.Water;
+    /// <summary>
+    /// A column of hulls: 0 while it has no route yet (the leader's way is searched), 2 once it has.
+    /// </summary>
+    public int Stage;
+    /// <summary>
+    /// A column of hulls: how far along its route (<see cref="Trail"/>) the formation's head is (units), the formation's speed, the
+    /// share of its own speed the slowest member keeps to (less while one is behind its place), the seconds it has waited for one,
+    /// whether the route is a line ahead of a leader steered by hand, whether the head is at the route's end, each member's place in
+    /// the formation (null: not laid out yet), the leader's state, and the water's width beside the route as far as it was looked at.
+    /// </summary>
+    public float Reference, Speed, Share = AssemblyStart, Stranded, TraceClock, Clock, Close;
+    public bool Pinned, Ending;
+    /// <summary>
+    /// A column of hulls: the pace's share it starts at, whether all its members have been in their places (until then they come
+    /// together behind the leader), whether the leader has been in its own, and the hulls of the column itself in their order (the others flank it).
+    /// </summary>
+    const float AssemblyStart = 0.5f;
+    public bool Formed, Led;
+    internal List<Vehicle> Sequence = [];
+    internal Dictionary<Vehicle, VehicleColumns.Slot>? Layout;
+    public readonly Follower Head = new();
+    public readonly Dictionary<int, (float Left, float Right)> Rooms = [];
     /// <summary>
     /// Whether the leader is there (the others pull up beside it), and whether their spots were given.
     /// </summary>
@@ -159,6 +221,24 @@ internal sealed class VehicleColumns
         return f.Parking is null ? f.Cap : ParkSpeed;
     }
 
+    /// <summary>
+    /// Whether <paramref name="v"/> comes after <paramref name="other"/> in their column and keeps clear of it: later in the column's
+    /// order, or by the hulls' rules.
+    /// </summary>
+    public bool After(VehicleColumn column, Vehicle v, Vehicle other)
+    {
+        if (!column.Water || column.Stage != 2) return column.Members.IndexOf(v) > column.Members.IndexOf(other);
+
+        // One on its way to its place (on a way of its own, or in an outer lane) keeps clear of one that sails in its own; a flanker of the hulls of the middle (the large ones
+        // hold their course, the small ones about them keep out of their way); else the one whose place is behind.
+        var (mine, theirs) = (State(column, v), State(column, other));
+        if (mine.Joined != theirs.Joined) return theirs.Joined;
+        if (column.Layout is { } layout && layout.TryGetValue(v, out var slot) && layout.TryGetValue(other, out var their) && slot.Side == 0 != (their.Side == 0))
+            return slot.Side != 0;
+
+        return mine.Place < theirs.Place;
+    }
+
     #region Forming
 
     /// <summary>
@@ -180,16 +260,24 @@ internal sealed class VehicleColumns
             if (old.Value is not null) _columns.Remove(old.Key);
             else
             {
-                column.Members.AddRange(Order(members));
+                column.Members.AddRange(medium == VehicleMedium.Water ? members.OrderByDescending(v => v == SeaLeader(members)) : Order(members));
                 foreach (var v in column.Members.Skip(1)) column.Followers[v] = new VehicleColumn.Follower();
             }
 
             column.Places.Clear();
             foreach (var v in column.Members) column.Places[v] = places[v];
+            column.Stage = 0;   // hulls: the route is taken anew from the leader's way to this order's point
 
+            // The leader's second goal of this order is no second order: it does not make it steer (README.md "Driving").
             var leader = column.Members[0];
+            var (steering, steered) = (leader.Route.Steering, leader.Route.Steered);
             VehicleDeckRoutes.Start(system, leader, target);
+            (leader.Route.Steering, leader.Route.Steered) = (steering, steered);
             column.Places[leader] = target;
+
+            // Hulls whose turn to set off has not come lie still, and the leader's way is searched round them.
+            if (medium == VehicleMedium.Water && !steering)
+                foreach (var v in column.Members.Skip(1)) v.Route.Lying = !column.Followers[v].Released;
 
             // One number per column: the convoy's own for the first medium.
             int key = convoy;
@@ -248,7 +336,7 @@ internal sealed class VehicleColumns
     /// is there the followers close up and stop, and with all of them stopped the column is gone. A member that stopped on the way (it failed,
     /// its driver got out, or it was told to stop) stops the others too; the members that lost their driver so, for the player's message.
     /// </summary>
-    public List<Vehicle> Step(World world, GroundMap? map, float dt)
+    public List<Vehicle> Step(World world, GroundMap? map, Func<float, float, float>? terrain, float dt)
     {
         var driverless = new List<Vehicle>();
         foreach (var (key, column) in _columns.ToArray())
@@ -277,6 +365,12 @@ internal sealed class VehicleColumns
             var leader = column.Members[0];
             if (column.Followers.Remove(leader)) Lead(column, leader);
             column.Finishing |= Done(leader);
+            if (column.Water)
+            {
+                Sail(column, leader, terrain, dt);
+                continue;
+            }
+
             Grow(column, leader, map);
             Drive(column, leader, map, dt);
         }
@@ -363,7 +457,8 @@ internal sealed class VehicleColumns
         column.Trail.Clear();
         column.Arc.Clear();
         column.Cost.Clear();
-        column.LeaderCap = -1;
+        column.Room.Clear();
+        (column.LeaderCap, column.Stage, column.Layout) = (-1, 0, null);
         foreach (var f in column.Followers.Values) f.At = 0;
     }
 
@@ -557,6 +652,14 @@ internal sealed class VehicleColumns
         return (h & 0xFFFF) / 65535f;
     }
 
+    /// <summary>
+    /// A slow wave between -1 and 1 that is the hull's own (two sines of its own periods and phases): what its distances in a
+    /// column of hulls sway by, so the formation breathes and no two hulls move alike.
+    /// </summary>
+    static float Wave(Vehicle v, uint salt, float seconds) =>
+        0.6f * MathF.Sin(MathF.Tau * (seconds / (SwayLong * (1 + Own(v, salt))) + Own(v, salt + 1)))
+        + 0.4f * MathF.Sin(MathF.Tau * (seconds / (SwayShort * (1 + Own(v, salt + 2))) + Own(v, salt + 3)));
+
     static float Headway(Vehicle v) => HeadwayLeast + (HeadwayMost - HeadwayLeast) * Own(v, 1);
 
     /// <summary>
@@ -668,6 +771,757 @@ internal sealed class VehicleColumns
         float ease = EaseLeast + (EaseMost - EaseLeast) * Own(v, 2);
         float speed = MathF.Sqrt(2 * ease * past);
         return behind > 0 ? MathF.Min(speed, MostFaster) : -MathF.Min(speed, MostSlower);
+    }
+
+    #endregion
+
+    #region Hulls
+
+    /// <summary>
+    /// A column of hulls (README.md "Columns", at sea). Along the route: the samples' spacing (units), how far ahead a hull's path is laid
+    /// (units, and seconds of its speed), and how far the water beside the route is looked at past the formation's half width.
+    /// </summary>
+    const float RouteStep = 40, PathAhead = 500, PathSeconds = 15, RoomMore = 40;
+    /// <summary>
+    /// The formation: the water between two hulls one behind the other (units), between a flanker and the hull it flanks past half
+    /// the width of the column's widest hull (a flanker clears that one too when it is the next or the one before), and between a
+    /// tucked-in flanker and the one ahead of it. The distances sway (<see cref="Wave"/>): by this share at most, each hull its own
+    /// way, over these seconds (two waves, each period between its least and twice that).
+    /// </summary>
+    const float AsternGap = 300, FlankGap = 100, TuckGap = 60, Sway = 0.15f, SwayLong = 60, SwayShort = 25;
+    /// <summary>
+    /// How fast a flanker tucks in astern of its hull where the water is narrow and comes out again (per second), how far ahead it
+    /// looks for that (seconds of the formation's speed, and units), how much more water it wants before it comes out (units), how
+    /// much water past its own width a hull keeps to its side, and how far along the route a hull's own place is off its slot (a share
+    /// of the gap astern).
+    /// </summary>
+    const float WideRate = 0.1f, WideSeconds = 12, WideAhead = 150, WideMore = 20, SeaRoom = 10;
+    /// <summary>
+    /// The pace: how far behind its place a hull may be, past what its own speed makes up in <see cref="CatchSeconds"/>, before the
+    /// slowest one eases off (units), over how much more it comes down to
+    /// <see cref="LagShare"/> of its speed, from how far behind it slows further and where it waits, how fast its share changes (per
+    /// second), and the seconds it waits before the one behind counts as stuck.
+    /// </summary>
+    const float LagFree = 60, LagSpan = 400, LagShare = 0.5f, LagWait = 1000, LagStop = 1500, ShareRate = 0.05f, StrandSeconds = 120, CatchSeconds = 10;
+    /// <summary>
+    /// Keeping its place: how much faster than the formation a hull goes per unit behind its place (per second), no faster than it
+    /// stops for its place again on this braking (units per second squared: far behind it makes all the speed it has), how much
+    /// slower ahead of it at most (units per second), the share of the formation's speed it keeps ahead of its place, the gap it keeps behind another of its column in its
+    /// water (units) and how much faster than that one it may close per unit of gap past it (per second).
+    /// </summary>
+    const float StationGain = 0.12f, CloseEase = 2, MostCloser = 60, AheadShare = 0.5f, ClearGap = 40, ClearRate = 0.3f;
+    /// <summary>
+    /// Coming to its place: how far off its line a hull finds a way of its own to it (units past its half width) and how near it
+    /// follows the line again, how far ahead of it along the line it heads at least (or 1.5 of its length), the seconds of the formation's speed it heads
+    /// ahead of its place, how far that point moves before it searches again, and the seconds
+    /// it finds its own way after backing off something.
+    /// </summary>
+    const float JoinFar = 120, JoinNear = 50, JoinAhead = 200, JoinSeconds = 8, JoinMove = 120, JoinAfterStuck = 8;
+    /// <summary>
+    /// How near the route's end the formation's head counts as there, and how far past its last place and half its length a hull's
+    /// path is laid (units).
+    /// </summary>
+    const float EndNear = 150, PastEnd = 40;
+    /// <summary>
+    /// The lanes (<see cref="Lane"/>): how far behind its place along the route past its own length a flanker takes the outer lane
+    /// (units), how near its place it comes in, how near its place astern a crossing flanker goes over, and how fast a hull's line
+    /// slides sideways (a share of its speed, and the least speed counted).
+    /// </summary>
+    const float WaitOut = 150, WaitIn = 60, CrossNear = 50, LaneShare = 0.3f, LaneLeast = 20;
+    /// <summary>
+    /// Coming together: the share of the slowest member's speed the leader keeps to until all are in their places, and how near
+    /// its place a hull counts as in it (units). Arriving: how hard a hull brakes to its last place (units per second squared), how
+    /// near it the slowest speed it comes in at applies, that speed, the water between two hulls of the column at the route's end,
+    /// and over how much of the way to it they close up to that (units).
+    /// </summary>
+    const float AssemblyShare = 0.5f, FormedGap = 80, ArriveEase = 2, ArriveNear = 8, ArriveCreep = 4, ArriveGap = 150, CloseOver = 1500;
+    /// <summary>
+    /// How far off the route a hull of the column takes its flankers with it at most (units), over how long (s), and how near the
+    /// route its line must be for its flankers to come in beside it.
+    /// </summary>
+    const float DriftMost = 250, DriftSeconds = 3, SettledNear = 30;
+
+    /// <summary>
+    /// A hull's place in the formation: how far to the route's right and how far behind the formation's head its middle is (units),
+    /// how much farther back it lies tucked in astern of the hull it flanks, its row from the head, and the open water between it
+    /// and the hull it flanks (what its distance to that one sways by).
+    /// </summary>
+    internal readonly record struct Slot(float Side, float Back, float Tuck, int Rank, float Play = 0);
+
+    /// <summary>
+    /// How many turrets a hull has (manned or not: what it can do, which does not change from one order to the next), and its class.
+    /// </summary>
+    static int Guns(Vehicle v) => v.Definition.Seats.Count(s => s.Turret is not null);
+    static HullClass ClassOf(Vehicle v) => (v.Definition.Hull ?? new WaterHull()).Class;
+
+    /// <summary>
+    /// The hull that leads (engine choice): the one with the most turrets among the large ones, else among the medium ones, the small
+    /// ones, the carriers; with no turret anywhere, the first of those classes that has a hull. Of equals, the first given.
+    /// </summary>
+    static Vehicle SeaLeader(List<Vehicle> members)
+    {
+        HullClass[] classes = [HullClass.Large, HullClass.Medium, HullClass.Small, HullClass.Carrier];
+        foreach (bool armed in new[] { true, false })
+            foreach (var cls in classes)
+                if (members.Where(v => ClassOf(v) == cls && (!armed || Guns(v) > 0)).OrderByDescending(Guns).FirstOrDefault() is { } best) return best;
+
+        return members[0];
+    }
+
+    /// <summary>
+    /// The formation (engine choice): one column and its flankers. The column: the leader; then the carriers and the hulls without a
+    /// turret; then the medium and large ones with turrets; within each group as they lie along the route, the foremost first
+    /// (<paramref name="arcs"/>; none: as they are). The small ones with turrets flank the column's rows after the leader's, one to the
+    /// left and one to the right of each, the carriers' first (the heaviest first), each on the side it lies on where it can; those
+    /// left over sail two abreast astern. With no medium or large one with turrets to close the column, the hindmost small one does. The column's hulls
+    /// in their order, for setting off.
+    /// </summary>
+    static (Dictionary<Vehicle, Slot> Slots, List<Vehicle> Sequence) Layout(VehicleColumn column, IReadOnlyDictionary<Vehicle, float> across, IReadOnlyDictionary<Vehicle, float>? arcs)
+    {
+        static float Length(Vehicle v) => v.Definition.Size.Z;
+        static float Beam(Vehicle v) => v.Definition.Size.X;
+        float Arc(Vehicle v) => arcs?.GetValueOrDefault(v) ?? 0;
+
+        var lead = column.Members[0];
+        var rest = column.Members.Skip(1).OrderByDescending(Arc).ToList();
+        var small = rest.Where(v => Guns(v) > 0 && ClassOf(v) == HullClass.Small).ToList();
+        var guarded = rest.Where(v => ClassOf(v) == HullClass.Carrier || Guns(v) == 0).ToList();
+        var guards = rest.Except(small).Except(guarded).ToList();
+        var sequence = new List<Vehicle> { lead };
+        sequence.AddRange(guarded);
+        sequence.AddRange(guards);
+        if (guards.Count == 0 && guarded.Count > 0 && small.Count > 0)
+        {
+            sequence.Add(small[^1]);
+            small.RemoveAt(small.Count - 1);
+        }
+
+        var slots = new Dictionary<Vehicle, Slot> { [lead] = new Slot(0, 0, 0, 0) };
+        float back = 0;
+        int rank = 0;
+        float Astern(Vehicle a, Vehicle b) => (Length(a) + Length(b)) / 2 + AsternGap;
+        for (int k = 1; k < sequence.Count; k++)
+        {
+            back += Astern(sequence[k - 1], sequence[k]);
+            slots[sequence[k]] = new Slot(0, back, 0, ++rank);
+        }
+
+        // The flankers go to the carriers first, the heaviest first, then to the column's other rows in their order: to each the two
+        // nearest along the route, the one farther to the right on its right; one alone on the side it lies on.
+        float widest = sequence.Max(Beam);
+        foreach (var row in sequence.Skip(1).OrderByDescending(v => ClassOf(v) == HullClass.Carrier).ThenByDescending(v => ClassOf(v) == HullClass.Carrier ? v.Mass : 0))
+        {
+            var flankers = small.OrderBy(v => MathF.Abs(Arc(v) - Arc(row))).Take(2).OrderByDescending(v => across.GetValueOrDefault(v)).ToList();
+            small.RemoveAll(flankers.Contains);
+            float tuck = 0;
+            var tucked = row;
+            for (int j = 0; j < flankers.Count; j++)
+            {
+                var v = flankers[j];
+                float side = flankers.Count == 1 ? MathF.Sign(across.GetValueOrDefault(v) - across.GetValueOrDefault(row) + 0.001f) : j == 0 ? 1 : -1;
+                float play = FlankGap + widest / 2;
+                tuck += (Length(tucked) + Length(v)) / 2 + TuckGap;
+                tucked = v;
+                slots[v] = new Slot(side * ((Beam(row) + Beam(v)) / 2 + play), slots[row].Back, tuck, slots[row].Rank, play);
+            }
+        }
+
+        // The small ones left over: two abreast astern of the column, about the route.
+        var last = sequence[^1];
+        for (int k = 0; k < small.Count; k += 2)
+        {
+            var pair = small.Skip(k).Take(2).OrderByDescending(v => across.GetValueOrDefault(v)).ToList();
+            back += Astern(last, pair[0]);
+            last = pair[0];
+            rank++;
+            for (int j = 0; j < pair.Count; j++)
+            {
+                float side = pair.Count == 1 ? 0 : (j == 0 ? 1 : -1) * (pair.Max(Beam) + FlankGap) / 2;
+                slots[pair[j]] = new Slot(side, back, j == 0 ? 0 : (Length(pair[0]) + Length(pair[1])) / 2 + TuckGap, rank, pair.Count == 1 ? 0 : FlankGap / 2);
+            }
+        }
+
+        return (slots, sequence);
+    }
+
+    /// <summary>
+    /// The deepest water any member needs.
+    /// </summary>
+    static float Depth(VehicleColumn column) => column.Members.Max(m => VehiclePaths.HoldOf(m).Depth);
+
+    /// <summary>
+    /// The speed a hull makes at full throttle (<see cref="Vehicle.Attainable"/>: its top speed is only where its drive cuts out).
+    /// </summary>
+    static float Makes(Vehicle v) => v.Attainable > 0 ? v.Attainable : v.Definition.TopSpeed;
+
+    /// <summary>
+    /// The member the others keep their places by: the slowest (of several, the largest), which sails the route as fast as it goes.
+    /// </summary>
+    static Vehicle Slowest(VehicleColumn column) =>
+        column.Members.OrderBy(Makes).ThenByDescending(v => v.Definition.Size.X * v.Definition.Size.Z).ThenBy(v => v.Id.Value).First();
+
+    /// <summary>
+    /// The point <paramref name="arc"/> along the column's route and the way the route goes there; past either end, on along its first
+    /// or last stretch.
+    /// </summary>
+    static (Vector2 At, Vector2 Along) On(VehicleColumn column, float arc)
+    {
+        var (route, arcs) = (column.Trail, column.Arc);
+        int k = arcs.BinarySearch(arc);
+        k = Math.Clamp(k >= 0 ? k : ~k - 1, 0, route.Count - 2);
+        var along = route[k + 1] - route[k];
+        along = along.LengthSquared() > 1e-6f ? Vector2.Normalize(along) : Vector2.UnitY;
+        return (route[k] + along * (arc - arcs[k]), along);
+    }
+
+    /// <summary>
+    /// How far along the route <paramref name="at"/> is and how far to its right, by the nearest of the stretches from
+    /// <paramref name="from"/> on (a few ahead: a hull does not jump to a later part of a route that comes back past it); the stretch
+    /// taken is kept in <paramref name="from"/>.
+    /// </summary>
+    static (float Arc, float Across) Along(VehicleColumn column, Vector2 at, ref int from)
+    {
+        var (route, arcs) = (column.Trail, column.Arc);
+        float best = float.MaxValue, arc = 0, across = 0;
+        int taken = from;
+        for (int k = Math.Clamp(from, 0, route.Count - 2); k <= Math.Min(from + 3, route.Count - 2); k++)
+        {
+            var leg = route[k + 1] - route[k];
+            float length = MathF.Max(leg.Length(), 1e-3f);
+            var along = leg / length;
+            float t = Vector2.Dot(at - route[k], along);
+
+            // The ends go on as lines; between, a stretch is its own length.
+            float held = Math.Clamp(t, k == 0 ? float.MinValue : 0, k == route.Count - 2 ? float.MaxValue : length);
+            float distance = Vector2.Distance(at, route[k] + along * held);
+            if (distance >= best) continue;
+
+            (best, taken, arc, across) = (distance, k, arcs[k] + held, Vector2.Dot(at - route[k], new Vector2(along.Y, -along.X)));
+        }
+
+        from = taken;
+        return (arc, across);
+    }
+
+    /// <summary>
+    /// How far the water is deep enough for every member to the route's left and right at <paramref name="arc"/> (the terrain at every
+    /// heightmap sample out to <paramref name="most"/>; kept per <see cref="RouteStep"/>).
+    /// </summary>
+    static (float Left, float Right) Room(VehicleColumn column, Func<float, float, float> terrain, float arc, float depth, float most)
+    {
+        int key = (int)MathF.Floor(arc / RouteStep);
+        if (column.Rooms.TryGetValue(key, out var known)) return known;
+
+        var (at, along) = On(column, key * RouteStep);
+        var right = new Vector2(along.Y, -along.X);
+        float Reach(Vector2 side)
+        {
+            const float step = Meitou.Data.World.WorldLayout.SampleSpacing;
+            for (float d = 0; d <= most; d += step)
+            {
+                var p = at + side * d;
+                if (terrain(p.X, p.Y) > Meitou.Data.World.WorldWater.Height - depth) return MathF.Max(0, d - step);
+            }
+
+            return most;
+        }
+
+        return column.Rooms[key] = (Reach(-right), Reach(right));
+    }
+
+    /// <summary>
+    /// A member's state: the leader's, or a follower's.
+    /// </summary>
+    static VehicleColumn.Follower State(VehicleColumn column, Vehicle v) =>
+        column.Followers.TryGetValue(v, out var f) ? f : column.Head;
+
+    /// <summary>
+    /// Whether <paramref name="v"/> sails on its line in a column of hulls (not on a way of its own to it).
+    /// </summary>
+    public bool Stationed(Vehicle v) => Of(v) is { Water: true, Stage: 2 } column && State(column, v).Joined;
+
+    /// <summary>
+    /// A hull's place in its column and how it comes to it, for the trace; null in none.
+    /// </summary>
+    public (Vector2 Spot, string Mode)? Traced(Vehicle v)
+    {
+        if (Of(v) is not { Water: true, Stage: 2 } column) return null;
+
+        var f = State(column, v);
+        return (f.Spot, Mode(f));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="v"/> is in a column of hulls on its way (not at its route's end, where a hull may beach).
+    /// </summary>
+    public bool Sailing(Vehicle v) => Of(v) is { Water: true, Stage: 2, Pinned: false, Ending: false };
+
+    /// <summary>
+    /// The column's route taken from the leader's own way once that is found (again after each new order), or, while the leader is
+    /// steered by hand, a line ahead of it; false while there is none yet (everyone lies still, and nobody searches a way of its own).
+    /// With a new route the formation is laid out.
+    /// </summary>
+    static bool Routed(VehicleColumn column, Vehicle leader)
+    {
+        var route = leader.Route;
+        column.Pinned = route.Steering && route.Goal is not null;
+        if (column.Pinned)
+        {
+            var at = Flat(leader.Position);
+            var ahead = Vector2.Normalize(Flat(leader.Forward) + new Vector2(0, 1e-6f));
+            Take(column, [at, at + ahead * 5000]);
+            column.Stage = 0;
+            if (column.Layout is null) (column.Layout, column.Sequence) = Layout(column, column.Members.ToDictionary(v => v, _ => 0f), null);
+            foreach (var state in column.Followers.Values) state.At = 0;
+
+            return true;
+        }
+
+        // The leader let go of the helm and lies where it was brought: so do the others.
+        if (column.Stage == 0 && Done(leader))
+        {
+            foreach (var v in column.Members.Skip(1))
+                if (!Done(v)) v.Route.Arrive();
+
+            return false;
+        }
+
+        bool fresh = !route.Trailing && route.Chase is null && route.Path.Count > 1 && !route.Stale && route.Request == 0;
+        if (!fresh && column.Stage == 2) return true;
+        if (!fresh)
+        {
+            foreach (var v in column.Members.Skip(1))
+            {
+                var waiting = v.Route;
+                (waiting.Path, waiting.Costs, waiting.Next, waiting.Partial, waiting.Trailing, waiting.Chase, waiting.Request, waiting.Beyond) = ([v.Position], [], 0, true, true, null, 0, 1e6f);
+                column.Followers[v].Cap = 0;
+            }
+
+            return false;
+        }
+
+        Take(column, [.. route.Path.Skip(Math.Max(0, route.Next - 1)).Select(Flat)]);
+        var across = new Dictionary<Vehicle, float>();
+        var arcs = new Dictionary<Vehicle, float>();
+        foreach (var v in column.Members)
+        {
+            var state = State(column, v);
+            state.At = 0;
+            (arcs[v], across[v]) = Along(column, Flat(v.Position), ref state.At);
+            (state.Started, state.Own, state.Joined, state.Cross, state.Aside, state.Farthest, state.Still) = (false, false, false, false, 0, float.MinValue, 0);
+        }
+
+        (column.Layout, column.Sequence) = Layout(column, across, arcs);
+        (column.Stage, column.Speed, column.Stranded) = (2, 0, 0);
+        RouteTrace.Write($"column route {column.Trail.Count} points, {column.Arc[^1]:0} long; "
+            + string.Join(", ", column.Members.Select(v => $"{v.Definition.Id}#{v.Id.Value} side {column.Layout[v].Side:0} back {column.Layout[v].Back:0} makes {Makes(v):0}")));
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the column's route to <paramref name="points"/>.
+    /// </summary>
+    static void Take(VehicleColumn column, List<Vector2> points)
+    {
+        column.Trail.Clear();
+        column.Arc.Clear();
+        column.Rooms.Clear();
+        foreach (var p in points)
+        {
+            if (column.Trail.Count > 0 && Vector2.Distance(p, column.Trail[^1]) < 1) continue;
+
+            column.Arc.Add(column.Trail.Count == 0 ? 0 : column.Arc[^1] + Vector2.Distance(p, column.Trail[^1]));
+            column.Trail.Add(p);
+        }
+
+        if (column.Trail.Count == 1)
+        {
+            column.Trail.Add(column.Trail[0] + Vector2.UnitY);
+            column.Arc.Add(1);
+        }
+    }
+
+    /// <summary>
+    /// A column of hulls for one tick (README.md "Columns", at sea). The members share the leader's planned route and one formation,
+    /// measured back along the route from its head. They set off one at a time (<see cref="SetOff"/>): the leader at once; each
+    /// next hull of the column once the one before it is in its place and its own has come up to it; a flanker once the hull it
+    /// flanks is in its place. Each makes all the speed it has until it is in its place (the leader's: the foremost, far enough
+    /// ahead for the next one's place to have reached that one); from then the leader keeps to <see cref="AssemblyShare"/> of the
+    /// slowest member's speed. Those whose turn has not come lie still, closed water for the others' ways (the route was searched round
+    /// them). A hull under way comes to its place and keeps it (<see cref="Keep"/>); none runs up on another
+    /// (<see cref="Clear(VehicleColumn)"/>). Once all are in their places the formation is formed: from then on its head is where
+    /// the slowest member is, which sails as fast as it goes, eases off while one is behind its place, and waits for one far behind
+    /// (<see cref="Pace"/>). At the route's end each hull stops at its own place.
+    /// </summary>
+    static void Sail(VehicleColumn column, Vehicle leader, Func<float, float, float>? terrain, float dt)
+    {
+        if (!Routed(column, leader)) return;
+
+        if (column.Layout is null || column.Layout.Count != column.Members.Count || column.Members.Any(v => !column.Layout.ContainsKey(v)))
+            (column.Layout, column.Sequence) = Layout(column, column.Members.ToDictionary(v => v, v => State(column, v).Across),
+                column.Pinned ? null : column.Members.ToDictionary(v => v, v => State(column, v).Arc));
+
+        var layout = column.Layout;
+        float length = column.Pinned ? float.MaxValue : column.Arc[^1], depth = Depth(column);
+        float most = layout.Values.Max(s => MathF.Abs(s.Side)) + column.Members.Max(m => m.Definition.Size.X) / 2 + SeaRoom + RoomMore;
+        (float Left, float Right) Water(float arc) => terrain is null ? (most, most) : Room(column, terrain, arc, depth, most);
+
+        // Where each is, and whether a flanker has the water for its side over the stretch ahead.
+        var stretch = new float[layout.Values.Max(s => s.Rank) + 1];
+        var drift = new float[stretch.Length];
+        foreach (var v in column.Members)
+        {
+            var f = State(column, v);
+            var slot = layout[v];
+            (f.Arc, f.Across) = Along(column, Flat(v.Position), ref f.At);
+            if (slot.Side != 0)
+            {
+                float room = float.MaxValue, needed = MathF.Abs(slot.Side) + v.Definition.Size.X / 2 + SeaRoom + (f.Wide < 1 ? WideMore : 0);
+                for (float arc = f.Arc; arc <= f.Arc + WideAhead + column.Speed * WideSeconds; arc += RouteStep)
+                    room = MathF.Min(room, slot.Side > 0 ? Water(arc).Right : Water(arc).Left);
+
+                float wide = room >= needed ? 1 : 0;
+                f.Wide = f.Started ? f.Wide + Math.Clamp(wide - f.Wide, -WideRate * dt, WideRate * dt) : wide;
+            }
+            else f.Wide = 1;
+
+            // Its line starts where it is, as far as the formation's lanes go.
+            if (!f.Started || !f.Released) f.Line = Math.Clamp(f.Across, -most - FlankGap, most + FlankGap);
+            f.Started = true;
+            stretch[slot.Rank] = MathF.Max(stretch[slot.Rank], (1 - f.Wide) * slot.Tuck);
+
+            // The flankers of a hull of the column keep their places by where it sails, not by where it should: beside the route by
+            // as much as it is.
+            if (slot.Side == 0 && slot.Rank > 0 && f.Released)
+            {
+                f.Drift += (Math.Clamp(f.Across, -DriftMost, DriftMost) - f.Drift) * MathF.Min(1, dt / DriftSeconds);
+                drift[slot.Rank] = f.Drift;
+            }
+        }
+
+        // A row lies farther back by what the rows ahead of it are stretched: their flankers tucked in astern.
+        var slowest = Slowest(column);
+        float deepest = layout.Values.Max(s => s.Back) + stretch.Sum() + column.Members.Max(m => m.Definition.Size.Z) + TuckGap;
+        float Back(Vehicle v)
+        {
+            var slot = layout[v];
+            if (State(column, v).Cross) return deepest + v.Definition.Size.Z / 2;   // crossing to its side: astern of them all
+
+            // Coming to the route's end they close up: each gap of the column down to ArriveGap.
+            float back = slot.Back + (1 - State(column, v).Wide) * slot.Tuck - slot.Rank * (AsternGap - ArriveGap) * column.Close;
+            for (int r = 0; r < slot.Rank; r++) back += stretch[r];
+
+            // Its distance to the one ahead sways, its own way; not the slowest one's, by which the others keep their places (they
+            // would all sway as one).
+            return v != slowest ? back + Sway / 2 * AsternGap * Wave(v, 6, column.Clock) : back;
+        }
+
+        // A flanker's distance to the hull it flanks sways too.
+        float Side(Vehicle v, VehicleColumn.Follower f)
+        {
+            var slot = layout[v];
+            return slot.Side == 0 ? 0 : (slot.Side + MathF.Sign(slot.Side) * Sway * slot.Play * Wave(v, 9, column.Clock)) * f.Wide + drift[slot.Rank];
+        }
+
+        column.Clock += dt;
+
+        // The formation's head: the leader while they come together, then the slowest (steered by hand: the leader).
+        var pace = column.Pinned || !column.Formed ? leader : slowest;
+        if (Done(pace)) (column.Reference, column.Speed) = (length, 0);
+        else
+        {
+            column.Reference = MathF.Min(length, State(column, pace).Arc + Back(pace));
+            column.Speed += (MathF.Max(0, pace.GroundSpeed) - column.Speed) * MathF.Min(1, dt / 2);
+        }
+
+        column.Ending = length - column.Reference < EndNear;
+        column.Close = Math.Clamp(1 - (length - column.Reference - EndNear) / CloseOver, 0, 1);
+
+        // The leader's place: the foremost of them all, with the next one's place come up to that one (its turn comes at once).
+        // Until it is there it makes its own speed: it has not joined the column yet either.
+        var second = column.Sequence.Skip(1).FirstOrDefault(v => column.Members.Contains(v) && !Done(v));
+        column.Led |= column.Formed || column.Members.All(v => v == leader || State(column, v).Arc < State(column, leader).Arc)
+            && (second is null || State(column, second).Arc <= column.Reference - Back(second) + WaitIn);
+        bool leads = column.Led;
+        foreach (var v in column.Members)
+        {
+            if (layout[v].Side == 0 || Done(v)) continue;
+
+            // The hull it flanks is still sliding over to the column's line: the flanker keeps to the outer lane until it is there.
+            var flanked = column.Sequence.FirstOrDefault(m => layout[m].Rank == layout[v].Rank);
+            bool settled = flanked is null || Done(flanked) || MathF.Abs(State(column, flanked).Line) < SettledNear;
+            Lane(column, v, State(column, v), drift[layout[v].Rank], Back, settled);
+        }
+
+        SetOff(column, Back, leads);
+
+        float worst = 0;
+        bool formed = true;
+        Vehicle? hindmost = null;
+        foreach (var v in column.Members)
+        {
+            var f = State(column, v);
+            if (Done(v)) continue;
+
+            // Steered by hand, the leader is the formation's head and goes as it is steered.
+            if (column.Pinned && v == leader)
+            {
+                (f.Cap, f.Behind, f.Place, f.Joined, f.Own) = (float.MaxValue, 0, 0, true, false);
+                continue;
+            }
+
+            float back = Back(v);
+            v.Route.Lying = !f.Released;
+            if (!f.Released)
+            {
+                // Its turn has not come: it lies where it is.
+                var route = v.Route;
+                (route.Path, route.Costs, route.Next, route.Stale, route.Partial, route.Trailing, route.Chase, route.Request, route.Beyond) = ([v.Position], [], 0, false, true, true, null, 0, 1e6f);
+                (f.Cap, f.Place, f.Behind, f.Own, f.Joined, f.Still, formed) = (0, column.Reference - back, column.Reference - back - f.Arc, false, false, 0, false);
+                if (RouteTrace.On) f.Spot = Flat(v.Position);
+                continue;
+            }
+
+            // Its lane, and its line: it slides over to the lane as it goes, it does not turn across.
+            // (The outer lane too lies beside where the flanked hull sails, not where it should.)
+            float wanted = f.Aside != 0 ? f.Aside * (most - RoomMore + FlankGap + v.Definition.Size.X / 2) + drift[layout[v].Rank]
+                : Side(v, f);
+            // On a way of its own it is on its line again as soon as it is within the formation's lanes: from there it slides in.
+            if (f.Own && f.Rejoin <= 0) f.Line = Math.Clamp(f.Across, -most - FlankGap, most + FlankGap);
+            float slide = LaneShare * MathF.Max(v.GroundSpeed, LaneLeast) * dt;
+            f.Line += Math.Clamp(wanted - f.Line, -slide, slide);
+            float lag = Keep(column, v, f, column.Reference - back, length - back, f.Line, Water, dt);
+            formed &= f.Joined && MathF.Abs(f.Behind) < FormedGap;
+            if (v == pace) f.Cap = leads ? Makes(slowest) * column.Share : Makes(v);
+            else
+            {
+                // What it makes up by itself within CatchSeconds is nothing to slow for.
+                lag -= MathF.Max(0, Makes(v) - Makes(slowest)) * CatchSeconds;
+                if (lag > worst) (worst, hindmost) = (lag, v);
+            }
+
+            // To its last place it comes in slowly, and is done there, or where it got no farther once the head is there.
+            float left = length - back - f.Arc;
+            f.Cap = MathF.Min(f.Cap, left > ArriveNear ? MathF.Sqrt(2 * ArriveEase * left) : left > 0 ? ArriveCreep : 0);
+            if (f.Arc > f.Farthest + 5) (f.Farthest, f.Still) = (f.Arc, 0);
+            else f.Still += dt;
+
+            bool there = MathF.Abs(left) < DoneGap && !f.Own, stopped = column.Ending && f.Still > DoneSeconds;
+            if ((there || stopped) && v.GroundSpeed < DoneSpeed) v.Route.Arrive();
+        }
+
+        Clear(column);
+        column.Formed |= formed;
+        column.LeaderCap = column.Head.Cap;
+        column.Stretch = worst;
+        if (!column.Pinned) Pace(column, worst, hindmost, dt);
+
+        if (RouteTrace.On && (column.TraceClock += dt) >= 5)
+        {
+            column.TraceClock = 0;
+            RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"column head {column.Reference:0}/{length:0} speed {column.Speed:0.0} share {column.Share:0.00}{(column.Formed ? " formed" : "")}{(column.Ending ? " ending" : "")}: ")
+                + string.Join(", ", column.Members.Select(v => { var f = State(column, v); return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{v.Definition.Id}#{v.Id.Value}{(v == pace ? "*" : "")} {(Done(v) ? "done" : Mode(f))} behind {f.Behind:0} off {f.Across - f.Line:0} v{v.GroundSpeed:0.0} c{MathF.Min(f.Cap, 999):0}"); })));
+        }
+    }
+
+    /// <summary>
+    /// How a hull comes to its place now, for the trace.
+    /// </summary>
+    static string Mode(VehicleColumn.Follower f) => !f.Released ? "wait" : f.Own ? "own" : f.Cross ? "cross" : f.Aside != 0 ? "aside" : "line";
+
+    /// <summary>
+    /// Whose turn it is to set off (engine choice): the leader at once; each next hull of the column once the one before it is in
+    /// its place (the leader: the foremost of them all, <paramref name="leads"/>) and its own place has come up to within
+    /// <see cref="WaitIn"/> of it (one that lies ahead of its place waits for it: under way it would cut in ahead of the one before;
+    /// one that lies behind sets off at once and makes all the speed it has), so they leave the others in the column's order and
+    /// nobody has to pass anybody; a flanker once the hull it flanks is in its place and its own place has come up to within
+    /// <see cref="WaitIn"/> of it (one that lies ahead waits for it, one that lies behind sets off at once). Steered by hand, or with the head at the route's end, all of them.
+    /// </summary>
+    static void SetOff(VehicleColumn column, Func<Vehicle, float> back, bool leads)
+    {
+        var sequence = column.Sequence.Where(column.Members.Contains).ToList();
+        bool all = column.Pinned || column.Ending;
+        for (int k = 0; k < sequence.Count; k++)
+        {
+            var f = State(column, sequence[k]);
+            if (k == 0 || all || Done(sequence[k])) f.Released = true;
+            if (f.Released) continue;
+
+            // The one before it is in its place (the leader: the foremost of them all), and its own place has come up to it.
+            var before = State(column, sequence[k - 1]);
+            bool placed = Done(sequence[k - 1]) || before.Released && (k == 1 ? leads : before.Joined && MathF.Abs(before.Behind) < FormedGap);
+            if (!placed || f.Arc > column.Reference - back(sequence[k]) + WaitIn) break;
+
+            f.Released = true;
+        }
+
+        // A flanker: once the hull it flanks is in its place (one of those astern of the column: once all of the column is under way).
+        bool under = sequence.All(v => State(column, v).Released);
+        foreach (var v in column.Members)
+        {
+            var f = State(column, v);
+            if (sequence.Contains(v) || f.Released) continue;
+
+            var flanked = sequence.FirstOrDefault(m => column.Layout![m].Rank == column.Layout[v].Rank);
+            bool ready = flanked is null ? under : Done(flanked) || State(column, flanked) is { Released: true, Joined: true } row && MathF.Abs(row.Behind) < FormedGap;
+            f.Released = all || ready && f.Arc <= column.Reference - back(v) + WaitIn;
+        }
+    }
+
+    /// <summary>
+    /// Which lane a flanker sails in (engine choice): its own, beside its place, or the outer one at the formation's side
+    /// (<see cref="VehicleColumn.Follower.Aside"/>), where nothing of the formation lies in its way. Behind its place by more than its
+    /// length + <see cref="WaitOut"/> it comes up in the outer lane, and comes in when its place is within <see cref="WaitIn"/>
+    /// abreast; it keeps to the outer lane too while the hull it flanks is not on the column's line yet (not <paramref name="settled"/>). One on the wrong side of the hull it flanks takes that side when its other side is free, changes places with its
+    /// fellow when both are, and else crosses astern of them all: its place lies there (<paramref name="back"/> says so) until the
+    /// formation has passed it, then it goes over to its own side's outer lane and comes up.
+    /// </summary>
+    static void Lane(VehicleColumn column, Vehicle v, VehicleColumn.Follower f, float beside, Func<Vehicle, float> back, bool settled)
+    {
+        var layout = column.Layout!;
+        var slot = layout[v];
+        float rel = f.Across - beside, here = rel >= 0 ? 1 : -1;
+        float ahead = f.Arc - (column.Reference - back(v));
+        if (f.Cross)
+        {
+            if (ahead < CrossNear || here == MathF.Sign(slot.Side)) (f.Cross, f.Aside) = (false, MathF.Sign(slot.Side));
+            return;
+        }
+
+        if (!settled) f.Aside = f.Aside != 0 ? f.Aside : here;
+        else if (MathF.Abs(ahead) < WaitIn) f.Aside = 0;
+        else if (f.Aside == 0 && ahead < -(v.Definition.Size.Z + WaitOut)) f.Aside = here;
+
+        if (MathF.Abs(rel) < 5 || here == MathF.Sign(slot.Side) || f.Aside == MathF.Sign(slot.Side)) return;
+
+        var fellow = column.Members.FirstOrDefault(m => m != v && layout[m].Rank == slot.Rank && layout[m].Side * slot.Side < 0);
+        if (fellow is null) layout[v] = slot with { Side = -slot.Side };
+        else if (!State(column, fellow).Cross && MathF.Sign(State(column, fellow).Across - beside) == MathF.Sign(slot.Side))
+            (layout[v], layout[fellow]) = (slot with { Side = -slot.Side }, layout[fellow] with { Side = -layout[fellow].Side });
+        else (f.Cross, f.Aside) = (true, here);
+    }
+
+    /// <summary>
+    /// The share of the slowest member's speed the formation's head keeps to (README.md "Columns", pace):
+    /// <see cref="AssemblyShare"/> while they come together; formed, all of it with nobody behind its place, less the farther the
+    /// hindmost is behind past <see cref="LagFree"/>, down to <see cref="LagShare"/>. For one behind by <see cref="LagWait"/> and
+    /// more it slows further and waits. The share changes slowly: nobody's speed swings with it. Once it has waited
+    /// <see cref="StrandSeconds"/>, the one behind is not coming: its order ends as stuck, which stops the convoy.
+    /// </summary>
+    static void Pace(VehicleColumn column, float worst, Vehicle? hindmost, float dt)
+    {
+        float wanted = worst < LagWait
+            ? 1 - (1 - LagShare) * Math.Clamp((worst - LagFree) / LagSpan, 0, 1)
+            : LagShare * Math.Clamp(1 - (worst - LagWait) / (LagStop - LagWait), 0, 1);
+        if (!column.Formed) wanted = MathF.Min(wanted, AssemblyShare);
+        column.Share += Math.Clamp(wanted - column.Share, -ShareRate * dt, ShareRate * dt);
+        column.Stranded = column.Share < 0.02f && !column.Ending ? column.Stranded + dt : 0;
+        if (column.Stranded < StrandSeconds || hindmost is null) return;
+
+        RouteTrace.GiveUp(hindmost, "left behind by its convoy");
+        hindmost.Route.Set(null);
+        hindmost.Route.Failure = RouteFailure.Stuck;
+    }
+
+    /// <summary>
+    /// One hull's tick. Its place is <paramref name="place"/> along the route (at the route's end: <paramref name="last"/>) and
+    /// <paramref name="side"/> to its right. Near its line it follows the route ahead of it, off to its side as far as the water lets
+    /// it, at the formation's speed, faster or slower by how far it is off its place. Farther than <see cref="JoinFar"/> off its
+    /// line (until within <see cref="JoinNear"/>), behind the route's start, or after backing off something, it searches a way of its own to a point of its
+    /// line ahead of its place and sails that as fast as it goes. How far behind its place it is, with its way to its line (units):
+    /// what the slowest eases off for.
+    /// </summary>
+    static float Keep(VehicleColumn column, Vehicle v, VehicleColumn.Follower f, float place, float last, float side,
+        Func<float, (float Left, float Right)> water, float dt)
+    {
+        var route = v.Route;
+        float half = v.Definition.Size.X / 2;
+        float off = MathF.Abs(f.Across - side);
+        (f.Place, f.Behind) = (place, place - f.Arc);
+
+        Vector3 Line(float arc)
+        {
+            var (on, along) = On(column, arc);
+            var (left, right) = water(arc);
+            float room = MathF.Max(0, (side > 0 ? right : left) - half - SeaRoom);
+            var p = on + new Vector2(along.Y, -along.X) * (MathF.Sign(side) * MathF.Min(MathF.Abs(side), room));
+            return new Vector3(p.X, v.Position.Y, p.Y);
+        }
+
+        f.Rejoin = MathF.Max(0, f.Rejoin - dt);
+        if (route.Reversing > 0) f.Rejoin = JoinAfterStuck;
+        if (RouteTrace.On) f.Spot = Flat(Line(place));
+
+        // Behind the route's start there is no route, only the line its first stretch lies on, which nobody searched: from there
+        // a hull finds its own way to the route.
+        f.Own = off > half + (f.Own ? JoinNear : JoinFar) || f.Rejoin > 0 || f.Arc < 0;
+        f.Joined = !f.Own && f.Aside == 0 && !f.Cross;
+        if (f.Own)
+        {
+            float to = MathF.Min(MathF.Max(f.Arc + MathF.Max(JoinAhead, 1.5f * v.Definition.Size.Z), place + (f.Behind > 0 ? column.Speed * JoinSeconds : 0)), last);
+            to = MathF.Max(to, MathF.Min(RouteStep, last));
+            var point = Line(to);
+            if (route.Trailing) (route.Path, route.Next, route.Costs, route.SinceAsk) = ([], 0, [], float.MaxValue);
+            if (route.Chase is not { } chased || Vector3.Distance(chased, point) > JoinMove)
+            {
+                route.Chase = point;
+                route.Stale = route.Path.Count > 0;
+            }
+
+            route.Trailing = false;
+            f.Cap = f.Behind > 0 ? float.MaxValue : MathF.Max(column.Speed * AheadShare, Makes(v) * 0.3f);
+            return MathF.Max(0, f.Behind) + off / 2;
+        }
+
+        // Behind its place it closes as fast as it can stop for it again: it has not joined the column until it is there.
+        float closing = f.Behind > 0 ? MathF.Min(f.Behind * StationGain, MathF.Sqrt(2 * CloseEase * f.Behind)) : MathF.Max(f.Behind * StationGain, -MostCloser);
+        f.Cap = MathF.Max(column.Speed * AheadShare, column.Speed + closing);
+        if (column.Speed < 1) f.Cap = MathF.Max(0, closing);
+
+        // The path ends past its last place: the driver holds half a length short of a path's end, the column stops it at the place.
+        float end = MathF.Min(f.Arc + RouteStep + MathF.Max(PathAhead, v.GroundSpeed * PathSeconds), last + v.Definition.Size.Z / 2 + PastEnd);
+        var points = new List<Vector3>();
+        for (float arc = MathF.Min(f.Arc + RouteStep, end); ; arc = MathF.Min(arc + RouteStep, end))
+        {
+            points.Add(Line(arc));
+            if (arc >= end) break;
+        }
+
+        (route.Path, route.Costs, route.Next, route.Stale, route.Partial, route.Trailing, route.Chase, route.Request) = (points, [], 0, false, true, true, null, 0);
+        route.Beyond = 1e6f;
+        return MathF.Max(0, f.Behind);
+    }
+
+    /// <summary>
+    /// No hull runs up on another of its column: behind one that is ahead of it along the route and in its water across it (both half
+    /// widths and <see cref="SeaRoom"/>) and near it in fact, it goes no faster than that one, plus <see cref="ClearRate"/> of the gap
+    /// between them past <see cref="ClearGap"/>. Not behind one whose place is behind its own.
+    /// </summary>
+    static void Clear(VehicleColumn column)
+    {
+        foreach (var v in column.Members)
+        {
+            var f = State(column, v);
+            if (Done(v)) continue;
+
+            foreach (var other in column.Members)
+            {
+                if (other == v) continue;
+
+                var ahead = State(column, other);
+                float gap = ahead.Arc - f.Arc - (other.Definition.Size.Z + v.Definition.Size.Z) / 2;
+                // Not behind one in its own lane whose place is behind its own (it waits there for its place to come up, and is gone
+                // round, HullEvasion: or the two wait for each other); behind one still on its way out of the lane, it waits.
+                bool queued = f.Aside != 0 && ahead.Aside == f.Aside;   // one outer lane: as they come
+                if (ahead.Place < f.Place && !Done(other) && !queued && ahead.Joined) continue;
+                if (ahead.Arc <= f.Arc || MathF.Abs(ahead.Across - f.Across) > (other.Definition.Size.X + v.Definition.Size.X) / 2 + SeaRoom) continue;
+                if (Vector2.Distance(Flat(v.Position), Flat(other.Position)) > gap + other.Definition.Size.Z + v.Definition.Size.Z) continue;
+
+                f.Cap = MathF.Min(f.Cap, MathF.Max(0, other.GroundSpeed + (gap - ClearGap) * ClearRate));
+            }
+        }
     }
 
     #endregion

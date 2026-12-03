@@ -46,7 +46,7 @@ internal static class RouteTrace
         string by = behind ? "turning-round" : wanted >= top ? "top" : wanted == bend ? "bend" : wanted == ground ? "ground" : wanted == corner ? "steering" : wanted == stop ? "stop" : "cap";
         static float Shown(float value) => MathF.Min(value, 9999);
         Write(string.Create(CultureInfo.InvariantCulture,
-            $"speed {Name(v)} at={At(v.Position)} speed={v.Speed:0} wanted={Shown(wanted):0} by={by} top={top:0} steering={Shown(corner):0} stop={Shown(stop):0} ground={Shown(ground):0} bend={Shown(bend):0} cap={Shown(cap):0} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * 180 / MathF.PI:0} on={v.Wheels[0].Ground}"));
+            $"speed {Name(v)} at={At(v.Position)} speed={v.Speed:0} wanted={Shown(wanted):0} by={by} top={top:0} steering={Shown(corner):0} stop={Shown(stop):0} ground={Shown(ground):0} bend={Shown(bend):0} cap={Shown(cap):0} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * 180 / MathF.PI:0} on={(v.Wheels.Length > 0 ? v.Wheels[0].Ground.ToString() : "water")}"));
     }
 
     /// <summary>
@@ -123,7 +123,7 @@ internal static class RouteTrace
     {
         if (!On) return;
 
-        var limits = ClimbLimits.Of(v.Definition, v.Mass);
+        var limits = v.Wheels.Length > 0 ? ClimbLimits.Of(v.Definition, v.Mass) : [];
         string ground = string.Join(",", v.Wheels.Select(w => w.Ground));
         string climbs = string.Join(",", limits.Select(l => MathF.Round(MathF.Atan(l) * 180 / MathF.PI)));
         Write(string.Create(CultureInfo.InvariantCulture,
@@ -152,7 +152,7 @@ internal static class RouteTrace
 
         var route = v.Route;
         var text = new StringBuilder();
-        var limits = ClimbLimits.Of(v.Definition, v.Mass);
+        var limits = v.Wheels.Length > 0 ? ClimbLimits.Of(v.Definition, v.Mass) : [];
         float pitch = MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * 180 / MathF.PI;
         text.Append(CultureInfo.InvariantCulture,
             $"give-up {Name(v)} why={why} at={At(v.Position)} goal={(route.Goal is { } g ? At(g) : "-")} speed={v.Speed:0} pitch={pitch:0} touching={v.Touching} retries={route.Retries} rejoin-fails={route.RejoinFails} no-headway={route.SinceBest:0.0}s\n");

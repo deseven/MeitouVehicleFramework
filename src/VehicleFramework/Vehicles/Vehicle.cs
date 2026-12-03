@@ -244,6 +244,15 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     internal bool SoftCap;
     /// <summary>
+    /// A hull keeping clear of another (<see cref="HullEvasion"/>): how far off its way it heads this tick (radians, positive to its
+    /// right), the side it chose (0: none) and the seconds it still keeps to it. Not saved.
+    /// </summary>
+    internal float EvadeTurn, EvadeSide, EvadeHold;
+    /// <summary>
+    /// The speed a hull makes at full throttle with its driver now (<see cref="HullDynamics.Attainable"/>; 0: not counted yet).
+    /// </summary>
+    internal float Attainable;
+    /// <summary>
     /// The convoy of its last move order (<see cref="VehicleConvoys"/>: the vehicles one order sent; 0 none). Not saved.
     /// </summary>
     internal int Convoy;
@@ -295,6 +304,10 @@ internal enum RouteFailure
     /// </summary>
     NoWay,
     /// <summary>
+    /// A hull ran aground on its way in a convoy.
+    /// </summary>
+    Aground,
+    /// <summary>
     /// The player called its plan off.
     /// </summary>
     Cancelled,
@@ -332,9 +345,13 @@ internal sealed class VehicleRoute
     /// </summary>
     public float SinceAsk = float.MaxValue, SinceOrder = float.MaxValue;
     /// <summary>
-    /// Whether move orders come in quick succession (<see cref="SteerGap"/>): the driver aims straight at a near goal (README.md "Driving").
+    /// Whether move orders come in quick succession (<see cref="SteerGap"/>): the driver aims straight at the goal (README.md "Driving").
     /// </summary>
     public bool Steering;
+    /// <summary>
+    /// Seconds it has been steered so without a break (a hull steered for <see cref="VehicleDriver"/>'s helm time stops when the orders end).
+    /// </summary>
+    public float Steered;
     /// <summary>
     /// The index of the path point the vehicle drives toward.
     /// </summary>
@@ -410,6 +427,15 @@ internal sealed class VehicleRoute
     /// </summary>
     public IReadOnlyList<float> Costs = [];
     /// <summary>
+    /// Whether a search that finds no way to the goal ends the move as reached, not as failed (a column's hull sent to its station or
+    /// its mooring: it goes on with the column from where it is).
+    /// </summary>
+    public bool Lenient;
+    /// <summary>
+    /// A hull that lies still until its turn to set off in its column comes: closed water for the others' searches.
+    /// </summary>
+    public bool Lying;
+    /// <summary>
     /// The spots the vehicle got stuck at, closed for its searches until their tick (<see cref="VehicleDriver"/>).
     /// </summary>
     public List<(Vector2 At, float Radius, long Until)> Blocks = [];
@@ -429,6 +455,10 @@ internal sealed class VehicleRoute
     /// The point its near searches head for instead of the goal (a column's follower finding its way back to the trail); null otherwise.
     /// </summary>
     public Vector3? Chase;
+    /// <summary>
+    /// The point the driver steers for now, for the trace (<see cref="RouteTrace"/>).
+    /// </summary>
+    public Vector2 Aim;
     /// <summary>
     /// The nearest it got to the goal within <see cref="VehicleDriver"/>'s arrival slack (units), and the seconds since it last got nearer;
     /// whether it was ever farther than the slack on this order (one that starts near gets less of it).
@@ -467,10 +497,10 @@ internal sealed class VehicleRoute
     public void Set(Vector3? goal)
     {
         (Goal, Path, Next, Request, Stuck, Reversing, Retries, Backing, Escape) = (goal, [], 0, 0, 0, 0, 0, false, -1);
-        (Final, Forced, Lane, Stale, Asked, Steering) = (null, 0, null, false, null, false);
+        (Final, Forced, Lane, Stale, Asked, Steering, Steered) = (null, 0, null, false, null, false, 0);
         (Partial, Beyond, Costs, Fails, StuckAt, Blocked) = (false, 0, [], 0, null, null);
         (Trailing, Chase, Nearest, NoCloser, CameIn, Reached, Best, SinceBest) = (false, null, float.MaxValue, 0, false, false, float.MaxValue, 0);
-        (Disagree, Swing) = (0, 0);
+        (Disagree, Swing, Lenient, Lying) = (0, 0, false, false);
         (PlanFor, PlanRequest, Rejoin, RejoinFails, Stall) = (null, 0, false, 0, 0);
         Blocks.Clear();
     }
@@ -480,12 +510,12 @@ internal sealed class VehicleRoute
     /// there was a goal and the seconds since the order before.
     /// </summary>
     public readonly record struct Kept(IReadOnlyList<Vector3> Path, int Next, long Request, Vector3? Asked, bool Driving, float SinceOrder,
-        bool Partial, float Beyond, IReadOnlyList<float> Costs);
+        bool Partial, float Beyond, IReadOnlyList<float> Costs, float Steered);
 
     /// <summary>
     /// What <see cref="Resume"/> takes back after a move order set its goal.
     /// </summary>
-    public Kept Keep() => new(Path, Next, Request, Asked, Goal is not null, SinceOrder, Partial, Beyond, Costs);
+    public Kept Keep() => new(Path, Next, Request, Asked, Goal is not null, SinceOrder, Partial, Beyond, Costs, Steered);
 
     /// <summary>
     /// After a move order set a plain new goal: the old path is driven on as <see cref="Stale"/> and a search in flight goes on, so the driver does
@@ -496,6 +526,7 @@ internal sealed class VehicleRoute
         (Path, Next, Request, Asked, Partial, Beyond, Costs) = (kept.Path, kept.Next, kept.Request, kept.Asked, kept.Partial, kept.Beyond, kept.Costs);
         Stale = Path.Count > 0;
         Steering = kept.Driving && kept.SinceOrder < SteerGap;
+        Steered = Steering ? kept.Steered : 0;
         SinceOrder = 0;
     }
 

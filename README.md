@@ -18,7 +18,7 @@ Layout: `src/VehicleFramework/` (code), `mod/` (installed as is: manifest, `Vehi
 `VehicleDefinition` (public, built by a mod and registered with `VehicleFramework.AddVehicle`): medium (`Ground` on wheels, `Water` on a
 `Hull`), body box `Size`, `Mass` (kg, empty), `DesignLoad` (kg, [Load](#load)), `CentreOfMass`, `Parts` (meshes drawn with the body), `Wheels` (ground: three or more, one driven;
 water: none), optional `Drivetrain` (ground, drawn only, [Drawing](#drawing)), `Seats` (in the order they are taken, each with a `Name` the menus show, the mod's own English; exactly one `Driver`), `Power`, `MaxSteer`, `TopSpeed`, `Braking`, `Drag`, optional `Ground` table, optional `Hull`
-(`WaterHull`: `Draft`, `Drag`, `SideDrag`, `TurnRate`), optional `Impacts` (`CharacterImpacts`: hits on characters, their damage and blame, [Hitting characters](#hitting-characters)), `Boxes` (more solid boxes, [Physics](#physics)), `Ramp` ([Ramp](#ramp)), `Deck` ([Deck](#deck)), optional `Inventory` ([Inventory](#inventory)), optional `EngineSound` ([Engine sound](#engine-sound)), optional `Horn` (`HornDefinition`, [Hitting characters](#hitting-characters)), `Exhausts` and optional `Smoke` ([Exhaust](#exhaust)), `Attachments` ([Attachments](#attachments)) and optional `WreckFire` ([Wrecks](#wrecks)). Vehicle space: x across, y up, z forward, origin at
+(`WaterHull`: `Draft`, `Drag`, `SideDrag`, `TurnRate`, `TurnLengths`, `Wash`, `Class`), optional `Impacts` (`CharacterImpacts`: hits on characters, their damage and blame, [Hitting characters](#hitting-characters)), `Boxes` (more solid boxes, [Physics](#physics)), `Ramp` ([Ramp](#ramp)), `Deck` ([Deck](#deck)), optional `Inventory` ([Inventory](#inventory)), optional `EngineSound` ([Engine sound](#engine-sound)), optional `Horn` (`HornDefinition`, [Hitting characters](#hitting-characters)), `Exhausts` and optional `Smoke` ([Exhaust](#exhaust)), `Attachments` ([Attachments](#attachments)) and optional `WreckFire` ([Wrecks](#wrecks)). Vehicle space: x across, y up, z forward, origin at
 the body box's middle; units are the world's (10 a metre). `Problem()` names what keeps a definition from being built.
 
 ## Physics
@@ -119,9 +119,9 @@ mostly dry: its biomes type cracked mud flats, tar flats and gritty mud rock as 
   is pure pursuit's atan(2 L sin a / d) (L the wheelbase).
 - **A new goal** stops the vehicle while its plan is worked out. Steering (below) does not wait for one.
 - **Steering** (engine choice): move orders less than 0.5 s apart (`VehicleRoute.SteerGap`, the right button held on the ground) make the
-  driver of a ground vehicle aim straight at a goal within 100 m (`VehicleDriver.SteerReach`), without a path, as a remote-controlled car:
-  direct control over rough ground. It drives into what lies in the way (its crashes and stuck handling apply); 0.5 s after the last order
-  (the button let go) it follows its path again.
+  driver of a ground vehicle aim straight at the goal, however far, without a path, as a remote-controlled car: direct control over rough
+  ground. A column's followers keep following their leader. It drives into what lies in the way (its crashes and stuck handling apply);
+  0.5 s after the last order (the button let go) it follows its path again. A hull is steered its own way ([Water](#water), helm).
 - Speed: the least of `TopSpeed`, the corner speed (sideways pull 0.5 g on the steered arc), what the path has ahead (`Anticipated`) and
   the stopping speed sqrt(2 a x distance left) + 5, a half the brakes less the slope's pull downhill (at least a fifth of the brakes).
   What the path has ahead, reached by braking on half the brakes from here: each stretch's ground, `TopSpeed` over the root of its cost
@@ -211,6 +211,13 @@ Off unless asked for:
   why one failed, with the far and the fine map round the spot), every 2 s what holds a driver's speed back (bend, steering, ground,
   stop, cap), each stuck event with the body's pitch, the ground under the wheels and its climb limits, each rejoin, each time a body
   is held and why, a vehicle that shuffles ahead and back with what its driver sees, and why an order was given up (`RouteTrace`).
+- With the trace on, each water search writes its ends, the depth and clearance asked for, its points and its time (`water-path`).
+- With the trace on, the hulls are pictured once a second while any has a goal (`hulls`: each one's place, heading, size, speed, the
+  point it steers for, its turn off its way, its cap, how it comes to its place in its column and that place), a column of hulls
+  says where it stands every 5 s (`column head`), and two hulls coming to touch write a `bump` line with a picture at once.
+  `tools/hullplot.py <trace> <out dir> [--bumps [n]] [--at HH:MM:SS ...] [--every s] [--trail s]` draws them from above (PNG through
+  macOS Quick Look or ImageMagick, else SVG): each hull's rectangle, name, speed and cap, a line to the point it steers for, a dashed
+  line to its place, its track; red the two that bumped. Look at these before guessing why hulls collide.
 - `VEHICLE_PLAN_CANDIDATES`, `VEHICLE_PLAN_DRIVING` (environment): how many candidates a plan has and how many are driven ahead at
   once (6 and 6).
 - `vehicle ground <vehicle> [cells]` and `vehicle far <vehicle> [cells]` print the fine and the far map round a vehicle
@@ -221,7 +228,7 @@ Off unless asked for:
 A rider has the framework's `VehicleSeat` (vehicle, seat) as its mod state (`CharacterCold.Riding`), the engine's hold of its vehicle's carrier
 id (`CharacterCold.ModHold`, published as `CharacterSnapshot.Riding`) and the seat's clip (`ModClip`). Each tick after the step it
 is put at the seat's point (where its feet go) facing the vehicle's way, drawn there (not lowered to a water bed as a swimmer is), with no velocity; movement holds it still and separation skips its own push (others still keep clear of
-it); the animation holds the seat's `Clip` (default `sitting chair`). Seating stops its orders and gives it a lasting id (the save names
+it); the animation holds the seat's `Clip` (default `sitting chair`). Its water state is cleared as it is seated (and a deck passenger's as it is taken aboard): the engine finds it in the character's own movement step, which a held one skips, so whoever swam to a boat sat in the swimming idle clip (**Observed** 2026-12-03, fixed). Seating stops its orders and gives it a lasting id (the save names
 riders by it). It gets out at its seat's `Exit` (the vehicle's space; the example barge's driver steps out onto the deck beside the cabin,
 a deck passenger then while the deck is closed) when it has one, else beside the body on its seat's `Side`, else the other side, the front
 or the back, at the first spot it can stand on. A rider leaves when it is gone, dead, down, carried, in a fight, or its vehicle is removed.
@@ -293,7 +300,64 @@ at least two of one medium and start 150 m or more from the target; in any other
   trail.
 - **A member that gets stuck, finds no way or breaks ends the order for the whole column** (while it drives, and after it parted until
   the last member arrives): "The convoy stopped: ... got stuck." Nobody is left behind.
-- Water vehicles make a column of their own, in one file.
+- Water vehicles make a column of their own (**at sea**, `VehicleColumns.Sail`, engine choice): one column and its flankers. They
+  share the leader's planned route and one formation, measured back along the route from its head; none follows another's wake:
+  - **Classes:** a hull's definition says what it is in a convoy (`WaterHull.Class`: `Small` by default, `Medium`, `Large`,
+    `Carrier`: one the convoy is there to bring across), whatever its size. How well armed it is: the number of its turret seats,
+    manned or not (what it can do does not change from one order to the next).
+  - **Order:** the leader is the hull with the most turrets among the large ones, else among the medium ones, the small ones, the
+    carriers. Behind it the carriers and the hulls without a turret, then the medium and large ones with turrets; within each group
+    as they lie along the route, the foremost first. The small ones with turrets are not in the column: they flank its rows after
+    the leader's, one to the left and one to the right of each: the carriers' rows first, the heaviest carrier's first, then the
+    others in their order; to each row the two nearest along the route, each on the side it lies on where it can. Those left over
+    sail two abreast astern. With no medium or large hull with turrets to close the column, the hindmost small one does.
+  - **Distances:** 30 m of water between two hulls of the column; a flanker 10 m + half the width of the column's widest hull off
+    the side of the hull it flanks (it clears the widest one too when that is the next or the one before). They sway: each hull's
+    distance to the one ahead and each flanker's to its hull by up to 15 %, each its own way (two slow waves of its own periods,
+    60..120 s and 25..50 s), so the formation breathes. The slowest hull does not sway: the others keep their places by it and
+    would all sway as one.
+  - **Setting off, one at a time** (`SetOff`): the leader at once, at its own speed until it is the foremost of them all along the
+    route, then at half the slowest member's speed (`HullDynamics.Attainable`): a hull has not joined the column until it is in
+    its place, and until then it makes what speed it has.
+    Each next hull of the column sets off once the one before it is under way and ahead of it along the route with 6 m of water
+    between them (it has passed it, or lay ahead of it from the start), and follows slowly until its place has opened up behind
+    that one: they leave the others in the column's order and nobody passes anybody. The flankers set off once all of the column is under way and their place has come up to within 6 m of
+    them: one that lies ahead waits for it, one that lies behind sets off at once. A hull whose turn has not come lies still and is
+    closed water for the others' searches (the leader's way is searched round them); the others lie still only while the leader's
+    way is searched.
+  - **Keeping its place:** a hull under way goes the formation's speed (its head's, smoothed over 2 s), faster or slower by
+    0.12 /s of how far it is off its place: behind it, no faster than it stops for its place again at 0.2 m/s² (far behind, all
+    the speed it has); ahead of it, 6 units/s slower at most and half the formation's speed at least; along
+    the route off to its side. Its line slides sideways toward its lane at 0.3 of its speed: it does not turn across. Farther off
+    its line than half its width + 12 m (until within 5 m), or for 8 s after backing off something, it searches a way of its own
+    (`WaterPaths`, its own draught and width) to a point of its line ahead of its place. A flanker keeps its place by where the
+    hull it flanks sails, not by where that one should; more than its length + 15 m behind its place it comes up in an outer lane
+    at the formation's side and comes in when abreast; on the wrong side of its hull it takes that side when free, changes places
+    with its fellow when both are wrong, and else waits for the formation to pass and crosses astern of it.
+  - **Formed:** once every member has been within 8 m of its place on its line, the head of the formation is where the slowest
+    member is, which sails as fast as it goes: the fleet goes as fast as it can together and nobody's speed swings. It eases off
+    while a hull is behind its place by more than 6 m past what its own speed makes up in 10 s (down to half at 40 m more, then on
+    down from 100 m, stopped from 150 m; 5 % a second). Once it has waited 120 s the one behind is stuck: the convoy stops with
+    the player's message.
+  - **Narrows:** how far the water is deep enough for every member to each side of the route is looked at every 4 m of it (the
+    terrain at every heightmap sample, the deepest hull as loaded). A flanker without the water for its side over the stretch
+    ahead tucks in astern of the hull it flanks and the rows behind lie that much farther back; with the water there again it
+    comes out. No path lies nearer the shore than the water lets it.
+  - **Arriving:** over the last 150 m before the head is at the route's end the column closes up, to 15 m of water between two
+    hulls; each hull comes in to its last place slowly (braking at 0.2 m/s²) and stops there: they lie in their formation.
+  - **A member that cannot go on stops the convoy,** as on the ground: stuck too often, no way found, broken, left behind (above),
+    or run aground on the way ("The convoy stopped: ... ran aground."; a hull that beaches ends its move so only alone, or within
+    15 m of the convoy's end).
+  - **Steered by hand** (the leader's helm): the route is a line ahead of the leader, the head is the leader itself and all are
+    under way at once; when it lets go and stops, the others stop where they are.
+  - Hulls keep clear of one another as any do ([Water](#water), keeping clear); two of one column on their lines only when about
+    to touch, and then only the one that keeps clear acts: one not in its place yet of one that is, a flanker of the column's
+    hulls, else the one whose place is behind.
+  - **Observed** (2026-12-03, the `marine` save's six hulls): the Dogfish led, then the Goby, the Pelican and the Dugong, a Cod
+    astern and the other on the Dugong's flank. Sent across the map, all were in their places after about two minutes and went on
+    at 25.2 units/s (the Dugong's own speed), no bump. A 3 km trip the other way (the Pelican and the Dugong lay behind the
+    others) took about two and a half minutes to form and ended with all six stopped in formation at the goal, no bump. Not looked at: narrows, a leader boxed in by the others at the start, the
+    convoy stopping for a member aground or left behind, a leader steered by hand.
 
 ### Deck lanes
 
@@ -440,7 +504,9 @@ the carrier tilts past `TiltLimit` (as the passengers are thrown) or is gone, or
 stand on a closed deck while it sits within 10° of the deck's level with its middle over the deck (`VehicleLoads.SitsOn`: one hanging half
 off the edge after a tilt, a wheel still on the deck, was fixed there in the air). Let go because the deck opened, it still stands on the carrier (`Vehicle.Under`): parked there it is held only while
 the carrier is, and it is taken on again when the deck closes (a held body's wheels do not look again, so it was left held in the air when the
-carrier drove off). Not saved: one standing on a closed deck is taken on again.
+carrier drove off). Not saved: one standing on a closed deck is taken on again; one parked there when the game was saved (held: its wheels
+look at nothing) is found on load from where it stands (its middle over a deck, its origin from the deck up to its own height above it; **Observed** 2026-12-03:
+before, a barge loaded so drove off under its two cars, which hung in the air, and bumped into them).
 **Observed** (the example buggy driven by a squad member, the barge parked with its ramp down): the buggy drove up the ramp onto the deck; with
 the ramp raised the barge drove 60 m north-east, turning, with the buggy held the whole way, 33 units from the barge's origin at every reading.
 
@@ -501,6 +567,16 @@ when it has one, its `Mass` (kg) added to the vehicle's. `AttachVehicle(vehicle,
 seats it no longer has get out beside it, then its inventory is made again for the new grid, each item put back in order and what does not
 fit (or all, with no grid now) dropped on the ground beside it. An attachment's seat may not be the driver's; ids are unique. The physics
 body's box does not change; its mass does ([Load](#load)). Saved by id (an id the definition no longer has loads as none).
+
+**Points** (`Points`, `AttachmentPoint(Id)`: `Name`, `Attachments`; at most `MaxPoints`, 2; instead of `Attachments`, which is one unnamed
+point): a vehicle with several attachment points, each taking one of its own attachments or none. `AttachmentPoints` is every point either
+way, `Fitted` the attachment at each by point id (`Attached` is the first point's), `WithAttachment(point, attachment)` the definition
+refitted at one point and `WithFitted` the one made from all of them: in the points' order their seats after the vehicle's own, their
+meshes, their masses, and the first inventory among them in place of the vehicle's. `AttachVehicle`'s `Point` names the point (null: the
+point that has an attachment of that id, the first one for none); the info window has a dropdown a point, labelled with its `Name`. A
+point's seats come after the earlier points', so when a refit changes its seat count the riders of the later points' seats get out too
+(their seats' numbers move; `VehicleDefinition.SeatsOf`). Saved by point and attachment id (a save from before the points names the first
+point's).
 
 ## Options
 
@@ -854,15 +930,60 @@ A `Water` vehicle (`HullDynamics`), with the same scene, driver, orders and seat
 - **Floating:** nine points of the body box's bottom (corners, edge middles, middle) each push up by a spring of depth under the water level
   (stiffness so the design mass floats at `Draft`: a heavier load sits it deeper, [Load](#load)), damped at 0.6 of critical; with no point wet only the body's collision holds it (aground).
 - **Moving, afloat:** the drive along the hull is the power over the speed (0.5 m/s floor), as on wheels; the water's drag is `Drag` x speed²
-  along and `SideDrag` times that across (plus half the mass, with its load, per second of the sideways speed); the steering sets the turn rate about up (full
-  steering `TurnRate`, positive toward +x as the wheels steer, the other way backing), followed at 3 per second.
-- **Paths** (`WaterPaths`): the navmesh keeps no boat off land, so a grid of 16-unit cells over the terrain, at most 400 a side, round the
-  start and goal grown by max(1000, half their distance). A cell is open where the terrain lies `Draft` + 1 under the water level at its
-  middle and at four points the half width + 1 round it, and no building collision triangle (exact triangle-box test) crosses the band from
-  the hull's bottom to `Size.Y` - `Draft` above the water over the cell itself (the walkways' posts, piers, stilt houses: low walkways fence
-  water off, as in Shark). A* over 8 neighbours (a diagonal only between two open sides), then the corners a straight line over open cells
-  skips are dropped. The start takes the nearest open cell within 12 cells, the goal within 80 (a goal on land ends at the water nearest it).
-  Searched on a worker (at once when paths are synchronous); a building still being read counts as none.
+  along and `SideDrag` times that across (plus half the mass, with its load, per second of the sideways speed); the driver's brake is the screw
+  astern, the definition's `Braking` against the way it goes down to a stop (set it for a boat: the default is a car's 0.8 g; before, a hull
+  only coasted, and a light fast one ran 40 m past its goal).
+- **Turning** (engine choice, between a car and a tank, no flow simulated): the rudder turns the hull by the water that passes it,
+  whichever of two is more: its own way (the turn rate that keeps its arc at `TurnLengths` body lengths, 1 by default, no more than
+  `TurnRate`), or the screw's wash on the rudder while the engine pushes (`Wash` of `TurnRate`, 0.5 by default, in full from 4 % of
+  throttle; a third of it astern; 0 for a hull without a screw). So a ship turns short with a kick of the engine, slowly, and
+  not at all lying still with the engine idle (first the steering set the turn rate whatever the speed, and a ship turned on the spot
+  like a tank; then it turned only by its way, as a car, and a 40 m barge took a minute and a half to come about). Positive steering
+  swings the nose toward +x going ahead and the other way astern; the rate is followed at 3 per second. The keel holds the hull at
+  its **pivot point**, a quarter of its length toward the end it moves to, so the other end swings out as a ship's stern does.
+  The driver steers a hull by the angle to its aim (full rudder from 35 degrees off) and slows for a turn: its top speed up to 30
+  degrees off the bow, down to 0.4 of it from 85 on. Its throttle answers the speed it lacks five times harder than a car's (full
+  from 4 units/s under): on a car's gain the example barge held a third of its throttle and made 21 units/s; it makes 25. **Observed** (2026-12-03, the example barge, 126 t, 40 m, `TurnRate` 0.15): sent
+  back the way it came at 21 units/s, it slowed to 10, came round 150 degrees in 40 s on an arc about 35 m across and went on (75 s
+  and more before, 90 on the car's arc).
+- **Keeping clear** (engine choice, `HullEvasion`): each tick a driven hull under way looks 12 s ahead, both going on as they go, for
+  another hull its body would come within 12 units of. The one that gives way heads up to 45 degrees off its way (more the sooner they
+  would meet; a side once chosen is kept 2.5 s) and, within 4 s of one ahead of it, slows to that one's speed along its way (a quarter
+  of its top speed at least); the other stands on, and from 3 s both act. Who gives way: to a hull lying still or going nowhere,
+  everyone; of two head on, both, each to its right; the one astern of another; of two crossing, the one with the other on its right;
+  within a column of hulls, by its own rules ([Columns](#columns), at sea). Hulls lying still with no goal, or until their turn in a column comes, are closed water for the searches, and the chart
+  vouches for no cell one lies in. Not while steered by hand. It lessens bumps; bodies that meet still collide.
+- **Helm** (engine choice, `VehicleDriver.Helm`): move orders less than 0.5 s apart (the right button held) steer a hull by hand:
+  straight at the point, whatever lies between (no path, no arrival, no stuck handling: it is for laying a hull against a shore), at
+  its top speed times how far the point is from its side over max(3 body lengths, 30 m), none with the point over the hull; with the
+  point more than 110 degrees off the bow it goes astern toward it, stern first, at half that speed, until the point is within 80
+  degrees of the bow. A column's followers keep following. When the orders end after a second or more of this, the hull stops where
+  it is (its goal dropped: a goal on the land would otherwise take it back to open water); after less, it follows its path as any order.
+  A hull that beaches does not end its move by touching the ground while steered so.
+- **What a hull needs** (`VehiclePaths.HoldOf`): water as deep as it floats now (`Draft` x its mass with its load over its design
+  mass) x 1.15 + 1, its half width + a quarter of its width + 2 clear to each side of its way, and no building's collision from its
+  bottom to its top. A convoy's way is searched for its deepest and widest member.
+- **The chart** (`SeaChart`): the whole heightmap read once in the background (about 0.6 s, from the first driver of a hull on) into
+  cells of 8 x 8 samples (14.4 m): the water's depth over the highest and over the lowest sample of each (in quarter units, 63.75 at
+  most), so a strip of land one sample wide shows (the walkability's terrain away from the loaded area, and any decimated heightmap,
+  lose it), and each cell's distance from the shore (cells with less than 0.5 m of water over their highest point).
+- **Paths** (`WaterPaths`): A* over the chart from start to goal, as far as it takes (a 16 km way: about 25 ms; across the whole map: 0.4 s), over the world and 40 cells (5.8 km) of sea round it: past the world's edge the water is taken as deep and clear, for the searches and for the columns' look at the water beside them (parts of the coast are reached only by going round outside); not within 4 cells of the chart's own edge (in open water an edge is as short a way as any, and the chart vouches for no cell there: a way along it was searched cell by cell for 27 s). A cell is passable
+  where some of it is deep enough; it costs 1 from 150 m off the shore on, rising to 5 at the shore (squared), twice that where not all
+  of it is deep enough: the way leaves the shore, runs along it about 150 m off and cuts across bays, however far the goal. Where the
+  chart vouches for the hull (the cell and its eight neighbours deep enough all over) its cells are the way. Every other stretch (near
+  the shore, in a channel, at both ends) is searched over 1.6 m cells within 3 chart cells of the chart's way: a cell is open where the
+  terrain at full resolution lies deep enough at its middle and at four points the clearance round it, and no building collision
+  triangle (exact triangle-box test) crosses the hull's band over the cell itself (the walkways' posts, piers, stilt houses: low
+  walkways fence water off, as in Shark); a cell within 2 of closed water costs double. A stretch with no way through closes the
+  chart across the corridor where the search ended, and the chart is asked again (40 times at most). Then stretches are replaced by
+  straight lines wherever the hull passes at no more cost than the stretch (so no corner is cut nearer the shore than the search
+  went), and the corners left are rounded twice. The start takes the nearest open cell within 12 cells.
+- **A goal on land** (or anywhere the hull does not float) ends at the water nearest it that the hull reaches: the chart's nearest
+  passable cell within 35 cells (500 m) of it, and when no way leads to that one (a pond, the far side of a spit) the nearest one
+  within them the search did get to; the last stretch then ends at the open cell it reaches nearest the goal, which must lie by that
+  chart cell. A goal farther from any water gets no way (a hull that beaches, too: it does not cross the sea for a shore it cannot come near). Without the heightmap: one search over 1.6 m
+  cells, 400 a side at most, on the walkability's terrain. On a worker (at once when paths are synchronous); a building still being
+  read counts as none.
 - **Beaching** (`WaterHull.Beaches`, engine choice; the example landing craft's): the water path to a goal goes on from its last open water to
   the goal itself, and to a goal no open water leads to (past a walkway) the path is to the reached open water nearest it, then on to the
   goal. The driver never backs up to the aim (it lands bow first, turning round on the water). The move ends when the hull comes to touch
@@ -873,9 +994,37 @@ A `Water` vehicle (`HullDynamics`), with the same scene, driver, orders and seat
   the ground is more than 1 m under the water (the same).
 - **Observed** (macOS, Metal, 2026-11-28, the example mod's kayak, 185 W rider): paddles at 2 m/s, floats level, reaches and backs up to goals
   on open water; around Shark the low walkways close the water into pockets, and a goal beyond them gets no path.
+- **Observed** (macOS, Metal, 2026-12-03, the `marine` save, six of the example hulls off the south-east coast):
+  - One cod sent 16 km up the east coast: planned in 25 ms, 18 points, 150 m off the shore all the way, in at the goal.
+  - All six in group speed, 3 km over open water: see [Columns](#columns), at sea.
+  - A goal 40 m inland: the cod went into the cove nearest it and stopped at the last open water.
+  - Orders every 0.28 s at a point behind a cod: astern at 23 units/s, slower as it neared, stopped 4 s after the last order; at a
+    point on the land ahead: 43 units/s onto the beach, where it stayed.
+  - Not looked at: a column through a narrow place, a search that has to close the chart, two hulls meeting head on, a goal far
+    inland, the map picture (hulls have none).
 - **Observed** (macOS, Metal, 2026-11-29, the example landing craft, 12 t, 150 kW, east of Port South): given a goal 80 m inland it turned and
   ran 50 m to the beach at 3.6 m/s, its move ending as the hull touched the bed in about 1 m of water; afloat, its ramp lowered to 1 m under
   the water (stretch 1.43) and a squad member on the shore swam out, climbed it and walked to the deck's middle.
+
+### Wakes
+
+A hull under way marks the water in two ways, both display only and both the game's own looks:
+- **Foam** (`WakeEffects`, `mod/meitou_wake.pu`): for the 6 water vehicles nearest the camera within 250 m that are afloat (the body box's
+  bottom under the water) and faster than 0.3 m/s, a trail from the end they leave behind (fresh churn, and residue that stays 6 to 9 s and
+  spreads) and, from 0.8 m/s, a wash at the end they push ahead; backing swaps the ends. The particles are the base game's wading foam
+  (its `Wade-base`, `Wade-splashes` and `Wade-residue` materials, what a swimmer leaves), flat on the water 2 cm over it, on tracked points
+  so the foam stays where it was laid. Adapted to the hull: sized by its beam (the systems are drawn for a 1 m hull; 0.7 to 1 of that by
+  its speed's share of its top speed), and one of three systems by rate (1, 3 or 9 particles a second) for its speed over half a patch's
+  width (1.2 beams), so the patches overlap behind a slow barge and a fast skiff alike. Two effects a hull of the engine's 64.
+- **Waves** (`HullWakes`, a Harmony patch, [PATCHES.md](PATCHES.md) "Hull wakes"): while the game's "Water contact foam, wakes and ripples"
+  switch is on, each hull afloat within the wave field's window round the camera's target is given to the field as the characters' bodies
+  are: capsules along its length at the water's level, up to 5 rows across of at most 1 m radius, each at most 10 m long, the outer rows
+  ending sooner at the bow. The field does the rest: a bow wave, a hollow and a V of ripples behind, foam where the hull cuts the surface.
+  Nothing with the switch off or the patch not installed.
+
+**Observed** (2026-12-03, macOS, Metal, the switch on, the example mod's skiff at 7 m/s): a V of ripples from the bow, a white wash of the
+field's foam two hull lengths behind it and a line of foam patches along its track for about 40 m; the sampan at 3.6 m/s: foam at both ends
+and a faint trail. The corvette's and the barge's were not looked at; the fresh foam's brightness was set once by eye (`meitou_wake.pu`).
 
 ## Saving
 
@@ -888,10 +1037,10 @@ registers is dropped with a log line.
 
 Dev console commands (the agent's `c <command>` too, `VehicleConsole`): `vehicles` lists each vehicle (id, definition, pose, speed, goal,
 path, grounded and spinning wheels, riders, deck passengers, ramp, health, mass and load (kg), attachment, lights (`off`, `auto`, or `lit`: on auto with its driver in), items). `vehicle board <vehicle> [seat] | leave | ramp <vehicle>
-up|down | repair <vehicle> | damage <vehicle> <amount> | attach <vehicle> <id|none> | lights <vehicle> auto|off | recover <vehicle> | tip <vehicle> [degrees] | launch
+up|down | repair <vehicle> | damage <vehicle> <amount> | attach <vehicle> [point] <id|none> | lights <vehicle> auto|off | recover <vehicle> | tip <vehicle> [degrees] | launch
 <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>]` gives the orders the menus and the info window give, for the selected characters;
 `damage`, `tip` and `launch` are tests; `vehicle option <vehicle> <slot> <choice>` makes a choice as the info window does, and `vehicles`
-lists the choices made. `vehicle ground <vehicle> [cells]` (read-only) prints the ground's costs round it as its searches see them (`.` open, `1`..`9` costlier, `#` closed, `*` its path, `G` its goal, `V` itself; north up), and `vehicles` shows a convoy member's part (`column lead|trail|rejoin|parted`) and each driver's speed cap. `vehicle wheels <vehicle>` (read-only diagnostics) prints its speed, pitch and tilt, its driver's input
+lists the choices made. `vehicle sea <vehicle> [cells]` (read-only) prints the waters round it as a hull's far searches see them (`SeaChart`, 14.4 m cells: `.` open, `1`..`4` dearer near the shore, `:` not deep enough all over for it, `#` nowhere deep enough, `*` its path, `G`, `V`; north up). `vehicle ground <vehicle> [cells]` (read-only) prints the ground's costs round it as its searches see them (`.` open, `1`..`9` costlier, `#` closed, `*` its path, `G` its goal, `V` itself; north up), and `vehicles` shows a convoy member's part (`column lead|trail|rejoin|parted`) and each driver's speed cap. `vehicle wheels <vehicle>` (read-only diagnostics) prints its speed, pitch and tilt, its driver's input
 and each wheel's tyre at its last step (`WheelForces`: ground, load, grip limit, drive asked, push along and across and their share of the
 limit, the ground's speed under it along and across, spinning).
 

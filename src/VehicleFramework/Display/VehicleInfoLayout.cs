@@ -26,6 +26,12 @@ static class VehicleInfoLayout
     internal const string AttachLabel = "AttachLabel", AttachCombo = "AttachCombo";
 
     /// <summary>
+    /// The label and the dropdown of attachment point <paramref name="point"/> (the first: <see cref="AttachLabel"/>, <see cref="AttachCombo"/>).
+    /// </summary>
+    internal static string PointLabel(int point) => point == 0 ? AttachLabel : AttachLabel + point.ToString(CultureInfo.InvariantCulture);
+    internal static string PointCombo(int point) => point == 0 ? AttachCombo : AttachCombo + point.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
     /// The label widget of option slot <paramref name="slot"/>'s dropdown.
     /// </summary>
     internal static string SlotLabel(int slot) => "SlotLabel" + slot.ToString(CultureInfo.InvariantCulture);
@@ -48,7 +54,7 @@ static class VehicleInfoLayout
     /// <summary>
     /// The window's size in layout pixels (at a 1080 line screen).
     /// </summary>
-    internal const float WindowWidth = 460, WindowHeight = 583;
+    internal const float WindowWidth = 460, WindowHeight = 625.5f;
 
     /// <summary>
     /// The light ink of text on the window's dark surface.
@@ -83,7 +89,8 @@ static class VehicleInfoLayout
         var rows = string.Join('\n', Enumerable.Range(0, Rows).Select(Row));
         var slots = string.Join('\n', Enumerable.Range(0, Vehicles.VehicleDefinition.MaxOptionSlots).Select(s => Drop(SlotLabel(s), SlotCombo(s), s) + "\n"
             + Label(SlotValue(s), "0.46 " + F((DropTop + s * DropHeight) / WindowHeight) + " 0.5 " + F(LabelHeight / WindowHeight), "Left VCenter")));
-        string attach = Drop(AttachLabel, AttachCombo, Vehicles.VehicleDefinition.MaxOptionSlots);
+        string attach = string.Join('\n', Enumerable.Range(0, Vehicles.VehicleDefinition.MaxPoints)
+            .Select(p => Drop(PointLabel(p), PointCombo(p), Vehicles.VehicleDefinition.MaxOptionSlots + p)));
         return MyGuiReader.ParseLayout($"""
             <MyGUI type="Layout">
               <Widget type="Window" skin="Kenshi_WindowCX" position_real="0 0 0.24 0.35" layer="Window" name="{Root}">

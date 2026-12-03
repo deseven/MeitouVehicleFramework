@@ -109,6 +109,10 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// </summary>
     readonly ExhaustEffects _exhaust = new(mod, revs);
     /// <summary>
+    /// The foam the moving hulls leave on the water (README.md "Wakes").
+    /// </summary>
+    readonly WakeEffects _wakes = new(mod);
+    /// <summary>
     /// This frame's lamps of the lit vehicles (README.md "Lights"), in the world's space.
     /// </summary>
     readonly List<WorldLight> _lamps = [];
@@ -124,6 +128,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
 
         double clock = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
         _lamps.Clear();
+        HullWakes.Begin();
         foreach (var v in now)
         {
             var (position, rotation) = Pose(v, _before.GetValueOrDefault(v.Id), frame.Alpha);
@@ -133,10 +138,13 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             _turrets.Draw(v, position, rotation);
             _wrecks.Burn(v, position, rotation);
             _exhaust.Offer(v, position, rotation, frame.CameraEye);
+            _wakes.Offer(v, position, rotation, frame.CameraEye);
+            HullWakes.Offer(v, position, rotation, frame.CameraTarget);
             Lamps(v, position, rotation);
         }
         VehicleLamps.Show(_lamps);
         _exhaust.Show();
+        _wakes.Show();
 
         Forget(now);
         _wrecks.Forget(now);

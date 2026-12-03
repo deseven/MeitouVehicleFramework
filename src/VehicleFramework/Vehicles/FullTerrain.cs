@@ -80,6 +80,49 @@ internal sealed class FullTerrain : IDisposable
     }
 
     /// <summary>
+    /// The world's waters (<see cref="SeaChart"/>), read once in the background from the first water vehicle's driver on.
+    /// </summary>
+    Task<SeaChart?>? _chart;
+
+    /// <summary>
+    /// Starts reading the chart, when not started yet.
+    /// </summary>
+    public void WarmChart()
+    {
+        if (_map is null || _chart is not null) return;
+
+        lock (_read) _chart ??= Task.Run(ReadChart);
+    }
+
+    SeaChart? ReadChart()
+    {
+        try
+        {
+            lock (_read)
+            {
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                var chart = SeaChart.Read(_map!);
+                RouteTrace.Write($"sea chart read in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms ({chart.Size} a side)");
+                return chart;
+            }
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"vehicles  the sea chart could not be read, the hulls search near water only: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The chart, waiting for it to be read (null: there is none), and the chart when it is read already (the simulation's thread never waits).
+    /// </summary>
+    public SeaChart? Chart()
+    {
+        WarmChart();
+        return _chart?.Result;
+    }
+
+    /// <summary>
     /// The terrain's height at a point from the rough heights (waiting for them to be read), good for a look at the lie of the land
     /// over hundreds of units; the full heightmap's where they could not be read.
     /// </summary>

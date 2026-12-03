@@ -31,7 +31,12 @@ internal static class VehicleLoads
             return;
         }
 
-        if (v.Definition.Deck is not null || v.Under == 0) return;
+        if (v.Definition.Deck is not null) return;
+
+        // Held, its wheels do not look at what they stand on, and that is not saved: one parked on a deck when the game was saved was
+        // left hanging in the air as its carrier drove off. The deck it stands over is found from where it is.
+        if (v.Under == 0 && v.Held) v.Under = system.All.FirstOrDefault(c => c != v && c.Definition.Deck is not null && Over(v, c) && SitsOn(v, c))?.Id.Value ?? 0;
+        if (v.Under == 0) return;
         if (system.Find(new VehicleId(v.Under)) is { } carrier && Keeps(carrier) && SitsOn(v, carrier)) Mount(physics, v, carrier);
     }
 
@@ -104,6 +109,21 @@ internal static class VehicleLoads
         var local = Vector3.Transform(v.Position - carrier.Position, Quaternion.Conjugate(carrier.Rotation));
         return deck.Holds(local with { Y = deck.Height });
     }
+
+    /// <summary>
+    /// Whether <paramref name="v"/>'s origin is at the height of something standing on <paramref name="carrier"/>'s deck: from the deck up to
+    /// its own body's height above it.
+    /// </summary>
+    static bool Over(Vehicle v, Vehicle carrier)
+    {
+        float above = Vector3.Transform(v.Position - carrier.Position, Quaternion.Conjugate(carrier.Rotation)).Y - carrier.Definition.Deck!.Height;
+        return above >= -Reach && above <= v.Definition.Size.Y + Reach;
+    }
+
+    /// <summary>
+    /// The slack of <see cref="Over"/> (units).
+    /// </summary>
+    const float Reach = 10;
 
     /// <summary>
     /// <paramref name="v"/> fixed on <paramref name="carrier"/>'s deck where it stands now.

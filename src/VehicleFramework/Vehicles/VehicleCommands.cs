@@ -121,10 +121,17 @@ public sealed record TiltVehicle(VehicleId Vehicle, float Degrees, float Seconds
 public sealed record ConfigureVehicle(VehicleId Vehicle, string Slot, string Choice) : SimCommand, IPausedCommand;
 
 /// <summary>
-/// Fits <see cref="Attachment"/> (one of the vehicle's <see cref="VehicleDefinition.Attachments"/>' ids; null: none) to a vehicle
-/// (README.md "Attachments"; the vehicle info window): <see cref="VehicleAttachments"/>. Taken while paused too, so a save made then keeps it.
+/// Fits <see cref="Attachment"/> (an attachment's id; null: none) to a vehicle at its attachment point <see cref="Point"/> (null: the point
+/// that has such an attachment, the first one for none) (README.md "Attachments"; the vehicle info window): <see cref="VehicleAttachments"/>.
+/// Taken while paused too, so a save made then keeps it.
 /// </summary>
-public sealed record AttachVehicle(VehicleId Vehicle, string? Attachment) : SimCommand, IPausedCommand;
+public sealed record AttachVehicle(VehicleId Vehicle, string? Attachment) : SimCommand, IPausedCommand
+{
+    /// <summary>
+    /// The attachment point's id (<see cref="AttachmentPoint.Id"/>).
+    /// </summary>
+    public string? Point { get; init; }
+}
 
 /// <summary>
 /// Switches a vehicle's lights off, or back to auto (README.md "Lights"): its Lights row. Taken while paused too.

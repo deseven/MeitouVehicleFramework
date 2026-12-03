@@ -92,12 +92,16 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
             return;
         }
 
-        if (e.Widget != VehicleInfoLayout.AttachCombo) return;
+        var points = v.Definition.Bare.AttachmentPoints;
+        for (int p = 0; p < points.Count && p < VehicleDefinition.MaxPoints; p++)
+        {
+            if (e.Widget != VehicleInfoLayout.PointCombo(p)) continue;
 
-        string? picked = e.Text == NoneId ? null : e.Text;
-        if (picked == v.Definition.Attached?.Id) return;
-
-        mod.Enqueue(new AttachVehicle(v.Id, picked) { Tick = mod.Tick });
+            string? picked = e.Text == NoneId ? null : e.Text;
+            if (picked != v.Definition.Fitted.GetValueOrDefault(points[p].Id)?.Id)
+                mod.Enqueue(new AttachVehicle(v.Id, picked) { Point = points[p].Id, Tick = mod.Tick });
+            return;
+        }
     }
 
     /// <summary>
@@ -187,26 +191,33 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
     }
 
     /// <summary>
-    /// The attachment dropdown: None, then the definition's attachments by name, the fitted one picked; hidden without any.
+    /// A dropdown for each attachment point: None, then the point's attachments by name, the fitted one picked; a point the vehicle does not
+    /// have is hidden.
     /// </summary>
     static void BindAttachments(UiBindings b, VehicleSnapshot v)
     {
-        var attachments = v.Definition.Bare.Attachments;
-        if (attachments.Count == 0)
+        var points = v.Definition.Bare.AttachmentPoints;
+        for (int p = 0; p < VehicleDefinition.MaxPoints; p++)
         {
-            b.Hidden.Add(VehicleInfoLayout.AttachLabel);
-            b.Hidden.Add(VehicleInfoLayout.AttachCombo);
-            return;
-        }
+            string label = VehicleInfoLayout.PointLabel(p), combo = VehicleInfoLayout.PointCombo(p);
+            if (p >= points.Count)
+            {
+                b.Hidden.Add(label);
+                b.Hidden.Add(combo);
+                continue;
+            }
 
-        b.Text[VehicleInfoLayout.AttachLabel] = Texts.Tr("Attachment");
-        b.Lists[VehicleInfoLayout.AttachCombo] =
-        [
-            new UiListItem(NoneId, Texts.Tr("None")),
-            .. attachments.Select(a => new UiListItem(a.Id, a.Name.Length > 0 ? a.Name : a.Id)),
-        ];
-        int fitted = v.Definition.Attached is { } on ? attachments.ToList().FindIndex(a => a.Id == on.Id) + 1 : 0;
-        b.SelectedItems[VehicleInfoLayout.AttachCombo] = fitted;
+            var attachments = points[p].Attachments;
+            b.Text[label] = points[p].Name.Length > 0 ? points[p].Name : Texts.Tr("Attachment");
+            b.Lists[combo] =
+            [
+                new UiListItem(NoneId, Texts.Tr("None")),
+                .. attachments.Select(a => new UiListItem(a.Id, a.Name.Length > 0 ? a.Name : a.Id)),
+            ];
+            b.SelectedItems[combo] = v.Definition.Fitted.GetValueOrDefault(points[p].Id) is { } on
+                ? attachments.ToList().FindIndex(a => a.Id == on.Id) + 1
+                : 0;
+        }
     }
 
     /// <summary>
