@@ -239,7 +239,8 @@ is put at the seat's point (where its feet go) facing the vehicle's way, drawn t
 it); the animation holds the seat's `Clip` (default `sitting chair`). Its water state is cleared as it is seated (and a deck passenger's as it is taken aboard): the engine finds it in the character's own movement step, which a held one skips, so whoever swam to a boat sat in the swimming idle clip (**Observed** 2026-12-03, fixed). Seating stops its orders and gives it a lasting id (the save names
 riders by it). It gets out at its seat's `Exit` (the vehicle's space; the example barge's driver steps out onto the deck beside the cabin,
 a deck passenger then while the deck is closed) when it has one, else beside the body on its seat's `Side`, else the other side, the front
-or the back, at the first spot it can stand on. A rider leaves when it is gone, dead, down, carried, in a fight, or its vehicle is removed.
+or the back, at the first spot it can stand on. The spot is looked for at the body's own height, then at the height of
+what it stands on (a helicopter on a roof: its origin is too far over the floor to step down from). A rider leaves when it is gone, dead, down, carried, in a fight, or its vehicle is removed.
 A seat is held (`SeatDefinition.Secured`, the default: a cabin or belts) or open (a buggy's). The rider of an open seat is thrown out once the
 vehicle rolls past its side (its up below the horizon, `VehicleRiders.Upturned`): beside the body at the seat's height (not under the ground),
 on the seat's side, else the other side, the front or the back, the first over ground it could stand on (ragdolls meet no foliage, as the
@@ -1093,7 +1094,15 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
   beside that one once it stands. Nothing in a whole round: again after 6 s, and after three rounds it stops looking, its mode
   becomes fly and hover and the player is told ("... finds no place to land within 250 m: it stays in the air, set to fly and
   hover."). `FlightDefinition.Wade` (units; 0: dry ground only) is how deep the water may be where it lands: water does an air
-  vehicle no harm. With the trace on a `flight-spot` line says what a search found and why its points were refused.
+  vehicle no harm. With the trace on a `flight-spot` line says what a search found and why its points were refused (for the scene's refusals, the reason of the first, nearest one), and a
+  `flight-spot-waits` line once a second where it waits for the scene. The looks down of the search start from over the ground
+  at each point, not from the vehicle's height (a look reaches 150 m down: from a 200 m ceiling it met nothing, every spot was
+  refused, and the search only worked once it hovered low). It begins on the way in (`FlightPilot.Cruise`); only one that hovers
+  at the end of its leg counts rounds and gives up. One that comes down alone starts down at once, with others by it each after
+  its own wait.
+  **Observed** (2026-12-04, the same marsh leg): all three had their spots within 1.5 s of starting to look, 250 m out, 8 m,
+  22 m and 30 m from the point; the leader started down 2 s after it arrived (before: 12 s to 40 s of hovering). A Firefly sent
+  onto a tower's roof 66 m away landed on it, and its seven riders got out onto the roof.
   **Observed** (2026-12-04, a town on a small island in a marsh, three of the example mod's Fireflies): one came down on the
   point, the others first found spots 150 m off, waited, and came down 20 m and 25 m from the point beside it.
 - **Coming down** (`FlightPilot.Descend`): each waits up to 4 s of its own (by its id) and then comes to its own pace over 3 s
@@ -1101,7 +1110,10 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
   that pace for as long as it can still brake to its `TouchRate` by the last 1.5 m at a steady 20 units/s² (the speed for the
   height left is the touch rate and the root of 40 times it), and touches at the touch rate. Observed (the example mod's Firefly,
   touch rate 12): from 48 m in 11 s, the last 15 m in 2.7 s, no damage. Before, it slowed evenly all the way from 50 m up and the
-  last 15 m took over 10 s; before that, 3.5 m/s all the way.
+  last 15 m took over 10 s; before that, 3.5 m/s all the way. The braking it counts on is no more than 45% of the lift it has
+  over its weight (3 units/s² at least): a loaded one brakes earlier. Observed (a Firefly at 4716 kg, every attachment and
+  seven riders, from 25 m onto a roof): at 20 units/s² it asked for more than its rotor gave and touched at 5.2 m/s; now at
+  1.1 to 1.3 m/s.
 - **Steadiness** (`FlightDefinition.Steadiness`, 0 to 1; 0 by default): a mod's word for how steadily a machine flies. By this
   share its gusts and its wandering go, and its attitude follows what the pilot asks up to four times as fast. Observed at full
   speed (the example mod's Firefly, 0.7 against 0): mean sideways lean 0.036 rad against 0.055; in a hover not measured cleanly.
@@ -1181,12 +1193,14 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
 - **Modes** (`FlightMode`, the menu's "Set mode: fly and land" / "fly and hover", `FlightModeOrder`; saved): in **fly and land**
   (the default) it lands where it arrives; in **fly and hover** it stays in the air there (`Hover`). Set to land while it hovers
   with nowhere to go, it lands where it is; set to hover while it looks for a spot or comes down, it stays up.
-- **Landing** (`FlightSpots`): hovering over the point, it looks for the nearest spot that takes it, the point itself first,
+- **Landing** (`FlightSpots`): on its way in, 250 m before the end of its leg, it looks for the nearest spot to the point that
+  takes it and flies straight to that (`SpotAhead`; hovering over the point, when it found none by then), the point itself first,
   then rings 25 units apart out to 250, their points 100 units apart at most (250 wider on each later look, every 1.5 s, from
   the middle again; after six without one, out to 150 m, it stops looking, its mode becomes fly and hover and the player is told:
-  "... finds no place to land within 150 m: it stays in the air, set to fly and hover."; set to land again it looks again). A spot is the bare terrain (dry, walkable: its pilot gets out there) or **the
-  open deck of a vehicle whose ramp is down** ([Parked deck](#parked-deck)), ground and water carriers alike; what lies under each
-  wheel is the same kind and level (within a tenth of the wheels' spread), nothing rises 6 units under the body's ends, and
+  "... finds no place to land within 150 m: it stays in the air, set to fly and hover."; set to land again it looks again). A spot is the bare terrain (dry, walkable: its pilot gets out there), **a roof a
+  character can stand on** (the topmost floor of the navmesh there, 2 m or more over the terrain, the scene's top within 0.8 m
+  of it: a tower's roof with a way down, not a building's bare top) or **the open deck of a vehicle whose ramp is down** ([Parked deck](#parked-deck)), ground and water carriers alike; what lies under each
+  wheel is the same kind and level (within 15% of the wheels' spread: at a tenth the leaning towers' roofs, 11%, were refused), nothing rises 6 units under the body's ends, and
   nothing reaches to 8 units under the blades within the rotor's sweep and 8 units past it (a deck's fence stays under them, its
   tower and the vehicles parked on it do not). It moves over the spot, nose toward it, and comes straight down (`Descend`):
   `SinkRate` (35 units/s) from 15 m up, slower the lower, `TouchRate` (6) over the last 2.5 m. When a wheel touches, the pilot

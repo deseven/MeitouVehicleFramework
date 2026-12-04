@@ -105,7 +105,7 @@ internal static class FlightPilot
     /// Landing: how near its spot (units) and how slow (units per second) it starts down, the height from which it comes down at its
     /// touch rate, the ticks most of its wheels must stand and the ticks after the first touch it is down whatever stands.
     /// </summary>
-    const float OverSpot = 6, OverSpeed = 12, TouchHeight = 15;
+    const float OverSpot = 20, OverSpeed = 30, TouchHeight = 15;
     /// <summary>
     /// Coming down: the seconds over which it comes to its pace, and the longest one waits before it starts (by its id).
     /// </summary>
@@ -114,12 +114,21 @@ internal static class FlightPilot
     /// How hard it brakes its way down for the touch (units per second squared; the rotor answers with up to half of gravity).
     /// </summary>
     const float DescendBrake = 20;
+    /// <summary>
+    /// The share of the lift it has over its weight that it counts on to brake its way down, and the least it brakes with (units
+    /// per second squared).
+    /// </summary>
+    const float BrakeShare = 0.45f, LeastBrake = 3;
     const int DownTicks = 8, SettleTicks = 45;
     /// <summary>
     /// Looking for a spot: how far round (units), the seconds between two looks, how far from it (units) it turns its nose to it, and
     /// the looks after which the player is told.
     /// </summary>
     const float SpotReach = 2500, SpotEvery = 6, MoveFar = 60;
+    /// <summary>
+    /// How far before the end of a leg it starts to look for its spot (units), to fly straight to it.
+    /// </summary>
+    const float SpotAhead = 2500;
     /// <summary>
     /// How far from the point a spot is near enough to take while another still comes down there (units), and the seconds it
     /// waits before it looks again.
@@ -338,6 +347,15 @@ internal static class FlightPilot
             }
         }
 
+        // To land at the end of its leg it picks its spot on the way in and flies straight to that: looking only once it hovered
+        // over the point, it stopped there, waited for the look and crept over to the spot.
+        if (f.Mode == FlightMode.Land && !route.Steering)
+        {
+            if (f.Spot is null && Flat(goal - v.Position).Length() < SpotAhead && (f.SpotClock -= dt) <= 0)
+                Look(world, system, physics, v, f, goal);
+            if (f.Spot is { } spot) goal = spot with { Y = goal.Y };
+        }
+
         var to = Flat(goal - v.Position);
         float far = to.Length();
         var way = far > 1 ? to / far : Heading(v);
@@ -465,8 +483,11 @@ internal static class FlightPilot
     static void Arrive(Vehicle v, FlightState f, Vector3 at)
     {
         v.Route.Arrive();
+        // The spot it picked on its way in stays its spot.
         (f.Target, f.Station, f.Phase, f.Yaw) = (null, at, FlightPhase.Hover, v.Yaw);
-        (f.Landing, f.Spot, f.SpotClock, f.SpotTries) = (f.Mode == FlightMode.Land, null, 0, 0);
+        f.Landing = f.Mode == FlightMode.Land;
+        if (!f.Landing) f.Spot = null;
+        if (f.Spot is null) (f.SpotClock, f.SpotTries) = (0, 0);
     }
 
     /// <summary>
@@ -479,7 +500,7 @@ internal static class FlightPilot
         if (f.LandAsked && !f.Landing)
             (f.Landing, f.LandAsked, f.Spot, f.SpotClock, f.SpotTries, f.Station) = (true, false, null, 0, 0, v.Position);
 
-        if (f.Landing && f.Spot is null && (f.SpotClock -= dt) <= 0) Look(world, system, physics, v, f);
+        if (f.Landing && f.Spot is null && (f.SpotClock -= dt) <= 0) Look(world, system, physics, v, f, f.Station);
 
         var over = f.Station;
         var (off, _) = Wander(world, v, f, dt);
@@ -488,7 +509,9 @@ internal static class FlightPilot
             (over, off) = (spot, Vector3.Zero);
             if (Flat(spot - v.Position).Length() < OverSpot && v.GroundSpeed < OverSpeed)
             {
-                (f.Phase, f.Station, f.Down, f.DescendFor) = (FlightPhase.Descend, spot, 0, 0);
+                // Alone it starts down at once; with others coming down by it, each after a wait of its own.
+                bool alone = !FlightSpots.Landing(system, v, spot, 2 * SpotNear);
+                (f.Phase, f.Station, f.Down, f.DescendFor) = (FlightPhase.Descend, spot, 0, alone ? Wait(v) : 0);
                 return;
             }
         }
@@ -505,13 +528,14 @@ internal static class FlightPilot
     }
 
     /// <summary>
-    /// One look for a landing spot round its station, once the ground there is in the physics scene.
+    /// One look for a landing spot round <paramref name="station"/> (on its way in: the end of its leg), once the ground there is
+    /// in the physics scene. Only one that hovers there gives up.
     /// </summary>
-    static void Look(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f)
+    static void Look(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f, Vector3 station)
     {
         // A new search (another point): from its middle again. The ones that came together look round the point they were sent
         // to, so they come down by each other.
-        var round = f.Together ?? f.Station;
+        var round = f.Together ?? station;
         if (f.SpotRound != round) (f.SpotRound, f.SpotJudged) = (round, 0);
 
         f.Spot = FlightSpots.Find(world, system, physics, v, round, SpotReach, ref f.SpotJudged, out bool waits);
@@ -541,7 +565,7 @@ internal static class FlightPilot
         // and after SpotTold rounds it stops looking and stays up for good (its mode says so), until the player sends it on or
         // sets it to land again.
         (f.SpotJudged, f.SpotClock) = (0, SpotEvery);
-        if (++f.SpotTries < SpotTold) return;
+        if (f.Phase == FlightPhase.Cruise || ++f.SpotTries < SpotTold) return;
 
         (f.Mode, f.Landing, f.SpotTries) = (FlightMode.Hover, false, 0);
         Tell(world, v, Texts.Tr("{1} finds no place to land within {2} m: it stays in the air, set to fly and hover.", v.Definition.Name,
@@ -562,13 +586,16 @@ internal static class FlightPilot
         // A curve: it starts down gently (each one after a wait of its own and at a pace of its own, so the ones that came
         // together do not touch down as one), comes to its descent rate while it has far to go, and slows for the touch.
         f.DescendFor += world.TickSeconds;
-        float own = v.Id.Value * 0.618034f % 1, wait = DescendWait * (v.Id.Value * 0.3819f % 1), pace = 0.8f + 0.35f * own;
-        float begun = Math.Clamp((f.DescendFor - wait) / DescendEase, 0, 1);
+        float own = v.Id.Value * 0.618034f % 1, pace = 0.8f + 0.35f * own;
+        float begun = Math.Clamp((f.DescendFor - Wait(v)) / DescendEase, 0, 1);
         float most = MathF.Max(flight.SinkRate, flight.DescentRate) * pace * (begun * begun * (3 - 2 * begun));
 
         // Down at its pace for as long as it can still brake to its touch rate by the last stretch (a steady pull, DescendBrake):
         // slowing evenly all the way from 50 m up, the last 10 m took as long as the 100 before them.
-        float brakes = flight.TouchRate + MathF.Sqrt(2 * DescendBrake * MathF.Max(0, f.Above - TouchHeight));
+        // No harder than its rotor can: a loaded one has little lift over its weight, braked late and came down hard.
+        float spare = flight.Thrust(v.Definition.Power.Watts) / v.Mass - VehiclePhysics.Gravity;
+        float brake = Math.Clamp(BrakeShare * spare, LeastBrake, DescendBrake);
+        float brakes = flight.TouchRate + MathF.Sqrt(2 * brake * MathF.Max(0, f.Above - TouchHeight));
         f.Rise = -MathF.Max(MathF.Min(most, brakes), f.Above <= TouchHeight ? flight.TouchRate : 0);
 
         int standing = v.Wheels.Count(w => w.Grounded);
@@ -579,6 +606,11 @@ internal static class FlightPilot
         (f.Phase, f.Landing, f.Spot, f.LandAsked, f.Target) = (FlightPhase.Parked, false, null, false, null);
         if (v.Route.Goal is not null) v.Route.Arrive();
     }
+
+    /// <summary>
+    /// How long it waits before it starts down when others come down by it (seconds, by its id).
+    /// </summary>
+    static float Wait(Vehicle v) => DescendWait * (v.Id.Value * 0.3819f % 1);
 
     /// <summary>
     /// Asks for the velocity that brings it over <paramref name="over"/> (moved by <paramref name="off"/>, its wandering) and stops it

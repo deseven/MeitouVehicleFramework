@@ -183,11 +183,16 @@ internal static class VehicleRiders
             new(place.Side * side, 0, place.Position.Z), new(-place.Side * side, 0, place.Position.Z), new(0, 0, end), new(0, 0, -end),
         ];
 
+        // By its origin's height, else by what it stands on: on a roof the floor under a tall one's wheels is too far under its
+        // origin to step down to, and its riders were put on the ground under the building.
         var walk = world.Walkability;
-        foreach (var local in tries)
+        foreach (float height in (ReadOnlySpan<float>)[v.Position.Y, v.Position.Y + FlightSpots.Bottom(definition)])
         {
-            var at = v.Position + Vector3.Transform(local, v.Rotation);
-            if (walk.TryStand(at.X, at.Z, v.Position.Y, out float y)) return at with { Y = y };
+            foreach (var local in tries)
+            {
+                var at = v.Position + Vector3.Transform(local, v.Rotation);
+                if (walk.TryStand(at.X, at.Z, height, out float y)) return at with { Y = y };
+            }
         }
 
         var beside = v.Position + Vector3.Transform(tries[0], v.Rotation);

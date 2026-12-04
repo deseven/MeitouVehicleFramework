@@ -5,8 +5,8 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// Where an air vehicle lands (README.md "Flight", landing): the spot nearest the point it was sent to, that point itself when it will
-/// do, read off the physics scene by looks straight down. A spot is on the bare ground (dry, where a character can stand) or on the
-/// open deck of a vehicle with its ramp down; what lies under its wheels is level, nothing rises under its body, and nothing reaches
+/// do, read off the physics scene by looks straight down. A spot is on the bare ground (dry, where a character can stand), on a
+/// roof a character can stand on, or on the open deck of a vehicle with its ramp down; what lies under its wheels is level, nothing rises under its body, and nothing reaches
 /// up to its rotor's sweep.
 /// </summary>
 internal static class FlightSpots
@@ -24,7 +24,7 @@ internal static class FlightSpots
     /// How far the ground under the wheels may differ in height, as a share of the wheels' spread, and how far it may rise under the
     /// body over what the middle stands on (units).
     /// </summary>
-    const float LevelShare = 0.1f, BodyRise = 6;
+    const float LevelShare = 0.15f, BodyRise = 6;
     /// <summary>
     /// How far past the rotor's tips the sweep is kept clear (units), how far under the blades (units), and the points looked at round
     /// it.
@@ -35,6 +35,11 @@ internal static class FlightSpots
     /// How far over the terrain the ground's surface may lie and still be the bare ground (units), and the least it lies over the water.
     /// </summary>
     const float GroundSlack = 4, Dry = 0.5f;
+    /// <summary>
+    /// A roof (README.md "Flight", landing): how far over the terrain the topmost floor a character can stand on lies at least
+    /// (units), and how far the scene's top there may differ from that floor.
+    /// </summary>
+    const float RoofOver = 20, RoofSlack = 8;
 
     /// <summary>
     /// The lowest point of its wheels at rest in the vehicle's space (negative: under its origin).
@@ -58,6 +63,13 @@ internal static class FlightSpots
     }
 
     /// <summary>
+    /// What lies topmost at a point of the search, looked for from over the ground there: from the vehicle's own height the look
+    /// ended 150 m under it, so one that looked from its ceiling met nothing and took no spot until it hovered lower.
+    /// </summary>
+    static TopHit? Top(World world, VehiclePhysics physics, Vehicle v, float x, float z) =>
+        physics.Top(x, z, MathF.Max(world.Walkability.TerrainHeight(x, z), WorldWater.Height), v.Id.Value);
+
+    /// <summary>
     /// <see cref="Surface"/> for a landing spot: another air vehicle in the air over the point is not what lies there (the ones
     /// it came with hover all round it while it looks, and every spot under them was refused; their own spots are kept apart by
     /// <see cref="Taken"/>): the terrain's height then.
@@ -65,7 +77,7 @@ internal static class FlightSpots
     static float Under(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, float x, float z)
     {
         float terrain = world.Walkability.TerrainHeight(x, z);
-        float top = physics.Top(x, z, v.Position.Y, v.Id.Value) is { } hit && !Flying(system, hit) ? hit.Y : terrain;
+        float top = Top(world, physics, v, x, z) is { } hit && !Flying(system, hit) ? hit.Y : terrain;
         return MathF.Max(top, WorldWater.Height);
     }
 
@@ -136,6 +148,8 @@ internal static class FlightSpots
                 if (!physics.Tiles.Covered(p, room))
                 {
                     system.Cover(world, p, room);
+                    if (RouteTrace.On && world.Tick % 30 == 0)
+                        RouteTrace.Write($"flight-spot-waits #{v.Id.Value} tick {world.Tick} at=({p.X:0},{p.Z:0}) ring {ring} judged {judged} likely {likely}");
                     waits = true;
                     return null;
                 }
@@ -143,7 +157,7 @@ internal static class FlightSpots
                 judged = likely;
                 if (Takes(world, system, physics, v, p, turn) is { } surface) return p with { Y = surface };
 
-                s_refused++;
+                if (s_refused++ == 0) s_first = s_reason;
             }
         }
 
@@ -168,7 +182,7 @@ internal static class FlightSpots
     /// The last search's count, for the trace.
     /// </summary>
     internal static string Why =>
-        $"points: {s_taken} in another's room, {s_unlikely} unlikely (water {s_why[0]}, unwalkable {s_why[1]}, slope {s_why[2]}, trunk {s_why[3]}; within 60 m: water {s_near[0]}, unwalkable {s_near[1]}, slope {s_near[2]}, trunk {s_near[3]}), {s_refused} refused by the scene";
+        $"points: {s_taken} in another's room, {s_unlikely} unlikely (water {s_why[0]}, unwalkable {s_why[1]}, slope {s_why[2]}, trunk {s_why[3]}; within 60 m: water {s_near[0]}, unwalkable {s_near[1]}, slope {s_near[2]}, trunk {s_near[3]}), {s_refused} refused by the scene{(s_refused > 0 ? $" (the first: {s_reasons[s_first]})" : "")}";
 
     /// <summary>
     /// Whether <paramref name="p"/> may take the vehicle by what is known without the scene: dry ground a character can stand on,
@@ -179,6 +193,8 @@ internal static class FlightSpots
         var d = v.Definition;
         var walk = world.Walkability;
         float middle = walk.TerrainHeight(p.X, p.Z);
+        if (Roofed(walk, d, p, turn)) return true;
+
         if (middle < WorldWater.Height + Dry - d.Flight!.Wade)
         {
             Note(0, p);
@@ -217,6 +233,34 @@ internal static class FlightSpots
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="p"/> and what lies under each wheel is one level roof; the scene tells the rest (a rim, a canopy,
+    /// what stands on it). Rough ground whose walkable surface lies well over the terrain's passes too, and the scene refuses it.
+    /// </summary>
+    static bool Roofed(Meitou.Simulation.IWalkability walk, VehicleDefinition d, Vector3 p, Quaternion turn)
+    {
+        if (Roof(walk, p.X, p.Z) is not { } roof) return false;
+
+        foreach (var w in d.Wheels)
+        {
+            var at = p + Vector3.Transform(w.Mount with { Y = 0 }, turn);
+            if (Roof(walk, at.X, at.Z) is not { } under || MathF.Abs(under - roof) > BodyRise) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The height of the roof at a point: the topmost floor a character can stand on there (so the pilot can leave), well over the
+    /// terrain; null for none.
+    /// </summary>
+    static float? Roof(Meitou.Simulation.IWalkability walk, float x, float z)
+    {
+        float top = walk.GroundHeight(x, z);
+        // Over deep water the topmost "floor" is the water's surface.
+        return top > walk.TerrainHeight(x, z) + RoofOver && top > WorldWater.Height + Dry && walk.IsOnSurface(x, z, top) ? top : null;
     }
 
     /// <summary>
@@ -259,11 +303,23 @@ internal static class FlightSpots
     /// The surface's height at <paramref name="p"/> when the vehicle, turned by <paramref name="turn"/>, can stand with its origin over
     /// it; null when it cannot.
     /// </summary>
+    /// <summary>
+    /// Why the scene refused the search's first point, for the trace.
+    /// </summary>
+    static readonly string[] s_reasons = ["nothing to stand on at its middle", "nothing to stand on under a wheel", "not level", "something under the body", "a trunk", "something in the sweep"];
+    static int s_reason, s_first;
+
+    static float? No(int why)
+    {
+        s_reason = why;
+        return null;
+    }
+
     static float? Takes(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, Vector3 p, Quaternion turn)
     {
         var d = v.Definition;
         var flight = d.Flight!;
-        if (Stand(world, system, physics, v, p) is not { } middle) return null;
+        if (Stand(world, system, physics, v, p) is not { } middle) return No(0);
 
         // Under each wheel: the same kind of surface, level with the middle.
         float low = middle.Y, high = middle.Y;
@@ -271,20 +327,20 @@ internal static class FlightSpots
         foreach (var w in d.Wheels)
         {
             var at = p + Vector3.Transform(w.Mount with { Y = 0 }, turn);
-            if (Stand(world, system, physics, v, at) is not { } under || under.Vehicle != middle.Vehicle) return null;
+            if (Stand(world, system, physics, v, at) is not { } under || under.Vehicle != middle.Vehicle || under.Building != middle.Building) return No(1);
 
             (low, high) = (MathF.Min(low, under.Y), MathF.Max(high, under.Y));
             (min, max) = (Vector2.Min(min, new Vector2(w.Mount.X, w.Mount.Z)), Vector2.Max(max, new Vector2(w.Mount.X, w.Mount.Z)));
         }
 
-        if (high - low > LevelShare * (max - min).Length()) return null;
+        if (high - low > LevelShare * (max - min).Length()) return No(2);
 
         // Under the body's ends and sides nothing rises; round the rotor's sweep nothing reaches up to the blades.
         var half = d.Size / 2;
         foreach (var (x, z) in (ReadOnlySpan<(float, float)>)[(0, half.Z), (0, -half.Z), (half.X, 0), (-half.X, 0)])
         {
             var at = p + Vector3.Transform(new Vector3(x, 0, z), turn);
-            if (Under(world, system, physics, v, at.X, at.Z) > middle.Y + BodyRise) return null;
+            if (Under(world, system, physics, v, at.X, at.Z) > middle.Y + BodyRise) return No(3);
         }
 
         float blades = middle.Y - Bottom(d) + flight.Hub.Y - BladeGap;
@@ -292,14 +348,14 @@ internal static class FlightSpots
 
         // No tree's trunk within its sweep: a trunk is too thin for the looks down below to find.
         foreach (var post in FoliagePosts.Near(hub.X, hub.Z, flight.RotorRadius + TipGap + PostRoom))
-            if (post.W > middle.Y + BodyRise) return null;
+            if (post.W > middle.Y + BodyRise) return No(4);
         foreach (float share in (ReadOnlySpan<float>)[1, 0.55f])
         {
             float radius = (flight.RotorRadius + TipGap) * share;
             for (int k = 0; k < SweepPoints; k++)
             {
                 float angle = MathF.Tau * (k + 0.5f * share) / SweepPoints;
-                if (Under(world, system, physics, v, hub.X + MathF.Cos(angle) * radius, hub.Z + MathF.Sin(angle) * radius) > blades) return null;
+                if (Under(world, system, physics, v, hub.X + MathF.Cos(angle) * radius, hub.Z + MathF.Sin(angle) * radius) > blades) return No(5);
             }
         }
 
@@ -308,11 +364,12 @@ internal static class FlightSpots
 
     /// <summary>
     /// What a wheel would stand on at <paramref name="p"/>, when it may: the bare ground (the terrain itself, dry, walkable: the pilot
-    /// gets out there) or the open deck of a vehicle with its ramp down; null for anything else, or where the scene has nothing yet.
+    /// gets out there), a building's roof a character can stand on (<see cref="Roof"/>) or the open deck of a vehicle with its ramp
+    /// down; null for anything else, or where the scene has nothing yet.
     /// </summary>
     static TopHit? Stand(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, Vector3 p)
     {
-        if (physics.Top(p.X, p.Z, v.Position.Y, v.Id.Value) is not { } top) return null;
+        if (Top(world, physics, v, p.X, p.Z) is not { } top) return null;
 
         // Another one in the air over it: the bare ground under it, as far as the terrain tells.
         if (Flying(system, top)) top = new TopHit(world.Walkability.TerrainHeight(p.X, p.Z), 0, false);
@@ -327,7 +384,9 @@ internal static class FlightSpots
         }
 
         var walk = world.Walkability;
-        if (top.Building || top.Y > walk.TerrainHeight(p.X, p.Z) + GroundSlack || top.Y < WorldWater.Height + Dry - v.Definition.Flight!.Wade)
+        if (top.Building) return Roof(walk, p.X, p.Z) is { } roof && MathF.Abs(roof - top.Y) <= RoofSlack ? top : null;
+
+        if (top.Y > walk.TerrainHeight(p.X, p.Z) + GroundSlack || top.Y < WorldWater.Height + Dry - v.Definition.Flight!.Wade)
             return null;
 
         // In the shallows a character stands on the water's surface as far as the navmesh goes.
