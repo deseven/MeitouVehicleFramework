@@ -520,6 +520,20 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
+    /// How far along <paramref name="way"/> (a unit vector) from <paramref name="from"/> the first thing stands for vehicle
+    /// <paramref name="owner"/> (not its own bodies), within <paramref name="length"/>, and the vehicle it is (0: none); null
+    /// for nothing.
+    /// </summary>
+    public (float Far, int Vehicle)? Reach(Vector3 from, Vector3 way, float length, int owner)
+    {
+        var ray = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        Simulation.RayCast(from, way, length, ref ray);
+        if (ray.T == float.MaxValue) return null;
+
+        return (ray.T, ray.Hit.Mobility == CollidableMobility.Static ? 0 : _tags[ray.Hit.BodyHandle].Owner);
+    }
+
+    /// <summary>
     /// Steps the bodies by <paramref name="dt"/> seconds on the calling thread.
     /// </summary>
     public void Step(float dt) => Simulation.Timestep(dt);

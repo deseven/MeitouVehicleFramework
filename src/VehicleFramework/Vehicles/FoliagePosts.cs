@@ -50,6 +50,141 @@ static class FoliagePosts
     /// </summary>
     static readonly ConditionalWeakTable<FoliageZone, object> Noted = new();
 
+    /// <summary>
+    /// The posts by the cell of the ground they stand in (<see cref="CellSize"/> units square): each one's position and, in W, its
+    /// top's height. For what flies: a post is too thin for a look down to find.
+    /// </summary>
+    static readonly ConcurrentDictionary<(int, int), ConcurrentBag<Vector4>> Cells = new();
+    const float CellSize = 256;
+
+    static (int, int) Cell(float x, float z) => ((int)MathF.Floor(x / CellSize), (int)MathF.Floor(z / CellSize));
+
+    /// <summary>
+    /// The posts noted within <paramref name="reach"/> of (<paramref name="x"/>, <paramref name="z"/>): each one's position and,
+    /// in W, its top's height.
+    /// </summary>
+    internal static IEnumerable<Vector4> Near(float x, float z, float reach)
+    {
+        var (x0, z0) = Cell(x - reach, z - reach);
+        var (x1, z1) = Cell(x + reach, z + reach);
+        for (int cx = x0; cx <= x1; cx++)
+        {
+            for (int cz = z0; cz <= z1; cz++)
+            {
+                if (!Cells.TryGetValue((cx, cz), out var posts)) continue;
+
+                foreach (var post in posts)
+                    if ((post.X - x) * (post.X - x) + (post.Z - z) * (post.Z - z) <= reach * reach) yield return post;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The height of the tallest post noted within <paramref name="reach"/> of (<paramref name="x"/>, <paramref name="z"/>); null
+    /// for none.
+    /// </summary>
+    internal static float? Tallest(float x, float z, float reach)
+    {
+        float? top = null;
+        foreach (var post in Near(x, z, reach)) top = MathF.Max(top ?? float.MinValue, post.W);
+
+        return top;
+    }
+
+    /// <summary>
+    /// The zones whose posts are in <see cref="Cells"/>, and the foliage they come from (once the engine has placed a zone).
+    /// </summary>
+    static readonly ConcurrentDictionary<ZoneCoordinate, byte> Zones = new();
+    static volatile FoliageWorld? _foliage;
+
+    /// <summary>
+    /// For what flies (the simulation's thread only): the zones it has asked about (what it may read: the same in every run of a
+    /// game, whatever the renderer placed meanwhile), each cell's trees (null: none), the tick of the last zone placed for it, and
+    /// how many of those were timed in the log.
+    /// </summary>
+    static readonly HashSet<ZoneCoordinate> Scouted = [];
+    static readonly Dictionary<(int, int), (float Mean, float Tallest)?> Trees = [];
+    static long _scoutedAt = long.MinValue;
+    static int _timed;
+
+    /// <summary>
+    /// The least a post stands over its foot to count as a tree for what flies (units), and the ticks between two zones placed for it.
+    /// </summary>
+    const float TreeHeight = 150;
+    const int ScoutEvery = 15;
+
+    /// <summary>
+    /// Asks about the zone of (<paramref name="x"/>, <paramref name="z"/>) for what flies: placed now when nobody placed it yet
+    /// (one zone every <see cref="ScoutEvery"/> ticks; the first ones timed in the log). False while it is not known.
+    /// </summary>
+    internal static bool Scout(float x, float z, long tick)
+    {
+        var zone = WorldLayout.ZoneOf(x, z);
+        if (Scouted.Contains(zone)) return true;
+        if (!_on || _foliage is not { } foliage) return false;
+
+        if (!Zones.ContainsKey(zone))
+        {
+            if (tick - _scoutedAt < ScoutEvery) return false;
+
+            _scoutedAt = tick;
+            try
+            {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                foliage.Zone(zone);
+                if (_timed++ < 5)
+                    _mod?.Log($"foliage zone {zone.X},{zone.Y} placed for the pilots in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms.");
+            }
+            catch (Exception e)
+            {
+                Off(e);
+                return false;
+            }
+        }
+
+        Scouted.Add(zone);
+        return true;
+    }
+
+    /// <summary>
+    /// The trees round (<paramref name="x"/>, <paramref name="z"/>), its cell and the eight round it: their tops' mean height and
+    /// the tallest's; null where there are none or its zone was not asked about (<see cref="Scout"/>).
+    /// </summary>
+    internal static (float Mean, float Tallest)? Over(float x, float z)
+    {
+        if (!Scouted.Contains(WorldLayout.ZoneOf(x, z))) return null;
+
+        var cell = Cell(x, z);
+        if (Trees.TryGetValue(cell, out var known)) return known;
+
+        float sum = 0, tallest = float.MinValue;
+        int count = 0;
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                if (!Cells.TryGetValue((cell.Item1 + dx, cell.Item2 + dz), out var posts)) continue;
+
+                foreach (var post in posts)
+                {
+                    if (post.W - post.Y < TreeHeight) continue;
+
+                    (sum, tallest, count) = (sum + post.W, MathF.Max(tallest, post.W), count + 1);
+                }
+            }
+        }
+
+        // A cell at a zone's edge counts its neighbours only once they are known: not kept until then.
+        (float, float)? trees = count > 0 ? (sum / count, tallest) : null;
+        bool whole = true;
+        for (int dx = -1; dx <= 1 && whole; dx++)
+            for (int dz = -1; dz <= 1 && whole; dz++)
+                whole = Scouted.Contains(WorldLayout.ZoneOf((cell.Item1 + dx + 0.5f) * CellSize, (cell.Item2 + dz + 0.5f) * CellSize));
+
+        if (whole) Trees[cell] = trees;
+        return trees;
+    }
+
     static ModContext? _mod;
     static FieldInfo? _install;
     static float _halfHeight;
@@ -107,12 +242,20 @@ static class FoliagePosts
             if (Noted.TryGetValue(__result, out _)) return;
 
             Noted.AddOrUpdate(__result, Noted);
+            _foliage ??= __instance;
+
+            // A zone is placed again and again (the renderer's, the scene's, a scouting): its posts go into the cells once.
+            bool first = Zones.TryAdd(__result.Zone, 0);
             var install = (GameInstall)_install!.GetValue(__instance)!;
             foreach (var inst in __result.Instances)
             {
                 var record = inst.Mesh.Record;
                 if (record.GetPath("collision").Length != 0 || !(record.GetFloat("navmesh cutter") > 0)) continue;
-                if (Top(install, inst) is { } top) Tops[inst.Position] = top;
+                if (Top(install, inst) is not { } top) continue;
+
+                Tops[inst.Position] = top;
+                if (first)
+                    Cells.GetOrAdd(Cell(inst.Position.X, inst.Position.Z), _ => []).Add(new Vector4(inst.Position, inst.Position.Y + MathF.Max(top, MinTop)));
             }
         }
         catch (Exception e)

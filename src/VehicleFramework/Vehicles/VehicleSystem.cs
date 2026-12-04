@@ -173,6 +173,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// </summary>
     internal VehicleColumns Columns { get; } = new();
     /// <summary>
+    /// The air vehicles flying together.
+    /// </summary>
+    internal FlightWedges Wedges { get; } = new();
+    /// <summary>
+    /// What stands on the ground far ahead, for the pilots (<see cref="FlightSurvey"/>; made once the environment is there).
+    /// </summary>
+    internal FlightSurvey? Survey => _survey ??= _environment is { } known ? new FlightSurvey(known) : null;
+    FlightSurvey? _survey;
+    /// <summary>
     /// The last convoy number handed out (<see cref="VehicleConvoys"/>).
     /// </summary>
     internal int LastConvoy;
@@ -310,6 +319,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         VehicleDecks.LeaveAll(world, v);
         VehicleCargo.Unload(world, v);
         Columns.Forget(v);
+        Wedges.Forget(v);
         Orders.Forget(id);
         Exits.Forget(id);
         Repairs.Forget(id);
@@ -469,7 +479,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         foreach (var lost in Columns.Step(world, _paths.Map, _paths.TerrainAt, world.TickSeconds))
             world.Post(Texts.Tr("The convoy stopped: {1} lost its driver.", lost.Definition.Name));
-        VehicleConvoys.Step(world, _vehicles, Columns);
+        VehicleConvoys.Step(world, _vehicles, Columns, Wedges);
+        foreach (string text in Wedges.Step(_vehicles, world.TickSeconds)) world.Post(text);
         HullEvasion.Run(_vehicles, Columns, world.TickSeconds);
         foreach (var v in _vehicles) Prepare(world, v, ref budget);
 
@@ -522,12 +533,22 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         _physics!.Tiles.Cover(v.Position, reach + TileLead, _environment!, world.Tick, ref budget);
         if (v.GroundSpeed > VehicleExits.ExitSpeed && !v.Paused)
         {
-            // An air vehicle goes any way, and looks farther ahead for what it has to climb over.
+            // An air vehicle goes any way, and needs the scene as far ahead as it takes to stop: its pilot flies no faster than it
+            // sees (FlightPilot.Sight), and what stands tall there (a wall, a tower) is only in the scene once its tile is built.
             bool flying = v.Flight is not null;
             var heading = flying ? v.Velocity with { Y = 0 } : v.Forward * v.Speed;
-            int steps = flying ? 2 * TileLeadSteps : TileLeadSteps;
-            for (int step = 1; step <= steps; step++)
+            for (int step = 1; step <= TileLeadSteps; step++)
                 _physics.Tiles.Cover(v.Position + heading * (step * TileLeadSeconds / TileLeadSteps), reach + TileLead / 2, _environment!, world.Tick, ref budget);
+
+            // Not for a wedge's follower: its leader has the scene built for them all, and three long leads shared the tick's
+            // budget so that none was built far enough.
+            if (flying && v.Definition.Flight is { } rotor && v.Flight!.Slot is null)
+            {
+                var way = Vector3.Normalize(heading);
+                float far = FlightPilot.SightFor(rotor, v.Definition.TopSpeed);
+                for (float ahead = heading.Length() * TileLeadSeconds + TileLead; ahead <= far; ahead += TileLead)
+                    _physics.Tiles.Cover(v.Position + way * ahead, rotor.RotorRadius + v.Flight!.FlockHalf + TileLead / 2, _environment!, world.Tick, ref budget);
+            }
         }
         VehicleRamps.Move(world, v, world.TickSeconds);
         if (v.Definition.Medium == VehicleMedium.Water) v.Attainable = HullDynamics.Attainable(v.Definition, DriverStrength(world, v));
@@ -560,7 +581,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         bool parked = v.StillTicks > ParkTicks && UnderParked(v);
         if (v.Tilt is { Done: true }) v.Tilt = null;
         bool moved = v.Tilt is not null || v.Carrier is not null;   // put where a test or a carrier has it
-        bool uncovered = !_physics.Tiles.Covered(v.Position, reach), away = DriverAway(world, v);
+        // One flying well over the bare ground is not stopped for a scene not built yet: frozen in the air it was run into by the
+        // ones behind it and let go without its speed (its pilot slows for ground not ready instead, FlightPilot).
+        bool high = v.Flight is { Flown: true } && v.Definition.Flight is { } wings && v.Position.Y + FlightSpots.Bottom(v.Definition)
+            - MathF.Max(world.Walkability.TerrainHeight(v.Position.X, v.Position.Z), WorldWater.Height) > wings.Clearance;
+        bool uncovered = !high && !_physics.Tiles.Covered(v.Position, reach), away = DriverAway(world, v);
         bool hold = moved || uncovered || parked || open || away;
         if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > 5))
         {
@@ -1134,6 +1159,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         hasher.Add(_collisions.Count);
         hasher.Add(Horns.Count);
         hasher.Add(Falls.Count);
+        hasher.Add(Wedges.Count);
         foreach (var cheat in _cheats.Order()) hasher.Add((int)cheat);
     }
 

@@ -17,6 +17,12 @@ sealed class EngineRevs
     const float SurgeSeconds = 0.6f;
 
     /// <summary>
+    /// An air vehicle's engine: the share of its span it runs at with its rotor up to speed, and the seconds its load follows the
+    /// lift over.
+    /// </summary>
+    const float RotorShare = 0.85f, FlightLoadSeconds = 1.2f;
+
+    /// <summary>
     /// A running engine: the sound it runs as, its speed (rpm), load (0 to 1), average load and surge (0 to 1).
     /// </summary>
     internal sealed class Engine(EngineSoundDefinition sound)
@@ -98,7 +104,10 @@ sealed class EngineRevs
         float step = span * seconds / (target > e.Rpm ? pace.Up : pace.Down);
         e.Rpm = target > e.Rpm ? MathF.Min(target, e.Rpm + step) : MathF.Max(target, e.Rpm - step);
 
-        e.Load = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
+        // A pilot moves the lift lever smoothly, and the engine's load follows it: heard as it was asked, tick by tick, the engine
+        // dropped and picked up in jumps.
+        float load = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
+        e.Load = v.Flight is null ? load : e.Load + (load - e.Load) * MathF.Min(1, seconds / FlightLoadSeconds);
         e.AverageLoad += (e.Load - e.AverageLoad) * MathF.Min(1, seconds / SurgeSeconds);
         e.Surge = MathF.Max(0, e.Load - e.AverageLoad);
     }
@@ -109,8 +118,8 @@ sealed class EngineRevs
     /// </summary>
     static float TargetRpm(VehicleSnapshot v, EngineSoundDefinition engine)
     {
-        // An air vehicle's engine turns its rotor: its speed is the rotor's, a little more under more lift.
-        if (v.Flight is { } flight) return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * Math.Clamp(flight.Rotor * (0.75f + 0.25f * flight.Lift), 0, 1);
+        // An air vehicle's engine is governed to its rotor: its speed is the rotor's, whatever the lift asked of it.
+        if (v.Flight is { } flight) return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * Math.Clamp(RotorShare * flight.Rotor, 0, 1);
 
         float throttle = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
         float speed = v.Definition.TopSpeed > 0 ? Math.Clamp(MathF.Abs(v.Speed) / v.Definition.TopSpeed, 0, 1) : 0;

@@ -35,6 +35,64 @@ internal static class FlightPilot
     /// </summary>
     const float CruiseBend = 0.3f, BendNear = 150, BendFar = 900;
     /// <summary>
+    /// A wedge's follower: the speed toward its place per unit off it (per second), and the speed (units per second) under which it
+    /// keeps its nose where it is.
+    /// </summary>
+    const float SlotGain = 0.3f, SlotShare = 0.3f, SlotTurn = 25;
+    /// <summary>
+    /// How fast the speed the ground and the things ahead hold it to lets up (units per second squared).
+    /// </summary>
+    const float LimitEase = 25;
+    /// <summary>
+    /// Held by something (a tree it flew into): the speed it asks for at least and the speed it makes at most (units per second) for
+    /// <see cref="HeldSeconds"/> before its order ends, and how far over its rotor it then takes what holds it to reach (units).
+    /// </summary>
+    const float HeldAsk = 40, HeldSpeed = 8, HeldSeconds = 4, HeldOver = 60;
+    /// <summary>
+    /// The looks down along its way: how many lines across its rotor's sweep (they move across it from tick to tick), how far over
+    /// the ground something must stand to be kept in mind (units), how far to each side of its sweep and how far behind it one kept
+    /// in mind still counts (units), for how many ticks, and how many at most.
+    /// </summary>
+    const int LookLines = 6, SeenTicks = 600, SeenMost = 96;
+    /// <summary>
+    /// The most steps along its way a tick's looks down take (a long look at speed takes wider steps).
+    /// </summary>
+    const float LookMost = 28;
+    const float SeenOver = 40, SeenSide = 20, SeenBehind = 100, SeenSame = 12;
+    /// <summary>
+    /// The ceiling (README.md "Flight", ceiling): how far under its own height a thing's top may be and still raise it (units), how
+    /// far over such a thing's top it then flies (units), and how much the ceiling and the tallest thing in mind come down per unit
+    /// flown (100 m over 2 km).
+    /// </summary>
+    const float TallNear = 150, TallOver = 300, HoldFall = 0.05f;
+    /// <summary>
+    /// Over trees (the foliage's posts, <see cref="FoliagePosts"/>; a trunk is too thin for a look down to find in time): how far
+    /// over their tops' mean height it flies (units; over the tallest by its clearance at least), how far apart along its way it
+    /// asks about them, and how far ahead on its leg (units) it asks, to be up there before it reaches them.
+    /// </summary>
+    const float TreesOver = 300, TreesStep = 256, TreesLook = 9000;
+    /// <summary>
+    /// How far ahead on its leg it asks the survey what stands there (units): two zones.
+    /// </summary>
+    const float SurveyLook = 9000;
+    /// <summary>
+    /// Going round: how far past its sweep's edge a thing it cannot climb over in time still turns it aside (units), the share of
+    /// its speed and the speed more (units per second) it goes aside with at most; and the speed (units per second) it keeps to
+    /// where the scene a second ahead of it is not built yet.
+    /// </summary>
+    const float AroundSide = 70, AroundShare = 0.6f, AroundSpeed = 40;
+    /// <summary>
+    /// Sight (README.md "Flight", sight): it flies no faster than it stops within the scene built ahead of it. How far apart along
+    /// its way the scene is asked about (units), the room it keeps before the scene's end (units), and the slowest that holds it to
+    /// (units per second).
+    /// </summary>
+    const float SightStep = 150, SightRoom = 150, SightLeast = 60, SightEase = 30;
+    /// <summary>
+    /// The least the tallest thing met lately stands over the ground (units) for flying well over it to lift the sight rule. At
+    /// 300 (only over real forest) a leg into the jungle took 184 s against about 160: the scene is not built fast enough for it.
+    /// </summary>
+    const float SightTall = SeenOver;
+    /// <summary>
     /// The least lift over its weight and the least climb (units per second) it takes off with.
     /// </summary>
     const float LiftMargin = 1.04f, LeastClimb = 4;
@@ -45,15 +103,28 @@ internal static class FlightPilot
     const float LiftOffRise = 12, LiftOffGain = 0.5f, SetOffShare = 0.6f;
     /// <summary>
     /// Landing: how near its spot (units) and how slow (units per second) it starts down, the height from which it comes down at its
-    /// touch rate, the height over which it comes down at its full sink rate, the ticks most of its wheels must stand and the ticks after the first touch it is down whatever stands.
+    /// touch rate, the ticks most of its wheels must stand and the ticks after the first touch it is down whatever stands.
     /// </summary>
-    const float OverSpot = 6, OverSpeed = 12, TouchHeight = 25, SinkHeight = 150;
+    const float OverSpot = 6, OverSpeed = 12, TouchHeight = 15;
+    /// <summary>
+    /// Coming down: the seconds over which it comes to its pace, and the longest one waits before it starts (by its id).
+    /// </summary>
+    const float DescendEase = 3, DescendWait = 4;
+    /// <summary>
+    /// How hard it brakes its way down for the touch (units per second squared; the rotor answers with up to half of gravity).
+    /// </summary>
+    const float DescendBrake = 20;
     const int DownTicks = 8, SettleTicks = 45;
     /// <summary>
     /// Looking for a spot: how far round (units), the seconds between two looks, how far from it (units) it turns its nose to it, and
     /// the looks after which the player is told.
     /// </summary>
-    const float SpotReach = 250, SpotEvery = 1.5f, MoveFar = 60;
+    const float SpotReach = 2500, SpotEvery = 6, MoveFar = 60;
+    /// <summary>
+    /// How far from the point a spot is near enough to take while another still comes down there (units), and the seconds it
+    /// waits before it looks again.
+    /// </summary>
+    const float SpotNear = 400, SpotWait = 3;
     const int SpotTold = 3;
     /// <summary>
     /// The slowest the ground ahead holds it to (units per second), the speed (units per second) under which a falling one lies still
@@ -96,10 +167,20 @@ internal static class FlightPilot
         {
             case FlightPhase.Parked: Parked(world, physics, v, f); break;
             case FlightPhase.Spool: Spool(f, route); break;
-            case FlightPhase.Climb: Climb(world, physics, v, f, dt); break;
-            case FlightPhase.Cruise: Cruise(world, physics, v, f, dt); break;
+            case FlightPhase.Climb: Climb(world, system, physics, v, f, dt); break;
+            case FlightPhase.Cruise: Cruise(world, system, physics, v, f, dt); break;
             case FlightPhase.Hover: Hover(world, system, physics, v, f, dt); break;
             case FlightPhase.Descend: Descend(world, v, f); break;
+        }
+
+        Held(world, system, v, f, dt);
+
+        // Clear of another one near it, but for the last of its way down; not up into one over it, nor down onto one under it.
+        if (f.Flown && !(f.Phase == FlightPhase.Descend && f.Above < TouchHeight))
+        {
+            f.Velocity += f.Avoid;
+            f.Rise = MathF.Min(f.Rise, f.Ceiling - v.Position.Y);
+            if (f.Phase != FlightPhase.Descend) f.Rise = MathF.Max(f.Rise, MathF.Min(f.Under - v.Position.Y, ClimbRate(v)));
         }
 
         if (RouteTrace.On && f.Airborne && world.Tick % 10 == 0) Trace(world, v, f);
@@ -112,11 +193,19 @@ internal static class FlightPilot
     static void Trace(World world, Vehicle v, FlightState f)
     {
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        float ground = MathF.Max(world.Walkability.TerrainHeight(v.Position.X, v.Position.Z), WorldWater.Height);
+        string trees = FoliagePosts.Over(v.Position.X, v.Position.Z) is { } over ? string.Create(c, $" trees={over.Mean:0}/{over.Tallest:0}") : "";
+        string wedge = string.Create(c, $" ground={ground:0} floor={f.Asked:0} rotor={v.Definition.Flight!.RotorRadius:0} tall={f.Tall:0} jitter={f.AskedChange:0}") + (f.Dodge != 0 ? string.Create(c, $" dodge={f.Dodge:0.00}") : "") + (f.Raises ? " raises" : "") + trees
+            + (f.Slot is { } slot ? string.Create(c, $" slot=({slot.X:0},{slot.Z:0})") : "")
+            + (f.WedgeCap < 1e6f ? string.Create(c, $" lead={f.WedgeCap:0}") : "")
+            + (f.Avoid != Vector2.Zero ? string.Create(c, $" avoid=({f.Avoid.X:0},{f.Avoid.Y:0})") : "");
+        f.AskedChange = 0;
         RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"flight {v.Definition.Id}#{v.Id.Value} tick {world.Tick} {f.Phase} at=({v.Position.X:0},{v.Position.Y:0},{v.Position.Z:0}) above={f.Above:0} "
             + $"vel=({v.Velocity.X:0},{v.Velocity.Y:0},{v.Velocity.Z:0}) asks=({f.Velocity.X:0},{f.Velocity.Y:0}) rise={f.Rise:0} lift={f.Lift:0.00} "
-            + $"up=({up.X:0.00},{up.Z:0.00}) yaw={v.Yaw:0.00}/{f.Yaw:0.00} station=({f.Station.X:0},{f.Station.Z:0}) "
-            + $"spot={(f.Spot is { } s ? $"({s.X:0},{s.Y:0},{s.Z:0})" : "none")} landing={f.Landing} tries={f.SpotTries} health={1 - v.Damage / v.Definition.Health:0.00}"));
+            + $"up=({up.X:0.00},{up.Z:0.00}) far={(f.Far == float.MinValue ? 0 : f.Far):0} yaw={v.Yaw:0.00}/{f.Yaw:0.00} station=({f.Station.X:0},{f.Station.Z:0}) "
+            + $"spot={(f.Spot is { } s ? $"({s.X:0},{s.Y:0},{s.Z:0})" : "none")} landing={f.Landing} tries={f.SpotTries} health={1 - v.Damage / v.Definition.Health:0.00}{wedge}"));
     }
 
     /// <summary>
@@ -154,6 +243,8 @@ internal static class FlightPilot
         if (route.Goal == f.Target) return;
 
         f.Target = route.Goal;
+        f.Far = float.MinValue;
+        if (route.Goal is not null) (f.Stuck, f.StuckFor, f.Dodge, f.Dodges) = (false, 0, 0, 0);
         (f.Landing, f.Spot, f.SpotTries, f.SpotClock) = (false, null, 0, 0);
         if (route.Goal is not null)
         {
@@ -193,7 +284,7 @@ internal static class FlightPilot
         }
 
         VehicleLoads.LetGo(physics, v);
-        (f.Phase, f.Station, f.Yaw, f.Down) = (FlightPhase.Spool, v.Position, v.Yaw, 0);
+        (f.Phase, f.Station, f.Yaw, f.Down, f.Hold, f.Tall) = (FlightPhase.Spool, v.Position, v.Yaw, 0, float.MinValue, 0);
     }
 
     /// <summary>
@@ -208,11 +299,12 @@ internal static class FlightPilot
     /// <summary>
     /// Straight up over where it stood, slowly at first, until high enough to set off.
     /// </summary>
-    static void Climb(World world, VehiclePhysics physics, Vehicle v, FlightState f, float dt)
+    static void Climb(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f, float dt)
     {
         var flight = v.Definition.Flight!;
         Hold(v, f, f.Station, Vector3.Zero);
-        var (floor, _) = Level(world, physics, v, Heading(v), ClimbRate(v));
+        var (floor, _, _) = Level(world, system, physics, v, Heading(v), ClimbRate(v));
+        floor = MathF.Max(floor, f.TallFloor);
         f.Rise = MathF.Min(Rise(v, floor), LiftOffRise + MathF.Max(0, f.Above) * LiftOffGain);
         if (f.Above < flight.CruiseHeight * SetOffShare && v.Position.Y < floor - flight.CruiseHeight * (1 - SetOffShare)) return;
 
@@ -225,7 +317,7 @@ internal static class FlightPilot
     /// <see cref="FlightMode.Land"/> looks for its spot. Flown by hand (<see cref="VehicleRoute.Steering"/>) it never arrives: faster the
     /// farther the point, and when the orders end it stays where it is.
     /// </summary>
-    static void Cruise(World world, VehiclePhysics physics, Vehicle v, FlightState f, float dt)
+    static void Cruise(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f, float dt)
     {
         var d = v.Definition;
         var flight = d.Flight!;
@@ -275,18 +367,96 @@ internal static class FlightPilot
             way = new Vector2(way.X * cos - way.Y * sin, way.X * sin + way.Y * cos);
         }
 
-        // Its nose leads: it sets off once it has turned most of the way.
-        if (far > 2 * ArriveRadius) f.Yaw = MathF.Atan2(way.X, way.Y);
-        float facing = MathF.Cos(f.Yaw - v.Yaw);
-        speed *= Math.Clamp((facing - 0.2f) / 0.6f, 0.1f, 1);
+        // In a wedge behind its leader: at that one's velocity, and toward its place off it by a part of its own speed at most; its
+        // nose the way the leader goes, so it does not swing as it closes up or falls back.
+        if (f.Slot is { } slot)
+        {
+            var fix = Flat(slot - v.Position) * SlotGain;
+            float most = SlotShare * d.TopSpeed;
+            if (fix.Length() > most) fix *= most / fix.Length();
+
+            var ask = f.SlotVelocity + fix;
+            speed = MathF.Min(ask.Length(), d.TopSpeed);
+            way = speed > 1 ? Vector2.Normalize(ask) : Heading(v);
+            var nose = f.SlotVelocity.Length() > SlotTurn ? f.SlotVelocity : speed > SlotTurn ? ask : Heading(v);
+            f.Yaw = MathF.Atan2(nose.X, nose.Y);
+        }
+        else
+        {
+            // Its nose leads: it sets off once it has turned most of the way.
+            if (far > 2 * ArriveRadius) f.Yaw = MathF.Atan2(way.X, way.Y);
+            float facing = MathF.Cos(f.Yaw - v.Yaw);
+            speed *= Math.Clamp((facing - 0.2f) / 0.6f, 0.1f, 1);
+        }
 
         float climb = ClimbRate(v);
-        var (floor, limit) = Level(world, physics, v, way, climb);
-        speed = MathF.Min(MathF.Min(speed, limit), v.SpeedCap);
+        var (floor, limit, around) = Level(world, system, physics, v, way, climb);
+        f.Pressed = limit < BendNeeds * speed;
+        f.Limit = limit;
+        if (f.Slot is not null)
+        {
+            // A follower goes up for tall things when its leader does, and as high as any of them needs: the wedge is one.
+            f.Raises = f.LeaderRaises;
+            f.TallFloor = MathF.Max(f.TallFloor, f.FlockTall);
+        }
+        else
+        {
+            // Something as high as it flies that it (or one it leads) cannot climb over in time: rather than slow down for the
+            // climb it bends round it where a way to one side is free, and does not go up for it. Where none is free, or it has
+            // bent round several lately (a forest), it goes up, and the ceiling then keeps it there.
+            float tall = f.TallFloor;
+            bool pressed = f.Pressed;
+            foreach (var other in f.Flock ?? [])
+                (tall, pressed, limit) = (MathF.Max(tall, other.Flight!.TallFloor), pressed || other.Flight.Pressed, MathF.Min(limit, other.Flight.Limit));
 
+            float flown = v.GroundSpeed * dt;
+            f.Dodges = MathF.Max(0, f.Dodges - flown / DodgeForget);
+            var bent = route.Steering ? null : Bend(world, v, f, way, climb, speed, pressed);
+            f.Raises = f.Dodges > DodgeMost || pressed && bent is null;
+            f.TallFloor = tall;
+            if (bent is { } aside)
+            {
+                var (beside, held, _) = Level(world, system, physics, v, aside, climb);
+                (way, floor, limit, around, f.TallFloor) = (aside, MathF.Max(floor, beside), held, Vector2.Zero, tall);
+                f.Yaw = MathF.Atan2(way.X, way.Y);
+            }
+        }
+
+        if (f.Raises) floor = MathF.Max(floor, f.TallFloor);
+
+        // What holds it back lets go only gently: a limit that came and went as the things ahead were learned (a cell of the
+        // survey, a look's hit) had it brake hard and then throw its nose down to speed up again, over and over while it climbed.
+        f.LimitCap = limit < f.LimitCap ? limit : MathF.Min(limit, MathF.Max(f.LimitCap, v.GroundSpeed) + LimitEase * dt);
+        speed = MathF.Min(MathF.Min(speed, f.LimitCap), MathF.Min(v.SpeedCap, f.WedgeCap));
+
+        // It flies no faster than it sees, until it is well over the tallest thing it has met lately: what stands that high it
+        // has passed over without looking, and what stands higher is the risk it takes.
+        float terrain = MathF.Max(world.Walkability.TerrainHeight(v.Position.X, v.Position.Z), WorldWater.Height);
+        bool over = f.Tall >= SightTall && v.Position.Y + FlightSpots.Bottom(d) - terrain >= f.Tall + TallOver - TallNear;
+        // A wedge's follower trusts its leader's sight (the leader sees for them all, as wide as they fly): alone on its flank,
+        // where the scene is built later, it fell to a crawl by itself, dropped far behind and raced back, again and again.
+        if (!over && f.Slot is null)
+        {
+            // Down at once, up only gently: the scene's edge comes and goes tile by tile, and its speed went with it.
+            float sight = Sight(world, system, physics, v, way);
+            f.SightCap = sight < f.SightCap ? sight : MathF.Min(sight, MathF.Max(f.SightCap, v.GroundSpeed) + SightEase * dt);
+            speed = MathF.Min(speed, f.SightCap);
+        }
+        else f.SightCap = float.MaxValue;
+
+        // The long look: flown by hand along its nose's way, else as far as its goal.
+        floor = MathF.Max(floor, Ahead(world, system, v, f, far > 1 ? to / far : way, route.Steering ? FarLook : far, climb));
+
+        // The ceiling: up at once to what the ground and the things ahead ask, down only slowly as it flies on, so a forest or a
+        // range of hills is flown over at one height, and a valley behind a mountain is come down into gently.
+        float moved = v.GroundSpeed * dt;
+        f.Hold = floor >= f.Hold ? floor : MathF.Max(floor, f.Hold - HoldFall * moved);
+        f.Tall = MathF.Max(0, f.Tall - HoldFall * moved);
+
+        (f.AskedChange, f.AskedSpeed) = (f.AskedChange + MathF.Abs(speed - f.AskedSpeed), speed);
         var (off, rate) = Wander(world, v, f, dt);
-        f.Velocity = way * speed + Flat(rate);
-        f.Rise = Rise(v, floor + off.Y);
+        f.Velocity = way * speed + Flat(rate) + around;
+        f.Rise = Rise(v, f.Hold + off.Y);
     }
 
     /// <summary>
@@ -301,12 +471,11 @@ internal static class FlightPilot
 
     /// <summary>
     /// Staying in the air over its station; to land, it looks for the nearest spot that takes it (again every
-    /// <see cref="SpotEvery"/> while it finds none, the player told once), moves over it and starts down. Its pilot in a fight with
-    /// nowhere to go lands too.
+    /// <see cref="SpotEvery"/> while it finds none, the player told once), moves over it and starts down. A fight does not bring it
+    /// down: nobody gets out of one in the air (<see cref="VehicleExits.Moving"/>).
     /// </summary>
     static void Hover(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f, float dt)
     {
-        if (Fights(world, v)) f.LandAsked = true;
         if (f.LandAsked && !f.Landing)
             (f.Landing, f.LandAsked, f.Spot, f.SpotClock, f.SpotTries, f.Station) = (true, false, null, 0, 0, v.Position);
 
@@ -319,7 +488,7 @@ internal static class FlightPilot
             (over, off) = (spot, Vector3.Zero);
             if (Flat(spot - v.Position).Length() < OverSpot && v.GroundSpeed < OverSpeed)
             {
-                (f.Phase, f.Station, f.Down) = (FlightPhase.Descend, spot, 0);
+                (f.Phase, f.Station, f.Down, f.DescendFor) = (FlightPhase.Descend, spot, 0, 0);
                 return;
             }
         }
@@ -330,7 +499,8 @@ internal static class FlightPilot
         if (moving) f.Yaw = MathF.Atan2(to.X, to.Y);
 
         Hold(v, f, over, off);
-        var (floor, _) = Level(world, physics, v, moving ? Vector2.Normalize(to) : Heading(v), ClimbRate(v));
+        var (floor, _, _) = Level(world, system, physics, v, moving ? Vector2.Normalize(to) : Heading(v), ClimbRate(v));
+        floor = MathF.Max(floor, f.TallFloor);
         f.Rise = Rise(v, floor + off.Y);
     }
 
@@ -339,18 +509,43 @@ internal static class FlightPilot
     /// </summary>
     static void Look(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f)
     {
-        float reach = SpotReach * MathF.Min(2, 1 + 0.5f * f.SpotTries);
-        float needed = reach + v.Definition.Flight!.RotorRadius + v.Definition.Radius;
-        if (!physics.Tiles.Covered(f.Station, needed))
+        // A new search (another point): from its middle again. The ones that came together look round the point they were sent
+        // to, so they come down by each other.
+        var round = f.Together ?? f.Station;
+        if (f.SpotRound != round) (f.SpotRound, f.SpotJudged) = (round, 0);
+
+        f.Spot = FlightSpots.Find(world, system, physics, v, round, SpotReach, ref f.SpotJudged, out bool waits);
+        if (RouteTrace.On && !waits)
         {
-            system.Cover(world, f.Station, needed);
+            RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"flight-spot {v.Definition.Id}#{v.Id.Value} tick {world.Tick} round=({round.X:0},{round.Z:0}) "
+                + $"{(f.Spot is { } found ? $"found=({found.X:0},{found.Z:0}) {Vector2.Distance(Flat(found), Flat(round)) / 10:0} m off" : "none")} {FlightSpots.Why}"));
+        }
+
+        if (f.Spot is { } spot)
+        {
+            f.SpotJudged = 0;
+
+            // A spot far off while another is still coming down by the point: beside that one there is room once it stands
+            // (rotor by rotor, not the room two keep in the air), so it waits and looks again rather than land apart.
+            if (Vector2.Distance(Flat(spot), Flat(round)) > SpotNear && FlightSpots.Landing(system, v, round, SpotNear))
+                (f.Spot, f.SpotClock) = (null, SpotWait);
+
             return;
         }
 
-        f.SpotClock = SpotEvery;
-        f.Spot = FlightSpots.Find(world, system, physics, v, f.Station, reach);
-        if (f.Spot is null && ++f.SpotTries == SpotTold)
-            Tell(world, v, Texts.Tr("{1} finds no place to land and stays in the air.", v.Definition.Name));
+        // The scene round a likely spot is being built: it looks again at once, at that spot.
+        if (waits) return;
+
+        // The whole round searched and nothing took it: once more after a while (the others have landed, the scene has settled),
+        // and after SpotTold rounds it stops looking and stays up for good (its mode says so), until the player sends it on or
+        // sets it to land again.
+        (f.SpotJudged, f.SpotClock) = (0, SpotEvery);
+        if (++f.SpotTries < SpotTold) return;
+
+        (f.Mode, f.Landing, f.SpotTries) = (FlightMode.Hover, false, 0);
+        Tell(world, v, Texts.Tr("{1} finds no place to land within {2} m: it stays in the air, set to fly and hover.", v.Definition.Name,
+            (int)(SpotReach / 10)));
     }
 
     /// <summary>
@@ -363,8 +558,18 @@ internal static class FlightPilot
     {
         var flight = v.Definition.Flight!;
         Hold(v, f, f.Station, Vector3.Zero);
-        float share = Math.Clamp((f.Above - TouchHeight) / (SinkHeight - TouchHeight), 0, 1);
-        f.Rise = -float.Lerp(flight.TouchRate, flight.SinkRate, share);
+
+        // A curve: it starts down gently (each one after a wait of its own and at a pace of its own, so the ones that came
+        // together do not touch down as one), comes to its descent rate while it has far to go, and slows for the touch.
+        f.DescendFor += world.TickSeconds;
+        float own = v.Id.Value * 0.618034f % 1, wait = DescendWait * (v.Id.Value * 0.3819f % 1), pace = 0.8f + 0.35f * own;
+        float begun = Math.Clamp((f.DescendFor - wait) / DescendEase, 0, 1);
+        float most = MathF.Max(flight.SinkRate, flight.DescentRate) * pace * (begun * begun * (3 - 2 * begun));
+
+        // Down at its pace for as long as it can still brake to its touch rate by the last stretch (a steady pull, DescendBrake):
+        // slowing evenly all the way from 50 m up, the last 10 m took as long as the 100 before them.
+        float brakes = flight.TouchRate + MathF.Sqrt(2 * DescendBrake * MathF.Max(0, f.Above - TouchHeight));
+        f.Rise = -MathF.Max(MathF.Min(most, brakes), f.Above <= TouchHeight ? flight.TouchRate : 0);
 
         int standing = v.Wheels.Count(w => w.Grounded);
         f.Down = standing > 0 ? f.Down + 1 : 0;
@@ -391,7 +596,11 @@ internal static class FlightPilot
     /// <summary>
     /// The rise that brings its origin to <paramref name="height"/>: no faster up than it climbs, nor down than its sink rate.
     /// </summary>
-    static float Rise(Vehicle v, float height) => Math.Clamp(height - v.Position.Y, -v.Definition.Flight!.SinkRate, ClimbRate(v));
+    static float Rise(Vehicle v, float height)
+    {
+        v.Flight!.Asked = height;
+        return Math.Clamp(height - v.Position.Y, -v.Definition.Flight!.SinkRate, ClimbRate(v));
+    }
 
     /// <summary>
     /// How fast it climbs as loaded (units per second; a little at least, so one at its limit still gets over the ground).
@@ -404,33 +613,405 @@ internal static class FlightPilot
     /// over what stands there; and the fastest it may go to be clear of each point (its clearance over the ground, half of it over what
     /// stands there) by the time its rotor is over it, climbing at <paramref name="climb"/>.
     /// </summary>
-    internal static (float Floor, float Limit) Level(World world, VehiclePhysics physics, Vehicle v, Vector2 way, float climb)
+    internal static (float Floor, float Limit, Vector2 Around) Level(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, Vector2 way,
+        float climb)
     {
         var flight = v.Definition.Flight!;
+        var f = v.Flight!;
         float cruise = flight.CruiseHeight, clearance = flight.Clearance;
         float bottom = FlightSpots.Bottom(v.Definition), radius = flight.RotorRadius;
-        float far = 2 * radius + v.GroundSpeed * LookSeconds;
+        // As far as it flies in a few seconds, and as far as it takes it to stop.
+        // For the speed it means to fly, not the one it has: looking only as far as its speed took it, a thing ahead held it
+        // back, fell out of its look as it slowed, let it speed up, came into its look again, and so on (its nose up and down,
+        // up and down) until it had climbed enough.
+        float means = MathF.Max(v.GroundSpeed, MathF.Min(v.Definition.TopSpeed, MathF.Min(v.SpeedCap, f.WedgeCap)));
+        float far = MathF.Max(2 * radius + means * LookSeconds, SightFor(flight, means) + radius);
+        float lookStep = MathF.Max(LookStep, far / LookMost);
         var at = Flat(v.Position);
-        var side = new Vector2(way.Y, -way.X) * radius;
+        var across = new Vector2(way.Y, -way.X);
         float floor = float.MinValue, limit = float.MaxValue;
-        for (float s = -radius; s <= far; s += LookStep)
+        f.TallFloor = float.MinValue;
+
+        // Over a thing's top by its clearance; one that stands as high as it flies asks for more, kept apart (TallFloor): it is
+        // gone round, or gone up for well over its top, as the pilot decides.
+        float OverTop(float top, float ground)
+        {
+            f.Tall = MathF.Max(f.Tall, top - ground);
+            if (top < v.Position.Y + bottom - TallNear) return top + clearance;
+
+            f.TallFloor = MathF.Max(f.TallFloor, top + TallOver - bottom);
+            return float.MinValue;
+        }
+
+        // Whether it gets over a point s ahead in time at the speed it has (false: it must slow down, or go round).
+        bool Count(float s, float need, float least)
+        {
+            floor = MathF.Max(floor, need - bottom);
+            float lacking = least - bottom - v.Position.Y;
+            if (s <= radius || lacking <= 0) return true;
+
+            float fastest = MathF.Max(LeastSpeed, (s - radius) * climb / lacking);
+            limit = MathF.Min(limit, fastest);
+            return fastest >= v.GroundSpeed;
+        }
+
+        // Over the trees along its way (the long look has brought it up there already on a leg).
+        for (float s = 0; s <= far + TreesStep; s += TreesStep)
+        {
+            var p = at + way * s;
+            if (FoliagePosts.Scout(p.X, p.Y, world.Tick) && FoliagePosts.Over(p.X, p.Y) is { } trees)
+            {
+                f.Tall = MathF.Max(f.Tall, trees.Tallest - MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height));
+                Count(s - TreesStep, OverTrees(trees, clearance), trees.Tallest + clearance / 2);
+            }
+        }
+
+        // What the survey has standing on its way, as wide as the ones it leads fly: known long before the scene is built there.
+        if (system.Survey is { } survey)
+        {
+            float wide = radius + f.FlockHalf;
+            for (float s = 0; s <= far + FlightSurvey.Cell; s += FlightSurvey.Cell)
+            {
+                for (int k = -1; k <= 1; k++)
+                {
+                    var p = at + way * s + across * (wide * k);
+                    if (survey.Top(p.X, p.Y, world.Tick) is not { } top) continue;
+
+                    float ground = MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height);
+                    if (top > ground + SeenOver) Count(s - FlightSurvey.Cell, OverTop(top, ground), top + clearance / 2);
+                }
+            }
+        }
+
+        // The lines move across the sweep from tick to tick: something thin is met sooner or later, and then kept in mind.
+        float shift = (world.Tick * 0.618f + v.Id.Value * 0.37f) % 1;
+        for (float s = -radius; s <= far; s += lookStep)
+        {
+            for (int k = 0; k < LookLines; k++)
+            {
+                var p = at + way * s + across * (radius * (2 * (k + shift) / LookLines - 1));
+                float ground = MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height);
+                float need = ground + cruise, least = ground + MathF.Min(cruise, clearance);
+
+                // Another one in the air is no ground to climb over: they keep apart (FlightWedges).
+                if (physics.Top(p.X, p.Y, v.Position.Y, v.Id.Value) is { } top
+                    && !(top.Vehicle != 0 && system.Find(new VehicleId(top.Vehicle)) is { Flight.Flown: true }))
+                {
+                    bool tall = top.Vehicle == 0 && top.Y > ground + SeenOver;
+                    (need, least) = (MathF.Max(need, tall ? OverTop(top.Y, ground) : top.Y + clearance), MathF.Max(least, top.Y + clearance / 2));
+                    if (tall) See(f, new Vector3(p.X, top.Y, p.Y), world.Tick);
+                }
+
+                Count(s, need, least);
+            }
+        }
+
+        // Straight ahead at its rotor's and its skids' heights: what stands tall and thin (a spire, a mast, a trunk) is met by a
+        // look along its way long before one straight down happens on it.
+        for (int k = 0; k < LookLines; k++)
+        {
+            float beside = radius * (2 * (k + shift) / LookLines - 1), height = (k & 1) == 0 ? flight.Hub.Y : bottom + 2;
+            var from = v.Position + new Vector3(across.X, 0, across.Y) * beside + Vector3.UnitY * height;
+            if (physics.Reach(from, new Vector3(way.X, 0, way.Y), far, v.Id.Value) is not { } met) continue;
+            if (met.Vehicle != 0 && system.Find(new VehicleId(met.Vehicle)) is { Flight.Flown: true }) continue;
+
+            var p = Flat(from) + way * (met.Far + 2);
+            float ground = MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height);
+            float top = MathF.Max(from.Y, physics.Top(p.X, p.Y, v.Position.Y, v.Id.Value)?.Y ?? from.Y);
+            if (top - ground <= SeenOver) continue;   // the ground itself rising: the looks down have it
+
+            if (met.Vehicle == 0) f.Tall = MathF.Max(f.Tall, top - ground);
+            See(f, new Vector3(p.X, top, p.Y), world.Tick);
+        }
+
+        f.Seen.RemoveAll(seen => world.Tick - seen.Tick > SeenTicks || Vector2.Dot(Flat(seen.Top) - at, Flat(v.Velocity)) < 0
+            && Vector2.Distance(Flat(seen.Top), at) > radius + SeenBehind);
+        // What it has in mind: over each, and round one it does not get over in time (to the side it is nearer to pass on).
+        float aside = 0;
+        foreach (var (seen, _) in f.Seen)
+        {
+            var off = Flat(seen) - at;
+            float s = Vector2.Dot(off, way), beside = Vector2.Dot(off, across);
+            if (s < -radius || s > far) continue;
+
+            if (MathF.Abs(beside) <= radius + SeenSide)
+            {
+                bool high = seen.Y >= v.Position.Y + bottom - TallNear;
+                if (high) f.TallFloor = MathF.Max(f.TallFloor, seen.Y + TallOver - bottom);
+                if (Count(s, high ? float.MinValue : seen.Y + clearance, seen.Y + clearance / 2)) continue;
+            }
+            else if (MathF.Abs(beside) > radius + AroundSide || seen.Y + clearance / 2 - bottom <= v.Position.Y) continue;
+
+            float side = MathF.Abs(beside) > 1 ? -MathF.Sign(beside) : (v.Id.Value & 1) == 0 ? 1 : -1;
+            aside += side * (1 - MathF.Max(0, s) / far);
+        }
+
+        var around = across * (Math.Clamp(aside, -1, 1) * (AroundShare * v.GroundSpeed + AroundSpeed));
+        return (floor, limit, around);
+    }
+
+    /// <summary>
+    /// Keeps in mind that something's top stands at <paramref name="top"/> (one met again there only gets the new tick).
+    /// </summary>
+    static void See(FlightState f, Vector3 top, long tick)
+    {
+        for (int i = 0; i < f.Seen.Count; i++)
+        {
+            if (Vector2.Distance(Flat(f.Seen[i].Top), Flat(top)) > SeenSame) continue;
+
+            f.Seen[i] = (top with { Y = MathF.Max(top.Y, f.Seen[i].Top.Y) }, tick);
+            return;
+        }
+
+        if (f.Seen.Count >= SeenMost) f.Seen.RemoveAt(0);
+        f.Seen.Add((top, tick));
+        if (RouteTrace.On)
+            RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"flight-seen tick {tick} at=({top.X:0},{top.Y:0},{top.Z:0})"));
+    }
+
+    /// <summary>
+    /// Held by something in the air (README.md "Flight", held): asking for speed and making none for <see cref="HeldSeconds"/>, its
+    /// order ends (a wedge's stops for it, <see cref="FlightWedges"/>; alone, the player is told), it stays there and rises over what
+    /// holds it.
+    /// </summary>
+    static void Held(World world, VehicleSystem system, Vehicle v, FlightState f, float dt)
+    {
+        // Not while another one holds it off (they sort that out between them).
+        bool held = f.Phase is FlightPhase.Cruise or FlightPhase.Hover && !v.Held && f.Avoid == Vector2.Zero
+            && f.Velocity.Length() > HeldAsk && v.GroundSpeed < HeldSpeed;
+        f.StuckFor = held ? f.StuckFor + dt : 0;
+        if (f.StuckFor < HeldSeconds) return;
+
+        var flight = v.Definition.Flight!;
+        f.StuckFor = 0;
+        See(f, v.Position + new Vector3(MathF.Sin(v.Yaw), 0, MathF.Cos(v.Yaw)) * (flight.RotorRadius / 2) + Vector3.UnitY * (flight.Hub.Y + HeldOver), world.Tick);
+        if (v.Route.Goal is null && !f.Landing) return;
+
+        bool alone = system.Wedges.Of(v) is null;
+        f.Stuck = true;
+        v.Route.Set(null);
+        (f.Target, f.Landing, f.Spot, f.Phase, f.Station, f.Yaw) = (null, false, null, FlightPhase.Hover, v.Position, v.Yaw);
+        if (alone) Tell(world, v, Texts.Tr("{1} got stuck and stopped.", v.Definition.Name));
+    }
+
+    /// <summary>
+    /// Bends (README.md "Flight", bends): the bends it tries, nearest its way first (radians), the share of the speed it wants that
+    /// its way must allow to need none and that a bend must allow to be taken, and how far apart along a bend the ground and what
+    /// it has in mind are counted (units).
+    /// </summary>
+    static readonly float[] Bends = [0.25f, 0.5f, 0.75f];
+    /// <summary>
+    /// What held the last bend tried down, for the trace: the ground (g), trees (t), something in mind ahead (s) or beside and
+    /// behind (b), nothing (-). The simulation's thread only.
+    /// </summary>
+    static char s_blocked;
+    const float BendNeeds = 0.8f, BendGives = 0.9f, BendStep = 100;
+    /// <summary>
+    /// How many things bent round lately make a forest (it goes up instead), and the units flown that forget one.
+    /// </summary>
+    const float DodgeMost = 2, DodgeForget = 15000;
+
+    /// <summary>
+    /// The way it bends to this tick, or null to keep <paramref name="way"/>: none while its own way allows most of
+    /// <paramref name="wanted"/> (<paramref name="limit"/>, from the look along it); else the smallest bend, on the side it bends
+    /// already or else either, along which the ground, the trees and what it has in mind let it fly (<see cref="Free"/>). None
+    /// lets it by: it slows down and climbs as before.
+    /// </summary>
+    static Vector2? Bend(World world, Vehicle v, FlightState f, Vector2 way, float climb, float wanted, bool pressed)
+    {
+        if (!pressed || f.Dodges > DodgeMost)
+        {
+            f.Dodge = 0;
+            return null;
+        }
+
+        string tried = "";
+        foreach (float bend in Bends)
+        {
+            foreach (float side in (ReadOnlySpan<float>)[1, -1])
+            {
+                if (f.Dodge != 0 && MathF.Sign(f.Dodge) != side) continue;
+
+                (float sin, float cos) = MathF.SinCos(bend * side);
+                var bent = new Vector2(way.X * cos - way.Y * sin, way.X * sin + way.Y * cos);
+                float free = Free(world, v, f, bent, climb);
+                if (RouteTrace.On) tried += string.Create(System.Globalization.CultureInfo.InvariantCulture, $" {bend * side:0.00}:{MathF.Min(free, 999):0}{s_blocked}");
+                if (free < BendGives * wanted) continue;
+
+                if (f.Dodge == 0) f.Dodges++;
+                f.Dodge = bend * side;
+                return bent;
+            }
+        }
+
+        if (RouteTrace.On && world.Tick % 10 == 0)
+        {
+            RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"flight-bend {v.Definition.Id}#{v.Id.Value} tick {world.Tick} wants={wanted:0} none free:{tried}"));
+        }
+
+        f.Dodge = 0;
+        return null;
+    }
+
+    /// <summary>
+    /// The fastest it may fly along <paramref name="way"/> by what it knows without looking: the ground, the trees and what it
+    /// has in mind, each as <see cref="Level"/> counts it (a look along that way follows once it is taken).
+    /// </summary>
+    static float Free(World world, Vehicle v, FlightState f, Vector2 way, float climb)
+    {
+        s_blocked = '-';
+        var flight = v.Definition.Flight!;
+        float clearance = flight.Clearance, bottom = FlightSpots.Bottom(v.Definition), radius = flight.RotorRadius;
+        float far = MathF.Max(2 * radius + v.GroundSpeed * LookSeconds, SightFor(flight, v.GroundSpeed) + radius), fastest = float.MaxValue;
+        var at = Flat(v.Position);
+        var across = new Vector2(way.Y, -way.X);
+
+        // A wedge's leader bends for all it leads: as wide as they fly. Not from as far back as they fly: what stands beside the
+        // ones behind it (the wall they took off by) barred every bend.
+        float half = radius + f.FlockHalf;
+
+        void Count(float s, float least, char what)
+        {
+            float lacking = least - bottom - v.Position.Y;
+            if (lacking <= 0) return;
+
+            float allowed = MathF.Max(LeastSpeed, MathF.Max(s - radius, 1) * climb / lacking);
+            if (allowed < fastest) (fastest, s_blocked) = (allowed, what);
+        }
+
+        for (float s = radius; s <= far; s += BendStep)
+        {
+            for (int k = -2; k <= 2; k++)
+            {
+                var p = at + way * s + across * (half * k / 2);
+                Count(s, MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height) + MathF.Min(flight.CruiseHeight, clearance), 'g');
+            }
+
+            var middle = at + way * s;
+            if (FoliagePosts.Over(middle.X, middle.Y) is { } trees) Count(s, trees.Tallest + clearance / 2, 't');
+        }
+
+        foreach (var one in f.Flock is { } flock ? flock.Append(v) : [v])
+        {
+            foreach (var (seen, _) in one.Flight!.Seen)
+            {
+                var off = Flat(seen) - at;
+                float s = Vector2.Dot(off, way);
+                if (s >= -radius && s <= far && MathF.Abs(Vector2.Dot(off, across)) <= half + SeenSide) Count(s, seen.Y + clearance / 2, s < radius ? 'b' : 's');
+            }
+        }
+
+        return fastest;
+    }
+
+    /// <summary>
+    /// How hard it brakes at its full lean (units per second squared), and how far ahead the scene must be built for it to fly at
+    /// <paramref name="speed"/>: the way it takes to stop, its rotor and <see cref="SightRoom"/>.
+    /// </summary>
+    static float FullBrake(FlightDefinition flight) => VehiclePhysics.Gravity * MathF.Tan(flight.MaxTilt);
+
+    internal static float SightFor(FlightDefinition flight, float speed) =>
+        speed * speed / (2 * FullBrake(flight)) + flight.RotorRadius + SightRoom;
+
+    /// <summary>
+    /// The fastest it may fly along <paramref name="way"/> for what it sees: what stands tall on its way (a wall, a tower, trees
+    /// with bodies of their own) is in the scene only where the scene is built, so it keeps to the speed it stops from within the
+    /// built scene (<see cref="SightLeast"/> at least: it creeps on, and the scene is built round it).
+    /// </summary>
+    static float Sight(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, Vector2 way)
+    {
+        var flight = v.Definition.Flight!;
+        float most = SightFor(flight, v.Definition.TopSpeed), sure = 0;
+        var step = new Vector3(way.X, 0, way.Y);
+        float wide = flight.RotorRadius + v.Flight!.FlockHalf;
+        var across = new Vector3(way.Y, 0, -way.X) * wide;
+
+        // Seen: the scene built there, or the survey knowing what stands there (its middle and both edges).
+        bool Seen(Vector3 p) => physics.Tiles.Covered(p, wide) || system.Survey is { } survey && survey.Top(p.X, p.Z, world.Tick) is not null
+            && survey.Top(p.X + across.X, p.Z + across.Z, world.Tick) is not null && survey.Top(p.X - across.X, p.Z - across.Z, world.Tick) is not null;
+
+        while (sure < most && Seen(v.Position + step * (sure + SightStep))) sure += SightStep;
+        if (sure >= most) return float.MaxValue;
+
+        return MathF.Max(SightLeast, MathF.Sqrt(2 * FullBrake(flight) * MathF.Max(0, sure - flight.RotorRadius - SightRoom)));
+    }
+
+    /// <summary>
+    /// The long look (README.md "Flight", height): how far along its leg (units), how far apart the points and how far to each side
+    /// (units), every how many ticks, the share of its climb it counts on, and the least speed it counts with as a share of its top
+    /// speed.
+    /// </summary>
+    const float FarLook = 40000, FarStep = 150, FarSide = 120, FarClimb = 0.6f, FarSpeed = 0.7f;
+    const int FarEvery = 10;
+
+    /// <summary>
+    /// The height its origin needs now for the ground on its leg as far as <paramref name="reach"/> along <paramref name="way"/>
+    /// (<see cref="FarLook"/> at most): for each point ahead, its cruise height over the terrain or the water there, less what it
+    /// climbs on the way at <see cref="FarClimb"/> of <paramref name="climb"/>; the most of them. So it starts up early for a
+    /// mountain, at an easy climb that costs it little speed, and does not sink into a valley with higher ground behind it. From
+    /// the terrain alone (what stands on it is the near look's), taken every <see cref="FarEvery"/> ticks.
+    /// </summary>
+    static float Ahead(World world, VehicleSystem system, Vehicle v, FlightState f, Vector2 way, float reach, float climb)
+    {
+        if (f.Far != float.MinValue && (world.Tick + v.Id.Value) % FarEvery != 0) return f.Far;
+
+        var flight = v.Definition.Flight!;
+        float speed = MathF.Max(v.GroundSpeed, FarSpeed * MathF.Min(v.Definition.TopSpeed, v.SpeedCap));
+        float slope = FarClimb * climb / MathF.Max(speed, 1), bottom = FlightSpots.Bottom(v.Definition);
+        var at = Flat(v.Position);
+        var side = new Vector2(way.Y, -way.X) * FarSide;
+        float need = float.MinValue;
+        for (float s = FarStep; s <= MathF.Min(reach, FarLook); s += FarStep)
         {
             for (int k = -1; k <= 1; k++)
             {
                 var p = at + way * s + side * k;
                 float ground = MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height);
-                float need = ground + cruise, least = ground + MathF.Min(cruise, clearance);
-                if (physics.Top(p.X, p.Y, v.Position.Y, v.Id.Value) is { } top)
-                    (need, least) = (MathF.Max(need, top.Y + clearance), MathF.Max(least, top.Y + clearance / 2));
-
-                floor = MathF.Max(floor, need - bottom);
-                float lacking = least - bottom - v.Position.Y;
-                if (s > radius && lacking > 0) limit = MathF.Min(limit, MathF.Max(LeastSpeed, (s - radius) * climb / lacking));
+                need = MathF.Max(need, ground + flight.CruiseHeight - bottom - s * slope);
             }
         }
 
-        return (floor, limit);
+        // What the survey has standing on its leg, as wide as the ones it leads fly: a thing as high as it flies (or higher) it is
+        // well over before it is there, at an easy climb, as for a mountain.
+        if (system.Survey is { } survey)
+        {
+            float wide = flight.RotorRadius + f.FlockHalf;
+            for (float s = 0; s <= MathF.Min(reach, SurveyLook); s += FlightSurvey.Cell)
+            {
+                for (int k = -1; k <= 1; k++)
+                {
+                    var p = at + way * s + new Vector2(way.Y, -way.X) * (wide * k);
+                    if (survey.Top(p.X, p.Y, world.Tick) is not { } top) continue;
+
+                    float ground = MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height);
+                    if (top <= ground + SeenOver) continue;
+
+                    f.Tall = MathF.Max(f.Tall, top - ground);
+                    float over = top >= v.Position.Y + bottom - TallNear ? TallOver : flight.Clearance;
+                    need = MathF.Max(need, top + over - bottom - s * slope);
+                }
+            }
+        }
+
+        // The trees on its leg: up over them before it is there.
+        for (float s = 0; s <= MathF.Min(reach, TreesLook); s += TreesStep)
+        {
+            var p = at + way * s;
+            if (FoliagePosts.Scout(p.X, p.Y, world.Tick) && FoliagePosts.Over(p.X, p.Y) is { } trees)
+            {
+                f.Tall = MathF.Max(f.Tall, trees.Tallest - MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height));
+                need = MathF.Max(need, OverTrees(trees, flight.Clearance) - bottom - s * slope);
+            }
+        }
+
+        return f.Far = need;
     }
+
+    /// <summary>
+    /// The height it keeps over <paramref name="trees"/>: <see cref="TreesOver"/> over their mean, its clearance over the tallest.
+    /// </summary>
+    static float OverTrees((float Mean, float Tallest) trees, float clearance) => MathF.Max(trees.Mean + TreesOver, trees.Tallest + clearance);
 
     /// <summary>
     /// How far off its line it wanders now and how fast that moves (README.md "Flight"): two slow waves each way of its own phases,
@@ -438,7 +1019,8 @@ internal static class FlightPilot
     /// </summary>
     static (Vector3 Off, Vector3 Rate) Wander(World world, Vehicle v, FlightState f, float dt)
     {
-        float size = v.Definition.Flight!.Wander * Math.Clamp((f.Above - WanderFrom) / (WanderFull - WanderFrom), 0, 1);
+        float size = v.Definition.Flight!.Wander * (1 - Math.Clamp(v.Definition.Flight.Steadiness, 0, 1))
+            * Math.Clamp((f.Above - WanderFrom) / (WanderFull - WanderFrom), 0, 1);
         if (size <= 0) return (Vector3.Zero, Vector3.Zero);
 
         float t = world.Tick * world.TickSeconds, phase = v.Id.Value * 1.618f;
@@ -453,18 +1035,6 @@ internal static class FlightPilot
         0.6f * MathF.Sin(MathF.Tau * t / 5.3f + phase) + 0.4f * MathF.Sin(MathF.Tau * t / 8.9f + 2.1f * phase),
         0.7f * (0.6f * MathF.Sin(MathF.Tau * t / 4.1f + 2.9f * phase) + 0.4f * MathF.Sin(MathF.Tau * t / 7.3f + 1.7f * phase)),
         0.6f * MathF.Sin(MathF.Tau * t / 6.1f + 1.3f * phase) + 0.4f * MathF.Sin(MathF.Tau * t / 9.7f + 0.7f * phase));
-
-    /// <summary>
-    /// Whether its pilot is in a fight with no order to fly on, past the boarding grace: it lands and the pilot gets out
-    /// (<see cref="VehicleExits"/>).
-    /// </summary>
-    static bool Fights(World world, Vehicle v)
-    {
-        if (v.Flight!.Landing || v.Definition.DriverSeat is not (>= 0 and var seat)) return false;
-        if (world.Tick - v.SeatedAt[seat] < VehicleExits.GraceSeconds / world.TickSeconds) return false;
-
-        return world.Characters.TryResolveNext(v.Driver, out int slot) && world.Characters.Cold(slot) is { InCombat: true };
-    }
 
     /// <summary>
     /// Tells the player, when its pilot is the player's.

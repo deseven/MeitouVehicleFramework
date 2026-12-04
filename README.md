@@ -219,7 +219,13 @@ Off unless asked for:
   macOS Quick Look or ImageMagick, else SVG): each hull's rectangle, name, speed and cap, a line to the point it steers for, a dashed
   line to its place, its track; red the two that bumped. Look at these before guessing why hulls collide.
 - With the trace on, an air vehicle off the ground writes a `flight` line every 10 ticks: its phase, place, height over what lies
-  under it, velocity, what its pilot asks (velocity, rise), lift, lean, heading, station, landing spot and health.
+  under it, velocity, what its pilot asks (velocity, rise), lift, lean, heading, station, landing spot and health. Also the ground under it, the height it is asked to hold (`floor`),
+  the tallest thing in mind (`tall`), the trees round it (`trees=mean/tallest`), in a wedge its place (`slot`) or its pace
+  (`lead`), and `avoid`; a `flight-seen` line for each thing its looks meet. `tools/flightplot.py <trace> <out dir> [--from tick]
+  [--to tick] [--around tick [--span ticks]] [--name file]` draws a flight in two views: from above (tracks, rotors' sweeps, what
+  was met) and from the side along the leg (each one's height, the height asked, the ground, the trees, what was met as sticks up
+  to their tops; a red star where one lost health, a cross where it began to fall). Look at the side view before guessing why
+  one climbed, slowed or hit something.
 - `VEHICLE_PLAN_CANDIDATES`, `VEHICLE_PLAN_DRIVING` (environment): how many candidates a plan has and how many are driven ahead at
   once (6 and 6).
 - `vehicle ground <vehicle> [cells]` and `vehicle far <vehicle> [cells]` print the fine and the far map round a vehicle
@@ -570,7 +576,7 @@ seats it no longer has get out beside it, then its inventory is made again for t
 fit (or all, with no grid now) dropped on the ground beside it. An attachment's seat may not be the driver's; ids are unique. The physics
 body's box does not change; its mass does ([Load](#load)). Saved by id (an id the definition no longer has loads as none).
 
-**Points** (`Points`, `AttachmentPoint(Id)`: `Name`, `Attachments`; at most `MaxPoints`, 2; instead of `Attachments`, which is one unnamed
+**Points** (`Points`, `AttachmentPoint(Id)`: `Name`, `Attachments`; at most `MaxPoints`, 3; instead of `Attachments`, which is one unnamed
 point): a vehicle with several attachment points, each taking one of its own attachments or none. `AttachmentPoints` is every point either
 way, `Fitted` the attachment at each by point id (`Attached` is the first point's), `WithAttachment(point, attachment)` the definition
 refitted at one point and `WithFitted` the one made from all of them: in the points' order their seats after the vehicle's own, their
@@ -1053,9 +1059,119 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
 - **A flight** (`FlightPilot`, each tick; `FlightPhase`): sent somewhere while `Parked`, it runs its rotor up (`Spool`,
   `SpoolSeconds` 3), rises straight up over where it stood (`Climb`: 12 units/s at first, faster with height) to 0.6 of its
   `CruiseHeight`, then flies there (`Cruise`) at its `TopSpeed` or what its speed mode allows ([Convoys](#convoys); several
-  sent together each fly to their own place, in no column), nose first, slowing to stop there; within 30 units and under
+  sent together fly as a wedge, below), nose first, slowing to stop there; within 30 units and under
   40 units/s it has arrived. No search: it goes over everything. A leg heads up to 0.3 rad to one side of its goal at first (the
   side by the goal and the vehicle) and comes round to it over the last 900 units: no pilot flies a ruler's line.
+- **Wedges** (`FlightWedges`, engine choice): the air vehicles one move order sends fly as a wedge pointing the way they go: the
+  nearest to the point leads and goes to the point itself, the others take the rows behind it as they stand (two, then three, then
+  four; a last row short of its count is centred), neighbours 3.4 radii of the largest lifting rotor apart and rows 5 (the room a
+  follower needs when the one ahead brakes). Each is sent to its place of that wedge at the point, so they arrive spread as they
+  flew. Nobody sets off before all are up: the leader waits at its height, a follower that is up waits where it is (off on its own
+  leg it crossed the others' ways). On the way a follower flies at the velocity the leader asked for last tick (not the one it
+  makes yet: it brakes with the leader, not a second after it) and toward its place off the leader (0.3 /s of what it is off, 0.3
+  of its top speed at most), its nose the way the leader goes. The leader keeps to 0.85 of its slowest member's speed (the top
+  speed, or a walk or run mode's cap; group speed adds nothing here), less the farther a follower is behind its place (from 150
+  units, down to a stop over 600 more), eased (80 units/s² down, 25 up). All of them hold one ceiling (below), the highest any of
+  them asks. One that arrives or gets another order has left; without its leader, or with one member, the wedge is over and each
+  flies its own leg. One lost on the way (its pilot gone, broken, falling, held by something, stopped or ordered out, not able to
+  take off, taken out of the world) stops the others where they are, hovering, as a column's does, and the player is told: "The
+  flight stopped: ... is broken.", "... lost its pilot.", "... got stuck." or "... dropped out."; all of them stopped at once is
+  the player's stop and tells nothing. The same ones sent again keep their places. Not saved.
+- **Keeping apart** (`FlightWedges.Apart`): any two air vehicles, in a wedge or not, whose rotors' sweeps are or would in 1.5 s be
+  within 0.15 of both radii and 50 units of each other, at heights within 40 m, are pushed apart over the ground (2.5 units/s per
+  unit too near, 220 at most); one standing only pushes. While their sweeps overlap from above the lower one does not rise to
+  within 13 m of the upper one, nor the upper one sink to within 13 m of the lower. Not over the last 2.5 m of a landing. Another
+  one in the air is no ground to climb over for the looks down.
+- **The search for a spot** (`FlightSpots.Find`, `Likely`; `FlightPilot.Look`): rings 25 units apart, their points 100 apart at
+  most, out to 250 m round the point; the ones that came together (a wedge) all search round the order's point, so they come
+  down by each other. A point is first judged by what is known without the scene (`Likely`: the ground's height, walkable, level
+  under its wheels, no tree's trunk within its sweep); only round a likely one is the scene asked for (a rotor's width of it),
+  the search waiting there until it is built. Before, the scene had to be built all round the search first. Another air
+  vehicle hovering over a point is not what lies there (they hover all round while they look). Spots keep apart: from one still
+  in the air the room two keep there and 20 units, beside one that stands both rotors' radii and 20. A spot more than 40 m from
+  the point is not taken while another is still coming down by the point: it waits 3 s and looks again, and takes the place
+  beside that one once it stands. Nothing in a whole round: again after 6 s, and after three rounds it stops looking, its mode
+  becomes fly and hover and the player is told ("... finds no place to land within 250 m: it stays in the air, set to fly and
+  hover."). `FlightDefinition.Wade` (units; 0: dry ground only) is how deep the water may be where it lands: water does an air
+  vehicle no harm. With the trace on a `flight-spot` line says what a search found and why its points were refused.
+  **Observed** (2026-12-04, a town on a small island in a marsh, three of the example mod's Fireflies): one came down on the
+  point, the others first found spots 150 m off, waited, and came down 20 m and 25 m from the point beside it.
+- **Coming down** (`FlightPilot.Descend`): each waits up to 4 s of its own (by its id) and then comes to its own pace over 3 s
+  (0.8 to 1.15 of `FlightDefinition.DescentRate`, 90 units/s), so the ones that came together do not touch down as one. It keeps
+  that pace for as long as it can still brake to its `TouchRate` by the last 1.5 m at a steady 20 units/s² (the speed for the
+  height left is the touch rate and the root of 40 times it), and touches at the touch rate. Observed (the example mod's Firefly,
+  touch rate 12): from 48 m in 11 s, the last 15 m in 2.7 s, no damage. Before, it slowed evenly all the way from 50 m up and the
+  last 15 m took over 10 s; before that, 3.5 m/s all the way.
+- **Steadiness** (`FlightDefinition.Steadiness`, 0 to 1; 0 by default): a mod's word for how steadily a machine flies. By this
+  share its gusts and its wandering go, and its attitude follows what the pilot asks up to four times as fast. Observed at full
+  speed (the example mod's Firefly, 0.7 against 0): mean sideways lean 0.036 rad against 0.055; in a hover not measured cleanly.
+- **Even speed**: what holds it back (the ground and the things ahead) lets go at 25 units/s² only, and its looks reach as far as
+  the speed it means to fly needs, not the speed it has: before, a thing ahead held it back, fell out of its look as it slowed,
+  let it speed up and came into its look again, its nose up and down until it had climbed enough. Observed (the jungle leg): the
+  speed it asks for changes 1.7 to 2.3 m/s a second on average, against 4.5; the `flight` line's `jitter` is that sum.
+- **Landing together** (`FlightSpots.Taken`): no spot is taken within both rotors' radii and 20 units of another air vehicle's:
+  the spot that one found, where it stands or comes down, or the point it looks for one round. So each of a wedge lands on safe
+  ground by its own place, which may be some way off it where the ground is poor. No spot has a tree's trunk within its sweep
+  (`FoliagePosts.Near`: a trunk is too thin for the looks down to find).
+- **Seeing** (`FlightPilot.Level`): the things that stand on the ground (walls, towers, rocks, trees) are only in the physics
+  scene, built a tile at a time ahead of each vehicle, and a tree there is a thin post. So: six lines of looks down across its
+  sweep that move across it from tick to tick, as far ahead as it takes it to stop; six looks straight ahead at its rotor's and its
+  skids' heights (a look along its way meets a mast or a trunk long before one straight down happens on it); what they meet over
+  4 m high is kept in mind for 20 s (`FlightState.Seen`) and counted every tick. One it cannot climb over in time it slows for,
+  and goes round to the side it is nearer to pass on. Trees it knows without looking: `FoliagePosts` notes every post's top by
+  256-unit cells, and asks the foliage for the zones up to 900 m ahead on its leg (`Scout`, one zone every 15 ticks at most; only
+  zones the simulation asked for are read, so a run does not depend on what the renderer placed).
+- **The survey** (`FlightSurvey`): the top of the tallest thing in each 128-unit cell, read from the triangles the engine has
+  gathered for a zone's buildings and foliage (`IRagdollEnvironment.Buildings`, `Foliage`: a zone's, 460 m square, gathered once
+  on a worker and kept by 32-unit cell), without building anything into the physics scene; 48 cells a tick at most, read again
+  when something is built or ruined. The scene itself is built a 32-unit tile at a time, 8 tile units a tick for all vehicles (a
+  tile with anything on it costs 5): under two tiles a tick over a forest, where a wedge at speed needs dozens, so a pilot that
+  waits for the scene crawls. A pilot asks the survey along its leg 900 m ahead, as wide as the ones it leads fly: what stands
+  as high as it flies it is 30 m over before it gets there, at the long look's easy climb (so no slowing and no bend for it);
+  in the near look a surveyed thing counts as one its looks met; and its sight reaches as far as the survey knows.
+  **Observed** (2026-12-04, the jungle leg below, the usual tile budget): 130 s, 19 % of it under 20 m/s, one unbroken climb
+  from 900 m out to 300 m (over a single thing 265 m tall), against 183 s and 53 % without the survey.
+- **The ceiling** (`FlightState.Hold`, in `Cruise`): the height it holds on a leg is an absolute one. It goes up at once to what
+  the ground and the things ahead ask (its cruise height over the ground; 30 m over the top of a thing that stands within 15 m of
+  its own height or higher, its clearance over a lower one; over trees 30 m over their tops' mean and its clearance over the
+  tallest), and comes down only as it flies on, 100 m over 2 km. So the first tall tree or wall takes it up and it stays there:
+  a forest is flown over at one height at full speed, and a valley behind a mountain is come down into gently. Before, it climbed
+  for each obstacle and sank behind it, and slowed for every one.
+- **Bends** (`FlightPilot.Bend`; one alone or a wedge's leader, not one flown by hand): a thing that stands as high as it flies
+  (within 15 m under its own height, or higher) does not raise the ceiling by itself. Where the look along its way then allows
+  under 0.8 of the speed it wants (it cannot climb over it in time), it tries the bends 0.25, 0.5 and 0.75 rad to either side,
+  the smallest first: one along which the ground, the trees and what it has in mind (`Free`: no looks, what it knows) allow 0.9
+  of that speed is flown, looked along as its way is, on the same side until its own way is free again; it heads for its goal
+  again from where it then is, and has not gone up. No bend free (a wall, a forest, or the thing met too near), or the third
+  thing bent round within 1.5 km (a forest of them): it goes up 30 m over such things, slowing for the climb, and the ceiling
+  keeps it there. A wedge is one: its leader bends for all it leads (as wide as they fly, for what any of them has in mind, when
+  any of them is held under its speed), they follow it round, and they go up only when it does, all of them and as high as the tall things on
+  any one's way need (before, the threatened one went up alone and the others a moment later). The leader keeps to the least
+  speed any of their looks allows, so they slow together rather than one falling behind. The trace has a `flight-bend`
+  line when no bend is free (each bend's speed and what held it: g ground, t trees, s something in mind) and `dodge` and `raises`
+  on the `flight` line.
+  **Observed** (2026-12-04): on the jungle leg below one alone or leading bent in 24 of 452 samples and the leg took 150 s
+  against 162 s. A wedge of three has not been seen to bend: on that leg and past a tower stacked on open ground it found no
+  bend free and went up. The tower was met 46 m ahead, and three flying 40 m wide need about 85 m to step aside at 24 m/s.
+- **Sight** (`FlightPilot.Sight`): it flies no faster than it stops from, at its full lean, within the scene built ahead of it
+  (6 m/s at least), since a wall is in the scene only about a second before it gets there at speed; the scene is built along its
+  way as far as it takes it to stop from its top speed (`VehicleSystem`, with what the tile budget gives). Once it is 15 m under
+  30 m over the tallest thing it has met lately (`FlightState.Tall`, forgotten as the ceiling comes down) or higher, it flies as
+  fast as it likes: what stands that high it passes over, and what stands higher is the risk it takes. One flying higher than
+  its clearance over the bare ground is not frozen for a scene not built yet (it was, in mid-air, for seconds, and was run into).
+  A wedge's leader sees for them all: its sight and the scene built ahead of it are as wide as they fly, its followers have no
+  sight rule and no long lead of their own (one on the flank, where the scene came later, fell to 6 m/s by itself, dropped 95 m
+  behind and raced back, five times on the jungle leg), and the limit lets up only gently (30 units/s²). The wide scene
+  is not built as fast as three can fly on the tick's tile budget, so they are held to their sight more often: the jungle leg took
+  183 s so, 53 % of it under 20 m/s, against about 160 s with each seeing for itself. Twice the budget while something flies
+  brought it to 134 s; not kept (the user, 2026-12-04: it overloads the scene's building).
+- **Held** (`FlightPilot.Held`): asking for 4 m/s or more and making under 0.8 for 4 s (caught in a tree), its order ends, it
+  stays there and takes what holds it for 6 m higher than its rotor; alone, the player is told "... got stuck and stopped.".
+- **The long look** (`FlightPilot.Ahead`, every 10 ticks): along its leg as far as its goal, 4 km at most (flown by hand: along its
+  way), every 15 m under its line and 12 m to each side, the height it needs now for each point of the terrain ahead: its cruise
+  height over it, less what it climbs on the way there at 0.6 of its climb (at the speed it has, 0.7 of its top speed at least).
+  It keeps the most of them: so it starts up early for a mountain at an easy climb that costs it no speed, and does not sink into
+  a valley with higher ground behind it. Before, it looked 3 s ahead, met a slope it could not climb in time and slowed to a crawl.
 - **Height** (`FlightPilot.Level`): over the ground it is over and has ahead (3 s of its speed past two rotor radii, under the
   middle and both edges of its sweep) it keeps `CruiseHeight` (220) over the terrain or the water and `Clearance` (70) over
   whatever stands there, read off the physics scene by looks straight down (`VehiclePhysics.Top`: buildings, rocks, trees,
@@ -1066,8 +1182,9 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
   (the default) it lands where it arrives; in **fly and hover** it stays in the air there (`Hover`). Set to land while it hovers
   with nowhere to go, it lands where it is; set to hover while it looks for a spot or comes down, it stays up.
 - **Landing** (`FlightSpots`): hovering over the point, it looks for the nearest spot that takes it, the point itself first,
-  then rings 25 units apart out to 250 (wider on later looks, every 1.5 s; after three without one the player is told once: "...
-  finds no place to land and stays in the air."). A spot is the bare terrain (dry, walkable: its pilot gets out there) or **the
+  then rings 25 units apart out to 250, their points 100 units apart at most (250 wider on each later look, every 1.5 s, from
+  the middle again; after six without one, out to 150 m, it stops looking, its mode becomes fly and hover and the player is told:
+  "... finds no place to land within 150 m: it stays in the air, set to fly and hover."; set to land again it looks again). A spot is the bare terrain (dry, walkable: its pilot gets out there) or **the
   open deck of a vehicle whose ramp is down** ([Parked deck](#parked-deck)), ground and water carriers alike; what lies under each
   wheel is the same kind and level (within a tenth of the wheels' spread), nothing rises 6 units under the body's ends, and
   nothing reaches to 8 units under the blades within the rotor's sweep and 8 units past it (a deck's fence stays under them, its
@@ -1080,8 +1197,10 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
   is, hovers, and in fly and land lands there.
 - **Stop** leaves it hovering where it comes to a stop.
 - **Its pilot's other orders** (README.md "Seats", getting out): anything that takes the pilot out of its seat is held as for a
-  moving vehicle; the machine first lands where it is, then the pilot gets out and carries the order out. A pilot drawn into a fight
-  while it hovers with nowhere to go lands too (not on its way somewhere: it flies on).
+  moving vehicle; the machine first lands where it is, then the pilot gets out and carries the order out. A fight does not
+  bring it down: in the air its riders stay seated whatever fights them (a gunner shoots from its seat), and get out to fight only
+  once it stands on the ground ([Fights](#fights)). Before, a pilot drawn into a fight while it hovered landed whatever its mode,
+  beside the enemy (**Observed** by the user 2026-12-04).
 - **Exit vehicle in the air** is taken at once (its height over what lies under it more than 1.5 m): the rider leaves its seat
   clear of the frame, beside the body on its seat's side, knocked out, its ragdoll moving on as the machine moved and pushed out
   from it (`VehicleSystem.Drop`), and is hurt when its fall ends (`FlightFalls`: the engine's ragdolls take nothing from a fall,
@@ -1102,7 +1221,7 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
   `VolumeDb`, `Reach` 2500) adds the blades' beat to the engine's sound, the four nearest: at each blade's passing a low thump (a
   damped tone of 46 to 62 Hz, lower and longer under more lift) and a slap of noise under about 700 Hz, over a rush of air that
   swells with each pass; all of it grows with the rotor's speed, which sets the beat (13 a second for three blades at 260 rpm),
-  and with its lift. The engine's own speed follows the rotor's (`EngineRevs`). By the numbers, not yet by ear:
+  and with its lift. The engine is governed to the rotor (`EngineRevs`): its speed is the rotor's (0.85 of its span up to speed) whatever the lift, and its load follows the lift over 1.2 s (as asked tick by tick it dropped and picked up in jumps, **Observed** by the user 2026-12-04). By the numbers, not yet by ear:
   `tools/EngineSound rotor [--blades n] [--rpm n]` renders a run-up, a hover, a pull and the run-down to `rotor.wav`.
 - **Options:** an option may change the rotor (`RotorRadius`, the drawn mesh) and anything else; the body's solid boxes are made
   when the vehicle is spawned or loaded, so a sweep box an option widens is the new one only from the next load.
@@ -1120,8 +1239,16 @@ It is meant to be risky: light, knocked about by the air, broken by a hard knock
   (fly and land) it stopped, found a spot and landed.
 - Saved while hovering and loaded: it hovered on; set to land, it landed. `meitou-tools mod-check` on that save: 300 ticks agree
   run to run and across thread counts.
-- Not looked at: a flight over a town or a forest (the clearance over buildings and trees), a landing among obstacles, a pilot
-  drawn into a fight, an overloaded take-off, a landing on a deck that then closes and drives off, the rotor's sound by ear.
+- Wedges (2026-12-04): on open ground three of the example mod's Fireflies sent 2.6 km flew with the leader ahead and the two
+  others behind it to each side and landed undamaged, each on its own spot; with a fully fitted Firefly and a Fly among them the
+  leader waited until all were up and then kept to the Fly's pace. Three Fireflies sent 3.7 km from open desert into a jungle of
+  trees up to about 135 m tall, past a wall-like structure 55 m tall: they went up in steps as tall things came into view, to
+  250 m at most, held that at 30 to 37 m/s, came down about 80 m over the last 1.6 km, and landed among the trees undamaged
+  (twice; once all three first reported no place to land and found one later). The leg took about 3 min of game time. Before the
+  ceiling and the sight rule they flew into the wall at speed, or crawled at 6 m/s for two thirds of the way.
+- Not looked at in wedges: four or more, two wedges crossing, a member lost on the way (the stop and its message), a wedge flown
+  by hand.
+- Not looked at: a flight over a town or a forest (the clearance over buildings and trees), a landing among obstacles, an overloaded take-off, a landing on a deck that then closes and drives off, the rotor's sound by ear.
 
 ## Saving
 
@@ -1156,4 +1283,4 @@ limit, the ground's speed under it along and across, spinning).
 
 ## State hash
 
-`VehicleSystem` is `IStateHashed`: each vehicle's id, pose, speed, held flag, lights switch, wheel compressions, riders and route goal, an air vehicle's mode, phase and rotor speed, the walks to seats, how many are falling from air vehicles and the cheats on.
+`VehicleSystem` is `IStateHashed`: each vehicle's id, pose, speed, held flag, lights switch, wheel compressions, riders and route goal, an air vehicle's mode, phase and rotor speed, the walks to seats, how many are falling from air vehicles, how many wedges fly and the cheats on.

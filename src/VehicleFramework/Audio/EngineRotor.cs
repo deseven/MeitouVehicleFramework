@@ -14,7 +14,7 @@ sealed class RotorSynth(int rate, int blades, float rpm)
     /// <summary>
     /// The seconds over which the speed and the lift heard follow the ones set.
     /// </summary>
-    const float Follow = 0.15f;
+    const float Follow = 0.6f;
 
     /// <summary>
     /// The rotor's speed (0 standing to 1 up to speed) and the share of its most lift it gives (0 to 1), set by the host.

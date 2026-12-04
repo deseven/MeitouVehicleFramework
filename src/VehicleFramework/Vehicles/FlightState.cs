@@ -98,6 +98,35 @@ internal sealed class FlightState
     public float SpotClock;
     public int SpotTries;
     /// <summary>
+    /// The station its search goes round, and how many likely spots of this round of it were judged already (a search waits for
+    /// the scene round a likely spot and goes on from there).
+    /// </summary>
+    public Vector3 SpotRound;
+    public int SpotJudged;
+    /// <summary>
+    /// The point its landing spot is looked for round, when it came with others (the order's point: they land together by it,
+    /// not each by its own place); null: its own station.
+    /// </summary>
+    public Vector3? Together;
+    /// <summary>
+    /// The seconds it has been coming down onto its spot.
+    /// </summary>
+    public float DescendFor;
+    /// <summary>
+    /// The speed the ground and the things ahead hold it to now (units per second), let up only gently.
+    /// </summary>
+    public float LimitCap = float.MaxValue;
+    /// <summary>
+    /// For the trace: the speed it asked for last tick, and how much that has changed from tick to tick since the last line (a
+    /// steady flight's is small).
+    /// </summary>
+    public float AskedSpeed, AskedChange;
+    /// <summary>
+    /// The height its origin needs now for the ground far ahead on its leg (<see cref="FlightPilot"/>'s long look, taken every few
+    /// ticks; float.MinValue: none yet).
+    /// </summary>
+    public float Far = float.MinValue;
+    /// <summary>
     /// How far off the straight line to its goal its leg heads at first, and to which side (radians).
     /// </summary>
     public float Bend;
@@ -105,6 +134,80 @@ internal sealed class FlightState
     /// Whether it is to land where it is as soon as it can (its pilot has an order that takes it out, or a fight).
     /// </summary>
     public bool LandAsked;
+    /// <summary>
+    /// Flying in a wedge (<see cref="FlightWedges"/>, set each tick): a follower's place off its leader now and the leader's velocity
+    /// over the ground (null: none, it flies its own leg), and the speed a leader keeps to for its followers.
+    /// </summary>
+    public Vector3? Slot;
+    public Vector2 SlotVelocity;
+    public float WedgeCap = float.MaxValue;
+    /// <summary>
+    /// What stands over the ground on its way that its looks down have met (a tree's trunk is thin: a look meets it in one tick and
+    /// misses it in the next), each with its top's height and the tick it was last met (<see cref="FlightPilot.Level"/>).
+    /// </summary>
+    public readonly List<(Vector3 Top, long Tick)> Seen = [];
+    /// <summary>
+    /// The ceiling (README.md "Flight", ceiling): the height its origin holds on a leg, raised at once for what stands as high as it
+    /// flies and lowered only slowly as it flies on (float.MinValue: none yet); and the tallest thing over the ground it has met
+    /// lately (units), forgotten as slowly.
+    /// </summary>
+    public float Hold = float.MinValue, Tall;
+    /// <summary>
+    /// The bend it flies round something it cannot climb over in time (radians off its way, positive toward +X of its way's right;
+    /// 0: none), kept to one side until its own way is free again.
+    /// </summary>
+    public float Dodge;
+    /// <summary>
+    /// How many things it has bent round lately (one more each time a bend begins, one less every <c>DodgeForget</c> units flown):
+    /// past two it is over a forest of them and goes up instead.
+    /// </summary>
+    public float Dodges;
+    /// <summary>
+    /// From its last look along its way: the height its origin would hold to be well over the things that stand as high as it
+    /// flies (float.MinValue: none), whether that look held it under the speed it wanted, and whether it (alone, or its wedge's
+    /// leader) goes up for such things rather than round them.
+    /// </summary>
+    public float TallFloor = float.MinValue;
+    public bool Pressed, Raises;
+    /// <summary>
+    /// A wedge's leader (<see cref="FlightWedges"/>, set each tick; null: none): the ones it leads, how far to each side of its way
+    /// and how far behind it they fly (units). It bends for them all.
+    /// </summary>
+    public List<Vehicle>? Flock;
+    public float FlockHalf, FlockBehind;
+    /// <summary>
+    /// A wedge's follower (set each tick): whether its leader goes up for tall things, and the height that takes for the tall
+    /// things any of the wedge has on its way (float.MinValue: none). They go up together, not the threatened one alone.
+    /// </summary>
+    public bool LeaderRaises;
+    public float FlockTall = float.MinValue;
+    /// <summary>
+    /// The fastest its last look along its way let it fly (units per second): a wedge's leader keeps to the least of them all,
+    /// so they slow together rather than one falling behind.
+    /// </summary>
+    public float Limit = float.MaxValue;
+    /// <summary>
+    /// The speed its sight holds it to now (units per second; <see cref="FlightPilot.Sight"/>), let up only gently.
+    /// </summary>
+    public float SightCap = float.MaxValue;
+    /// <summary>
+    /// The height its origin was last asked to keep (for the trace).
+    /// </summary>
+    public float Asked;
+    /// <summary>
+    /// The seconds it has asked for speed and made none (held by something), and whether its order ended for that.
+    /// </summary>
+    public float StuckFor;
+    public bool Stuck;
+    /// <summary>
+    /// The velocity over the ground that keeps it clear of another air vehicle near it (<see cref="FlightWedges"/>, set each tick).
+    /// </summary>
+    public Vector2 Avoid;
+    /// <summary>
+    /// The heights its origin keeps under and over for another air vehicle right over or under it (<see cref="FlightWedges"/>, set
+    /// each tick; none: the float's ends).
+    /// </summary>
+    public float Ceiling = float.MaxValue, Under = float.MinValue;
     /// <summary>
     /// What the pilot asks this tick: the velocity over the ground (X and Z, units per second) and how fast to rise (negative: to sink).
     /// </summary>

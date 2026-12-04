@@ -979,7 +979,7 @@ public sealed record VehicleDefinition(string Id)
     /// <summary>
     /// The most attachment points a definition may have (the info window's lines).
     /// </summary>
-    public const int MaxPoints = 2;
+    public const int MaxPoints = 3;
     /// <summary>
     /// Its attachment points when it has more than one, each taking one of its own attachments (README.md "Attachments"; instead of
     /// <see cref="Attachments"/>, at most <see cref="MaxPoints"/>).
@@ -1333,6 +1333,16 @@ public sealed record FlightDefinition
     /// </summary>
     public float MaxClimb { get; init; } = 80;
     public float SinkRate { get; init; } = 35;
+    /// <summary>
+    /// The fastest it comes down onto its landing spot from high up (units per second): it starts down gently, comes to this while
+    /// it has far to go, and slows again for the touch (README.md "Flight", landing).
+    /// </summary>
+    public float DescentRate { get; init; } = 90;
+    /// <summary>
+    /// How deep the water may be where it lands (units; 0: dry ground only): one on tall skids stands in a marsh's shallows, where
+    /// dry ground is rare. Water does an air vehicle no harm.
+    /// </summary>
+    public float Wade { get; init; }
     public float TouchRate { get; init; } = 6;
     /// <summary>
     /// The seconds its rotor takes to come up to speed before it lifts off, and to run down.
@@ -1347,6 +1357,12 @@ public sealed record FlightDefinition
     /// and tip it, which its pilot only corrects after they are felt. A machine laden near what it can lift has less to answer with.
     /// </summary>
     public float Gusts { get; init; } = 14;
+    /// <summary>
+    /// How steadily it flies, 0 to 1 (README.md "Flight", steadiness): 0 is a machine cobbled together, thrown about by the air and
+    /// swaying as its pilot corrects; toward 1 the gusts and its wandering go (by this share) and its attitude follows what the
+    /// pilot asks more tightly (up to four times as fast), so it holds its place and its line. A mod sets it for the machine.
+    /// </summary>
+    public float Steadiness { get; init; }
     /// <summary>
     /// The rotors drawn turning (README.md "Flight", drawing; none: nothing turns).
     /// </summary>

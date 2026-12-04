@@ -54,7 +54,7 @@ static class VehicleInfoLayout
     /// <summary>
     /// The window's size in layout pixels (at a 1080 line screen).
     /// </summary>
-    internal const float WindowWidth = 460, WindowHeight = 625.5f;
+    internal const float WindowWidth = 460, WindowHeight = 668;
 
     /// <summary>
     /// The light ink of text on the window's dark surface.

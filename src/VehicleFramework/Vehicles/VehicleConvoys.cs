@@ -54,6 +54,17 @@ internal static class VehicleConvoys
     public static void Send(World world, VehicleSystem system, IReadOnlyList<Vehicle> moved, Vector3 target, int convoy)
     {
         foreach (var v in moved) v.Convoy = convoy;
+
+        // Air vehicles fly as a wedge of their own (one alone lands by its own point).
+        var air = moved.Where(v => v.Flight is not null).ToList();
+        foreach (var v in air) v.Flight!.Together = null;
+        if (air.Count > 1)
+        {
+            system.Wedges.Form(world, system, air, target, convoy);
+            moved = [.. moved.Except(air)];
+            if (moved.Count == 0) return;
+        }
+
         var places = new Dictionary<Vehicle, Vector3>();
         if (moved.Count == 1)
         {
@@ -92,7 +103,7 @@ internal static class VehicleConvoys
     /// Before the drivers drive: each vehicle's cap for this tick (<see cref="Vehicle.SpeedCap"/>), its speed mode's and its convoy's for a
     /// player's driver, and the one that keeps it behind another of its convoy on its way.
     /// </summary>
-    public static void Step(World world, IReadOnlyList<Vehicle> vehicles, VehicleColumns columns)
+    public static void Step(World world, IReadOnlyList<Vehicle> vehicles, VehicleColumns columns, FlightWedges wedges)
     {
         var groups = Groups(world, vehicles);
         foreach (var v in vehicles)
@@ -101,7 +112,8 @@ internal static class VehicleConvoys
             if (v.Route.Goal is null || DriverOf(world, v) is not { } cold) continue;
 
             if (cold.IsPlayer && columns.Cap(v) is { } column) (v.SpeedCap, v.SoftCap) = (column, true);
-            else if (cold.IsPlayer) v.SpeedCap = ModeCap(world, v, cold, groups);
+            // A wedge keeps its own together (FlightWedges): group speed adds nothing to it.
+            else if (cold.IsPlayer && !(cold.RunSpeed == SpeedMode.Group && wedges.Of(v) is not null)) v.SpeedCap = ModeCap(world, v, cold, groups);
 
             // Keeping behind is never soft.
             float behind = FollowCap(v, vehicles, columns);

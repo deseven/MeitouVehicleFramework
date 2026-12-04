@@ -113,7 +113,8 @@ internal static class FlightDynamics
     /// </summary>
     static void Gust(Vehicle v, BepuPhysics.BodyReference body, FlightDefinition flight, float time, float dt)
     {
-        if (flight.Gusts <= 0) return;
+        float loose = 1 - Math.Clamp(flight.Steadiness, 0, 1);
+        if (flight.Gusts * loose <= 0) return;
 
         float phase = v.Id.Value * 2.399f;
         static float Wave(float t, float a, float b, float c, float phase) =>
@@ -122,7 +123,7 @@ internal static class FlightDynamics
         // Now and then it blows harder: the square of a slow wave.
         float blow = 0.35f + 0.65f * MathF.Pow(0.5f + 0.5f * MathF.Sin(MathF.Tau * time / 11.3f + phase), 2);
         var push = new Vector3(Wave(time, 2.3f, 3.7f, 0.9f, phase), 0.5f * Wave(time, 1.9f, 4.3f, 0.7f, phase + 1), Wave(time, 2.9f, 3.1f, 1.1f, phase + 2))
-            * (flight.Gusts * blow);
+            * (flight.Gusts * loose * blow);
         body.ApplyImpulse(push * (v.Definition.DesignMass * dt), Vector3.Zero);
         body.Velocity.Angular += new Vector3(push.Z, 0, -push.X) * (GustTip * dt);
     }
@@ -149,6 +150,7 @@ internal static class FlightDynamics
         float about = Math.Clamp(off * AttitudeGain, -flight.TurnRate, flight.TurnRate);
 
         var now = body.Velocity.Angular;
-        body.Velocity.Angular = now + (over + new Vector3(0, about, 0) - now) * (MathF.Min(1, SpinResponse * dt) * authority);
+        float response = SpinResponse * (1 + 3 * Math.Clamp(flight.Steadiness, 0, 1));
+        body.Velocity.Angular = now + (over + new Vector3(0, about, 0) - now) * (MathF.Min(1, response * dt) * authority);
     }
 }
