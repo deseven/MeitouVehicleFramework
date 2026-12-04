@@ -54,7 +54,7 @@ internal sealed class VehicleCollisions(PopulationData? data)
         for (int s = 0; s < table.HighWater; s++)
         {
             ref var hot = ref table.Next[s];
-            if (!hot.Alive || table.Cold(s) is not { Riding: null, Deck: null, Medical: { Incapacitated: false } } cold) continue;
+            if (!hot.Alive || table.Cold(s) is not { Riding: null, Deck: null, Medical.Incapacitated: false } cold) continue;
             if (Vector2.Distance(new(hot.Position.X, hot.Position.Z), new(v.Position.X, v.Position.Z)) > reach) continue;
             if (Contact(v, hot.Position, Combat.CombatSteering.Radius(cold)) is not { } normal) continue;
 

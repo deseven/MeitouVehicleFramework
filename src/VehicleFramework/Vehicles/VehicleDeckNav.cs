@@ -95,7 +95,7 @@ public static class VehicleDeckNav
         Side(deck, 1, deck.Max.X, half.X, half.Z, y0, y1, walls);
         foreach (var pocket in deck.Pockets) PocketWalls(deck, pocket, y0, y1, walls);
 
-        return walls.Where(w => w.Max.X > w.Min.X && w.Max.Z > w.Min.Z).Select(w => new BodyBox((w.Min + w.Max) / 2, w.Max - w.Min)).ToList();
+        return [.. walls.Where(w => w.Max.X > w.Min.X && w.Max.Z > w.Min.Z).Select(w => new BodyBox((w.Min + w.Max) / 2, w.Max - w.Min))];
     }
 
     /// <summary>

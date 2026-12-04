@@ -20,7 +20,7 @@ public sealed class VehicleFrameworkMod : IMod
     /// <summary>
     /// The registered definitions by id (every world's vehicle system reads them).
     /// </summary>
-    readonly Dictionary<string, VehicleDefinition> _definitions = new(StringComparer.Ordinal);
+    readonly Dictionary<string, VehicleDefinition> _definitions = [with(StringComparer.Ordinal)];
 
     /// <summary>
     /// The registered definitions by id.
@@ -46,7 +46,7 @@ public sealed class VehicleFrameworkMod : IMod
         Texts.Mod = context;
         context.AddTranslations(Id);
         context.AddSystem("vehicles", build => Build(build, context.RngPurpose)!, SystemAnchor.AfterPart(StandardParts.Animation));
-        Vehicles.FoliagePosts.Install(context);
+        FoliagePosts.Install(context);
         _display = new VehicleDisplay(context);
         _display.Register();
         new VehicleTools(this, _display).Register(context);

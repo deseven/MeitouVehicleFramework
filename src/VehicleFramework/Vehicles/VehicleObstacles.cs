@@ -7,7 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// The vehicles in the ragdoll scene (README.md "Hitting characters", "Deck passengers"): each body that hits characters or has a deck is
 /// put there where it is now, moving as it does (<see cref="MovingObstacles"/>), as its solid boxes (the main box, the others, a deck's fence) and
 /// its ramp's plate, so a ragdoll it threw lands on it, slides off it or is swept by it, and one thrown on its deck stays inside its fence. The
-/// ragdoll of a character it struck passes through it a moment (<see cref="Ragdolls.RagdollSystem"/>, <see cref="Ragdolls.BodyTag.Passes"/>).
+/// ragdoll of a character it struck passes through it a moment (<see cref="RagdollSystem"/>, <see cref="BodyTag.Passes"/>).
 /// </summary>
 internal sealed class VehicleObstacles
 {

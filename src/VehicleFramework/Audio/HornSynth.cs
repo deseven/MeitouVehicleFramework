@@ -37,7 +37,7 @@ sealed class HornSynth(int rate, double pitch = 420, double interval = 1.25, int
             }
 
             double t = _made / (double)rate;
-            float envelope = MathF.Min(1, MathF.Min(_made, length - 1 - _made) / (float)fade);
+            float envelope = MathF.Min(1, MathF.Min(_made, length - 1 - _made) / fade);
             buffer[i] = (Note(pitch, t) + Note(pitch * interval, t)) * Level * envelope;
         }
     }

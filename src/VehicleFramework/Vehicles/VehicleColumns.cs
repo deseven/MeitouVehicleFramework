@@ -225,7 +225,7 @@ internal sealed class VehicleColumns
     /// Whether <paramref name="v"/> comes after <paramref name="other"/> in their column and keeps clear of it: later in the column's
     /// order, or by the hulls' rules.
     /// </summary>
-    public bool After(VehicleColumn column, Vehicle v, Vehicle other)
+    public static bool After(VehicleColumn column, Vehicle v, Vehicle other)
     {
         if (!column.Water || column.Stage != 2) return column.Members.IndexOf(v) > column.Members.IndexOf(other);
 

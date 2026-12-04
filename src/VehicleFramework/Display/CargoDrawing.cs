@@ -1,6 +1,5 @@
 using System.Numerics;
 using Meitou.Modding;
-using Meitou.Simulation.Construction;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Display;

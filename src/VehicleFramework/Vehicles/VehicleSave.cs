@@ -44,9 +44,9 @@ static class VehicleSave
             [.. v.Riders.Select(r => r.ToString())], v.RampDown, v.Damage, v.Attachment,
             v.Inventory is { } inventory ? Locks.ContainerSave.Write(inventory) : null)
         {
-            Options = v.Options is { Count: > 0 } options ? new Dictionary<string, string>(options) : null,
+            Options = v.Options is { Count: > 0 } options ? [with(options)] : null,
             LightsOff = v.LightsOff,
-            Attachments = v.Attachments is { Count: > 0 } fitted ? new Dictionary<string, string>(fitted) : null,
+            Attachments = v.Attachments is { Count: > 0 } fitted ? [with(fitted)] : null,
             FlightMode = (int)v.FlightMode,
             Flying = v.Flying,
         }).ToList();

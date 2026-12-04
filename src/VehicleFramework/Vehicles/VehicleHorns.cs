@@ -158,8 +158,8 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
             float margin = notice is null ? 0 : notice.Stepping ? ClearMargin : KeepMargin;
             bool inside = MathF.Abs(local.Y) <= half.Y + HeightReach && ahead >= -radius && ahead <= reach + radius
                 && MathF.Abs(local.X) <= half.X + radius + SideMargin + margin;
-            if (notice is not null) notice.Stepping = false;
-            if (!inside || Busy(world, hot, cold) || !Yields(world, s, cold, driver)) continue;
+            notice?.Stepping = false;
+            if (!inside || Busy(hot, cold) || !Yields(world, s, cold, driver)) continue;
 
             if (notice is null) _notices[key] = notice = new Notice();
             notice.Seen = world.Tick;
@@ -185,7 +185,7 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
     /// Whether the character is left where it is: fighting, or standing at its work (at a machine, a building site, a patient, or at the post
     /// its package stands it at: a shop's counter, a guard's or a general node, a throne, a bench).
     /// </summary>
-    static bool Busy(World world, in CharacterHot hot, CharacterCold cold)
+    static bool Busy(in CharacterHot hot, CharacterCold cold)
     {
         if (cold.InCombat || cold.CombatRunning) return true;
         if (new Vector2(hot.Velocity.X, hot.Velocity.Z).LengthSquared() >= StillSpeed * StillSpeed) return false;

@@ -396,7 +396,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// <summary>
     /// The key of a vehicle's meshes.
     /// </summary>
-    static string Key(VehicleId id) => "vehicle " + id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    static string Key(VehicleId id) => "vehicle " + id.Value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
     /// A wheel's centre and turn in the vehicle's space: dropped by its suspension, steered, rolled (a mirrored one turned to face out).

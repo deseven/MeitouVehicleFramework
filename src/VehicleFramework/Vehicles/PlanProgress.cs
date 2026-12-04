@@ -24,7 +24,7 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
         public Vector2[] Probe { get; init; } = [];
     }
 
-    readonly object _lock = new();
+    readonly Lock _lock = new();
     readonly List<(Vector2[] Way, Vector2[] Driven, bool Failed, bool Reached)> _candidates = [];
     readonly Dictionary<int, Vector2[]> _probes = [];
     readonly List<Vector2[]> _deadEnds = [];

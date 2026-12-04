@@ -18,7 +18,7 @@ internal static class VehicleAttachments
         var points = v.Definition.Bare.AttachmentPoints;
         bool none = string.IsNullOrEmpty(attachment);
         var at = point is not null ? points.FirstOrDefault(p => p.Id == point)
-            : none ? points.FirstOrDefault()
+            : none ? points.Count > 0 ? points[0] : null
             : points.FirstOrDefault(p => p.Attachments.Any(a => a.Id == attachment));
         if (at is null) return;
 

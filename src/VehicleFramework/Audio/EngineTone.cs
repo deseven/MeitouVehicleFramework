@@ -173,8 +173,8 @@ sealed record EngineTone
     [
         .. offsets.Select((offset, i) =>
         {
-            var p = Pipes[i % Pipes.Length];
-            return new EngineCylinderTone(offset, banks[i], p.Exhaust * size, p.Intake * size, p.Extractor * size);
+            var (exhaust, intake, extractor) = Pipes[i % Pipes.Length];
+            return new EngineCylinderTone(offset, banks[i], exhaust * size, intake * size, extractor * size);
         }),
     ];
 }

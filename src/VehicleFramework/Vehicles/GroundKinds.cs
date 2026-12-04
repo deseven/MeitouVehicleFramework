@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using Meitou.Data.World;
-using Meitou.Simulation.Ground;
 
 namespace VehicleFramework.Vehicles;
 
@@ -24,7 +23,7 @@ internal sealed class GroundKinds(IGroundTypes? types)
     const int WaitMillis = 20, MaxWaits = 400;
 
     readonly ConcurrentDictionary<(int X, int Z), byte[]> _chunks = new();
-    readonly object _fill = new();
+    readonly Lock _fill = new();
     readonly ConcurrentDictionary<(int X, int Z), bool> _warming = new();
 
     /// <summary>

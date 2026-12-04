@@ -1044,7 +1044,7 @@ public sealed record VehicleDefinition(string Id)
     public VehicleDefinition With(AttachmentDefinition? attachment, IReadOnlyDictionary<string, string> chosen) =>
         WithFitted(attachment is not null && Bare.AttachmentPoints is [var first, ..]
             ? new Dictionary<string, AttachmentDefinition> { [first.Id] = attachment }
-            : new Dictionary<string, AttachmentDefinition>(), chosen);
+            : [], chosen);
 
     /// <summary>
     /// The definition as a vehicle has it: made from the mod's (<see cref="Bare"/>) with each point's attachment in <paramref name="fitted"/>

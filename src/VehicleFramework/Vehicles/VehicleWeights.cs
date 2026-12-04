@@ -1,5 +1,3 @@
-using Meitou.Simulation;
-
 namespace VehicleFramework.Vehicles;
 
 /// <summary>

@@ -21,7 +21,7 @@ internal sealed class FullTerrain : IDisposable
     /// The heightmap (null: it could not be opened), the lock its reads take, the blocks read, and the stand-in.
     /// </summary>
     readonly TerrainHeightmap? _map;
-    readonly object _read = new();
+    readonly Lock _read = new();
     readonly ConcurrentDictionary<(int X, int Z), HeightWindow> _blocks = new();
     readonly IWalkability _walk;
 

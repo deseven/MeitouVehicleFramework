@@ -48,7 +48,7 @@ static class FoliagePosts
     /// <summary>
     /// The zones already noted (the renderer asks for zones again).
     /// </summary>
-    static readonly ConditionalWeakTable<FoliageZone, object> Noted = new();
+    static readonly ConditionalWeakTable<FoliageZone, object> Noted = [];
 
     /// <summary>
     /// The posts by the cell of the ground they stand in (<see cref="CellSize"/> units square): each one's position and, in W, its
@@ -200,7 +200,7 @@ static class FoliagePosts
         _mod = mod;
         try
         {
-            if (typeof(Meitou.Simulation.World).Assembly.GetType(GathererType) is not { } gatherer) return Refuse($"the engine has no {GathererType}");
+            if (typeof(World).Assembly.GetType(GathererType) is not { } gatherer) return Refuse($"the engine has no {GathererType}");
 
             var post = AccessTools.Method(gatherer, PostMethod, [typeof(Vector3), typeof(float), typeof(List<Vector3>)]);
             if (post is not { IsStatic: true } || post.ReturnType != typeof(void)) return Refuse($"{GathererType}.{PostMethod} is not as expected");

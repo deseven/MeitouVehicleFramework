@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Meitou.Simulation.Movement;
 
 namespace VehicleFramework.Vehicles;
 
@@ -9,7 +8,7 @@ namespace VehicleFramework.Vehicles;
 /// searches to the one ahead (<see cref="GroundPaths"/>); a water vehicle's way over the water grid (<see cref="WaterPaths"/>). All on
 /// workers (at once when the searches are synchronous); each answer is taken in at the first tick after it is ready.
 /// </summary>
-internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEnvironment? buildings, Meitou.Simulation.Ground.IGroundTypes? ground,
+internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEnvironment? buildings, IGroundTypes? ground,
     Meitou.Simulation.Towns.RoadNetwork? roads, bool synchronous) : IDisposable
 {
     /// <summary>

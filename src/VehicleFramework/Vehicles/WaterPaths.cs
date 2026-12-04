@@ -59,7 +59,7 @@ internal static class WaterPaths
     public static Vector3? NearestWater(IWalkability walk, Ragdolls.IRagdollEnvironment? buildings, Vector3 at, Hold hold, float radius)
     {
         var grid = new Grid(walk.TerrainHeight, buildings, hold);
-        return grid.Nearest(grid.CellOf(at), (int)(radius / Cell)) is { } cell ? grid.Point(cell) : null;
+        return grid.Nearest(Grid.CellOf(at), (int)(radius / Cell)) is { } cell ? Grid.Point(cell) : null;
     }
 
     /// <summary>
@@ -92,20 +92,20 @@ internal static class WaterPaths
         var half = Vector2.Min(Vector2.Abs(Flat(from) - Flat(to)) / 2 + new Vector2(reach), new Vector2(MaxSide * Cell / 2));
         bool Within(long cell)
         {
-            var p = grid.Point(cell);
+            var p = Grid.Point(cell);
             return MathF.Abs(p.X - middle.X) <= half.X && MathF.Abs(p.Z - middle.Y) <= half.Y;
         }
 
-        var start = grid.Nearest(grid.CellOf(from), StartReach);
-        var goal = grid.Nearest(grid.CellOf(to), GoalReach) ?? (closest ? grid.CellOf(to) : null);
+        var start = grid.Nearest(Grid.CellOf(from), StartReach);
+        var goal = grid.Nearest(Grid.CellOf(to), GoalReach) ?? (closest ? Grid.CellOf(to) : null);
         var cells = start is { } s && goal is { } g ? grid.Search(s, g, closest, Within, _ => 1, MostCells, null) : null;
         failed = start is null ? "no open water at the start" : goal is null ? "no open water near the goal" : "no way over open water";
         if (cells is null) return null;
 
         var points = new List<Vector3> { Lift(Flat(from)) };
-        foreach (long cell in cells.Skip(1)) points.Add(grid.Point(cell));
+        foreach (long cell in cells.Skip(1)) points.Add(Grid.Point(cell));
 
-        return Round(Pull(points, (a, b, _) => grid.Free(a, b)), (a, b) => grid.Free(a, b), 0);
+        return Round(Pull(points, (a, b, _) => grid.Free(a, b)), grid.Free, 0);
     }
 
     /// <summary>
@@ -128,7 +128,7 @@ internal static class WaterPaths
         }
 
         failed = "no way over open water";
-        if (grid.Nearest(grid.CellOf(from), StartReach) is not { } start)
+        if (grid.Nearest(Grid.CellOf(from), StartReach) is not { } start)
         {
             failed = "no open water at the start";
             return null;
@@ -163,17 +163,17 @@ internal static class WaterPaths
                 while (last + 1 < way.Count && !Sure(last + 1)) last++;
 
                 // From where the way stands (the start, or the sure cell before) to the sure cell after, or to the goal.
-                long first = i == 0 ? start : grid.Nearest(grid.CellOf(points[^1]), StartReach) ?? grid.CellOf(points[^1]);
+                long first = i == 0 ? start : grid.Nearest(Grid.CellOf(points[^1]), StartReach) ?? Grid.CellOf(points[^1]);
                 bool final = last == way.Count - 1;
                 var target = final ? end : Lift(chart.Middle(way[last + 1]));
 
                 // The last stretch ends at the goal when that is open water, else at the open water it reaches nearest the goal (a goal
                 // on land, under a pier), which must lie by the chart's last cell: nearer water on the far side of a spit is not it.
-                long? goal = final ? grid.Open(grid.CellOf(target)) ? grid.CellOf(target) : null : grid.Nearest(grid.CellOf(target), StartReach);
+                long? goal = final ? grid.Open(Grid.CellOf(target)) ? Grid.CellOf(target) : null : grid.Nearest(Grid.CellOf(target), StartReach);
                 bool nearest = final && goal is null;
                 before = clock.Elapsed.TotalMilliseconds;
                 var cells = goal is null && !final ? null
-                    : Stretch(chart, grid, way, Math.Max(0, i - 1), Math.Min(way.Count - 1, last + 1), first, goal ?? grid.CellOf(target), nearest, closed);
+                    : Stretch(chart, grid, way, Math.Max(0, i - 1), Math.Min(way.Count - 1, last + 1), first, goal ?? Grid.CellOf(target), nearest, closed);
                 searched += clock.Elapsed.TotalMilliseconds - before;
                 if (cells is null)
                 {
@@ -183,7 +183,7 @@ internal static class WaterPaths
                     break;
                 }
 
-                foreach (long cell in cells.Skip(1)) points.Add(grid.Point(cell));
+                foreach (long cell in cells.Skip(1)) points.Add(Grid.Point(cell));
 
                 // The search ended on the sure cell after: the chart's way goes on from it.
                 i = final ? way.Count : last + 2;
@@ -224,7 +224,7 @@ internal static class WaterPaths
 
         int ChartCell(long cell)
         {
-            var p = grid.Point(cell);
+            var p = Grid.Point(cell);
             return chart.CellOf(p.X, p.Z);
         }
 
@@ -296,7 +296,7 @@ internal static class WaterPaths
             if (cell == sure) continue;
 
             if (hold.Clearance < SeaChart.Cell && chart.Clear(cell, hold.Depth) && !taken.Contains(cell)) sure = cell;
-            else if (!grid.Open(grid.CellOf(p))) return false;
+            else if (!grid.Open(Grid.CellOf(p))) return false;
         }
 
         return true;
@@ -393,7 +393,7 @@ internal static class WaterPaths
         /// <summary>
         /// The cell holding a point, the cell of a column and row, and a cell's column and row.
         /// </summary>
-        public long CellOf(Vector3 p) => Key((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Z / Cell));
+        public static long CellOf(Vector3 p) => Key((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Z / Cell));
         static long Key(int x, int z) => (long)z << 32 | (uint)x;
         static int X(long cell) => (int)(uint)cell;
         static int Z(long cell) => (int)(cell >> 32);
@@ -401,7 +401,7 @@ internal static class WaterPaths
         /// <summary>
         /// A cell's middle at the water level.
         /// </summary>
-        public Vector3 Point(long cell) => new((X(cell) + 0.5f) * Cell, WorldWater.Height, (Z(cell) + 0.5f) * Cell);
+        public static Vector3 Point(long cell) => new((X(cell) + 0.5f) * Cell, WorldWater.Height, (Z(cell) + 0.5f) * Cell);
 
         /// <summary>
         /// Whether a cell is open water: deep enough at its middle and at four points round it within the clearance, under no building.

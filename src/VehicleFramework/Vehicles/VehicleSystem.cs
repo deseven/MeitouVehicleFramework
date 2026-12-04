@@ -1,6 +1,5 @@
 using System.Numerics;
 using Meitou.Data.World;
-using Meitou.Localisation;
 using Meitou.Simulation.Ragdolls;
 
 namespace VehicleFramework.Vehicles;
@@ -953,13 +952,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// Every vehicle as drawn now.
     /// </summary>
-    IReadOnlyList<VehicleSnapshot> Views()
+    VehicleSnapshot[] Views()
     {
 
         var list = new VehicleSnapshot[_vehicles.Count];
         // The lamps' night: the game's daylight factor at its night lamps' limit, as the renderer lights them (and the sight map measures it).
-        bool night = _world is { } w && Meitou.Data.World.WorldLights.DaylightFactor((float)(w.GameHours % 24), w.Settings.Sunrise, w.Settings.Sunset)
-            <= Meitou.Data.World.WorldLights.NightDaylightLimit;
+        bool night = _world is { } w && WorldLights.DaylightFactor((float)(w.GameHours % 24), w.Settings.Sunrise, w.Settings.Sunset)
+            <= WorldLights.NightDaylightLimit;
         for (int i = 0; i < list.Length; i++) list[i] = SnapshotOf(_vehicles[i]) with { Night = night };
 
         return list;

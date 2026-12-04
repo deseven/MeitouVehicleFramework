@@ -54,13 +54,13 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     /// <summary>
     /// Initializes the tags for the simulation.
     /// </summary>
-    public void Initialize(BepuPhysics.Simulation simulation) => Tags.Initialize(simulation);
+    public readonly void Initialize(Simulation simulation) => Tags.Initialize(simulation);
 
     /// <summary>
     /// One of the two must move; two bodies of one vehicle never touch.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
+    public readonly bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
     {
         if (a.Mobility != CollidableMobility.Dynamic && b.Mobility != CollidableMobility.Dynamic) return false;
         if (a.Mobility == CollidableMobility.Static || b.Mobility == CollidableMobility.Static) return true;
@@ -74,7 +74,7 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     /// A body's children from its <see cref="VehicleTag.Ghosts"/> on do not touch a static.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool AllowContactGeneration(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB)
+    public readonly bool AllowContactGeneration(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB)
     {
         if (pair.A.Mobility == CollidableMobility.Static) return childIndexB < Tags[pair.B.BodyHandle].Ghosts;
         if (pair.B.Mobility == CollidableMobility.Static) return childIndexA < Tags[pair.A.BodyHandle].Ghosts;
@@ -86,7 +86,7 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     /// Every contact gets <see cref="VehiclePhysics.Friction"/> and a stiff spring.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool ConfigureContactManifold<TManifold>(int workerIndex, CollidablePair pair, ref TManifold manifold,
+    public readonly bool ConfigureContactManifold<TManifold>(int workerIndex, CollidablePair pair, ref TManifold manifold,
         out PairMaterialProperties pairMaterial)
         where TManifold : unmanaged, IContactManifold<TManifold>
     {
@@ -118,7 +118,7 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     /// <summary>
     /// Marks the pair's moving bodies as touched, each with the other's vehicle (the scene steps on one thread: no race).
     /// </summary>
-    void Touch(CollidablePair pair)
+    readonly void Touch(CollidablePair pair)
     {
         int ownerA = pair.A.Mobility == CollidableMobility.Static ? 0 : Tags[pair.A.BodyHandle].Owner;
         int ownerB = pair.B.Mobility == CollidableMobility.Static ? 0 : Tags[pair.B.BodyHandle].Owner;
@@ -139,13 +139,13 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     /// Every child contact is kept.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool ConfigureContactManifold(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB,
+    public readonly bool ConfigureContactManifold(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB,
         ref ConvexContactManifold manifold) => true;
 
     /// <summary>
     /// Nothing to free.
     /// </summary>
-    public void Dispose() { }
+    public readonly void Dispose() { }
 }
 
 /// <summary>
@@ -178,7 +178,7 @@ internal struct VehicleIntegration : IPoseIntegratorCallbacks
     /// <summary>
     /// Nothing to set up.
     /// </summary>
-    public void Initialize(BepuPhysics.Simulation simulation) { }
+    public readonly void Initialize(Simulation simulation) { }
 
     /// <summary>
     /// Works out the step's gravity and damping.
@@ -192,7 +192,7 @@ internal struct VehicleIntegration : IPoseIntegratorCallbacks
     /// <summary>
     /// Adds gravity and damps the spin.
     /// </summary>
-    public void IntegrateVelocity(Vector<int> bodyIndices, Vector3Wide position, QuaternionWide orientation, BodyInertiaWide localInertia,
+    public readonly void IntegrateVelocity(Vector<int> bodyIndices, Vector3Wide position, QuaternionWide orientation, BodyInertiaWide localInertia,
         Vector<int> integrationMask, int workerIndex, Vector<float> dt, ref BodyVelocityWide velocity)
     {
         velocity.Linear += _gravityDt;
@@ -335,7 +335,7 @@ internal sealed class VehiclePhysics : IDisposable
     /// <summary>
     /// The Bepu simulation.
     /// </summary>
-    public readonly BepuPhysics.Simulation Simulation;
+    public readonly Simulation Simulation;
     /// <summary>
     /// The static ground and building tiles round the vehicles.
     /// </summary>
@@ -351,7 +351,7 @@ internal sealed class VehiclePhysics : IDisposable
     public VehiclePhysics()
     {
         _tags = new CollidableProperty<VehicleTag>(Pool);
-        Simulation = BepuPhysics.Simulation.Create(Pool, new VehicleContacts { Tags = _tags }, new VehicleIntegration(), new SolveDescription(4, 2));
+        Simulation = Simulation.Create(Pool, new VehicleContacts { Tags = _tags }, new VehicleIntegration(), new SolveDescription(4, 2));
         Simulation.Deterministic = true;
         // The foliage's collision too (rocks, trees): characters stand on the rocks the navmesh has, and wheels rolled through them.
         Tiles = new StaticTiles(Simulation, Pool) { IncludeFoliage = true };

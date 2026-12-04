@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Numerics;
 using Meitou.Data.World;
-using Meitou.Simulation.Ground;
 using Meitou.Simulation.Towns;
 
 namespace VehicleFramework.Vehicles;
@@ -106,7 +105,7 @@ internal static class TripPaths
                 }
             }
 
-            float middle = heights[(Sub / 2) * (Sub + 1) + Sub / 2];
+            float middle = heights[Sub / 2 * (Sub + 1) + Sub / 2];
             var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x0 + Cell / 2, z0 + Cell / 2);
             var info = new Info(middle, (byte)type, low, high);
             _cells[(x, z)] = info;

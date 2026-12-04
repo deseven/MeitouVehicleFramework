@@ -293,7 +293,6 @@ internal static class RoutePlanner
             };
         }
 
-        string why;
         var way = first;
         float along = 0;
         for (int trip = 0; ; trip++)
@@ -304,7 +303,7 @@ internal static class RoutePlanner
                 $"trip {trip} reached={way.Reached} points={way.Points.Count} length={FarCheck.Length(way.Points):0} cells-worked-out={way.Expanded} closed-patches={tripBarriers.Count} kept-points={points.Count}"));
             if (way.Points.Count < 2) return Done(false, "no way across the world");
 
-            var stopped = Stages(coarse, fine, ask, way.Points, points, costs, barriers, log, ref stages, along, watch, cancelled, wait, out why,
+            var stopped = Stages(coarse, fine, ask, way.Points, points, costs, barriers, log, ref stages, along, watch, cancelled, wait, out string why,
                 progress is null ? null : driven => progress.Driven(index, driven));
             if (stopped is not { } at) return Done(why.Length == 0, why);
 
@@ -342,7 +341,7 @@ internal static class RoutePlanner
     /// <summary>
     /// The point of the way across the world <see cref="TripBarrierAhead"/> past its point nearest <paramref name="end"/>.
     /// </summary>
-    static Vector2 Ahead(IReadOnlyList<Vector3> way, Vector2 end)
+    static Vector2 Ahead(List<Vector3> way, Vector2 end)
     {
         int nearest = 0;
         float best = float.MaxValue;
@@ -363,7 +362,7 @@ internal static class RoutePlanner
     /// the points it has <paramref name="driven"/> (those up to <see cref="BranchBack"/> before the place the two ways part; at least
     /// the first), and how far along the new way it looks for its next target from.
     /// </summary>
-    static (int Keep, float Along) Shared(IReadOnlyList<Vector3> old, IReadOnlyList<Vector3> next, List<Vector3> driven)
+    static (int Keep, float Along) Shared(List<Vector3> old, List<Vector3> next, List<Vector3> driven)
     {
         // The ways part where the new one first leaves the old one's side (the same ground by other cells is the same way).
         int same = 0;

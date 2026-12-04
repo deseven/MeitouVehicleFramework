@@ -194,7 +194,7 @@ internal static class HullEvasion
         if (Lies(other)) return true;
 
         float same = Vector2.Dot(Heading(v) * MathF.Sign(v.Speed + 0.01f), Heading(other) * MathF.Sign(other.Speed + 0.01f));
-        if (columns.Of(v) is { } column && columns.Of(other) == column) return columns.After(column, v, other);
+        if (columns.Of(v) is { } column && columns.Of(other) == column) return VehicleColumns.After(column, v, other);
 
         // Head on: both to their right.
         if (same < -0.5f)

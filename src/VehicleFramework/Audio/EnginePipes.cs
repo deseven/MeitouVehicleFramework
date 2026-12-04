@@ -190,12 +190,12 @@ sealed class EngineCylinder
         Exhaust.Alpha = ExhaustReflection.Closed + (ExhaustReflection.Open - ExhaustReflection.Closed) * Open(Frac(c + exhaustShift), Cycle.ExhaustOpen);
         Intake.Alpha = IntakeReflection.Closed + (IntakeReflection.Open - IntakeReflection.Closed) * Open(Frac(c + intakeShift), Cycle.IntakeOpen);
 
-        var exhaust = Exhaust.Pop();
-        var intake = Intake.Pop();
-        var extractor = Extractor.Pop();
-        _extractorBack = extractor.X0;
-        Extractor.Push(exhaust.X1, exhaustCollector);
-        return (intake.X1, extractor.X1, _sound);
+        var (_, exhaustOut) = Exhaust.Pop();
+        var (_, intakeOut) = Intake.Pop();
+        var (extractorBack, extractorOut) = Extractor.Pop();
+        _extractorBack = extractorBack;
+        Extractor.Push(exhaustOut, exhaustCollector);
+        return (intakeOut, extractorOut, _sound);
     }
 
     /// <summary>

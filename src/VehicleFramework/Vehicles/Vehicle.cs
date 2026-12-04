@@ -79,7 +79,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// <summary>
     /// Who sits in each seat (none: free), in the definition's order.
     /// </summary>
-    public CharacterId[] Riders { get; private set; } = Enumerable.Repeat(CharacterId.None, definition.Seats.Count).ToArray();
+    public CharacterId[] Riders { get; private set; } = [.. Enumerable.Repeat(CharacterId.None, definition.Seats.Count)];
     /// <summary>
     /// The tick each seat's rider sat down (<see cref="VehicleExits"/>' boarding grace). Not saved: a restored rider sits down again on load.
     /// </summary>
@@ -160,11 +160,11 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// <summary>
     /// Its ramp's plate in the physics scene and the size it was made for (null: not made yet).
     /// </summary>
-    internal (BepuPhysics.BodyHandle Body, Vector3 Size)? Plate;
+    internal (BodyHandle Body, Vector3 Size)? Plate;
     /// <summary>
     /// Its ramp's gate in the physics scene (<see cref="RampGate"/>; made with the first step).
     /// </summary>
-    internal (BepuPhysics.BodyHandle Body, Vector3 Size)? Gate;
+    internal (BodyHandle Body, Vector3 Size)? Gate;
     /// <summary>
     /// The characters it carries on its closed deck, in the order they came aboard (<see cref="VehicleDecks"/>).
     /// </summary>
@@ -231,7 +231,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// The body's motion as it was when the vehicle was held in mid drive for ground not ready under it (null: not so held), and the
     /// tick that began at: let go soon, it goes on as it went (<see cref="Paused"/>).
     /// </summary>
-    internal BepuPhysics.BodyVelocity? Kept;
+    internal BodyVelocity? Kept;
     internal long KeptAt;
 
     /// <summary>

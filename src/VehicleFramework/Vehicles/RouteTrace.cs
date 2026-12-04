@@ -12,7 +12,7 @@ namespace VehicleFramework.Vehicles;
 internal static class RouteTrace
 {
     static readonly string? s_path = Environment.GetEnvironmentVariable("VEHICLE_ROUTE_TRACE");
-    static readonly object s_write = new();
+    static readonly Lock s_write = new();
 
     /// <summary>
     /// Whether the log is written.

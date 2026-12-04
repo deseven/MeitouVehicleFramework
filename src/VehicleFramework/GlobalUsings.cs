@@ -10,7 +10,6 @@ global using Construction = Meitou.Simulation.Construction;
 global using Items = Meitou.Simulation.Items;
 global using Locks = Meitou.Simulation.Locks;
 global using Movement = Meitou.Simulation.Movement;
-global using Navigation = Meitou.Simulation.Navigation;
 global using Physics = Meitou.Simulation.Physics;
 global using Player = Meitou.Simulation.Player;
 global using Population = Meitou.Simulation.Population;

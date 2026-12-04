@@ -118,8 +118,8 @@ internal static class GroundPaths
         bool final = ask.Final && reached;
         if (!reached && ask.Other is { } other)
         {
-            var second = Search(s, start, CellAt(s, Flat(other)));
-            if (second.Worth || !worth) (cells, worth) = (second.Cells, second.Worth);
+            var (otherCells, _, otherWorth) = Search(s, start, CellAt(s, Flat(other)));
+            if (otherWorth || !worth) (cells, worth) = (otherCells, otherWorth);
         }
 
         if (!worth || cells.Count < 2) return Found.None with { Reached = reached, Whole = whole };

@@ -234,7 +234,6 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         var block = new byte[Side * Side];
         var grounds = new float[Side * Side];
         var kinds = new byte[Side * Side];
-        bool typed = true;
         for (int k = 0; k < Side; k++)
         {
             for (int i = 0; i < Side; i++)
@@ -249,7 +248,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 float ridge = MathF.Max(MathF.Max(Ridge(heights, corner, Wide), Ridge(heights, corner + 1, Wide)),
                     MathF.Max(Ridge(heights, corner + Wide, Wide), Ridge(heights, corner + Wide + 1, Wide)));
                 block[k * Side + i] = ridge > Clearance ? Closed : Cost(rise / Cell, depth, bend);
-                kinds[k * Side + i] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, rise / Cell, depth, ref typed);
+                kinds[k * Side + i] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, depth);
             }
         }
 
@@ -262,7 +261,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         }
 
         var built = new Block(block, grounds, kinds);
-        kept = whole && typed;
+        kept = whole;
         if (kept) _blocks[(bx, bz)] = built;
 
         return built;
@@ -270,9 +269,9 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
     /// <summary>
     /// The ground's type at a point as a wheel there meets it (<see cref="VehicleDynamics.Surfaces"/>): water under the water level, else
-    /// the terrain's where it is that steep; dirt, and <paramref name="known"/> false, while the terrain's maps load.
+    /// the terrain's.
     /// </summary>
-    GroundType Type(float x, float z, float slope, float depth, ref bool known)
+    GroundType Type(float x, float z, float depth)
     {
         if (depth > 0) return GroundType.Water;
         if (types is null) return GroundType.Dirt;
@@ -285,7 +284,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// curvature over <see cref="BendSpan"/> cells each way along X and Z (a crest's against <see cref="CrestPull"/>, a dip's against
     /// <see cref="DipPull"/>), as <see cref="BendSpeed"/> over it, squared; 1 for ground that bends too little to matter.
     /// </summary>
-    static float Bend(Span<float> heights, int at, int wide)
+    static float Bend(ReadOnlySpan<float> heights, int at, int wide)
     {
         const float Span = BendSpan * Cell;
         float h = heights[at];
@@ -303,7 +302,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// How far the ground at a corner of the heights stands above the line between the ground <see cref="RidgeSpan"/> cells each way, the most
     /// of along X and along Z (units; 0 or less: not a ridge).
     /// </summary>
-    static float Ridge(Span<float> heights, int at, int wide)
+    static float Ridge(ReadOnlySpan<float> heights, int at, int wide)
     {
         float h = heights[at];
         float alongX = h - (heights[at - RidgeSpan] + heights[at + RidgeSpan]) / 2;

@@ -150,7 +150,7 @@ sealed class EngineSynth
 
         float step = rpm / (_rate * 60f * _tone.Cycle.Turns);
         float loud = _tone.IdleLoudness + (1 - _tone.IdleLoudness) * load;
-        var mix = _tone.Mix;
+        var (intakeMix, exhaustMix, vibrationMix) = _tone.Mix;
         _weakChance = _tone.Misfire * (1 - load);
         _turbo?.Begin((rpm - _idleRpm) / (_maxRpm - _idleRpm), load, buffer.Length);
         for (int i = 0; i < buffer.Length; i++)
@@ -158,7 +158,7 @@ sealed class EngineSynth
             _crank = EngineCylinder.Frac(_crank + step);
             _loudness += (loud - _loudness) * LoudnessGlide;
             var (intake, vibration, exhaust) = Step();
-            float mixed = (intake * mix.Intake + vibration * mix.Vibration + exhaust * mix.Exhaust) * MasterVolume * _loudness * _tone.Gain;
+            float mixed = (intake * intakeMix + vibration * vibrationMix + exhaust * exhaustMix) * MasterVolume * _loudness * _tone.Gain;
             if (_toneLp is not null) mixed = _toneLp2!.Filter(_toneLp.Filter(mixed));
             buffer[i] = mixed - _dcLp.Filter(mixed);
             if (_turbo is not null) buffer[i] += _turbo.Next() * MasterVolume;

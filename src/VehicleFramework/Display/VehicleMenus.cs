@@ -29,8 +29,8 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     /// </summary>
     public void Register(UiRegistration registration)
     {
-        registration.AddMenuVerbs(context => ObjectVerbs(context));
-        registration.AddCharacterMenuVerbs(context => RiderVerbs(context));
+        registration.AddMenuVerbs(ObjectVerbs);
+        registration.AddCharacterMenuVerbs(RiderVerbs);
     }
 
     /// <summary>
@@ -88,7 +88,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     /// <summary>
     /// The rows of a vehicle's own menu.
     /// </summary>
-    IEnumerable<UiMenuVerb> ObjectVerbs(UiMenuTargetContext context)
+    List<UiMenuVerb> ObjectVerbs(UiMenuTargetContext context)
     {
         if (context.Target is not { Kind: UiMenuTargetKind.ModObject, Record: VehicleFrameworkMod.Id, Id: { } id }) return [];
 
@@ -98,7 +98,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     /// <summary>
     /// A rider's vehicle's rows on the rider's menu.
     /// </summary>
-    IEnumerable<UiMenuVerb> RiderVerbs(UiMenuContext context)
+    List<UiMenuVerb> RiderVerbs(UiMenuContext context)
     {
         var riding = context.Target.Riding;
         if (riding.IsNone || display.Shown?.Vehicles.FirstOrDefault(v => v.Id == riding) is not { } vehicle) return [];

@@ -78,7 +78,7 @@ internal static class VehicleLoads
     /// </summary>
     static bool Keeps(Vehicle? carrier)
     {
-        if (carrier is not { Definition: { Deck: { } deck, Ramp: not null } }) return false;
+        if (carrier is not { Definition: { Deck: not null, Ramp: not null } }) return false;
 
         bool open = carrier.RampDown && carrier.RampLowered >= 1;
         return !open && Upright(carrier);

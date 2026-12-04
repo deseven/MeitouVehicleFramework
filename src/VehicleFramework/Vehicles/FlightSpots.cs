@@ -239,7 +239,7 @@ internal static class FlightSpots
     /// Whether <paramref name="p"/> and what lies under each wheel is one level roof; the scene tells the rest (a rim, a canopy,
     /// what stands on it). Rough ground whose walkable surface lies well over the terrain's passes too, and the scene refuses it.
     /// </summary>
-    static bool Roofed(Meitou.Simulation.IWalkability walk, VehicleDefinition d, Vector3 p, Quaternion turn)
+    static bool Roofed(IWalkability walk, VehicleDefinition d, Vector3 p, Quaternion turn)
     {
         if (Roof(walk, p.X, p.Z) is not { } roof) return false;
 
@@ -256,7 +256,7 @@ internal static class FlightSpots
     /// The height of the roof at a point: the topmost floor a character can stand on there (so the pilot can leave), well over the
     /// terrain; null for none.
     /// </summary>
-    static float? Roof(Meitou.Simulation.IWalkability walk, float x, float z)
+    static float? Roof(IWalkability walk, float x, float z)
     {
         float top = walk.GroundHeight(x, z);
         // Over deep water the topmost "floor" is the water's surface.

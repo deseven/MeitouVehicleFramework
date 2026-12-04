@@ -176,7 +176,7 @@ internal static class FlightPilot
         {
             case FlightPhase.Parked: Parked(world, physics, v, f); break;
             case FlightPhase.Spool: Spool(f, route); break;
-            case FlightPhase.Climb: Climb(world, system, physics, v, f, dt); break;
+            case FlightPhase.Climb: Climb(world, system, physics, v, f); break;
             case FlightPhase.Cruise: Cruise(world, system, physics, v, f, dt); break;
             case FlightPhase.Hover: Hover(world, system, physics, v, f, dt); break;
             case FlightPhase.Descend: Descend(world, v, f); break;
@@ -308,7 +308,7 @@ internal static class FlightPilot
     /// <summary>
     /// Straight up over where it stood, slowly at first, until high enough to set off.
     /// </summary>
-    static void Climb(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f, float dt)
+    static void Climb(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f)
     {
         var flight = v.Definition.Flight!;
         Hold(v, f, f.Station, Vector3.Zero);

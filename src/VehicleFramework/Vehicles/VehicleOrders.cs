@@ -107,7 +107,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     /// The characters an order names, or the selection when it names nobody.
     /// </summary>
     static IReadOnlyList<CharacterId> Recipients(World world, IReadOnlyList<CharacterId> named) =>
-        named.Count > 0 ? named : world.Player.Selection.ToArray();
+        named.Count > 0 ? named : [.. world.Player.Selection];
 
     /// <summary>
     /// A leave order's rider gets out, or waits for its vehicle to slow down (<see cref="VehicleExits"/>).
