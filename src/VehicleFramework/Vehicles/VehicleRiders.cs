@@ -64,7 +64,8 @@ internal static class VehicleRiders
     {
         cold.SetMod(new VehicleSeat(v.Id, seat));
         if (cold.ModHold?.By != v.Id.Carrier) cold.ModHold = new CharacterHold(v.Id.Carrier);
-        cold.ModClip = new ModClip(v.Definition.Seats[seat].Clip, long.MaxValue);
+        // A walker plays no clip of the seat's: the game's own gait, for the speed it is moved at (README.md "Walking seats").
+        cold.ModClip = v.Definition.Seats[seat].Walks ? null : new ModClip(v.Definition.Seats[seat].Clip, long.MaxValue);
         cold.CarriedTurret = null;
 
         // The engine finds a character's water state in its own movement step, which a held one skips: whoever swam to a boat kept the
@@ -90,10 +91,12 @@ internal static class VehicleRiders
     public static void Leave(World world, Vehicle v, int seat, int slot)
     {
         v.Riders[seat] = CharacterId.None;
-        if (seat == v.Definition.DriverSeat) v.Route.Set(null);
+        if (v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);   // the last who drove it
         if (slot < 0 || world.Characters.Cold(slot) is not { } cold) return;
 
         Release(cold);
+        if (v.Definition.Seats[seat].Walks) return;   // it lets go where it stands
+
         ref var hot = ref world.Characters.Next[slot];
         hot.Position = OutPoint(world, v, seat);
         hot.Velocity = Vector3.Zero;
@@ -127,7 +130,7 @@ internal static class VehicleRiders
         if (cold.Riding is not { } riding || riding.Vehicle != v.Id || riding.Seat == seat) return;
 
         v.Riders[riding.Seat] = CharacterId.None;
-        if (riding.Seat == v.Definition.DriverSeat) v.Route.Set(null);
+        if (v.Definition.Drives(riding.Seat) && !v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);
         v.Riders[seat] = world.Characters.IdOf(slot);
         v.SeatedAt[seat] = v.SeatedAt[riding.Seat];
         Hold(cold, v, seat);
@@ -139,6 +142,12 @@ internal static class VehicleRiders
     /// </summary>
     public static void Keep(World world, Vehicle v, int seat, int slot)
     {
+        if (v.Definition.Seats[seat].Walks)
+        {
+            Walk(world, v, seat, slot);
+            return;
+        }
+
         ref var hot = ref world.Characters.Next[slot];
         hot.Position = v.Position + Vector3.Transform(v.Definition.Seats[seat].Position, v.Rotation);
         hot.Yaw = v.Yaw;
@@ -147,6 +156,21 @@ internal static class VehicleRiders
 
         hold.Lean = Lean(v);
         Aim(cold, v, seat);
+    }
+
+    /// <summary>
+    /// Puts the walker in <paramref name="slot"/> at its place by <paramref name="v"/> (README.md "Walking seats"): on the ground under the
+    /// seat's point, upright, facing the vehicle's way and moving as the vehicle does over the ground, which is what its gait is played for.
+    /// Writes that character only and reads the vehicle as its last step left it: safe in a parallel phase.
+    /// </summary>
+    public static void Walk(World world, Vehicle v, int seat, int slot)
+    {
+        ref var hot = ref world.Characters.Next[slot];
+        var at = v.Position + Vector3.Transform(v.Definition.Seats[seat].Position, v.Rotation);
+        hot.Position = at with { Y = world.Walkability.GroundHeight(at.X, at.Z, at.Y) };
+        hot.Yaw = v.Yaw;
+        hot.Velocity = v.Held && !v.Paused ? Vector3.Zero : v.Velocity with { Y = 0 };
+        if (world.Characters.Cold(slot) is { ModHold: { } hold }) hold.Lean = null;
     }
 
     /// <summary>

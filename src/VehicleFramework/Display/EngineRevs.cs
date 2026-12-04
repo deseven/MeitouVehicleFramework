@@ -130,5 +130,5 @@ sealed class EngineRevs
     /// <summary>
     /// Whether someone sits in the vehicle's driver's seat.
     /// </summary>
-    static bool HasDriver(VehicleSnapshot v) => v.Definition.DriverSeat is >= 0 and var seat && seat < v.Riders.Length && !v.Riders[seat].IsNone;
+    static bool HasDriver(VehicleSnapshot v) => v.HasDriver;
 }

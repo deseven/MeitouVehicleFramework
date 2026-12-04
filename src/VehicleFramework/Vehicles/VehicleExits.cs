@@ -55,7 +55,7 @@ internal sealed class VehicleExits
         Forget(character);
         _held.Add(new Held(character, v.Id, order));
         if (world.Characters.TryResolveNext(character, out int slot) && world.Characters.Cold(slot)?.Riding is { } seat
-            && seat.Seat == v.Definition.DriverSeat)
+            && v.Definition.Drives(seat.Seat))
         {
             v.Route.Set(null);
 

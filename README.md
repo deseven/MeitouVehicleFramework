@@ -17,7 +17,7 @@ Layout: `src/VehicleFramework/` (code), `mod/` (installed as is: manifest, `Vehi
 
 `VehicleDefinition` (public, built by a mod and registered with `VehicleFramework.AddVehicle`): medium (`Ground` on wheels, `Water` on a
 `Hull`, `Air` on a rotor, [Flight](#flight)), body box `Size`, `Mass` (kg, empty), `DesignLoad` (kg, [Load](#load)), `CentreOfMass`, `Parts` (meshes drawn with the body), `Wheels` (ground: three or more, one driven;
-water: none), optional `Drivetrain` (ground, drawn only, [Drawing](#drawing)), `Seats` (in the order they are taken, each with a `Name` the menus show, the mod's own English; exactly one `Driver`), `Power`, `MaxSteer`, `TopSpeed`, `Braking`, `Drag`, optional `Ground` table, optional `Hull`
+water: none, optional `Drivetrain` (ground, drawn only, [Drawing](#drawing)), `Seats` (in the order they are taken, each with a `Name` the menus show, the mod's own English; exactly one `Driver`), `Power`, `MaxSteer`, `TopSpeed`, `Braking`, `Drag`, optional `Ground` table, optional `Hull`
 (`WaterHull`: `Draft`, `Drag`, `SideDrag`, `TurnRate`, `TurnLengths`, `Wash`, `Class`), optional `Flight` (`FlightDefinition`, an air vehicle's), optional `Impacts` (`CharacterImpacts`: hits on characters, their damage and blame, [Hitting characters](#hitting-characters)), `Boxes` (more solid boxes, [Physics](#physics)), `Ramp` ([Ramp](#ramp)), `Deck` ([Deck](#deck)), optional `Inventory` ([Inventory](#inventory)), optional `EngineSound` ([Engine sound](#engine-sound)), optional `Horn` (`HornDefinition`, [Hitting characters](#hitting-characters)), `Exhausts` and optional `Smoke` ([Exhaust](#exhaust)), `Attachments` ([Attachments](#attachments)) and optional `WreckFire` ([Wrecks](#wrecks)). Vehicle space: x across, y up, z forward, origin at
 the body box's middle; units are the world's (10 a metre). `Problem()` names what keeps a definition from being built.
 
@@ -82,7 +82,8 @@ the body box's middle; units are the world's (10 a metre). `Problem()` names wha
 
 Drive force per driven wheel = its share of the power / max(speed, 0.5 m/s), only in the throttle's direction and below `TopSpeed`. A watt
 is 100 world units (kg u² / s³). `PowerSource.Engine`: `Watts`. `PowerSource.Manual`: lerp(`ManualWatts`, driver's strength / 100) x
-`Efficiency` (defaults 75 to 400 W, a sustained cyclist's). Slopes need no term of their own: gravity and the load do it. The riders' own
+`Efficiency` (defaults 75 to 400 W, a sustained cyclist's), summed over the driver and every other rider of a walking seat
+([Walking seats](#walking-seats); `VehicleSystem.Watts`, counted each tick). Slopes need no term of their own: gravity and the load do it. The riders' own
 mass is not added to the body.
 
 ## Ground
@@ -257,6 +258,41 @@ drops the vehicle's goal (it brakes to a stop).
   (a leave order too) is held only while the vehicle is too fast: then the rider gets out and the order is given again at the next tick. An order to the driver also drops the vehicle's
   goal, so it brakes. A newer order to the rider replaces its held one; held exits and seating times are not saved (a restored rider sits down
   again on load). A rider gone, dead, down or carried off still leaves at once, and so do all riders of a removed vehicle.
+
+### Walking seats
+
+A seat with `Walks` is one whose rider walks along on the ground instead of sitting: who pushes a hand cart by its bar, each of a
+team pulling a carriage. A vehicle may have several, its driver's among them or not. The vehicle is
+an ordinary one in everything (its own physics, steering, turning circle, planner and orders; with `PowerSource.Manual` its walker's
+strength drives it): the seat only changes how its rider is kept.
+- Its point is where the walker stands, in the vehicle's space; the walk to it goes there. Its row in the menu is the seat's own
+  `Name` alone (the mod's text: "Push", "Pull: front left"), and Exit vehicle reads Let go for those who walk.
+- The walker is held as any rider is (no movement of its own, its orders the vehicle's), but with no clip: each tick it is put on the
+  ground under the seat's point, upright, facing the vehicle's way, with the vehicle's speed over the ground, and the game's own gait
+  plays for that speed (walk, jog, run). It lets go where it stands, by the rules of getting out.
+- It is put there before the tick's animation (`VehicleWalkers`, a system of its own ahead of the animation, in its parallel step: each
+  partition's walkers, from the vehicles as their last step left them), not after the physics as the seated are: the animation plays
+  a gait for the way a character moved in the tick, and to it one put there afterwards stands still. So a walker is a tick behind
+  the body.
+- **Who drives:** with a driver who walks, every walking seat drives (`VehicleDefinition.Drives`): a move or stop order to any of a
+  team is the vehicle's, the others (and who sits) stay as they are, and it keeps its goal while one of them is left
+  (`Vehicle.Driver`: the driver's seat's rider, else the first other walker). An order to somebody seated alone still gets that one out.
+- **Pace:** the vehicle's speed is capped each tick at the slowest of its walkers' running speeds now: the game's own
+  calculated one (`CharacterHot.MaxSpeed`: athletics, the weight carried, injuries, sneaking, water), not the athletics skill alone
+  (`VehicleConvoys.Step`), under the definition's `TopSpeed` (give it one no walker reaches)
+  and the speed mode's cap. The info window shows no top speed for a vehicle whose driver walks.
+- **Power:** with `PowerSource.Manual` every walker works, each by its own strength, on top of the driver ([Power](#power)): the
+  sum is the vehicle's power (`Vehicle.Watts`, the info window's Power row in kW and hp, 0 with nobody at it). How fast it gets
+  going, what it hauls up a slope and through sand.
+- It is not the vehicle's load, and it has no turret. Its arms are not posed yet: each vehicle will need its own pose or animation.
+
+**Observed** 2026-12-04 (MadBeep's Cart, the `air` save's flat ground): taken by `vehicle board`, sent 16 m and back through a U-turn
+(a real arc, about 4 m across in its tracks), 41 units/s on the way, the pusher behind its bar in `walk` then `jog` layers and idle
+at the end; Let go waits for it to stop and leaves the pusher where it stands. MadBeep's Rickshaw there: two pullers in its
+front row and a passenger on its seat, driven 15 m through a curve (two tracks only: its undrawn front wheels leave none); in the
+user's `rickshaw` save, four pullers and a passenger: a move order to the back right one alone, then to two others at once, drove it
+with everybody in place. Left on a steep dune without a pusher it rolled off
+down it.
 
 ## Orders
 
@@ -570,7 +606,8 @@ their count.
 ## Attachments
 
 `Attachments` (`AttachmentDefinition(Id)`: `Name`, `Parts`, `Mass`, `Seats`, `Inventory`; engine choice) are what the vehicle's attachment point
-takes, one at a time, none at first. `VehicleDefinition.With(attachment)` is the definition fitted with it (made from `Bare`, the one the mod
+takes, one at a time, none at first (a point with `Required` is never empty: its first attachment wherever none is named, a new
+vehicle, an old save or a fit of none, and no None in its dropdown). `VehicleDefinition.With(attachment)` is the definition fitted with it (made from `Bare`, the one the mod
 registered; `Attached` names it): its seats after the vehicle's own, its meshes drawn with the body, its inventory in place of the vehicle's
 when it has one, its `Mass` (kg) added to the vehicle's. `AttachVehicle(vehicle, id)` (null: none; the info window's dropdown) refits a vehicle (`VehicleAttachments`): the riders of
 seats it no longer has get out beside it, then its inventory is made again for the new grid, each item put back in order and what does not
@@ -621,7 +658,8 @@ particle renderers.
 ## Tyre tracks
 
 With the engine's ground trails on (the `trails` switch, Tab "Ground trails"; display only), a wheel leaves a track
-(`TyreTracks`, engine choice, [PATCHES.md](PATCHES.md) "Tyre tracks"): each new snapshot, a grounded wheel above the water within the trail
+(`TyreTracks`, engine choice, [PATCHES.md](PATCHES.md) "Tyre tracks"): each new snapshot, a grounded wheel with a mesh (one not drawn
+stands for what else carries the body there, a team pulling it) above the water within the trail
 renderer's reach (240 units) of the camera's target presses a furrow (`TrailKind.Drag`) from its last contact to this one, 0.7 of its radius
 wide, 0.5 past each end so the next joins it; one that moved over 40 units (put there) starts a new track. Its depth is the vehicle's mass with
 its load over 3000 kg, between 0.5 and 1 of a footprint's, times its ground's softness: Sand 1, Snow (ash) 0.8, Mud (dry flats) 0.6, Dirt 0.4,
@@ -779,7 +817,7 @@ as `VehicleSnapshot.Health` 0..1 and `Broken`):
   "Set mode: fly and hover" or "Set mode: fly and land" for an air vehicle ([Flight](#flight)), Recover while it lies flipped ([Recover](#recover)), Exit vehicle, Inventory for one with its own ([Inventory](#inventory)), then Vehicle
   info. Pointer `use`.
 - **Vehicle info** (`VehicleInfoWindow`, `VehicleInfoLayout`, engine choice): a window captioned with its name: Condition (its health now of
-  the definition's, and broken), Mass (the total, the definition's base and the load), Power (an engine's kW and mechanical hp, 745.7 W each, or pedalled), Top speed and Speed (the HUD's unit), RPM (the
+  the definition's, and broken), Mass (the total, the definition's base and the load), Power (an engine's kW and mechanical hp, 745.7 W each, or pedalled; pushed when its driver's seat is a walking one), Top speed and Speed (the HUD's unit), RPM (the
   running engine's speed, [Engine sound](#engine-sound), to tens; Off while it doesn't run, None without an engine sound), Seats (taken of all) and Storage
   (the grid's size and its items, or none); a dropdown per option slot named by it, its choices by name, whose pick sends `ConfigureVehicle`
   ([Options](#options)), or for a slot of a single choice that choice's name as text; for a vehicle with attachments an Attachment dropdown, None first, whose pick sends `AttachVehicle`

@@ -171,3 +171,6 @@ msgstr "{1}は重すぎて離陸できない。"
 
 msgid "{1} finds no place to land and stays in the air."
 msgstr "{1}は着陸場所が見つからず、空中にとどまる。"
+
+msgid "Let go"
+msgstr "手を離す"

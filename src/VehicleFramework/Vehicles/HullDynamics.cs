@@ -40,7 +40,7 @@ internal static class HullDynamics
     /// <summary>
     /// One step of <paramref name="dt"/> seconds: buoyancy at each point; then, with any point under the water, the drive, the drag and the turn.
     /// </summary>
-    public static void Step(Vehicle v, VehiclePhysics physics, DriveInput input, float strength, float dt)
+    public static void Step(Vehicle v, VehiclePhysics physics, DriveInput input, float watts, float dt)
     {
         var d = v.Definition;
         var hull = d.Hull ?? new WaterHull();
@@ -59,7 +59,7 @@ internal static class HullDynamics
         float way = MathF.Abs(along) > 1 ? MathF.Sign(along) : MathF.Sign(input.Throttle);
         var pivot = forward * (PivotShare * d.Size.Z * Math.Clamp(MathF.Abs(along) / LowSpeed, MathF.Abs(input.Throttle), 1) * way);
         float side = Vector3.Dot(velocity + Vector3.Cross(body.Velocity.Angular, pivot), across);
-        float push = Drive(d, input, along, strength) - hull.Drag * along * MathF.Abs(along);
+        float push = Drive(d, input, along, watts) - hull.Drag * along * MathF.Abs(along);
 
         // The driver's brake is the screw astern: the definition's braking against the way it goes, never past a stop.
         if (input.Brake > 0)
@@ -102,11 +102,11 @@ internal static class HullDynamics
     /// <summary>
     /// The drive: the power over the speed, in the throttle's direction, none past the top speed.
     /// </summary>
-    static float Drive(VehicleDefinition d, DriveInput input, float along, float strength)
+    static float Drive(VehicleDefinition d, DriveInput input, float along, float watts)
     {
         if (input.Throttle == 0 || along * MathF.Sign(input.Throttle) > d.TopSpeed) return 0;
 
-        return input.Throttle * d.Power.WattsFor(strength) * UnitsPerWatt / MathF.Max(MathF.Abs(along), LowSpeed);
+        return input.Throttle * watts * UnitsPerWatt / MathF.Max(MathF.Abs(along), LowSpeed);
     }
 
     /// <summary>
@@ -133,10 +133,10 @@ internal static class HullDynamics
     /// The speed the hull makes at full throttle (units per second): where the drive, the power over the speed, meets the water's drag,
     /// no more than its top speed.
     /// </summary>
-    public static float Attainable(VehicleDefinition d, float strength)
+    public static float Attainable(VehicleDefinition d, float watts)
     {
         var hull = d.Hull ?? new WaterHull();
-        float power = d.Power.WattsFor(strength) * UnitsPerWatt;
+        float power = watts * UnitsPerWatt;
         float speed = MathF.Cbrt(power / hull.Drag);
         if (speed < LowSpeed) speed = MathF.Sqrt(power / (LowSpeed * hull.Drag));
 

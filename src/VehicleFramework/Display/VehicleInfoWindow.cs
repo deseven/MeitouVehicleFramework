@@ -116,8 +116,8 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         [
             (Texts.Tr("Condition"), v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
             (Texts.Tr("Mass"), Texts.Tr("{1} kg (base {2}, load {3})", N(d.Mass + v.Load), N(d.Mass), N(v.Load))),
-            (Texts.Tr("Power"), d.Power.Source == PowerSource.Engine ? Power(d.Power.Watts) : Texts.Tr("Pedalled")),
-            (Texts.Tr("Top speed"), bind.SpeedText(d.TopSpeed)),
+            (Texts.Tr("Power"), d.Power.Source == PowerSource.Engine ? Power(d.Power.Watts) : d.Seats.Any(s => s.Walks) ? Power(v.Watts) : Texts.Tr("Pedalled")),
+            (Texts.Tr("Top speed"), d.DriverSeat >= 0 && d.Seats[d.DriverSeat].Walks ? "-" : bind.SpeedText(d.TopSpeed)),
             (Texts.Tr("Speed"), bind.SpeedText(MathF.Abs(v.Speed))),
             (Texts.Tr("RPM"), Rpm(v, revs)),
             (Texts.Tr("Seats"), Texts.Tr("{1} of {2} taken", taken, d.Seats.Count)),
@@ -209,13 +209,15 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
 
             var attachments = points[p].Attachments;
             b.Text[label] = points[p].Name.Length > 0 ? points[p].Name : Texts.Tr("Attachment");
+            // No None row for a point that is never empty.
+            int first = points[p].Required ? 0 : 1;
             b.Lists[combo] =
             [
-                new UiListItem(NoneId, Texts.Tr("None")),
+                .. first == 1 ? [new UiListItem(NoneId, Texts.Tr("None"))] : Array.Empty<UiListItem>(),
                 .. attachments.Select(a => new UiListItem(a.Id, a.Name.Length > 0 ? a.Name : a.Id)),
             ];
             b.SelectedItems[combo] = v.Definition.Fitted.GetValueOrDefault(points[p].Id) is { } on
-                ? attachments.ToList().FindIndex(a => a.Id == on.Id) + 1
+                ? attachments.ToList().FindIndex(a => a.Id == on.Id) + first
                 : 0;
         }
     }

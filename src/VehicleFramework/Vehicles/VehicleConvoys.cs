@@ -115,10 +115,26 @@ internal static class VehicleConvoys
             // A wedge keeps its own together (FlightWedges): group speed adds nothing to it.
             else if (cold.IsPlayer && !(cold.RunSpeed == SpeedMode.Group && wedges.Of(v) is not null)) v.SpeedCap = ModeCap(world, v, cold, groups);
 
+            // Those who walk with it go no faster than the slowest of them does now (README.md "Walking seats").
+            if (Legs(world, v) is var legs && legs < v.SpeedCap) (v.SpeedCap, v.SoftCap) = (legs, false);
+
             // Keeping behind is never soft.
             float behind = FollowCap(v, vehicles, columns);
             if (behind < v.SpeedCap) (v.SpeedCap, v.SoftCap) = (behind, false);
         }
+    }
+
+    /// <summary>
+    /// The top speed now of the slowest rider of <paramref name="v"/>'s walking seats: the game's own running speed (athletics, the weight carried, injuries); none: no limit.
+    /// </summary>
+    static float Legs(World world, Vehicle v)
+    {
+        float slowest = float.MaxValue;
+        for (int s = 0; s < v.Riders.Length; s++)
+            if (v.Definition.Seats[s].Walks && world.Characters.TryResolveNext(v.Riders[s], out int slot))
+                slowest = MathF.Min(slowest, world.Characters.Next[slot].MaxSpeed);
+
+        return slowest;
     }
 
     /// <summary>

@@ -142,7 +142,8 @@ sealed class TyreTracks
         var wheel = v.Definition.Wheels[w];
         var key = (v.Id.Value, w);
         var contact = v.World(wheel.Mount - new Vector3(0, view.Drop + wheel.Radius, 0));
-        float soft = view.Grounded && contact.Y > WorldWater.Height ? Softness(view.Ground) : 0;
+        // A wheel that is not drawn leaves no track: it stands for what else carries the body there (those who pull it).
+        float soft = wheel.Mesh is not null && view.Grounded && contact.Y > WorldWater.Height ? Softness(view.Ground) : 0;
         bool had = _last.Remove(key, out var last);
         if (soft <= 0) return;
 

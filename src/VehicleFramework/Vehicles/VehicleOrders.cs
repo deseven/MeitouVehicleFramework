@@ -162,13 +162,17 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         // Its own vehicle's inventory is opened from the seat (README.md "Inventory"): the order goes on, the rider stays.
         if (command is Items.OpenContainerOrder open && open.Fixture == VehicleInventories.Key(v.Id)) return;
 
-        bool drives = seat.Seat == v.Definition.DriverSeat;
+        bool drives = v.Definition.Drives(seat.Seat);
         bool steering = command is MoveOrder or StopCommand;
-        if (drives && command is MoveOrder) moved.Add(v);
+        bool led = steering && who.Any(v.DrivenBy);   // one who drives it is told the same: the others stay as they are
+        if (drives && command is MoveOrder)
+        {
+            if (!moved.Contains(v)) moved.Add(v);   // several of a team told at once
+        }
         else if (drives && command is StopCommand) v.Route.Set(null);
-        else if (!VehicleExits.MayLeave(world, v, seat.Seat, ordered: true) && !(steering && who.Contains(v.Driver)))
+        else if (!VehicleExits.MayLeave(world, v, seat.Seat, ordered: true) && !led)
             vehicles.Exits.Hold(world, id, v, OrderGiver.With(command, [id]));
-        else if (!(steering && who.Contains(v.Driver)))
+        else if (!led)
         {
             VehicleRiders.Leave(world, v, seat.Seat, slot);
             return;
@@ -246,6 +250,8 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     static Vector3 WalkPoint(Vehicle v, int seat)
     {
         var place = v.Definition.Seats[seat];
+        if (place.Walks) return v.Position + Vector3.Transform(place.Position, v.Rotation);   // where it stands
+
         var local = new Vector3(place.Side * (v.Definition.Size.X / 2 + WalkGap), 0, place.Position.Z);
         return v.Position + Vector3.Transform(local, v.Rotation);
     }

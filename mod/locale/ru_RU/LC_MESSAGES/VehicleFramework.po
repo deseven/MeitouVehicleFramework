@@ -171,3 +171,6 @@ msgstr "{1}: слишком тяжело для взлёта."
 
 msgid "{1} finds no place to land and stays in the air."
 msgstr "{1}: негде сесть, остаётся в воздухе."
+
+msgid "Let go"
+msgstr "Отпустить"

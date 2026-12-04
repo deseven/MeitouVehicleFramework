@@ -46,6 +46,8 @@ public sealed class VehicleFrameworkMod : IMod
         Texts.Mod = context;
         context.AddTranslations(Id);
         context.AddSystem("vehicles", build => Build(build, context.RngPurpose)!, SystemAnchor.AfterPart(StandardParts.Animation));
+        context.AddSystem("vehicle-walkers", build => build.Find<Movement.MovementSystem>() is null ? null! : new VehicleWalkers(),
+            SystemAnchor.Before(StandardParts.Animation));
         FoliagePosts.Install(context);
         _display = new VehicleDisplay(context);
         _display.Register();

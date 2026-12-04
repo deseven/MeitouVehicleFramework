@@ -171,3 +171,6 @@ msgstr "{1}太重，无法起飞。"
 
 msgid "{1} finds no place to land and stays in the air."
 msgstr "{1}找不到降落的地方，停在空中。"
+
+msgid "Let go"
+msgstr "放手"

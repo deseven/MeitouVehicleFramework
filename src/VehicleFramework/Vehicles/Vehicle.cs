@@ -256,6 +256,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     internal float SpeedCap = float.MaxValue;
     /// <summary>
+    /// The drive's power now in watts (<see cref="VehicleSystem"/>'s count each tick: an engine's, or the work of who drives, pushes and pulls).
+    /// </summary>
+    internal float Watts;
+    /// <summary>
     /// Whether <see cref="SpeedCap"/> is a column's (<see cref="VehicleColumns"/>): the driver only eases off the throttle over it, and brakes
     /// only past it by <see cref="VehicleDriver.SoftSlack"/>.
     /// </summary>
@@ -293,7 +297,25 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// <summary>
     /// The driver (none: the driver's seat is free).
     /// </summary>
-    public CharacterId Driver => Definition.DriverSeat is >= 0 and var seat ? Riders[seat] : CharacterId.None;
+    public CharacterId Driver
+    {
+        get
+        {
+            if (Definition.DriverSeat is not (>= 0 and var seat)) return CharacterId.None;
+            if (!Riders[seat].IsNone) return Riders[seat];
+
+            // With the driver's place empty, the first of the others who drive (a team's next puller).
+            for (int s = 0; s < Riders.Length; s++)
+                if (!Riders[s].IsNone && Definition.Drives(s)) return Riders[s];
+
+            return CharacterId.None;
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="character"/> has a seat of this vehicle that drives it (<see cref="VehicleDefinition.Drives"/>).
+    /// </summary>
+    public bool DrivenBy(CharacterId character) => !character.IsNone && Array.IndexOf(Riders, character) is >= 0 and var seat && Definition.Drives(seat);
 
     /// <summary>
     /// The vehicle's forward direction (its +z) in the world.

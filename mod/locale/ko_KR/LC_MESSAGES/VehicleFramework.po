@@ -171,3 +171,6 @@ msgstr "{1}은(는) 너무 무거워 이륙할 수 없다."
 
 msgid "{1} finds no place to land and stays in the air."
 msgstr "{1}은(는) 착륙할 곳을 찾지 못해 공중에 머문다."
+
+msgid "Let go"
+msgstr "놓기"

@@ -289,6 +289,11 @@ public sealed record SeatDefinition(Vector3 Position)
     /// The turret its rider mans (README.md "Turret seats"; null: an ordinary seat).
     /// </summary>
     public TurretSeat? Turret { get; init; }
+    /// <summary>
+    /// Whether its rider walks along on the ground at the seat's point instead of sitting (README.md "Walking seats"): one who pushes a hand
+    /// cart by its bar. It plays the game's gait for the vehicle's speed (no <see cref="Clip"/>), stands upright and is not the vehicle's load.
+    /// </summary>
+    public bool Walks { get; init; }
 }
 
 /// <summary>
@@ -483,6 +488,11 @@ public sealed record AttachmentPoint(string Id)
     /// The attachments it may take.
     /// </summary>
     public IReadOnlyList<AttachmentDefinition> Attachments { get; init; } = [];
+    /// <summary>
+    /// Whether it is never empty: it has its first attachment wherever none is named (a new vehicle, an old save, a fit of none), and the
+    /// interface offers no None for it.
+    /// </summary>
+    public bool Required { get; init; }
 }
 
 /// <summary>
@@ -1060,7 +1070,12 @@ public sealed record VehicleDefinition(string Id)
         bool grid = false;
         foreach (var point in bare.AttachmentPoints)
         {
-            if (!fitted.TryGetValue(point.Id, out var attachment)) continue;
+            if (!fitted.TryGetValue(point.Id, out var attachment))
+            {
+                if (!point.Required) continue;
+
+                attachment = point.Attachments[0];
+            }
 
             kept[point.Id] = attachment;
             d = d with
@@ -1136,6 +1151,12 @@ public sealed record VehicleDefinition(string Id)
     /// <summary>
     /// The index of the driver's seat (-1: none).
     /// </summary>
+    /// <summary>
+    /// Whether whoever has <paramref name="seat"/> drives: the driver's seat, and with a driver who walks every other walking seat too
+    /// (README.md "Walking seats": any of a team leads it where it is told).
+    /// </summary>
+    public bool Drives(int seat) => seat == DriverSeat || seat >= 0 && seat < Seats.Count && Seats[seat].Walks && Seats[DriverSeat].Walks;
+
     public int DriverSeat
     {
         get
@@ -1263,6 +1284,7 @@ public sealed record VehicleDefinition(string Id)
 
         var seats = Seats.Concat(attachments.SelectMany(a => a.Seats));
         if (seats.Any(s => s.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building))) return "A turret seat needs its turret's building.";
+        if (seats.Any(s => s.Walks && s.Turret is not null)) return "A walking seat has no turret.";
 
         return null;
     }

@@ -488,7 +488,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         for (int step = 0; step < Steps; step++)
         {
             foreach (var v in _vehicles)
-                if (!v.Held) StepOne(v, surfaces, DriverStrength(world, v), dt, (world.Tick + step / (float)Steps) * world.TickSeconds);
+                if (!v.Held) StepOne(v, surfaces, v.Watts, dt, (world.Tick + step / (float)Steps) * world.TickSeconds);
 
             _physics!.Step(dt);
         }
@@ -505,14 +505,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// One vehicle's forces for one physics step: its wheels', or its hull's.
     /// </summary>
-    void StepOne(Vehicle v, VehicleDynamics.Surfaces surfaces, float strength, float dt, float time)
+    void StepOne(Vehicle v, VehicleDynamics.Surfaces surfaces, float watts, float dt, float time)
     {
         // Broken: it stops hard, whatever its wheels or hull do; one in the air falls.
         if (v.Broken && !v.Airborne) _physics!.Simulation.Bodies[v.Body].Velocity.Linear *= MathF.Exp(-BrokenStop * dt);
 
         if (v.Definition.Medium == VehicleMedium.Air) FlightDynamics.Step(v, _physics!, surfaces, dt, time);
-        else if (v.Definition.Medium == VehicleMedium.Water) HullDynamics.Step(v, _physics!, v.Input, strength, dt);
-        else VehicleDynamics.Step(v, _physics!, surfaces, v.Input, strength, dt, _cheats.Contains(VehicleCheat.MaxGrip));
+        else if (v.Definition.Medium == VehicleMedium.Water) HullDynamics.Step(v, _physics!, v.Input, watts, dt);
+        else VehicleDynamics.Step(v, _physics!, surfaces, v.Input, watts, dt, _cheats.Contains(VehicleCheat.MaxGrip));
     }
 
     /// <summary>
@@ -522,6 +522,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     {
         SeatWaiting(world, v);
         CheckRiders(world, v);
+        v.Watts = Watts(world, v);
         VehicleDecks.Gather(world, v);
         VehicleWeights.Update(world, _physics!, v, _vehicles);
         VehicleCargo.Gather(world, v);
@@ -550,7 +551,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             }
         }
         VehicleRamps.Move(world, v, world.TickSeconds);
-        if (v.Definition.Medium == VehicleMedium.Water) v.Attainable = HullDynamics.Attainable(v.Definition, DriverStrength(world, v));
+        if (v.Definition.Medium == VehicleMedium.Water) v.Attainable = HullDynamics.Attainable(v.Definition, v.Watts);
 
         bool aground = Aground(world, v);
         if (aground && !v.Aground && v.Route.Goal is not null && !v.Route.Steering)
@@ -733,10 +734,23 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// The driver's strength (a manual vehicle's power; 0 without a driver).
+    /// The drive's power now, in watts (README.md "Power"): an engine's own; a manual one's the work of its driver and of every other
+    /// rider of a walking seat, each by its own strength (0 with nobody at it).
     /// </summary>
-    static float DriverStrength(World world, Vehicle v) =>
-        world.Characters.TryResolveNext(v.Driver, out int slot) ? world.Characters.Cold(slot)?.Stats?.Strength ?? 0 : 0;
+    static float Watts(World world, Vehicle v)
+    {
+        var d = v.Definition;
+        if (d.Power.Source == PowerSource.Engine) return d.Power.Watts;
+
+        float watts = 0;
+        for (int s = 0; s < v.Riders.Length; s++)
+        {
+            if (s != d.DriverSeat && !d.Seats[s].Walks) continue;
+            if (world.Characters.TryResolveNext(v.Riders[s], out int slot)) watts += d.Power.WattsFor(world.Characters.Cold(slot)?.Stats?.Strength ?? 0);
+        }
+
+        return watts;
+    }
 
     /// <summary>
     /// How far beside the body a rider thrown from an open seat in a rollover starts (units), and how fast it is pushed out from the body and up
@@ -872,8 +886,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         v.Touching = touch.Touched;
         _crashes.Step(world, this, v, body.Velocity.Linear, touch);
 
+        // Not the walkers: they are put at their places before the tick's animation (VehicleWalkers), so that it sees them move.
         for (int s = 0; s < v.Riders.Length; s++)
-            if (world.Characters.TryResolveNext(v.Riders[s], out int slot)) VehicleRiders.Keep(world, v, s, slot);
+            if (!v.Definition.Seats[s].Walks && world.Characters.TryResolveNext(v.Riders[s], out int slot)) VehicleRiders.Keep(world, v, s, slot);
 
         VehicleDecks.Carry(world, v, body.Velocity, body.Pose.Position, world.TickSeconds);
         VehicleCargo.Carry(world, v);
@@ -993,6 +1008,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 : !column.Followers[v].Started ? $"waiting #{column.Members.IndexOf(v)}"
                 : $"{(v.Route.Trailing ? "trail" : "rejoin")} {column.Followers[v].Behind:0} #{column.Members.IndexOf(v)} c{column.Followers[v].Cap:0}{(column.Water ? $" {(column.Followers[v].Own ? "own" : "line")} wide {column.Followers[v].Wide:0.00}" : "")}",
             SpeedCap = v.SpeedCap,
+            Watts = v.Watts,
             FarAhead = v.Route.PlanFor is not null && v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
             PathAhead = v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
             Held = v.Held,

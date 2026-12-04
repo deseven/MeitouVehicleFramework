@@ -70,7 +70,8 @@ internal static class VehicleWeights
     static float Count(World world, Vehicle v, IReadOnlyList<Vehicle> all)
     {
         float load = v.Inventory?.ContentWeight() ?? 0;
-        foreach (var r in v.Riders) load += Person(world, r);
+        for (int s = 0; s < v.Riders.Length; s++)
+            if (!v.Definition.Seats[s].Walks) load += Person(world, v.Riders[s]);   // a walker carries itself
         foreach (var a in v.Aboard) load += Person(world, a);
         if (v.Definition.Deck is not null)
             foreach (var c in all)

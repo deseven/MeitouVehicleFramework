@@ -171,3 +171,6 @@ msgstr "{1} pesa demasiado para despegar."
 
 msgid "{1} finds no place to land and stays in the air."
 msgstr "{1} no encuentra dónde aterrizar y se queda en el aire."
+
+msgid "Let go"
+msgstr "Soltar"

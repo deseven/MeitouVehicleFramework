@@ -67,15 +67,15 @@ internal static class VehicleDynamics
 
     /// <summary>
     /// One step of <paramref name="dt"/> seconds of the wheels' and the air's forces on a moving vehicle, then the wheels' turn and roll.
-    /// <paramref name="strength"/> is the driver's (0..100; a manual vehicle's power); <paramref name="maxGrip"/> is the cheat's
+    /// <paramref name="power"/> is the drive's in watts (<see cref="Vehicle.Watts"/>); <paramref name="maxGrip"/> is the cheat's
     /// (<see cref="VehicleCheat.MaxGrip"/>).
     /// </summary>
-    public static void Step(Vehicle v, VehiclePhysics physics, Surfaces ground, DriveInput input, float strength, float dt, bool maxGrip = false)
+    public static void Step(Vehicle v, VehiclePhysics physics, Surfaces ground, DriveInput input, float power, float dt, bool maxGrip = false)
     {
         var definition = v.Definition;
         var body = physics.Simulation.Bodies[v.Body];
         var frame = new Frame(definition, body.Pose, body.Velocity);
-        float watts = definition.Power.WattsFor(strength) * UnitsPerWatt / Math.Max(1, definition.Wheels.Count(w => w.Driven));
+        float watts = power * UnitsPerWatt / Math.Max(1, definition.Wheels.Count(w => w.Driven));
         var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip };
 
         v.Under = 0;

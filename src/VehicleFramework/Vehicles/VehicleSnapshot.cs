@@ -62,6 +62,10 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float SpeedCap { get; init; }
     /// <summary>
+    /// The drive's power now, in watts (an engine's; a manual one's the work of who drives, pushes and pulls it, 0 with nobody).
+    /// </summary>
+    public float Watts { get; init; }
+    /// <summary>
     /// Its planned path still to go (the dev console's far view).
     /// </summary>
     public IReadOnlyList<Vector3> FarAhead { get; init; } = [];
@@ -93,8 +97,20 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// <summary>
     /// Its lights may shine: it has some, they are on auto, its driver sits in it and it is not broken (the night is the renderer's rule).
     /// </summary>
-    public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && Definition.DriverSeat is >= 0 and var seat
-        && seat < Riders.Length && !Riders[seat].IsNone;
+    public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && HasDriver;
+    /// <summary>
+    /// Whether somebody has a seat that drives it (<see cref="VehicleDefinition.Drives"/>: its driver's, or any of a walking team's).
+    /// </summary>
+    public bool HasDriver
+    {
+        get
+        {
+            for (int s = 0; s < Riders.Length; s++)
+                if (!Riders[s].IsNone && Definition.Drives(s)) return true;
+
+            return false;
+        }
+    }
     /// <summary>
     /// Whether it is night by the game's rule for its night lamps (the daylight factor at most <c>WorldLights.NightDaylightLimit</c>).
     /// </summary>

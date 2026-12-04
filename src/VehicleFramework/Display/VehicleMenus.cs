@@ -100,8 +100,8 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     /// </summary>
     List<UiMenuVerb> RiderVerbs(UiMenuContext context)
     {
-        var riding = context.Target.Riding;
-        if (riding.IsNone || display.Shown?.Vehicles.FirstOrDefault(v => v.Id == riding) is not { } vehicle) return [];
+        var target = context.Target.Id;
+        if (display.Shown?.Vehicles.FirstOrDefault(v => v.Riders.Contains(target)) is not { } vehicle) return [];
 
         return Verbs(vehicle, context.Selected, context.Tick, context.Enqueue);
     }
@@ -141,8 +141,10 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         // Recover (README.md "Recover"): a flipped vehicle without a deck is set back on its wheels nearby.
         if (vehicle.Recoverable) verbs.Add(new(Texts.Tr("Recover"), () => enqueue(new RecoverVehicle(vehicle.Id) { Tick = tick })));
 
-        var riders = characters.Where(c => c.Riding == vehicle.Id).Select(c => c.Id).ToArray();
-        if (riders.Length > 0) verbs.Add(new(Texts.Tr("Exit vehicle"), () => enqueue(new LeaveVehicleOrder(riders) { Tick = tick })));
+        var riders = characters.Where(c => vehicle.Riders.Contains(c.Id)).Select(c => c.Id).ToArray();
+        bool walking = riders.Length > 0 && riders.All(id => Array.IndexOf(vehicle.Riders, id) is >= 0 and var s && vehicle.Definition.Seats[s].Walks);
+        string exit = walking ? Texts.Tr("Let go") : Texts.Tr("Exit vehicle");
+        if (riders.Length > 0) verbs.Add(new(exit, () => enqueue(new LeaveVehicleOrder(riders) { Tick = tick })));
 
         // Its own storage (README.md "Inventory"), opened as a container is, and its info window (README.md "Vehicle info").
         string storage = VehicleInventories.Key(vehicle.Id);
@@ -162,7 +164,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
 
             int seat = s;
             void Sit() => enqueue(new BoardOrder([lead], vehicle.Id) { Seat = seat, Tick = tick });
-            verbs.Add(new UiMenuVerb(Texts.Tr("Sit: {1}", vehicle.Definition.SeatName(s)), Sit));
+            verbs.Add(new UiMenuVerb(vehicle.Definition.Seats[s].Walks ? vehicle.Definition.SeatName(s) : Texts.Tr("Sit: {1}", vehicle.Definition.SeatName(s)), Sit));
         }
     }
 
