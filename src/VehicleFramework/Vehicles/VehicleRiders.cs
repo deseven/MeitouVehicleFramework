@@ -12,6 +12,12 @@ internal static class VehicleRiders
     /// How far beside the body a character gets out (units past the body's side).
     /// </summary>
     const float OutGap = 6;
+    /// <summary>
+    /// The flat speeds (units per second) over which a still vehicle starts to count as moving for its seats' clips, and under which a moving
+    /// one stops (<see cref="SeatDefinition.MovingClip"/>), and how long the other state must last before it counts (seconds): no flicker at
+    /// walking pace or while a car rocks at a stop.
+    /// </summary>
+    const float MovingStartSpeed = 10, MovingStopSpeed = 5, MovingChangeSeconds = 0.5f;
 
     /// <summary>
     /// Whether <paramref name="v"/>'s seats can be used: not broken and not overturned; riders leave one that is not once
@@ -41,9 +47,9 @@ internal static class VehicleRiders
 
     /// <summary>
     /// Seats the character in <paramref name="slot"/> in seat <paramref name="seat"/> of <paramref name="v"/>: its orders and task end and it is put
-    /// at the seat.
+    /// at the seat; the listeners are told when <paramref name="tell"/> (not for a save's riders).
     /// </summary>
-    public static void Seat(World world, Vehicle v, int seat, int slot)
+    public static void Seat(World world, Vehicle v, int seat, int slot, bool tell = true)
     {
         var table = world.Characters;
         var cold = table.Cold(slot)!;
@@ -54,7 +60,13 @@ internal static class VehicleRiders
         v.SeatedAt[seat] = world.Tick;
         Hold(cold, v, seat);
         Keep(world, v, seat, slot);
+        if (tell) Listeners(world)?.Boarded(world, v.Id, v.Riders[seat], seat);
     }
+
+    /// <summary>
+    /// The listeners of the world's vehicles.
+    /// </summary>
+    static VehicleListeners? Listeners(World world) => world.SystemOf<VehicleSystem>()?.Listeners;
 
     /// <summary>
     /// Marks <paramref name="cold"/> as sitting in <paramref name="seat"/> of <paramref name="v"/>: the framework's seat, the engine's hold on it
@@ -65,7 +77,7 @@ internal static class VehicleRiders
         cold.SetMod(new VehicleSeat(v.Id, seat));
         if (cold.ModHold?.By != v.Id.Carrier) cold.ModHold = new CharacterHold(v.Id.Carrier);
         // A walker plays no clip of the seat's: the game's own gait, for the speed it is moved at.
-        cold.ModClip = v.Definition.Seats[seat].Walks ? null : new ModClip(v.Definition.Seats[seat].Clip, long.MaxValue);
+        cold.ModClip = v.Definition.Seats[seat].Walks ? null : new ModClip(ClipOf(v, v.Definition.Seats[seat]), long.MaxValue);
         cold.CarriedTurret = null;
 
         // The engine finds a character's water state in its own movement step, which a held one skips: whoever swam to a boat kept the
@@ -90,16 +102,27 @@ internal static class VehicleRiders
     /// </summary>
     public static void Leave(World world, Vehicle v, int seat, int slot)
     {
+        var rider = Out(world, v, seat, slot);
+        Listeners(world)?.Left(world, v.Id, rider, seat);
+    }
+
+    /// <summary>
+    /// <see cref="Leave"/> without telling the listeners; the rider that was in the seat.
+    /// </summary>
+    static CharacterId Out(World world, Vehicle v, int seat, int slot)
+    {
+        var rider = v.Riders[seat];
         v.Riders[seat] = CharacterId.None;
         if (v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);   // the last who drove it
-        if (slot < 0 || world.Characters.Cold(slot) is not { } cold) return;
+        if (slot < 0 || world.Characters.Cold(slot) is not { } cold) return rider;
 
         Release(cold);
-        if (v.Definition.Seats[seat].Walks) return;   // it lets go where it stands
+        if (v.Definition.Seats[seat].Walks) return rider;   // it lets go where it stands
 
         ref var hot = ref world.Characters.Next[slot];
         hot.Position = OutPoint(world, v, seat);
         hot.Velocity = Vector3.Zero;
+        return rider;
     }
 
     /// <summary>
@@ -109,7 +132,7 @@ internal static class VehicleRiders
     /// </summary>
     public static void Throw(World world, Vehicle v, int seat, int slot, CharacterCold cold, Vector3 at, Vector3 fling, float seconds)
     {
-        Leave(world, v, seat, slot);
+        var rider = Out(world, v, seat, slot);
         world.Characters.Next[slot].Position = at;
         if (cold.Medical is { Incapacitated: false } medical && seconds > 0)
         {
@@ -118,44 +141,79 @@ internal static class VehicleRiders
         }
 
         cold.Launch = fling;
+        Listeners(world)?.Left(world, v.Id, rider, seat);
     }
 
     /// <summary>
     /// Moves the rider in <paramref name="slot"/> from its seat to the free seat <paramref name="seat"/> of the same vehicle, at once; a driver
-    /// moving to another seat drops the goal, as one getting out does.
+    /// moving to another seat drops the goal, as one getting out does. The listeners are told it left its seat and took the other.
     /// </summary>
     public static void Switch(World world, Vehicle v, int seat, int slot)
     {
         var cold = world.Characters.Cold(slot)!;
         if (cold.Riding is not { } riding || riding.Vehicle != v.Id || riding.Seat == seat) return;
 
-        v.Riders[riding.Seat] = CharacterId.None;
-        if (v.Definition.Drives(riding.Seat) && !v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);
+        int from = riding.Seat;
+        v.Riders[from] = CharacterId.None;
+        if (v.Definition.Drives(from) && !v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);
         v.Riders[seat] = world.Characters.IdOf(slot);
-        v.SeatedAt[seat] = v.SeatedAt[riding.Seat];
+        v.SeatedAt[seat] = v.SeatedAt[from];
         Hold(cold, v, seat);
         Keep(world, v, seat, slot);
+        if (Listeners(world) is { } listeners)
+        {
+            listeners.Left(world, v.Id, v.Riders[seat], from);
+            listeners.Boarded(world, v.Id, v.Riders[seat], seat);
+        }
     }
 
     /// <summary>
-    /// Keeps the rider in <paramref name="slot"/> at its seat, facing the vehicle's way, not moving of its own.
+    /// Keeps the rider in <paramref name="slot"/> at its seat, facing the seat's way, not moving of its own, holding the seat's clip for
+    /// whether the vehicle moves.
     /// </summary>
     public static void Keep(World world, Vehicle v, int seat, int slot)
     {
-        if (v.Definition.Seats[seat].Walks)
+        var place = v.Definition.Seats[seat];
+        if (place.Walks)
         {
             Walk(world, v, seat, slot);
             return;
         }
 
         ref var hot = ref world.Characters.Next[slot];
-        hot.Position = v.Position + Vector3.Transform(v.Definition.Seats[seat].Position, v.Rotation);
-        hot.Yaw = v.Yaw;
+        hot.Position = v.Position + Vector3.Transform(place.Position, v.Rotation);
+        hot.Yaw = Facing(v, place.Yaw);
         hot.Velocity = Vector3.Zero;
         if (world.Characters.Cold(slot) is not { ModHold: { } hold } cold) return;
 
-        hold.Lean = Lean(v);
+        hold.Lean = Lean(v, place.Yaw);
         Aim(cold, v, seat);
+        if (place.MovingClip is not null && ClipOf(v, place) is var clip && cold.ModClip?.Name != clip) cold.ModClip = new ModClip(clip, long.MaxValue);
+    }
+
+    /// <summary>
+    /// The clip a seat's rider holds now: its moving one while the vehicle moves (<see cref="Vehicle.Moving"/>), else its own.
+    /// </summary>
+    static string ClipOf(Vehicle v, SeatDefinition place) => v.Moving && place.MovingClip is { } moving ? moving : place.Clip;
+
+    /// <summary>
+    /// Whether <paramref name="v"/> moves for its seats' clips, found after its step (serial): in the air or about to be, or over
+    /// <see cref="MovingStartSpeed"/> over the ground, until it is on the ground under <see cref="MovingStopSpeed"/>; each change only once the
+    /// other state has lasted <see cref="MovingChangeSeconds"/>. At its first step (spawned or loaded) it is taken as it is.
+    /// </summary>
+    public static void Track(World world, Vehicle v)
+    {
+        bool moves = v.Airborne || v.GroundSpeed > (v.Moving ? MovingStopSpeed : MovingStartSpeed);
+        if (!v.MovingKnown)
+        {
+            (v.Moving, v.MovingKnown, v.MovingAgainst) = (v.Airborne || v.GroundSpeed > MovingStartSpeed, true, 0);
+            return;
+        }
+
+        v.MovingAgainst = moves == v.Moving ? 0 : v.MovingAgainst + 1;
+        if (v.MovingAgainst * world.TickSeconds < MovingChangeSeconds) return;
+
+        (v.Moving, v.MovingAgainst) = (moves, 0);
     }
 
     /// <summary>
@@ -168,15 +226,31 @@ internal static class VehicleRiders
         ref var hot = ref world.Characters.Next[slot];
         var at = v.Position + Vector3.Transform(v.Definition.Seats[seat].Position, v.Rotation);
         hot.Position = at with { Y = world.Walkability.GroundHeight(at.X, at.Z, at.Y) };
-        hot.Yaw = v.Yaw;
+        hot.Yaw = Facing(v, v.Definition.Seats[seat].Yaw);
         hot.Velocity = v.Held && !v.Paused ? Vector3.Zero : v.Velocity with { Y = 0 };
         if (world.Characters.Cold(slot) is { ModHold: { } hold }) hold.Lean = null;
     }
 
     /// <summary>
-    /// The vehicle's tilt without its yaw (its turn = this after the yaw about up its riders face), what its riders lean by when drawn.
+    /// The way the rider of a seat turned by <paramref name="seatYaw"/> faces: the vehicle's yaw and the seat's, within a turn.
     /// </summary>
-    static Quaternion Lean(Vehicle v) => v.Rotation * Quaternion.Conjugate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, v.Yaw));
+    static float Facing(Vehicle v, float seatYaw)
+    {
+        if (seatYaw == 0) return v.Yaw;
+
+        float yaw = MathF.IEEERemainder(v.Yaw + seatYaw, MathF.Tau);
+        return yaw <= -MathF.PI ? yaw + MathF.Tau : yaw;
+    }
+
+    /// <summary>
+    /// What the rider of a seat turned by <paramref name="seatYaw"/> leans by when drawn: the seat's turn in the vehicle without the yaw it
+    /// faces (<see cref="Facing"/>; its turn = this after that yaw about up). For a seat facing ahead, the vehicle's tilt.
+    /// </summary>
+    static Quaternion Lean(Vehicle v, float seatYaw)
+    {
+        var turn = seatYaw == 0 ? v.Rotation : v.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, seatYaw);
+        return turn * Quaternion.Conjugate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, Facing(v, seatYaw)));
+    }
 
     /// <summary>
     /// A turret seat's turret put where the vehicle has it now (<see cref="TurretSeat"/>), keyed by the vehicle and the seat, as its rider's to

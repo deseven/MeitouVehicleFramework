@@ -49,7 +49,7 @@ static class VehiclePicks
     {
         var walkers = context.Selected.Where(id => !v.Riders.Contains(id)).ToArray();
         Action? quick = walkers.Length > 0 ? () => context.Enqueue(new BoardOrder(walkers, v.Id) { Tick = context.Tick }) : null;
-        return new UiWorldObject(VehicleMenus.ObjectId(v.Id), v.Definition.Name, v.Position, t) { Quick = quick };
+        return new UiWorldObject(VehicleMenus.ObjectId(v.Id), v.Definition.Text(v.Definition.Name), v.Position, t) { Quick = quick };
     }
 
     /// <summary>

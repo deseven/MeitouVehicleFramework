@@ -54,7 +54,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         string tip = v.Destroyed ? Texts.Tr("The vehicle is destroyed and can't be repaired.")
             : v.Broken ? Texts.Tr("The vehicle is broken and needs repair.")
             : v.Health >= 1 ? Texts.Tr("The vehicle is in good condition.") : Texts.Tr("The vehicle is damaged.");
-        return new UiObjectPanel(v.Definition.Name)
+        return new UiObjectPanel(v.Definition.Text(v.Definition.Name))
         {
             Lines = PanelLines(v),
             Status = v.Destroyed ? "Destroyed" : v.Broken ? "Broken" : "Normal",

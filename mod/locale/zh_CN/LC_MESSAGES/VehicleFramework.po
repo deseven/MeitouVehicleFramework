@@ -61,6 +61,9 @@ msgstr "收起坡道"
 msgid "Recover"
 msgstr "扶正"
 
+msgid "Seat {1}"
+msgstr "座位 {1}"
+
 msgid "Seats"
 msgstr "座位"
 

@@ -160,8 +160,8 @@ internal sealed class FlightWedges
                 foreach (var v in wedge.Members) v.Route.Set(null);
 
                 _wedges.Remove(convoy);
-                told.Add(lost.Broken ? Texts.Tr("The flight stopped: {1} is broken.", lost.Definition.Name)
-                    : lost.Driver.IsNone ? Texts.Tr("The flight stopped: {1} lost its pilot.", lost.Definition.Name)
+                told.Add(lost.Broken ? Texts.Tr("The flight stopped: {1} is broken.", lost.Definition.Text(lost.Definition.Name))
+                    : lost.Driver.IsNone ? Texts.Tr("The flight stopped: {1} lost its pilot.", lost.Definition.Text(lost.Definition.Name))
                     : lost.Flight is { Stuck: true } ? Texts.Tr("The flight stopped: {1} got stuck.", who(lost))
                     : Texts.Tr("The flight stopped: {1} dropped out.", who(lost)));
                 continue;

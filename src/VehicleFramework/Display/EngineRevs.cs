@@ -103,15 +103,16 @@ sealed class EngineRevs
     }
 
     /// <summary>
-    /// Whether two sounds are the same engine (the loudness and the reach apart).
+    /// Whether two sounds are the same engine (the loudness and the reach apart): the same kind, tone and voice.
     /// </summary>
     internal static bool SameEngine(EngineSoundDefinition a, EngineSoundDefinition b) =>
-        a.Kind == b.Kind && a.Turbo == b.Turbo && a.IdleRpm == b.IdleRpm && a.MaxRpm == b.MaxRpm;
+        a.Kind == b.Kind && a.Turbo == b.Turbo && a.IdleRpm == b.IdleRpm && a.MaxRpm == b.MaxRpm && Equals(a.Tone, b.Tone) && a.Voice == b.Voice;
 
     void Follow(Engine e, VehicleSnapshot v, float seconds)
     {
         var sound = e.Sound;
         if (!_pace.TryGetValue(sound.Kind, out var pace)) _pace[sound.Kind] = pace = EngineTone.For(sound.Kind).RevSeconds;
+        if (sound.Tone is { } tone) pace = tone.RevSeconds;
 
         if (v.Flight is null && v.EngineAge < VehicleEngines.StartSeconds)
         {

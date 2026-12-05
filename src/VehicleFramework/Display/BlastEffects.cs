@@ -53,7 +53,7 @@ sealed class BlastEffects(ModContext mod)
     /// <summary>
     /// The sounds playing, and the real seconds each has left.
     /// </summary>
-    readonly List<(ModStream Stream, double Left)> _sounding = [];
+    readonly List<(ModStream Stream, double Left, GuardedStream<ISampleStream> Guard)> _sounding = [];
     /// <summary>
     /// The world they were seen in (<see cref="ModFrame.WorldNumber"/>); another one stops the sounds.
     /// </summary>
@@ -64,7 +64,7 @@ sealed class BlastEffects(ModContext mod)
     {
         if (_world != frame.WorldNumber)
         {
-            foreach (var (stream, _) in _sounding) mod.Streams.Stop(stream, 0);
+            foreach (var (stream, _, _) in _sounding) mod.Streams.Stop(stream, 0);
             _sounding.Clear();
             _seen.Clear();
             _debris.Clear();
@@ -78,15 +78,18 @@ sealed class BlastEffects(ModContext mod)
             var last = _seen.GetValueOrDefault(v.Id, (-1, -1));
             _seen[v.Id] = (v.BrokeTick, v.BlastTick);
             if (v.BlastTick > last.Item2) Blast(v);
-            else if (v.BrokeTick > last.Item1) Play(new BreakSynth(Rate, Seed(v, v.BrokeTick)), BreakSynth.Seconds, v.Position, BreakDb, BreakReach);
+            else if (v.BrokeTick > last.Item1)
+                Play(v.Definition.BreakVoice, () => new BreakSynth(Rate, Seed(v, v.BrokeTick)), BreakSynth.Seconds, v.Position, BreakDb, BreakReach,
+                    $"the break sound of {v.Definition.Id}");
         }
 
         for (int k = _sounding.Count - 1; k >= 0; k--)
         {
-            var (stream, left) = _sounding[k];
+            var (stream, left, guard) = _sounding[k];
+            guard.Report(mod);
             if (stream.Alive && left > frame.Seconds)
             {
-                _sounding[k] = (stream, left - frame.Seconds);
+                _sounding[k] = (stream, left - frame.Seconds, guard);
                 continue;
             }
 
@@ -115,7 +118,8 @@ sealed class BlastEffects(ModContext mod)
             db -= LaterDb * less;
         }
 
-        Play(new ExplosionSynth(Rate, seed, sound), ExplosionSynth.Seconds, v.BlastPoint, db, blast.HeardTo);
+        Play(blast.Voice, () => new ExplosionSynth(Rate, seed, sound), ExplosionSynth.Seconds, v.BlastPoint, db, blast.HeardTo,
+            $"the explosion sound of {d.Id}");
 
         var at = v.BlastPoint;
         // A blast under the water is heard only.
@@ -128,10 +132,16 @@ sealed class BlastEffects(ModContext mod)
         mod.PlayEffect(SparkSystem, EffectAnchor.At(at).Sized(size), SparkSeconds);
     }
 
-    void Play(OneShot synth, float seconds, Vector3 at, float volumeDb, float reach)
+    /// <summary>
+    /// A sound played at <paramref name="at"/>: the mod's <paramref name="voice"/> when it has one, else the synthesizer <paramref name="synth"/> makes.
+    /// It is kept for as long as it lasts: a mod's voice by what it says, the synthesizer's <paramref name="seconds"/>.
+    /// </summary>
+    void Play(Func<int, IOneShot>? voice, Func<OneShot> synth, float seconds, Vector3 at, float volumeDb, float reach, string what)
     {
         if (mod.Streams.HeardDistanceSquared(at) > reach * reach) return;
-        if (mod.Streams.Play(new SynthStream(synth), Rate, at, volumeDb, reach) is { } stream) _sounding.Add((stream, seconds + Tail));
+
+        var guard = new GuardedStream<ISampleStream>(() => voice is not null ? voice(Rate) : new SynthStream(synth()), what);
+        if (mod.Streams.Play(guard, Rate, at, volumeDb, reach) is { } stream) _sounding.Add((stream, guard.Seconds(seconds) + Tail, guard));
     }
 
     /// <summary>

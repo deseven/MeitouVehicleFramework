@@ -23,6 +23,10 @@ sealed class VehicleHornAudio(ModContext mod)
     }
 
     /// <summary>
+    /// The guards of the horns sounding, to log a failed voice once.
+    /// </summary>
+    readonly Dictionary<VehicleId, GuardedStream<ISampleStream>> _guards = [];
+    /// <summary>
     /// The last horn heard of each vehicle (its tick).
     /// </summary>
     readonly Dictionary<VehicleId, long> _heard = [];
@@ -61,6 +65,7 @@ sealed class VehicleHornAudio(ModContext mod)
     {
         foreach (var s in _sounding.Values) mod.Streams.Stop(s.Stream, 0);
         _sounding.Clear();
+        _guards.Clear();
         _heard.Clear();
     }
 
@@ -72,10 +77,13 @@ sealed class VehicleHornAudio(ModContext mod)
         if (v.Definition.Horn is not { } horn || _sounding.ContainsKey(v.Id)) return;
         if (mod.Streams.HeardDistanceSquared(v.Position) > horn.Reach * horn.Reach) return;
 
-        var synth = new HornSynth(Rate, horn.Pitch, horn.Interval, horn.Harmonics);
-        if (mod.Streams.Play(new SynthStream(synth), Rate, v.Position, horn.VolumeDb, horn.Reach) is not { } stream) return;
+        var guard = new GuardedStream<ISampleStream>(() => horn.Voice is { } make
+            ? make(Rate)
+            : new SynthStream(new HornSynth(Rate, horn.Pitch, horn.Interval, horn.Harmonics)), $"the horn of {v.Definition.Id}");
+        if (mod.Streams.Play(guard, Rate, v.Position, horn.VolumeDb, horn.Reach) is not { } stream) return;
 
-        _sounding[v.Id] = (stream, HornSynth.Seconds + Tail);
+        _guards[v.Id] = guard;
+        _sounding[v.Id] = (stream, guard.Seconds(HornSynth.Seconds) + Tail);
     }
 
     /// <summary>
@@ -86,6 +94,7 @@ sealed class VehicleHornAudio(ModContext mod)
         foreach (var id in _sounding.Keys.ToArray())
         {
             var (stream, left) = _sounding[id];
+            _guards[id].Report(mod);
             if (stream.Alive && left > seconds)
             {
                 _sounding[id] = (stream, left - seconds);
@@ -94,6 +103,7 @@ sealed class VehicleHornAudio(ModContext mod)
 
             mod.Streams.Stop(stream, 0);
             _sounding.Remove(id);
+            _guards.Remove(id);
         }
     }
 }

@@ -63,7 +63,7 @@ static class JobLabels
             if (VehicleSeatJobs.Parse(job.Site) is not { } post) return;
             if (_shown?.Invoke()?.Vehicles.FirstOrDefault(v => v.Id == post.Vehicle) is not { } vehicle || post.Seat >= vehicle.Riders.Length) return;
 
-            __result = Texts.Tr("{1}: {2}, {3}", __result, vehicle.Definition.Name, vehicle.Definition.SeatName(post.Seat));
+            __result = Texts.Tr("{1}: {2}, {3}", __result, vehicle.Definition.Text(vehicle.Definition.Name), vehicle.Definition.SeatName(post.Seat));
         }
         catch (Exception e)
         {

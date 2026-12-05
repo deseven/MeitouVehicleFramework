@@ -61,6 +61,9 @@ msgstr "Rampe heben"
 msgid "Recover"
 msgstr "Bergen"
 
+msgid "Seat {1}"
+msgstr "Sitz {1}"
+
 msgid "Seats"
 msgstr "Sitze"
 

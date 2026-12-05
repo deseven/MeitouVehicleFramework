@@ -61,6 +61,9 @@ msgstr "Поднять трап"
 msgid "Recover"
 msgstr "Поставить на колёса"
 
+msgid "Seat {1}"
+msgstr "Место {1}"
+
 msgid "Seats"
 msgstr "Места"
 

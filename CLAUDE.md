@@ -54,9 +54,17 @@ Main types by area, in `Vehicles/` unless noted:
 
 **Mod and engine**
 - Content ids and resource names (materials, meshes, particle scripts) share a global namespace with every other mod: keep the `meitou` prefix.
-- Every text the player sees goes through `Texts.Tr` and the catalogs in `mod/locale/`. A vehicle's and a seat's name are its mod's own.
+- Every text of the framework's own goes through `Texts.Tr` and the catalogs in `mod/locale/` (a new text is added to all nine). A mod's texts go through its definition's `Text`.
 - A particle effect's end takes its particles with it: a one-burst effect needs an emitter `duration` in its `.pu` and to be played for as long as its particles live.
 - The framework knows nothing about specific vehicle mods, and the engine knows nothing about the framework: what the engine lacks is patched (`PATCHES.md`), an engine change is proposed to the user first.
+
+## What a mod can plug in
+Beyond describing a vehicle, a mod has these extension points. Keep them general when adding to them, and add a new one instead of a special case in the framework.
+- **Events** (`IVehicleListener`, `VehicleFrameworkMod.AddListener`): spawned, removed, boarded, left, damaged, broke, repaired, destroyed, all raised through `VehicleListeners` inside the tick. A listener is simulation code: it must be deterministic and its mod saves and hashes what it keeps. Loading a save raises none. `VehicleSystem.View` gives a vehicle's state in the tick.
+- **Seats**: `SeatDefinition.Clip` and `MovingClip` (held while the vehicle moves, with a short delay both ways so it doesn't flicker) name the game's or the mod's own ANIMATION clips; `Yaw` turns the rider. A walking seat plays no clip: the engine's mod clip replaces the whole body's, so a pusher's arms can't be posed over its gait without an engine change.
+- **Moving parts** (`VehiclePart.Motion`): drawn only, driven by steering, throttle, brake, ramp, the way travelled or the engine's turning (`VehicleDrawing`).
+- **Sound**: an engine is a kind (`EngineKind`), a mod's own synthesizer settings (`EngineTone`) or a mod's own voice (`IEngineVoice`; `SampledEngine` loops recordings); rotor, horn, breakdown and explosion take a mod's voice too (`IRotorVoice`, `IOneShot`; `Samples` reads WAV files). Every voice runs behind `GuardedStream`: one that throws goes silent and is logged once. The kinds `Single`, `ParallelTwin`, `VTwin`, `Inline3` and `Flat4` are derived from firing intervals and not tuned by ear yet.
+- **Texts**: a mod's names (vehicle, seats, attachments, points, slots, options) are written in English and shown through `VehicleDefinition.Text`, which asks the definition's `Translate` (the mod's `ModContext.Tr`). Show a mod's text only through it. Ids, saved values and the dev console's listings stay as written.
 
 ## Building and testing
 - `./build.sh build` compiles against the engine's built Release assemblies (`MEITOU_GAME_DIR`): build the engine first and again after it changes. Plain `./build.sh` also installs the mod into the game.

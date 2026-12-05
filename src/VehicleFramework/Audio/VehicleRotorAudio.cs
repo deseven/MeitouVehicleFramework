@@ -17,12 +17,14 @@ sealed class VehicleRotorAudio(ModContext mod)
     /// </summary>
     const float Heard = 0.02f, RadiusMargin = 1.1f, FadeSeconds = 0.4f;
 
-    sealed class SynthStream(RotorSynth synth) : ISampleStream
+    sealed class SynthVoice(RotorSynth synth) : IRotorVoice
     {
+        public float Speed { set => synth.Speed = value; }
+        public float Lift { set => synth.Lift = value; }
         public void Read(Span<float> buffer) => synth.Read(buffer);
     }
 
-    readonly Dictionary<VehicleId, (ModStream Stream, RotorSynth Synth)> _running = [];
+    readonly Dictionary<VehicleId, (ModStream Stream, GuardedStream<IRotorVoice> Voice)> _running = [];
     readonly List<(VehicleSnapshot Vehicle, float Distance)> _wanted = [];
     int _world = -1;
 
@@ -64,14 +66,17 @@ sealed class VehicleRotorAudio(ModContext mod)
             var sound = v.Definition.Flight!.Sound!;
             if (!_running.TryGetValue(v.Id, out var r))
             {
-                var synth = new RotorSynth(Rate, sound.Blades, sound.Rpm, sound.Tone);
-                if (mod.Streams.Play(new SynthStream(synth), Rate, v.Position, sound.VolumeDb, sound.Reach) is not { } stream) continue;
+                var voice = new GuardedStream<IRotorVoice>(() => sound.Voice is { } make
+                    ? make(Rate)
+                    : new SynthVoice(new RotorSynth(Rate, sound.Blades, sound.Rpm, sound.Tone)), $"the rotor sound of {v.Definition.Id}");
+                if (mod.Streams.Play(voice, Rate, v.Position, sound.VolumeDb, sound.Reach) is not { } stream) continue;
 
-                _running[v.Id] = r = (stream, synth);
+                _running[v.Id] = r = (stream, voice);
             }
 
             mod.Streams.Move(r.Stream, v.Position);
-            (r.Synth.Speed, r.Synth.Lift) = (v.Flight!.Rotor, v.Flight.Lift);
+            r.Voice.Set(voice => (voice.Speed, voice.Lift) = (v.Flight!.Rotor, v.Flight.Lift));
+            r.Voice.Report(mod);
         }
     }
 }

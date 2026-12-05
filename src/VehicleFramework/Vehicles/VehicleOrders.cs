@@ -205,8 +205,8 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         if (!VehicleRiders.Usable(v))
         {
             world.Post(v.Broken
-                ? Texts.Tr("{1} can't be boarded until it is repaired.", v.Definition.Name)
-                : Texts.Tr("{1} can't be boarded while it lies overturned.", v.Definition.Name));
+                ? Texts.Tr("{1} can't be boarded until it is repaired.", v.Definition.Text(v.Definition.Name))
+                : Texts.Tr("{1} can't be boarded while it lies overturned.", v.Definition.Text(v.Definition.Name)));
             return;
         }
 

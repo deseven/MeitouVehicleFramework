@@ -240,7 +240,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
 
         float rate = Rate(cold.Stats?[StatsEnumerated.Engineering] ?? 0);
         v.Damage = MathF.Max(0, v.Damage - rate * v.Definition.Health * world.TickSeconds);
-        if (v.Damage < v.Definition.BrokenAt * v.Definition.Health) v.Broken = false;
+        if (v.Broken && v.Damage < v.Definition.BrokenAt * v.Definition.Health) VehicleSystem.Mend(world, v);
     }
 
     /// <summary>

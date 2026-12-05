@@ -141,6 +141,7 @@ foreach (var kind in kinds)
         EngineKind.TwoStrokeTwin => (1500f, 8500f),
         EngineKind.V8 => (700f, 6000f),
         EngineKind.V10 or EngineKind.V12 => (1000f, 8500f),
+        EngineKind.Single or EngineKind.ParallelTwin or EngineKind.VTwin => (1200f, 7500f),
         _ => (900f, 7000f),
     };
     Render(kind, idle ?? defaultIdle, max ?? defaultMax);

@@ -61,6 +61,9 @@ msgstr "ランプを上げる"
 msgid "Recover"
 msgstr "立て直す"
 
+msgid "Seat {1}"
+msgstr "座席 {1}"
+
 msgid "Seats"
 msgstr "座席"
 

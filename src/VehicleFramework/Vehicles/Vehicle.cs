@@ -322,6 +322,13 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// Ticks the vehicle has stood still with nobody taking it anywhere (it parks after <see cref="VehicleSystem.ParkTicks"/>).
     /// </summary>
     public int StillTicks;
+    /// <summary>
+    /// Whether its riders hold their seats' moving clips (<see cref="SeatDefinition.MovingClip"/>), how many ticks in a row its motion has
+    /// disagreed with that, and whether it has been found yet (<see cref="VehicleRiders.Track"/>). Not saved: found again from the
+    /// vehicle at its first step after a load.
+    /// </summary>
+    public bool Moving, MovingKnown;
+    public int MovingAgainst;
 
     /// <summary>
     /// The driver (none: the driver's seat is free).

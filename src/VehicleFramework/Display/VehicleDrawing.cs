@@ -136,8 +136,20 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         var definition = now.Definition;
         // A wreck is bare: its attachments, rotors and wheels are gone (BlastDebris throws them).
         var gone = now.Destroyed ? definition.Fitted.Values.SelectMany(a => a.Parts).ToHashSet() : null;
-        foreach (var part in definition.Parts)
-            if (gone?.Contains(part) != true) _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * part.Rotation, position + Vector3.Transform(part.Offset, rotation)));
+        for (int i = 0; i < definition.Parts.Count; i++)
+        {
+            var part = definition.Parts[i];
+            if (gone?.Contains(part) == true) continue;
+
+            if (part.Motion is not { } motion)
+            {
+                _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * part.Rotation, position + Vector3.Transform(part.Offset, rotation)));
+                continue;
+            }
+
+            var (turn, origin) = Moved(part, motion, PartValue(now, before, alpha, motion, i));
+            _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * turn, position + Vector3.Transform(origin, rotation)));
+        }
 
         if (!now.Destroyed) Rotors(now, before, alpha, position, rotation);
         var drivetrain = definition.Drivetrain;
@@ -201,6 +213,54 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(rotor.Axis), angle);
             _pieces.Add(new Piece(rotor.Mesh, 1, rotation * turn, position + Vector3.Transform(rotor.Position, rotation)));
         }
+    }
+
+    /// <summary>
+    /// How far each moving part's accumulated input has come (<see cref="PartInput.Travel"/> in units, <see cref="PartInput.Engine"/> in
+    /// crank turns), by vehicle and part.
+    /// </summary>
+    readonly Dictionary<(int Vehicle, int Part), double> _accumulated = [];
+
+    /// <summary>
+    /// The value of <paramref name="motion"/>'s input this frame: the snapshots' own values between the two by the alpha, the
+    /// travelled way and the engine's crank turns accumulated here (0 for a wreck).
+    /// </summary>
+    float PartValue(VehicleSnapshot now, VehicleSnapshot? before, float alpha, PartMotion motion, int part)
+    {
+        if (now.Destroyed) return 0;
+
+        float Mixed(Func<VehicleSnapshot, float> of) => before is null ? of(now) : float.Lerp(of(before), of(now), alpha);
+        switch (motion.Input)
+        {
+            case PartInput.Steer: return Math.Clamp(Mixed(static s => s.Steer), -1, 1);
+            case PartInput.Throttle: return Math.Clamp(Mixed(static s => MathF.Abs(s.Throttle)), 0, 1);
+            case PartInput.Brake: return Math.Clamp(Mixed(static s => s.Brake), 0, 1);
+            case PartInput.Ramp: return Math.Clamp(Mixed(static s => s.RampLowered), 0, 1);
+        }
+
+        double step = motion.Input == PartInput.Travel
+            ? now.Speed * _seconds
+            : revs.Of(now.Id) is { } engine ? engine.Rpm / SecondsPerMinute * _seconds : 0;
+        var key = (now.Id.Value, part);
+        double value = _accumulated.GetValueOrDefault(key) + step;
+        // A pure turn repeats after a whole one: keep the sum small.
+        if (motion.Slide == Vector3.Zero && motion.Turn != 0) value %= Math.Tau / Math.Abs(motion.Turn);
+        _accumulated[key] = value;
+        return (float)value;
+    }
+
+    const float SecondsPerMinute = 60;
+
+    /// <summary>
+    /// A moving part's turn and origin in the vehicle's space: its own pose turned about the motion's axis through its pivot by
+    /// <paramref name="value"/> times the turn and shifted by the slide.
+    /// </summary>
+    static (Quaternion Turn, Vector3 Origin) Moved(VehiclePart part, PartMotion motion, float value)
+    {
+        var swing = motion.Turn == 0 || motion.Axis == Vector3.Zero
+            ? Quaternion.Identity
+            : Quaternion.CreateFromAxisAngle(Vector3.Normalize(motion.Axis), motion.Turn * value);
+        return (swing * part.Rotation, motion.Pivot + Vector3.Transform(part.Offset - motion.Pivot, swing) + motion.Slide * value);
     }
 
     /// <summary>
@@ -369,6 +429,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             foreach (var id in _stillAt.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _stillAt.Remove(id);
         foreach (var key in _kicks.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _kicks.Remove(key);
         _glowing.RemoveWhere(k => !now.Any(v => v.Id.Value == k.Vehicle));
+        foreach (var key in _accumulated.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _accumulated.Remove(key);
         foreach (var key in _turned.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _turned.Remove(key);
         foreach (var id in _washed.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _washed.Remove(id);
     }

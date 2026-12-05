@@ -334,7 +334,7 @@ internal static class FlightPilot
         float watts = v.Definition.Power.Watts;
         if (flight.Thrust(watts) < v.Mass * VehiclePhysics.Gravity * LiftMargin || flight.Climb(watts, v.Mass) < LeastClimb)
         {
-            Tell(world, v, Texts.Tr("{1} is too heavy to take off.", v.Definition.Name));
+            Tell(world, v, Texts.Tr("{1} is too heavy to take off.", v.Definition.Text(v.Definition.Name)));
             v.Route.Set(null);
             f.Target = null;
             return;

@@ -95,12 +95,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
     /// <summary>
     /// The system over the registered <paramref name="definitions"/>; <paramref name="environment"/> and <paramref name="ground"/> are the host's
-    /// (null: the world's walkable ground, <see cref="PlainGround"/>).
+    /// (null: the world's walkable ground, <see cref="PlainGround"/>); it tells <paramref name="listeners"/> (null: none) what happens.
     /// </summary>
     public VehicleSystem(IReadOnlyDictionary<string, VehicleDefinition> definitions, IRagdollEnvironment? environment, IGroundTypes? ground,
-        bool synchronousPaths, Population.PopulationData? data, RngPurpose crashRolls)
+        bool synchronousPaths, Population.PopulationData? data, RngPurpose crashRolls, IReadOnlyList<IVehicleListener>? listeners = null)
     {
         _data = data;
+        Listeners = new VehicleListeners(this, listeners ?? []);
         _collisions = new VehicleCollisions(data);
         _crashes = new VehicleCrashes(data, crashRolls);
         _blasts = new VehicleBlasts(data, crashRolls);
@@ -122,6 +123,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     internal IReadOnlyList<Vehicle> All => _vehicles;
 
     internal VehicleOrders Orders { get; }
+    internal VehicleListeners Listeners { get; }
     internal VehicleExits Exits { get; } = new();
     internal VehicleSieges Sieges { get; }
     internal VehicleRepairs Repairs { get; }
@@ -224,6 +226,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var id = new VehicleId(++_lastId);
         var v = new Vehicle(id, d, _physics.AddBody(d, origin, rotation, id.Value)) { Position = origin, Rotation = rotation };
         _vehicles.Add(v);
+        Listeners.Spawned(world, v.Id);
         return v.Id;
     }
 
@@ -273,6 +276,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         ArgumentNullException.ThrowIfNull(world);
         if (Find(id) is not { } v) return;
 
+        Listeners.Removed(world, id);
         for (int s = 0; s < v.Riders.Length; s++)
             if (!v.Riders[s].IsNone) VehicleRiders.Leave(world, v, s, world.Characters.TryResolveNext(v.Riders[s], out int slot) ? slot : -1);
 
@@ -296,7 +300,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// Seats <paramref name="character"/> in seat <paramref name="seat"/> of vehicle <paramref name="id"/> at once (-1: the first free one in the
     /// seats' order); false when the vehicle or seat is gone or taken, or the character cannot sit (serial phases).
     /// </summary>
-    public bool Seat(World world, VehicleId id, CharacterId character, int seat = -1)
+    public bool Seat(World world, VehicleId id, CharacterId character, int seat = -1) => Seat(world, id, character, seat, tell: true);
+
+    /// <summary>
+    /// <see cref="Seat(World, VehicleId, CharacterId, int)"/>, the listeners told only when <paramref name="tell"/> (not for a save's riders).
+    /// </summary>
+    bool Seat(World world, VehicleId id, CharacterId character, int seat, bool tell)
     {
         ArgumentNullException.ThrowIfNull(world);
         if (Find(id) is not { } v || !VehicleRiders.Usable(v)) return false;
@@ -305,7 +314,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         if (seat < 0) seat = Array.FindIndex(v.Riders, r => r.IsNone);
         if (seat < 0 || seat >= v.Riders.Length || !v.Riders[seat].IsNone) return false;
 
-        VehicleRiders.Seat(world, v, seat, slot);
+        VehicleRiders.Seat(world, v, seat, slot, tell);
         return true;
     }
 
@@ -405,8 +414,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             if (_definitions.TryGetValue(spawn.Definition, out var d))
             {
                 world.Post(d.Medium == VehicleMedium.Water
-                    ? Texts.Tr("{1} needs water to be put on.", d.Name)
-                    : Texts.Tr("{1} can't be put in deep water.", d.Name));
+                    ? Texts.Tr("{1} needs water to be put on.", d.Text(d.Name))
+                    : Texts.Tr("{1} can't be put in deep water.", d.Text(d.Name)));
             }
 
             return;
@@ -442,7 +451,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             if (v.Route.Failure != RouteFailure.None) GiveUp(world, v);
 
         foreach (var lost in Columns.Step(world, _paths.Map, _paths.TerrainAt, world.TickSeconds))
-            world.Post(Texts.Tr("The convoy stopped: {1} lost its driver.", lost.Definition.Name));
+            world.Post(Texts.Tr("The convoy stopped: {1} lost its driver.", lost.Definition.Text(lost.Definition.Name)));
         VehicleConvoys.Step(world, _vehicles, Columns, Wedges);
         foreach (string text in Wedges.Step(_vehicles, world.TickSeconds, v => Who(world, v))) world.Post(text);
         HullEvasion.Run(_vehicles, Columns, world.TickSeconds);
@@ -617,7 +626,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// vehicle alone without one.
     /// </summary>
     internal static string Who(World world, Vehicle v) =>
-        world.Characters.NameOf(v.Driver) is { Length: > 0 } driver ? Texts.Tr("{1} (on {2})", driver, v.Definition.Name) : v.Definition.Name;
+        world.Characters.NameOf(v.Driver) is { Length: > 0 } driver ? Texts.Tr("{1} (on {2})", driver, v.Definition.Text(v.Definition.Name)) : v.Definition.Text(v.Definition.Name);
 
     /// <summary>
     /// Whether what <paramref name="v"/> stands on stays put: the ground, or another vehicle that is parked (one standing on a vehicle that
@@ -633,11 +642,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     {
         if (_cheats.Contains(VehicleCheat.NoDamage) || v.Destroyed) return;
 
-        float health = v.Definition.Health;
+        float health = v.Definition.Health, before = v.Damage;
         v.Damage = MathF.Min(v.Damage + damage, health);
+        if (v.Damage > before) Listeners.Damaged(world, v.Id, v.Damage - before);
+        if (v.Destroyed) return;   // by a listener's own blow
+
         bool destroyed = v.Damage >= health;
         if (!v.Broken && v.Damage >= v.Definition.BrokenAt * health) Break(world, v, tell: !destroyed);
-        if (destroyed) Destroy(world, v);
+        if (destroyed && !v.Destroyed) Destroy(world, v);
     }
 
     /// <summary>
@@ -653,10 +665,20 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         if (tell)
         {
             v.BrokeTick = world.Tick;
-            world.Post(Texts.Tr("{1} is broken and needs repair.", v.Definition.Name));
+            world.Post(Texts.Tr("{1} is broken and needs repair.", v.Definition.Text(v.Definition.Name)));
         }
 
-        if (convoy) world.Post(Texts.Tr("The convoy stopped: {1} is broken.", v.Definition.Name));
+        if (convoy) world.Post(Texts.Tr("The convoy stopped: {1} is broken.", v.Definition.Text(v.Definition.Name)));
+        Listeners.Broke(world, v.Id);
+    }
+
+    /// <summary>
+    /// A broken <paramref name="v"/> works again (repaired past <see cref="VehicleDefinition.BrokenAt"/>).
+    /// </summary>
+    internal static void Mend(World world, Vehicle v)
+    {
+        v.Broken = false;
+        world.SystemOf<VehicleSystem>()?.Listeners.Repaired(world, v.Id);
     }
 
     /// <summary>
@@ -684,7 +706,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         v.Inventory = null;
         v.Blown = VehicleCargo.Wreck(world, v);
         Repairs.Forget(v.Id);
-        world.Post(Texts.Tr("{1} is destroyed and can't be repaired.", v.Definition.Name));
+        world.Post(Texts.Tr("{1} is destroyed and can't be repaired.", v.Definition.Text(v.Definition.Name)));
+        Listeners.Destroyed(world, v.Id);
         _blasts.Blast(world, this, _physics!, v);
     }
 
@@ -930,8 +953,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         if (!players) return;
 
         world.Post(convoy
-            ? Texts.Tr("The convoy stopped: {1} was thrown from {2}.", name, v.Definition.Name)
-            : Texts.Tr("{1} was thrown from {2}: it stopped.", name, v.Definition.Name));
+            ? Texts.Tr("The convoy stopped: {1} was thrown from {2}.", name, v.Definition.Text(v.Definition.Name))
+            : Texts.Tr("{1} was thrown from {2}: it stopped.", name, v.Definition.Text(v.Definition.Name)));
     }
 
     /// <summary>
@@ -983,6 +1006,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var touch = _physics.TakeTouch(v.Body);
         v.Touching = touch.Touched;
         _crashes.Step(world, this, v, body.Velocity.Linear, touch);
+        VehicleRiders.Track(world, v);
 
         // Not the walkers: they are put at their places before the tick's animation (VehicleWalkers), so that it sees them move.
         for (int s = 0; s < v.Riders.Length; s++)
@@ -1055,17 +1079,30 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
     VehicleSnapshot[] Views()
     {
-
         var list = new VehicleSnapshot[_vehicles.Count];
-        // The lamps' night: the game's daylight factor at its night lamps' limit, as the renderer lights them (and the sight map measures it).
-        bool night = _world is { } w && WorldLights.DaylightFactor((float)(w.GameHours % 24), w.Settings.Sunrise, w.Settings.Sunset)
-            <= WorldLights.NightDaylightLimit;
-        for (int i = 0; i < list.Length; i++) list[i] = SnapshotOf(_vehicles[i]) with { Night = night };
+        bool night = Night(_world);
+        for (int i = 0; i < list.Length; i++) list[i] = SnapshotOf(_world, _vehicles[i]) with { Night = night };
 
         return list;
     }
 
-    VehicleSnapshot SnapshotOf(Vehicle v)
+    /// <summary>
+    /// Vehicle <paramref name="id"/> as <see cref="Publish"/> would show it now, or null when there is no such vehicle (for the listeners and
+    /// other mods' systems; serial phases).
+    /// </summary>
+    public VehicleSnapshot? View(World world, VehicleId id)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        return Find(id) is { } v ? SnapshotOf(world, v) with { Night = Night(world) } : null;
+    }
+
+    /// <summary>
+    /// The lamps' night: the game's daylight factor at its night lamps' limit, as the renderer lights them (and the sight map measures it).
+    /// </summary>
+    static bool Night(World? world) =>
+        world is { } w && WorldLights.DaylightFactor((float)(w.GameHours % 24), w.Settings.Sunrise, w.Settings.Sunset) <= WorldLights.NightDaylightLimit;
+
+    VehicleSnapshot SnapshotOf(World? world, Vehicle v)
     {
         var wheels = new WheelView[v.Wheels.Length];
         for (int w = 0; w < wheels.Length; w++)
@@ -1103,10 +1140,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Health = Math.Clamp(1 - v.Damage / v.Definition.Health, 0, 1),
             Broken = v.Broken,
             Destroyed = v.Destroyed,
-            Stranded = _world is { } sea && Stranded(sea, v),
+            Stranded = world is { } sea && Stranded(sea, v),
             EngineOn = v.EngineOn,
-            EngineAge = v.EngineOn && _world is { } world ? (world.Tick - v.EngineStarted) * world.TickSeconds : 0,
-            Burning = v.Destroyed ? (_world?.Tick ?? 0) < v.BurnUntil : v.Broken,
+            EngineAge = v.EngineOn && world is { } now ? (now.Tick - v.EngineStarted) * now.TickSeconds : 0,
+            Burning = v.Destroyed ? (world?.Tick ?? 0) < v.BurnUntil : v.Broken,
             Items = v.Inventory?.Items.Count ?? 0,
             Load = v.Load,
             Throttle = v.Input.Throttle,
@@ -1230,7 +1267,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         for (int s = 0; s < waiting.Length; s++)
         {
             var id = world.LastingIds.Find(waiting[s]);
-            if (!id.IsNone) Seat(world, v.Id, id, s);
+            if (!id.IsNone) Seat(world, v.Id, id, s, tell: false);
         }
     }
 
@@ -1264,6 +1301,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.EngineOn);
             hasher.Add(v.Route.Goal ?? Vector3.Zero);
             hasher.Add(v.Route.Next);
+            // Only where it shows: the hash of a vehicle without moving clips stays as it was.
+            if (v.Definition.Seats.Any(s => s.MovingClip is not null))
+            {
+                hasher.Add(v.Moving);
+                hasher.Add(v.MovingAgainst);
+            }
+
             if (v.Flight is not { } flight) continue;
 
             hasher.Add((int)flight.Mode);

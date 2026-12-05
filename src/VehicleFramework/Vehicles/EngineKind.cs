@@ -37,4 +37,24 @@ public enum EngineKind
     /// A big slow diesel, a bulldozer's or a ship's: knocking, slow to rev.
     /// </summary>
     Diesel,
+    /// <summary>
+    /// A four-stroke single, a small bike's or a pump's: one firing in two turns, a thump with gaps (untuned).
+    /// </summary>
+    Single,
+    /// <summary>
+    /// A four-stroke parallel twin with a 360-degree crank: two even firings, a steady beat (untuned).
+    /// </summary>
+    ParallelTwin,
+    /// <summary>
+    /// A 45-degree V-twin: two firings close together, then a long gap, the uneven beat of a cruiser (untuned).
+    /// </summary>
+    VTwin,
+    /// <summary>
+    /// A four-stroke inline-three: three even firings, a light thrum (untuned).
+    /// </summary>
+    Inline3,
+    /// <summary>
+    /// A flat-four, a boxer: even firings, two on each side in turn, burbling through uneven pipes (untuned).
+    /// </summary>
+    Flat4,
 }

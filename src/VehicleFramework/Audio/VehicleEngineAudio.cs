@@ -21,15 +21,17 @@ sealed class VehicleEngineAudio(ModContext mod, EngineRevs revs)
     const float RadiusMargin = 1.1f;
     const float FadeSeconds = 0.4f;
 
-    sealed class SynthStream(EngineSynth synth) : ISampleStream
+    sealed class SynthVoice(EngineSynth synth) : IEngineVoice
     {
+        public float Rpm { set => synth.Rpm = value; }
+        public float Load { set => synth.Load = value; }
         public void Read(Span<float> buffer) => synth.Read(buffer);
     }
 
-    sealed class Running(ModStream stream, EngineSynth synth, EngineSoundDefinition sound)
+    sealed class Running(ModStream stream, GuardedStream<IEngineVoice> voice, EngineSoundDefinition sound)
     {
         public readonly ModStream Stream = stream;
-        public readonly EngineSynth Synth = synth;
+        public readonly GuardedStream<IEngineVoice> Voice = voice;
         public readonly EngineSoundDefinition Sound = sound;
     }
 
@@ -110,14 +112,17 @@ sealed class VehicleEngineAudio(ModContext mod, EngineRevs revs)
         if (revs.Of(v.Id) is not { } running) return;
         if (!_running.TryGetValue(v.Id, out var r))
         {
-            var synth = new EngineSynth(Rate, EngineTone.For(engine.Kind), engine.IdleRpm, engine.MaxRpm, engine.Turbo);
-            if (mod.Streams.Play(new SynthStream(synth), Rate, v.Position, engine.VolumeDb, engine.Reach) is not { } stream) return;
+            var voice = new GuardedStream<IEngineVoice>(() => engine.Voice is { } make
+                ? make(Rate)
+                : new SynthVoice(new EngineSynth(Rate, engine.Tone ?? EngineTone.For(engine.Kind), engine.IdleRpm, engine.MaxRpm, engine.Turbo)),
+                $"the engine sound of {v.Definition.Id}");
+            if (mod.Streams.Play(voice, Rate, v.Position, engine.VolumeDb, engine.Reach) is not { } stream) return;
 
-            _running[v.Id] = r = new Running(stream, synth, engine);
+            _running[v.Id] = r = new Running(stream, voice, engine);
         }
 
         mod.Streams.Move(r.Stream, v.Position);
-        r.Synth.Rpm = running.Rpm;
-        r.Synth.Load = running.Load;
+        r.Voice.Set(voice => (voice.Rpm, voice.Load) = (running.Rpm, running.Load));
+        r.Voice.Report(mod);
     }
 }

@@ -98,6 +98,66 @@ public sealed record VehiclePart(string Mesh)
     /// The mesh's size factor.
     /// </summary>
     public float Scale { get; init; } = 1;
+    /// <summary>
+    /// How the part moves with the vehicle (null: fixed to the body): a steering wheel, a tiller, a propeller, a pedal.
+    /// </summary>
+    public PartMotion? Motion { get; init; }
+}
+
+/// <summary>
+/// What moves a <see cref="VehiclePart"/>.
+/// </summary>
+public enum PartInput : byte
+{
+    /// <summary>
+    /// The steering, -1 (full lock left) to 1 (full lock right).
+    /// </summary>
+    Steer,
+    /// <summary>
+    /// The throttle, 0 to 1.
+    /// </summary>
+    Throttle,
+    /// <summary>
+    /// The brake, 0 to 1.
+    /// </summary>
+    Brake,
+    /// <summary>
+    /// The ramp, 0 (stowed) to 1 (down).
+    /// </summary>
+    Ramp,
+    /// <summary>
+    /// The way travelled along the vehicle's length (units, growing ahead and falling astern, without end): what a propeller or a
+    /// track's wheel turns by.
+    /// </summary>
+    Travel,
+    /// <summary>
+    /// The engine's turning (crank turns, growing without end while it runs, at the speed the engine is heard at): a fan, a flywheel.
+    /// </summary>
+    Engine,
+}
+
+/// <summary>
+/// A part's motion, drawn only: the part turns about <see cref="Axis"/> through <see cref="Pivot"/> by <see cref="Turn"/> for each
+/// unit of its <see cref="Input"/> and is moved by <see cref="Slide"/> for each. A wreck's parts lie as at 0.
+/// </summary>
+public sealed record PartMotion(PartInput Input)
+{
+    /// <summary>
+    /// The point the part turns about, in the vehicle's space (units).
+    /// </summary>
+    public Vector3 Pivot { get; init; }
+    /// <summary>
+    /// The axis it turns about, in the vehicle's space.
+    /// </summary>
+    public Vector3 Axis { get; init; } = Vector3.UnitY;
+    /// <summary>
+    /// The turn for one unit of the input (radians).
+    /// </summary>
+    public float Turn { get; init; }
+    /// <summary>
+    /// The move for one unit of the input, in the vehicle's space (units).
+    /// </summary>
+    public Vector3 Slide { get; init; }
 }
 
 /// <summary>
@@ -269,7 +329,7 @@ public sealed record WaterHull
 public sealed record SeatDefinition(Vector3 Position)
 {
     /// <summary>
-    /// The seat's name the interface shows (the mod's own text, not translated; empty: "Seat" and its number).
+    /// The seat's name the interface shows (English, translated through <see cref="VehicleDefinition.Translate"/>; empty: "Seat" and its number).
     /// </summary>
     public string Name { get; init; } = "";
     /// <summary>
@@ -277,9 +337,18 @@ public sealed record SeatDefinition(Vector3 Position)
     /// </summary>
     public bool Driver { get; init; }
     /// <summary>
-    /// The ANIMATION record the character holds while seated.
+    /// The ANIMATION record the character holds while seated: one of the game's, or one the mod's data adds.
     /// </summary>
     public string Clip { get; init; } = "sitting chair";
+    /// <summary>
+    /// The clip held instead while the vehicle moves (null: <see cref="Clip"/> always): a driver's hands on the wheel, a paddler's stroke.
+    /// </summary>
+    public string? MovingClip { get; init; }
+    /// <summary>
+    /// Which way its rider faces, turned from straight ahead about the vehicle's up (radians; a bench along a side: a quarter turn).
+    /// A turret seat's rider too: give it the turret's yaw for a gunner who faces along the gun.
+    /// </summary>
+    public float Yaw { get; init; }
     /// <summary>
     /// Whether its rider is held in, by a cabin or belts (an open seat: false, a buggy's): an open seat's rider is thrown out as a ragdoll once the
     /// vehicle rolls past its side, or by a hard jolt; a held one stays in until the vehicle stops.
@@ -358,6 +427,16 @@ public sealed record EngineSoundDefinition(float IdleRpm, float MaxRpm)
     /// </summary>
     public EngineKind Kind { get; init; } = EngineKind.Inline4;
     /// <summary>
+    /// The synthesizer's settings instead of <see cref="Kind"/>'s (null: the kind's): a mod's own engine, made from scratch or from a
+    /// kind's (<see cref="Audio.EngineTone.For"/> <c>with { ... }</c>).
+    /// </summary>
+    public Audio.EngineTone? Tone { get; init; }
+    /// <summary>
+    /// The mod's own sound instead of the synthesizer's (null: the synthesizer), made for the sample rate it is given: generated, or
+    /// recorded (<see cref="Audio.SampledEngine"/>).
+    /// </summary>
+    public Func<int, Audio.IEngineVoice>? Voice { get; init; }
+    /// <summary>
     /// Whether a turbocharger is heard over it: a whistle that spins up with the engine, loudest at the top of its speed under load.
     /// </summary>
     public bool Turbo { get; init; }
@@ -390,6 +469,11 @@ public sealed record HornDefinition
     /// How many harmonics each note has (the k-th at 1 / k): more is brassier, fewer purer (1: a sine).
     /// </summary>
     public int Harmonics { get; init; } = 8;
+    /// <summary>
+    /// The mod's own beep instead of the synthesizer's (null: the synthesizer), made for the sample rate it is given; silence once it
+    /// is over (<see cref="Audio.Samples.Once"/> for a recorded one).
+    /// </summary>
+    public Func<int, Audio.IOneShot>? Voice { get; init; }
     /// <summary>
     /// Its loudness against the synthesizer's level (dB; 0 as made).
     /// </summary>
@@ -562,6 +646,11 @@ public sealed record BlastDefinition
     /// </summary>
     public float VolumeDb { get; init; } = 6;
     public float HeardTo { get; init; } = 6000;
+    /// <summary>
+    /// The mod's own explosion instead of the synthesizer's (null: the synthesizer), made for the sample rate it is given; silence
+    /// once it is over.
+    /// </summary>
+    public Func<int, Audio.IOneShot>? Voice { get; init; }
 }
 
 /// <summary>
@@ -1036,6 +1125,20 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public BlastDefinition? Blast { get; init; }
     /// <summary>
+    /// The mod's own sound of the vehicle breaking down instead of the synthesizer's (null: the synthesizer), made for the sample rate
+    /// it is given; silence once it is over.
+    /// </summary>
+    public Func<int, Audio.IOneShot>? BreakVoice { get; init; }
+    /// <summary>
+    /// The mod's translations of this vehicle's texts (null: shown as written): its name and its seats', attachments', points',
+    /// slots' and options' names are written in English and looked up here, as the mod's <c>ModContext.Tr</c> does from its catalogs.
+    /// </summary>
+    public Func<string, string>? Translate { get; init; }
+    /// <summary>
+    /// <paramref name="english"/> in the player's language (<see cref="Translate"/>), else as written.
+    /// </summary>
+    public string Text(string english) => english.Length > 0 && Translate?.Invoke(english) is { Length: > 0 } text ? text : english;
+    /// <summary>
     /// The share of its health left under which it is broken (null: 0.3, an air vehicle's 0.5, so that one
     /// broken in the air has health left for its landing).
     /// </summary>
@@ -1246,10 +1349,10 @@ public sealed record VehicleDefinition(string Id)
     public DeckDefinition? Deck { get; init; }
 
     /// <summary>
-    /// The name of seat <paramref name="seat"/>: its own, else "Seat" and its number from 1.
+    /// The name of seat <paramref name="seat"/> in the player's language: its own, else "Seat" and its number from 1.
     /// </summary>
     public string SeatName(int seat) =>
-        Seats[seat].Name is { Length: > 0 } name ? name : "Seat " + (seat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Seats[seat].Name is { Length: > 0 } name ? Text(name) : Texts.Tr("Seat {1}", seat + 1);
 
     /// <summary>
     /// Whether whoever has <paramref name="seat"/> drives: the driver's seat, and with a driver who walks every other walking seat too
@@ -1567,6 +1670,10 @@ public sealed record RotorSoundDefinition
     /// What its beat is made of (null: the default, a light machine's).
     /// </summary>
     public Audio.RotorTone? Tone { get; init; }
+    /// <summary>
+    /// The mod's own sound instead of the synthesizer's (null: the synthesizer), made for the sample rate it is given.
+    /// </summary>
+    public Func<int, Audio.IRotorVoice>? Voice { get; init; }
 }
 
 /// <summary>

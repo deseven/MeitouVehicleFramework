@@ -6,7 +6,7 @@ namespace VehicleFramework.Audio;
 /// An engine's working cycle as <see cref="EngineCylinder"/> runs it: how many turns of the crank it takes, how many times the piston goes up
 /// and down in it, where in it (0..1) the combustion pushes into the pipes, and the parts of it the intake and the exhaust are open for.
 /// </summary>
-readonly record struct EngineCycle(float Turns, float PistonStrokes, float IgnitionAt, (float Start, float Length) IntakeOpen,
+public readonly record struct EngineCycle(float Turns, float PistonStrokes, float IgnitionAt, (float Start, float Length) IntakeOpen,
     (float Start, float Length) ExhaustOpen)
 {
     /// <summary>
@@ -24,14 +24,14 @@ readonly record struct EngineCycle(float Turns, float PistonStrokes, float Ignit
 /// One cylinder of an <see cref="EngineTone"/>: its crank's offset in the cycle, the exhaust bank it blows into and its pipes' lengths (seconds
 /// of sound).
 /// </summary>
-readonly record struct EngineCylinderTone(float Offset, int Bank, float Exhaust, float Intake, float Extractor);
+public readonly record struct EngineCylinderTone(float Offset, int Bank, float Exhaust, float Intake, float Extractor);
 
 /// <summary>
 /// What makes <see cref="EngineSynth"/> sound like one engine or another: the cycle, the cylinders and their firing
 /// order, the exhaust's pipes and the mix. The defaults are enginesound's default preset, which <see cref="EngineKind.Inline4"/> is; the other
 /// kinds are Meitou's tunings of the same model.
 /// </summary>
-sealed record EngineTone
+public sealed record EngineTone
 {
     /// <summary>
     /// The pipes of enginesound's default preset's cylinders (exhaust, intake, extractor), which every kind's cylinders take in turn.
@@ -142,6 +142,35 @@ sealed record EngineTone
             Gain = 1.1f,
             RevSeconds = (1.8f, 2.6f),
         },
+        // The kinds after the first set are derived from their firing intervals only (a share of the cycle), not tuned by ear.
+        EngineKind.Single => new()
+        {
+            Cylinders = Fired([0], [0], 1.6f),
+            BankPipes = [0.009f],
+            CrankFluctuation = 0.25f,
+            IdleLoudness = 0.7f,
+            Gain = 1.3f,
+        },
+        // 360 degrees between the firings: even.
+        EngineKind.ParallelTwin => new() { Cylinders = Even(2, 1, 1.3f), BankPipes = [0.008f], CrankFluctuation = 0.25f, Gain = 1.15f },
+        // 45 degrees between the cylinders: 315 then 405 degrees between the firings.
+        EngineKind.VTwin => new()
+        {
+            Cylinders = Fired([0, 0.4375f], [0, 1], 1.4f),
+            BankPipes = [0.0075f, 0.0095f],
+            CrankFluctuation = 0.25f,
+            IdleLoudness = 0.65f,
+            Gain = 1.15f,
+        },
+        // 240 degrees between the firings.
+        EngineKind.Inline3 => new() { Cylinders = Even(3, 1, 1.15f), BankPipes = [0.007f], CrankFluctuation = 0.22f, Gain = 1.05f },
+        // Firing 1-3-2-4 every 180 degrees, the first two on one side, the others on the other.
+        EngineKind.Flat4 => new()
+        {
+            Cylinders = Fired([0, 0.25f, 0.5f, 0.75f], [0, 0, 1, 1], 1.05f),
+            BankPipes = [0.0045f, 0.0062f],
+            CrankFluctuation = 0.2f,
+        },
         // Enginesound's default preset: its uneven crank is its roughness.
         _ => new() { Cylinders = Fired([0, 0.12546758f, 0.49961516f, 0.6497125f], [0, 0, 0, 0], 1) },
     };
@@ -150,14 +179,14 @@ sealed record EngineTone
     /// <paramref name="count"/> cylinders fired evenly, on <paramref name="banks"/> banks in turn, their pipes <paramref name="size"/> times
     /// the default's.
     /// </summary>
-    static EngineCylinderTone[] Even(int count, int banks, float size) =>
+    public static EngineCylinderTone[] Even(int count, int banks, float size) =>
         Fired([.. Enumerable.Range(0, count).Select(i => (float)i / count)], [.. Enumerable.Range(0, count).Select(i => i % banks)], size);
 
     /// <summary>
     /// Cylinders at <paramref name="offsets"/> in the cycle on <paramref name="banks"/>, their pipes <paramref name="size"/> times the
     /// default's.
     /// </summary>
-    static EngineCylinderTone[] Fired(float[] offsets, int[] banks, float size) =>
+    public static EngineCylinderTone[] Fired(float[] offsets, int[] banks, float size) =>
     [
         .. offsets.Select((offset, i) =>
         {

@@ -52,7 +52,7 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         b.TemplateScale = scale;
         b.WindowPosition = new((bind.ScreenSize.X - size.X) / 2, (bind.ScreenSize.Y - size.Y) / 3);
         b.Positions[VehicleInfoLayout.Root] = new(0, 0, size.X, size.Y);
-        b.Text[VehicleInfoLayout.Root] = v.Definition.Name.ToUpperInvariant();
+        b.Text[VehicleInfoLayout.Root] = v.Definition.Text(v.Definition.Name).ToUpperInvariant();
 
         var rows = Rows(v, revs, bind);
         for (int r = 0; r < VehicleInfoLayout.Rows; r++)
@@ -153,17 +153,17 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
             }
 
             var slot = slots[s];
-            b.Text[VehicleInfoLayout.SlotLabel(s)] = slot.Name.Length > 0 ? slot.Name : slot.Id;
+            b.Text[VehicleInfoLayout.SlotLabel(s)] = slot.Name.Length > 0 ? v.Definition.Text(slot.Name) : slot.Id;
             if (slot.Choices.Count == 1)
             {
                 var only = slot.Choices[0];
-                b.Text[VehicleInfoLayout.SlotValue(s)] = only.Name.Length > 0 ? only.Name : only.Id;
+                b.Text[VehicleInfoLayout.SlotValue(s)] = only.Name.Length > 0 ? v.Definition.Text(only.Name) : only.Id;
                 b.Hidden.Add(VehicleInfoLayout.SlotCombo(s));
                 continue;
             }
 
             b.Hidden.Add(VehicleInfoLayout.SlotValue(s));
-            b.Lists[VehicleInfoLayout.SlotCombo(s)] = [.. slot.Choices.Select(c => new UiListItem(c.Id, c.Name.Length > 0 ? c.Name : c.Id))];
+            b.Lists[VehicleInfoLayout.SlotCombo(s)] = [.. slot.Choices.Select(c => new UiListItem(c.Id, c.Name.Length > 0 ? v.Definition.Text(c.Name) : c.Id))];
             var made = v.Definition.Chosen.GetValueOrDefault(slot.Id);
             b.SelectedItems[VehicleInfoLayout.SlotCombo(s)] = Math.Max(0, slot.Choices.ToList().FindIndex(c => c.Id == made));
         }
@@ -187,13 +187,13 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
             }
 
             var attachments = points[p].Attachments;
-            b.Text[label] = points[p].Name.Length > 0 ? points[p].Name : Texts.Tr("Attachment");
+            b.Text[label] = points[p].Name.Length > 0 ? v.Definition.Text(points[p].Name) : Texts.Tr("Attachment");
             // No None row for a point that is never empty.
             int first = points[p].Required ? 0 : 1;
             b.Lists[combo] =
             [
                 .. first == 1 ? [new UiListItem(NoneId, Texts.Tr("None"))] : Array.Empty<UiListItem>(),
-                .. attachments.Select(a => new UiListItem(a.Id, a.Name.Length > 0 ? a.Name : a.Id)),
+                .. attachments.Select(a => new UiListItem(a.Id, a.Name.Length > 0 ? v.Definition.Text(a.Name) : a.Id)),
             ];
             b.SelectedItems[combo] = v.Definition.Fitted.GetValueOrDefault(points[p].Id) is { } on
                 ? attachments.ToList().FindIndex(a => a.Id == on.Id) + first

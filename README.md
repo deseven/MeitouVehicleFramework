@@ -36,6 +36,10 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - A vehicle's own menu and info window, translated into the game's languages
 
 ### For mod authors
+- Events for what happens to a vehicle (spawned, boarded, damaged, broken, destroyed and so on)
+- Per-seat poses and facing, parts that move with the steering, the throttle, the ramp or the engine
+- Your own engine tunings and your own sounds, generated or recorded
+- Translations of your vehicles' names through your mod's own catalogues
 - Console commands and debug menu rows to spawn, inspect and test vehicles
 - Route, sea and flight traces with tools that draw them (`tools/`)
 - Engine sounds rendered to WAV files without the game (`tools/EngineSound`)

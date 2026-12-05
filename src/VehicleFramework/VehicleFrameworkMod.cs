@@ -21,6 +21,22 @@ public sealed class VehicleFrameworkMod : IMod
 
     public IReadOnlyDictionary<string, VehicleDefinition> Definitions => _definitions;
 
+    readonly List<IVehicleListener> _listeners = [];
+
+    /// <summary>
+    /// The mods' listeners in the order they were added (every world's vehicle system tells them).
+    /// </summary>
+    internal IReadOnlyList<IVehicleListener> Listeners => _listeners;
+
+    /// <summary>
+    /// Has <paramref name="listener"/> told what happens to the vehicles, in every world. Called from a mod's <see cref="IMod.Initialize"/>.
+    /// </summary>
+    public void AddListener(IVehicleListener listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        _listeners.Add(listener);
+    }
+
     /// <summary>
     /// The display and interface (null before <see cref="Initialize"/>).
     /// </summary>
@@ -71,7 +87,7 @@ public sealed class VehicleFrameworkMod : IMod
         if (build.Find<Movement.MovementSystem>() is null) return null;
 
         var o = build.Options;
-        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes, o.SynchronousPaths, build.Data, crashRolls);
+        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes, o.SynchronousPaths, build.Data, crashRolls, _listeners);
     }
 }
 
