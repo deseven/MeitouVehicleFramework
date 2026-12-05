@@ -5,7 +5,7 @@ using Meitou.Data.Gameplay.Bodies;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Characters repairing a vehicle (README.md "Health"), as a door is repaired (no materials): a <see cref="RepairVehicleOrder"/> sends each
+/// Characters repairing a vehicle, as a door is repaired (no materials): a <see cref="RepairVehicleOrder"/> sends each
 /// to the body's side (one on its deck or beside it already stays), and there it works (the medic clip, <see cref="CharacterCold.ModClip"/>)
 /// with its Engineering, taking damage off until the vehicle is whole; a broken one works again from <see cref="VehicleDefinition.BrokenAt"/>. A walker that stops elsewhere, gets another
 /// order or sits down gives up. A character with the game's Engineer job does the same by itself when the job finds no building work
@@ -33,9 +33,6 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
     /// </summary>
     internal static float Rate(float skill) => MathF.Max(LeastShare, SharePerSkill * Math.Clamp(skill, 0, 100));
 
-    /// <summary>
-    /// A character repairing a vehicle, or on its way to.
-    /// </summary>
     readonly record struct Job(CharacterId Character, VehicleId Vehicle, bool Listed = false);
 
     /// <summary>
@@ -142,7 +139,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
         v is { Destroyed: false, Carrier: null, Airborne: false, Route.Goal: null } && v.GroundSpeed <= VehicleExits.ExitSpeed && !Submerged(v);
 
     /// <summary>
-    /// Whether the water stands over half the height of <paramref name="v"/>'s tallest box (the user's rule): nobody repairs it
+    /// Whether the water stands over half the height of <paramref name="v"/>'s tallest box: nobody repairs it
     /// there, by order or by job.
     /// </summary>
     internal static bool Submerged(Vehicle v)

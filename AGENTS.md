@@ -1,0 +1,69 @@
+# VehicleFramework – notes for coding agents
+A code mod (C#/.NET 11, id `VehicleFramework`) for Meitou, a reimplementation of Kenshi's engine: vehicles for the game, as a base for vehicle mods. It has no vehicles itself; mods register a `VehicleDefinition` with `VehicleFrameworkMod.AddVehicle`.
+
+This file is a map plus what is easy to break. Everything else is in the code and its doc comments: read them rather than relying on this file. The general approach (what gets in, patches, code and docs rules) is in [CONTRIBUTING.md](CONTRIBUTING.md): read it before changing anything.
+
+## Layout
+| Path | What |
+|---|---|
+| `src/VehicleFramework/VehicleFrameworkMod.cs` | The entry point: registers the systems, job types, patches, display and dev tools. |
+| `src/VehicleFramework/Vehicles/` | The simulation. `VehicleSystem` (a tick system after the animation) owns the vehicles; `VehicleDefinition` is what mods build. |
+| `src/VehicleFramework/Display/` | Everything on the host thread: drawing, effects, picks, menus, the info window, console commands (`VehicleConsole`), dev tools (`VehicleTools`). |
+| `src/VehicleFramework/Audio/` | Synthesized sounds: engines, rotors, horns, breaking, explosions. |
+| `mod/` | Installed as is: manifest (`meitou.json`), `VehicleFramework.mod`, translations (`locale/`), particle scripts, notices. |
+| `tools/` | `EngineSound` (renders the sounds to WAV files without the game), `flightplot.py` and `hullplot.py` (draw a route trace). |
+| `PATCHES.md` | Every Harmony patch on the engine. |
+| `build.sh`, `Directory.Build.props`, `global.json`, `.gitignore` | Shared with the other Meitou mods as identical copies: a change goes to all of them. |
+
+Main types by area, in `Vehicles/` unless noted:
+- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `HullDynamics` (water), `FlightDynamics` (air).
+- Finding the way: `RoutePlanner`, `GroundPaths`, `GroundMap` (ground), `SeaChart`, `WaterPaths` (water), `FlightPilot`, `FlightSurvey`, `FlightSpots` (air), `VehicleDriver` (following it, direct control).
+- Groups: `VehicleConvoys`, `VehicleColumns`, `FlightWedges`.
+- Crew and cargo: `VehicleRiders`, `VehicleSeatJobs`, `VehicleDecks`, `VehicleRamps`, `VehicleInventories`, `VehicleLoads`, `VehicleOptions`, `VehicleAttachments`.
+- Damage: `VehicleCrashes`, `VehicleCollisions`, `VehicleSieges`, `VehicleBlasts`, `VehicleRepairs`.
+- State: `VehicleSave` (the save), `VehicleSnapshot` (what the display gets), `VehicleOrders` and `VehicleCommands` (what comes in).
+
+## Worth knowing before you change things
+**Simulation**
+- **The simulation is deterministic and must stay so**: nothing that decides behaviour may read the wall clock (it only times diagnostics), unseeded randomness or the display and audio side. New simulation state goes into the save (`VehicleSave`) and the state hash (`VehicleSystem` is `IStateHashed`).
+- Display and audio only read: they get the simulation's state as snapshots and send orders and commands back. They run on the host thread, the simulation on the tick.
+- Vehicles have a physics scene of their own (`VehiclePhysics`), apart from the ragdolls' (that one steps in real time, vehicles in game time). It shares the static ground and building tiles, built a few tiles a tick: never make a vehicle wait for more of the scene and don't raise that budget. What lies far ahead comes from the terrain and survey data (`FlightSurvey`, the planners' maps), not from the scene.
+- Units are the world's, 10 to a metre. Vehicle space: x across, y up, z forward, origin at the middle of the body box.
+- A vehicle's physics body is made when it is spawned or loaded: an option that changes its boxes shows in the body only after a load.
+- Ground vehicles plan their whole way before setting off and then only follow it. Air vehicles fly straight at their goal with no search.
+- Over water the engine's `Walkability.GroundHeight` is the water's surface; the bed is `TerrainHeight`.
+- The gears are heard only: there is no gearbox in the simulation.
+- An engine starts when its driver sits down (1 s, the vehicle held), stops after 10 to 30 s of standing with nowhere to go and starts again for the next order (`VehicleEngines`): anything timed from rest has that second in it.
+- Hulls turn by their way through the water or by the screw's wash while the engine pushes, never lying still with the engine idle. A hull's `TopSpeed` is only where its drive cuts out; what it makes is `HullDynamics.Attainable` (power against drag).
+- A sea convoy is one column with flankers, ordered by each hull's class and turret count, setting off one hull at a time (`VehicleColumns.Sail`). Air vehicles sent together fly as a wedge and land each on its own spot (`FlightWedges`).
+- An air vehicle brakes for its goal at half its full lean, so a fast one reaches its top speed only on a long leg.
+- A seat held as a job is run by the game's own job chooser: its place in the character's jobs list decides, and a rider with another job to do gets out for it when the vehicle stands.
+- A `BodyBox` with `Carries` off (a rotor's sweep) is solid for the vehicle's physics but no obstacle for ragdolls.
+- A route plan that shows its map pauses the game until the plan is done (`RouteMap`).
+
+**Design rules** (decided on purpose, don't tune them away)
+- Health: 30% or more left a vehicle works, under that it is broken (an air vehicle under 50%, `VehicleDefinition.BreaksUnder`), none left it is destroyed: a wreck for good.
+- Direct control is simple: straight at the point, speed by its distance, no path, plan or stuck handling while it lasts.
+- A vehicle hurts a character only with its own motion toward it; a character running into a vehicle is never hurt and never moves it.
+- Protection from attackers is a feature of a cabin or a closed deck; the rider of an open seat can be struck over the side.
+- Helicopters are risky and a bit unstable: gusts, loose controls, a fragile frame, a pilot who falls when leaving in the air. That is their price. They land straight down over their spot and fly their legs in a slight curve; a curved landing approach was tried and looked erratic.
+- A helicopter broken in the air loses 10% of its engine power a second: its pilot makes an emergency landing wherever it can stop while 30% or more is left, then it falls (`FlightPilot.Emergency`). From a big height that is meant to end in an explosion.
+- A broken vehicle with an engine loses health until it is repaired or blows up; a wreck is bare, can't be selected or used, and a hull's wreck sinks.
+- A hand-pushed vehicle is an ordinary driving vehicle whose driver's seat is a walking one, not an object that follows a character.
+- Sounds are synthesized and tuned by ear: render them with `tools/EngineSound` and listen before and after a change. Settled by ear, don't redo without being asked: the default rotor sound (attempts at a heavier, punchier beat were all rejected), and the break and explosion sounds (nothing that rings; the break is one soft thud and a hiss).
+
+**Mod and engine**
+- Content ids and resource names (materials, meshes, particle scripts) share a global namespace with every other mod: keep the `meitou` prefix.
+- Every text the player sees goes through `Texts.Tr` and the catalogs in `mod/locale/`. A vehicle's and a seat's name are its mod's own.
+- A particle effect's end takes its particles with it: a one-burst effect needs an emitter `duration` in its `.pu` and to be played for as long as its particles live.
+- The framework knows nothing about specific vehicle mods, and the engine knows nothing about the framework: what the engine lacks is patched (`PATCHES.md`), an engine change is proposed to the user first.
+
+## Building and testing
+- `./build.sh build` compiles against the engine's built Release assemblies (`MEITOU_GAME_DIR`): build the engine first and again after it changes. Plain `./build.sh` also installs the mod into the game.
+- There is no test project yet. When adding one, keep it to logic that runs without the game.
+- In the game: the console's `vehicles` lists every vehicle with its state, `vehicle ...` gives orders and prints the planners' maps, `vehicle-spawn` and the other dev tools sit behind `vehicle-debug on|off`. Their help texts are in `VehicleConsole` and `VehicleTools`.
+- Diagnostics are off unless the game is started with `VEHICLE_ROUTE_TRACE=<file>` (`RouteTrace`): plans, what limits a driver's speed, stuck events, water searches, hulls and flights are logged. `tools/hullplot.py` and `tools/flightplot.py` draw the log: look at the pictures before reasoning from numbers.
+
+## Rules
+- Follow [CONTRIBUTING.md](CONTRIBUTING.md).
+- `CLAUDE.md` and `AGENTS.md` are identical: update both together. Add only what is high level, can't be quickly understood from the structure and the code's comments, and is useful to an agent in general (a quirk of the framework, an invariant, a decision made on purpose). No details of single features, no environment-specific notes.

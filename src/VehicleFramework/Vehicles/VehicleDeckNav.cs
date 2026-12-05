@@ -4,7 +4,7 @@ using Meitou.Simulation.Navigation;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A parked deck in the navmesh (README.md "Parked deck"): a vehicle with a deck and a ramp whose ramp is fully lowered is a building anyone
+/// A parked deck in the navmesh: a vehicle with a deck and a ramp whose ramp is fully lowered is a building anyone
 /// walks onto, its shape the boxes of <see cref="Shape"/>: the body box and the ramp's plate walkable; the fence round the deck (but for the ramp's
 /// gap) and the plate's sides, the other body boxes, the wheels and a skirt from the body down into the ground (nobody walks under it) obstacles.
 /// </summary>
@@ -14,9 +14,6 @@ public static class VehicleDeckNav
     /// The fence's height above the deck (units; higher than a character steps), and the plate's thickness under its surface.
     /// </summary>
     internal const float FenceHeight = 12, PlateThickness = 2;
-    /// <summary>
-    /// Half the width of the rail along each side of the plate.
-    /// </summary>
     const float RailHalfWidth = 1;
     /// <summary>
     /// The thickness of a pocket's fence and of its floor slab (units).
@@ -31,9 +28,6 @@ public static class VehicleDeckNav
     /// </summary>
     const float WheelHalfWidth = 0.4f;
 
-    /// <summary>
-    /// The key of <paramref name="vehicle"/>'s shape in the navmesh's runtime shapes.
-    /// </summary>
     public static string Key(VehicleId vehicle) => $"vehicle:{vehicle.Value}";
 
     /// <summary>
@@ -177,8 +171,5 @@ public static class VehicleDeckNav
         }
     }
 
-    /// <summary>
-    /// A box of the vehicle's space (<paramref name="centre"/>, <paramref name="half"/> its half size) placed where the vehicle stands.
-    /// </summary>
     static NavBox Box(VehicleSnapshot v, Vector3 centre, Vector3 half, bool walkable) => new(v.World(centre), v.Rotation, half, walkable);
 }

@@ -6,23 +6,11 @@ namespace VehicleFramework.Audio;
 /// </summary>
 sealed class EngineDelayLine(int length)
 {
-    /// <summary>
-    /// The samples, a ring.
-    /// </summary>
     readonly float[] _data = new float[Math.Max(1, length)];
-    /// <summary>
-    /// The current slot (counts up; taken modulo the length).
-    /// </summary>
     int _pos;
 
-    /// <summary>
-    /// The sample written a length ago.
-    /// </summary>
     public float Pop() => _data[(_pos + 1) % _data.Length];
 
-    /// <summary>
-    /// Writes the current slot and moves on.
-    /// </summary>
     public void PushAdvance(float value)
     {
         _data[_pos % _data.Length] = value;
@@ -35,18 +23,9 @@ sealed class EngineDelayLine(int length)
 /// </summary>
 sealed class EngineLowPass(float hertz, int rate)
 {
-    /// <summary>
-    /// The smoothing factor of the cutoff at the rate.
-    /// </summary>
     float _alpha = Alpha(hertz, rate);
-    /// <summary>
-    /// The last output.
-    /// </summary>
     float _last;
 
-    /// <summary>
-    /// The next output for the input <paramref name="x"/>.
-    /// </summary>
     public float Filter(float x) => _last = (x - _last) * _alpha + _last;
 
     /// <summary>
@@ -54,9 +33,6 @@ sealed class EngineLowPass(float hertz, int rate)
     /// </summary>
     public void Tune(float cutoff) => _alpha = Alpha(cutoff, rate);
 
-    /// <summary>
-    /// The smoothing factor of a cutoff at a rate.
-    /// </summary>
     static float Alpha(float hertz, int rate) => 2 * MathF.PI / rate * hertz / (2 * MathF.PI / rate * hertz + 1);
 }
 
@@ -67,13 +43,7 @@ sealed class EngineLowPass(float hertz, int rate)
 /// </summary>
 sealed class EngineWaveGuide(int delay, float alpha, float beta)
 {
-    /// <summary>
-    /// The amplitude above which a wave is softly limited.
-    /// </summary>
     const float MaxAmplitude = 20;
-    /// <summary>
-    /// The line from x0 to x1, and the one back.
-    /// </summary>
     readonly EngineDelayLine _forth = new(delay), _back = new(delay);
     /// <summary>
     /// The reflection at the x0 end (a valve's end changes it each sample).
@@ -83,9 +53,6 @@ sealed class EngineWaveGuide(int delay, float alpha, float beta)
     /// The reflection at the x1 end.
     /// </summary>
     public readonly float Beta = beta;
-    /// <summary>
-    /// The waves that reached the two ends at the last pop.
-    /// </summary>
     float _forthOut, _backOut;
 
     /// <summary>
@@ -98,18 +65,12 @@ sealed class EngineWaveGuide(int delay, float alpha, float beta)
         return (_backOut * (1 - MathF.Abs(Alpha)), _forthOut * (1 - MathF.Abs(Beta)));
     }
 
-    /// <summary>
-    /// What enters at each end this sample, with the reflections of the waves that reached them.
-    /// </summary>
     public void Push(float x0In, float x1In)
     {
         _forth.PushAdvance(_backOut * Alpha + x0In);
         _back.PushAdvance(_forthOut * Beta + x1In);
     }
 
-    /// <summary>
-    /// A sample past <see cref="MaxAmplitude"/> bent back toward it.
-    /// </summary>
     static float Limit(float s)
     {
         float a = MathF.Abs(s);
@@ -128,25 +89,16 @@ sealed class EngineCylinder
     /// </summary>
     const float WeakFire = 0.15f;
 
-    /// <summary>
-    /// The cycle it runs.
-    /// </summary>
     public required EngineCycle Cycle { get; init; }
     /// <summary>
     /// Its crank's offset in the cycle (0..1).
     /// </summary>
     public required float CrankOffset { get; init; }
-    /// <summary>
-    /// The exhaust bank it blows into.
-    /// </summary>
     public required int Bank { get; init; }
     /// <summary>
     /// Its pipes: to the exhaust, to the intake and from the exhaust pipe to the collector.
     /// </summary>
     public required EngineWaveGuide Exhaust { get; init; }
-    /// <summary>
-    /// Its intake pipe.
-    /// </summary>
     public required EngineWaveGuide Intake { get; init; }
     /// <summary>
     /// Its extractor, the exhaust pipe's way on to the collector.
@@ -207,9 +159,6 @@ sealed class EngineCylinder
         Intake.Push((1 - MathF.Abs(Intake.Alpha)) * _sound * 0.5f, intake);
     }
 
-    /// <summary>
-    /// The fractional part.
-    /// </summary>
     public static float Frac(float x) => x - MathF.Floor(x);
 
     /// <summary>
@@ -218,9 +167,6 @@ sealed class EngineCylinder
     public static float Open(float c, (float Start, float Length) part) =>
         c - part.Start is > 0 and var d && d < part.Length ? MathF.Sin(MathF.PI * d / part.Length) : 0;
 
-    /// <summary>
-    /// The piston's motion, up and down.
-    /// </summary>
     float Piston(float c) => MathF.Cos(c * (Cycle.PistonStrokes * 2) * MathF.PI);
 
     /// <summary>

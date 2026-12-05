@@ -5,7 +5,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The running engines' speed and load (README.md "Engine sound", "Exhaust"), what the sound and the exhaust both follow: an engine runs while its
+/// The running engines' speed and load, what the sound and the exhaust both follow: an engine runs while its
 /// vehicle has an engine sound and the simulation has it on (<see cref="VehicleSnapshot.EngineOn"/>). A start turns it over slowly and then catches up to idle
 /// (<see cref="Start"/>; no starter's noise). Its speed heads for <see cref="TargetRpm"/> at its kind's pace, a ground
 /// vehicle's through a gearbox heard only (<see cref="Shift"/>); its load is the throttle; its surge is how far the load is above its
@@ -25,13 +25,18 @@ sealed class EngineRevs
     const float RotorShare = 0.85f, FlightLoadSeconds = 1.2f;
 
     /// <summary>
-    /// A start (README.md "Engine sound", starting and stopping): the share of <see cref="VehicleEngines.StartSeconds"/> the engine is
+    /// A start: the share of <see cref="VehicleEngines.StartSeconds"/> the engine is
     /// cranked for, the share of the idle speed it turns at then, and the load and the surge (a puff of smoke) as it catches.
     /// </summary>
     const float CrankShare = 0.55f, CrankRpm = 0.3f, CatchLoad = 0.35f, CatchSurge = 0.5f;
 
     /// <summary>
-    /// The heard gearbox (README.md "Engine sound", gears; engine choice): each gear's top as a share of the vehicle's top speed;
+    /// The speed's share of the span a throttle asks for at least, and the share it adds on top.
+    /// </summary>
+    const float PullShare = 0.4f, PullBoost = 0.1f;
+
+    /// <summary>
+    /// The heard gearbox: each gear's top as a share of the vehicle's top speed;
     /// the share of a gear's span it shifts up at with the throttle shut and how much later at full; the share of the lower gear's span it
     /// shifts down under, the same way; how long a shift takes (the load off, the speed falling <see cref="ShiftFall"/> times as fast),
     /// the least time between two, how long the throttle is averaged over for them, and how far the clutch's slip lets a pulling
@@ -54,15 +59,9 @@ sealed class EngineRevs
         public float Shifting, SinceShift = float.MaxValue, Demand;
         public int Gear;
 
-        /// <summary>
-        /// Its speed as a share of its span, idle 0 to flat out 1.
-        /// </summary>
         public float RpmShare => Math.Clamp((Rpm - Sound.IdleRpm) / (Sound.MaxRpm - Sound.IdleRpm), 0, 1);
     }
 
-    /// <summary>
-    /// The running engines by vehicle.
-    /// </summary>
     readonly Dictionary<VehicleId, Engine> _engines = [];
     /// <summary>
     /// The vehicles seen running this frame (reused).
@@ -72,14 +71,8 @@ sealed class EngineRevs
     /// The kinds' rev pace (seconds over the span up and down), read once.
     /// </summary>
     readonly Dictionary<EngineKind, (float Up, float Down)> _pace = [];
-    /// <summary>
-    /// The world the engines run in (<see cref="ModFrame.WorldNumber"/>).
-    /// </summary>
     int _world = -1;
 
-    /// <summary>
-    /// The vehicle's running engine, or null.
-    /// </summary>
     internal Engine? Of(VehicleId id) => _engines.GetValueOrDefault(id);
 
     /// <summary>
@@ -115,9 +108,6 @@ sealed class EngineRevs
     internal static bool SameEngine(EngineSoundDefinition a, EngineSoundDefinition b) =>
         a.Kind == b.Kind && a.Turbo == b.Turbo && a.IdleRpm == b.IdleRpm && a.MaxRpm == b.MaxRpm;
 
-    /// <summary>
-    /// The engine's speed moved toward its target by <paramref name="seconds"/> of game time at its kind's pace; its load, average and surge.
-    /// </summary>
     void Follow(Engine e, VehicleSnapshot v, float seconds)
     {
         var sound = e.Sound;
@@ -144,8 +134,8 @@ sealed class EngineRevs
     }
 
     /// <summary>
-    /// The speed an engine heads for: its idle, plus its span times the larger of the vehicle's share of its top speed and 0.4 of the throttle,
-    /// and 0.1 of the throttle on top (it revs above the road speed while pulling); a ground vehicle's by its gear instead (<see cref="Shift"/>).
+    /// The speed an engine heads for: its idle, plus its span times the larger of the vehicle's share of its top speed and <see cref="PullShare"/> of the throttle,
+    /// and <see cref="PullBoost"/> of the throttle on top (it revs above the road speed while pulling); a ground vehicle's by its gear instead (<see cref="Shift"/>).
     /// </summary>
     static float TargetRpm(Engine e, VehicleSnapshot v, EngineSoundDefinition engine, float seconds)
     {
@@ -154,7 +144,7 @@ sealed class EngineRevs
 
         float throttle = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
         float speed = v.Definition.TopSpeed > 0 ? Math.Clamp(MathF.Abs(v.Speed) / v.Definition.TopSpeed, 0, 1) : 0;
-        float share = Math.Clamp(MathF.Max(speed, 0.4f * throttle) + 0.1f * throttle, 0, 1);
+        float share = Math.Clamp(MathF.Max(speed, PullShare * throttle) + PullBoost * throttle, 0, 1);
         if (v.Definition.Medium == VehicleMedium.Ground)
         {
             // Through the gears: the speed's share of the gear's span, and in first the clutch's slip while it pulls away.

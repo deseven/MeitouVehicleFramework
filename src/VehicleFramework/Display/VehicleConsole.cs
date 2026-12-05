@@ -7,20 +7,28 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The framework's dev console commands (the agent channel runs them too): <c>vehicles</c> lists every vehicle, <c>vehicle</c> gives the orders
-/// and tests a vehicle's menu and info window give (README.md "Agent commands").
+/// and tests a vehicle's menu and info window give.
 /// </summary>
 static class VehicleConsole
 {
+    const int DefaultGroundCells = 60, DefaultFarCells = 60, DefaultSeaCells = 40;
+    const int MinCells = 8, MaxCells = 120;
+    const float DefaultTipDegrees = 180, DefaultLaunchSeconds = 1.5f;
+
     /// <summary>
-    /// The <c>vehicle</c> command's usage.
+    /// Sea cells with a coast cost under this show as open water.
     /// </summary>
+    const float OpenCoast = 1.5f;
+
+    /// <summary>
+    /// How far over the vehicle <c>tip</c> puts it (units).
+    /// </summary>
+    const float TipLift = 10;
+
     const string Usage = "vehicle board <vehicle> [seat] | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
         + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
         + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle option <vehicle> <slot> <choice>";
 
-    /// <summary>
-    /// Registers the commands.
-    /// </summary>
     internal static void Register(ModContext mod)
     {
         mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
@@ -35,18 +43,12 @@ static class VehicleConsole
             + "window does", Order);
     }
 
-    /// <summary>
-    /// The <c>vehicles</c> command: a line per vehicle.
-    /// </summary>
     static string List(ConsoleCommandContext c)
     {
         var vehicles = c.Snapshot.Vehicles;
         return vehicles.Count == 0 ? "no vehicles" : string.Join('\n', vehicles.Select(Line));
     }
 
-    /// <summary>
-    /// A vehicle's line of <c>vehicles</c>.
-    /// </summary>
     static string Line(VehicleSnapshot v)
     {
         string goal = v.Goal is { } g ? $"{g.X:0},{g.Z:0}" : "none";
@@ -77,15 +79,15 @@ static class VehicleConsole
     }
 
     /// <summary>
-    /// The <c>vehicle</c> command: its sub-command's order queued; a usage error throws (shown as the console's error line).
+    /// A usage error throws (shown as the console's error line).
     /// </summary>
     static string Order(ConsoleCommandContext c)
     {
         var a = c.Arguments;
         string sub = a.Count > 0 ? a[0] : "";
-        if (sub == "far" && a.Count is 2 or 3) return Find(c, a) is { } seen ? Far(seen, a.Count == 3 ? (int)(Num(a[2]) ?? 60) : 60) : throw new ArgumentException("no such vehicle");
-        if (sub == "sea" && a.Count is 2 or 3) return Find(c, a) is { } afloat ? Sea(afloat, a.Count == 3 ? (int)(Num(a[2]) ?? 40) : 40) : throw new ArgumentException("no such vehicle");
-        if (sub == "ground" && a.Count is 2 or 3) return Find(c, a) is { } on ? Ground(on, a.Count == 3 ? (int)(Num(a[2]) ?? 60) : 60) : throw new ArgumentException("no such vehicle");
+        if (sub == "far" && a.Count is 2 or 3) return Find(c, a) is { } seen ? Far(seen, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultFarCells) : DefaultFarCells) : throw new ArgumentException("no such vehicle");
+        if (sub == "sea" && a.Count is 2 or 3) return Find(c, a) is { } afloat ? Sea(afloat, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultSeaCells) : DefaultSeaCells) : throw new ArgumentException("no such vehicle");
+        if (sub == "ground" && a.Count is 2 or 3) return Find(c, a) is { } on ? Ground(on, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultGroundCells) : DefaultGroundCells) : throw new ArgumentException("no such vehicle");
         if (sub == "wheels" && a.Count == 2) return Find(c, a) is { } shown ? Wheels(shown) : throw new ArgumentException("no such vehicle");
 
         var (command, done) = sub switch
@@ -111,7 +113,7 @@ static class VehicleConsole
                 (new AttachVehicle(v, a[3] == "none" ? null : a[3]) { Point = a[2], Tick = c.Tick }, "attach issued"),
             "option" when a.Count == 4 && Id(a, 1) is { } v => (new ConfigureVehicle(v, a[2], a[3]) { Tick = c.Tick }, "option issued"),
             "recover" when a.Count == 2 && Id(a, 1) is { } v => (new RecoverVehicle(v) { Tick = c.Tick }, "recover issued"),
-            "tip" when VehicleDebug.Allowed() && a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? 180 : 180, c.Tick), "tip issued"),
+            "tip" when VehicleDebug.Allowed() && a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? DefaultTipDegrees : DefaultTipDegrees, c.Tick), "tip issued"),
             "launch" when VehicleDebug.Allowed() && Launch(c, a) is { } tilt => (tilt, "launch issued"),
             _ => ((SimCommand?)null, ""),
         };
@@ -159,7 +161,7 @@ static class VehicleConsole
     {
         if (GroundMap.Latest is not { } map) return "no ground search yet";
 
-        cells = Math.Clamp(cells, 8, 120);
+        cells = Math.Clamp(cells, MinCells, MaxCells);
         int side = 2 * cells + 1, x0 = GroundMap.CellOf(v.Position.X) - cells, z0 = GroundMap.CellOf(v.Position.Z) - cells;
         var costs = new byte[side * side];
         map.Read(x0, z0, side, costs);
@@ -203,7 +205,7 @@ static class VehicleConsole
     {
         if (SeaChart.Latest is not { } chart) return "no sea chart yet";
 
-        cells = Math.Clamp(cells, 8, 120);
+        cells = Math.Clamp(cells, MinCells, MaxCells);
         int side = 2 * cells + 1, middle = chart.CellOf(v.Position.X, v.Position.Z);
         int x0 = middle % chart.Size - cells, z0 = middle / chart.Size - cells;
         float depth = VehiclePaths.HoldOf(v.Definition, 0).Depth;
@@ -216,7 +218,7 @@ static class VehicleConsole
                 int cx = x0 + x, cz = z0 + z, cell = cz * chart.Size + cx;
                 bool inside = cx >= 0 && cz >= 0 && cx < chart.Size && cz < chart.Size;
                 rows[z][x] = !inside || !chart.Passable(cell, depth) ? '#' : !chart.Deep(cell, depth) ? ':'
-                    : chart.Coast(cell) < 1.5f ? '.' : (char)('0' + Math.Min(9, (int)MathF.Round(chart.Coast(cell)) - 1));
+                    : chart.Coast(cell) < OpenCoast ? '.' : (char)('0' + Math.Min(9, (int)MathF.Round(chart.Coast(cell)) - 1));
             }
         }
 
@@ -248,7 +250,7 @@ static class VehicleConsole
     {
         if (CoarsePaths.Latest is not { } map) return "no far search yet";
 
-        cells = Math.Clamp(cells, 8, 120);
+        cells = Math.Clamp(cells, MinCells, MaxCells);
         int side = 2 * cells + 1;
         int x0 = (int)MathF.Floor(v.Position.X / CoarsePaths.Cell) - cells, z0 = (int)MathF.Floor(v.Position.Z / CoarsePaths.Cell) - cells;
         var rows = new char[side][];
@@ -287,9 +289,6 @@ static class VehicleConsole
     /// </summary>
     static float Cost(byte cost) => cost == GroundMap.Closed ? float.PositiveInfinity : cost / GroundMap.Unit;
 
-    /// <summary>
-    /// <c>board</c>'s order, to the seat when given.
-    /// </summary>
     static BoardOrder Board(VehicleId v, IReadOnlyList<string> a, long tick) =>
         new([], v) { Seat = a.Count == 3 && Num(a[2]) is { } seat ? (int)seat : -1, Tick = tick };
 
@@ -299,7 +298,7 @@ static class VehicleConsole
     static PlaceVehicle Tip(VehicleSnapshot v, float degrees, long tick)
     {
         var over = Quaternion.Normalize(v.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, degrees * MathF.PI / 180));
-        return new PlaceVehicle(v.Id, v.Position + new Vector3(0, 10, 0), over) { Tick = tick };
+        return new PlaceVehicle(v.Id, v.Position + new Vector3(0, TipLift, 0), over) { Tick = tick };
     }
 
     /// <summary>
@@ -321,7 +320,7 @@ static class VehicleConsole
 
         if (words.Count is not (4 or 5) || Find(c, words) is not { } v || Num(words[2]) is not { } pitch || Num(words[3]) is not { } speed) return null;
 
-        float seconds = words.Count == 5 && Num(words[4]) is { } over ? over : 1.5f;
+        float seconds = words.Count == 5 && Num(words[4]) is { } over ? over : DefaultLaunchSeconds;
         return new TiltVehicle(v.Id, pitch, seconds, speed) { Yaw = yaw, Tick = c.Tick };
     }
 
@@ -331,14 +330,8 @@ static class VehicleConsole
     static VehicleSnapshot? Find(ConsoleCommandContext c, IReadOnlyList<string> a) =>
         Id(a, 1) is { } id ? c.Snapshot.Vehicles.FirstOrDefault(v => v.Id == id) : null;
 
-    /// <summary>
-    /// The vehicle id of word <paramref name="i"/>, or null.
-    /// </summary>
     static VehicleId? Id(IReadOnlyList<string> a, int i) =>
         int.TryParse(a[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? new VehicleId(value) : null;
 
-    /// <summary>
-    /// A number word, or null.
-    /// </summary>
     static float? Num(string text) => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ? value : null;
 }

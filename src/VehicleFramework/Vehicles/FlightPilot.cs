@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// How a pilot flies an air vehicle (README.md "Flight"), each tick: sent somewhere, it runs its rotor up, rises straight up, flies
+/// How a pilot flies an air vehicle, each tick: sent somewhere, it runs its rotor up, rises straight up, flies
 /// straight there at its cruise height over the ground and clear of what stands on it ahead (<see cref="Level"/>), slowing where it
 /// cannot climb in time, and at the end hovers or, in <see cref="FlightMode.Land"/>, finds the nearest spot that takes it
 /// (<see cref="FlightSpots"/>), moves over it and comes down slowly until its wheels stand. Move orders in quick succession are flown
@@ -60,7 +60,7 @@ internal static class FlightPilot
     const float LookMost = 28;
     const float SeenOver = 40, SeenSide = 20, SeenBehind = 100, SeenSame = 12;
     /// <summary>
-    /// The ceiling (README.md "Flight", ceiling): how far under its own height a thing's top may be and still raise it (units), how
+    /// The ceiling: how far under its own height a thing's top may be and still raise it (units), how
     /// far over such a thing's top it then flies (units), and how much the ceiling and the tallest thing in mind come down per unit
     /// flown (100 m over 2 km).
     /// </summary>
@@ -82,7 +82,7 @@ internal static class FlightPilot
     /// </summary>
     const float AroundSide = 70, AroundShare = 0.6f, AroundSpeed = 40;
     /// <summary>
-    /// Sight (README.md "Flight", sight): it flies no faster than it stops within the scene built ahead of it. How far apart along
+    /// Sight: it flies no faster than it stops within the scene built ahead of it. How far apart along
     /// its way the scene is asked about (units), the room it keeps before the scene's end (units), and the slowest that holds it to
     /// (units per second).
     /// </summary>
@@ -145,6 +145,35 @@ internal static class FlightPilot
     /// The height from which it wanders in full, and under which not at all (units over what lies under it).
     /// </summary>
     const float WanderFrom = 20, WanderFull = 100;
+    /// <summary>
+    /// The ticks between two lines of the route trace.
+    /// </summary>
+    const int TraceTicks = 10;
+    /// <summary>
+    /// The lift an unflown but turning rotor gives as a share of its speed, and how many spool times a rotor takes to run down.
+    /// </summary>
+    const float RotorIdleLift = 0.3f, SpoolDown = 2;
+    /// <summary>
+    /// The seconds of its velocity it drifts on to where it hovers when its leg or orders end.
+    /// </summary>
+    const float StopSeconds = 0.8f;
+    /// <summary>
+    /// The share of its full lean it brakes with (<see cref="FullBrake"/> is the whole).
+    /// </summary>
+    const float BrakeLean = 0.5f;
+    /// <summary>
+    /// How it turns its nose toward the way before it sets off: the cosine of the turn from which it starts to move, the span of cosines
+    /// over which its speed comes up to full, and the share of its speed it keeps at the least.
+    /// </summary>
+    const float FaceFrom = 0.2f, FaceSpan = 0.6f, FaceLeast = 0.1f;
+    /// <summary>
+    /// How each one's pace down differs: the least share of its descent rate and the spread above it, by its id.
+    /// </summary>
+    const float PaceLeast = 0.8f, PaceSpread = 0.35f;
+    /// <summary>
+    /// How far over its lowest point its skid-height look straight ahead is taken (units).
+    /// </summary>
+    const float SkidHeight = 2;
 
     /// <summary>
     /// What the pilot does this tick; the input returned is only what is published (the rotor's lift as its throttle).
@@ -165,20 +194,20 @@ internal static class FlightPilot
         bool crewed = !v.Driver.IsNone && (!v.Broken || failing);
         bool turning = crewed && f.Phase is not (FlightPhase.Parked or FlightPhase.Falling);
         // Falling, the air keeps it turning longer.
-        float down = f.Phase == FlightPhase.Falling ? FallSpool : 2;
+        float down = f.Phase == FlightPhase.Falling ? FallSpool : SpoolDown;
         f.Rotor = turning ? MathF.Min(1, f.Rotor + dt / flight.SpoolSeconds) : MathF.Max(0, f.Rotor - dt / (down * flight.SpoolSeconds));
 
         if (!crewed || f.Phase == FlightPhase.Falling)
         {
             Fall(world, v, f);
-            if (RouteTrace.On && f.Airborne && world.Tick % 10 == 0) Trace(world, v, f);
+            if (RouteTrace.On && f.Airborne && world.Tick % TraceTicks == 0) Trace(world, v, f);
             return DriveInput.Hold;
         }
 
         if (failing)
         {
             Emergency(world, v, f);
-            if (RouteTrace.On && world.Tick % 10 == 0) Trace(world, v, f);
+            if (RouteTrace.On && world.Tick % TraceTicks == 0) Trace(world, v, f);
             return new DriveInput(f.Lift, 0, 0);
         }
 
@@ -203,12 +232,12 @@ internal static class FlightPilot
             if (f.Phase != FlightPhase.Descend) f.Rise = MathF.Max(f.Rise, MathF.Min(f.Under - v.Position.Y, ClimbRate(v)));
         }
 
-        if (RouteTrace.On && f.Airborne && world.Tick % 10 == 0) Trace(world, v, f);
-        return new DriveInput(f.Flown ? f.Lift : 0.3f * f.Rotor, 0, 0);
+        if (RouteTrace.On && f.Airborne && world.Tick % TraceTicks == 0) Trace(world, v, f);
+        return new DriveInput(f.Flown ? f.Lift : RotorIdleLift * f.Rotor, 0, 0);
     }
 
     /// <summary>
-    /// A line of the route trace (README.md "Debugging"): where it is, how it moves and what its pilot asks.
+    /// A line of the route trace: where it is, how it moves and what its pilot asks.
     /// </summary>
     static void Trace(World world, Vehicle v, FlightState f)
     {
@@ -291,7 +320,7 @@ internal static class FlightPilot
     /// </summary>
     static void Stay(Vehicle v, FlightState f)
     {
-        (f.Phase, f.Station, f.Yaw) = (FlightPhase.Hover, v.Position + new Vector3(v.Velocity.X, 0, v.Velocity.Z) * 0.8f, v.Yaw);
+        (f.Phase, f.Station, f.Yaw) = (FlightPhase.Hover, v.Position + new Vector3(v.Velocity.X, 0, v.Velocity.Z) * StopSeconds, v.Yaw);
     }
 
     /// <summary>
@@ -361,7 +390,7 @@ internal static class FlightPilot
             route.Steering = false;
             if (route.Steered >= ManualSeconds)
             {
-                Arrive(v, f, v.Position + new Vector3(v.Velocity.X, 0, v.Velocity.Z) * 0.8f);
+                Arrive(v, f, v.Position + new Vector3(v.Velocity.X, 0, v.Velocity.Z) * StopSeconds);
                 return;
             }
         }
@@ -378,7 +407,7 @@ internal static class FlightPilot
         var to = Flat(goal - v.Position);
         float far = to.Length();
         var way = far > 1 ? to / far : Heading(v);
-        float brake = 0.5f * VehiclePhysics.Gravity * MathF.Tan(flight.MaxTilt);
+        float brake = BrakeLean * VehiclePhysics.Gravity * MathF.Tan(flight.MaxTilt);
         float speed;
         if (route.Steering)
         {
@@ -423,7 +452,7 @@ internal static class FlightPilot
             // Its nose leads: it sets off once it has turned most of the way.
             if (far > 2 * ArriveRadius) f.Yaw = MathF.Atan2(way.X, way.Y);
             float facing = MathF.Cos(f.Yaw - v.Yaw);
-            speed *= Math.Clamp((facing - 0.2f) / 0.6f, 0.1f, 1);
+            speed *= Math.Clamp((facing - FaceFrom) / FaceSpan, FaceLeast, 1);
         }
 
         float climb = ClimbRate(v);
@@ -605,7 +634,7 @@ internal static class FlightPilot
         // A curve: it starts down gently (each one after a wait of its own and at a pace of its own, so the ones that came
         // together do not touch down as one), comes to its descent rate while it has far to go, and slows for the touch.
         f.DescendFor += world.TickSeconds;
-        float own = v.Id.Value * 0.618034f % 1, pace = 0.8f + 0.35f * own;
+        float own = v.Id.Value * 0.618034f % 1, pace = PaceLeast + PaceSpread * own;
         float begun = Math.Clamp((f.DescendFor - Wait(v)) / DescendEase, 0, 1);
         float most = MathF.Max(flight.SinkRate, flight.DescentRate) * pace * (begun * begun * (3 - 2 * begun));
 
@@ -634,7 +663,7 @@ internal static class FlightPilot
     const float PowerAhead = 2, EmergencySink = 3;
 
     /// <summary>
-    /// An emergency landing (README.md "Flight", emergency; the user's rule): broken in the air, the pilot heads for where its way
+    /// An emergency landing: broken in the air, the pilot heads for where its way
     /// over the ground can be stopped, whatever lies there, and comes down at once: fast while the lift it will still have near the
     /// ground can brake that, else with all the lift there is. On its wheels the flight has ended.
     /// </summary>
@@ -644,7 +673,7 @@ internal static class FlightPilot
         if (f.Phase != FlightPhase.Emergency)
         {
             var flat = Flat(v.Velocity);
-            float brake = 0.5f * VehiclePhysics.Gravity * MathF.Tan(flight.MaxTilt);
+            float brake = BrakeLean * VehiclePhysics.Gravity * MathF.Tan(flight.MaxTilt);
             var stop = flat * (flat.Length() / (2 * brake));
             (f.Phase, f.Landing, f.Spot, f.LandAsked, f.Target, f.Down) = (FlightPhase.Emergency, false, null, false, null, 0);
             f.Station = v.Position + new Vector3(stop.X, 0, stop.Y);
@@ -684,7 +713,7 @@ internal static class FlightPilot
     {
         var to = Flat(over + off - v.Position);
         float far = to.Length();
-        float brake = 0.5f * VehiclePhysics.Gravity * MathF.Tan(v.Definition.Flight!.MaxTilt);
+        float brake = BrakeLean * VehiclePhysics.Gravity * MathF.Tan(v.Definition.Flight!.MaxTilt);
         float speed = MathF.Min(MathF.Min(far * HoldGain, HoldSpeed), MathF.Sqrt(2 * brake * far));
         f.Velocity = far > 1e-3f ? to / far * speed : Vector2.Zero;
     }
@@ -806,7 +835,7 @@ internal static class FlightPilot
         // look along its way long before one straight down happens on it.
         for (int k = 0; k < LookLines; k++)
         {
-            float beside = radius * (2 * (k + shift) / LookLines - 1), height = (k & 1) == 0 ? flight.Hub.Y : bottom + 2;
+            float beside = radius * (2 * (k + shift) / LookLines - 1), height = (k & 1) == 0 ? flight.Hub.Y : bottom + SkidHeight;
             var from = v.Position + new Vector3(across.X, 0, across.Y) * beside + Vector3.UnitY * height;
             if (physics.Reach(from, new Vector3(way.X, 0, way.Y), far, v.Id.Value) is not { } met) continue;
             if (met.Vehicle != 0 && system.Find(new VehicleId(met.Vehicle)) is { Flight.Flown: true }) continue;
@@ -866,7 +895,7 @@ internal static class FlightPilot
     }
 
     /// <summary>
-    /// Held by something in the air (README.md "Flight", held): asking for speed and making none for <see cref="HeldSeconds"/>, its
+    /// Held by something in the air: asking for speed and making none for <see cref="HeldSeconds"/>, its
     /// order ends (a wedge's stops for it, <see cref="FlightWedges"/>; alone, the player is told), it stays there and rises over what
     /// holds it.
     /// </summary>
@@ -891,7 +920,7 @@ internal static class FlightPilot
     }
 
     /// <summary>
-    /// Bends (README.md "Flight", bends): the bends it tries, nearest its way first (radians), the share of the speed it wants that
+    /// Bends: the bends it tries, nearest its way first (radians), the share of the speed it wants that
     /// its way must allow to need none and that a bend must allow to be taken, and how far apart along a bend the ground and what
     /// it has in mind are counted (units).
     /// </summary>
@@ -940,7 +969,7 @@ internal static class FlightPilot
             }
         }
 
-        if (RouteTrace.On && world.Tick % 10 == 0)
+        if (RouteTrace.On && world.Tick % TraceTicks == 0)
         {
             RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"flight-bend {v.Definition.Id}#{v.Id.Value} tick {world.Tick} wants={wanted:0} none free:{tried}"));
@@ -1034,7 +1063,7 @@ internal static class FlightPilot
     }
 
     /// <summary>
-    /// The long look (README.md "Flight", height): how far along its leg (units), how far apart the points and how far to each side
+    /// The long look: how far along its leg (units), how far apart the points and how far to each side
     /// (units), every how many ticks, the share of its climb it counts on, and the least speed it counts with as a share of its top
     /// speed.
     /// </summary>
@@ -1110,7 +1139,7 @@ internal static class FlightPilot
     static float OverTrees((float Mean, float Tallest) trees, float clearance) => MathF.Max(trees.Mean + TreesOver, trees.Tallest + clearance);
 
     /// <summary>
-    /// How far off its line it wanders now and how fast that moves (README.md "Flight"): two slow waves each way of its own phases,
+    /// How far off its line it wanders now and how fast that moves: two slow waves each way of its own phases,
     /// <see cref="FlightDefinition.Wander"/> at most, less near the ground.
     /// </summary>
     static (Vector3 Off, Vector3 Rate) Wander(World world, Vehicle v, FlightState f, float dt)
@@ -1140,13 +1169,7 @@ internal static class FlightPilot
         if (world.Characters.TryResolveNext(v.Driver, out int slot) && world.Characters.Cold(slot) is { IsPlayer: true }) world.Post(text);
     }
 
-    /// <summary>
-    /// Its nose's way over the ground.
-    /// </summary>
     static Vector2 Heading(Vehicle v) => new(MathF.Sin(v.Yaw), MathF.Cos(v.Yaw));
 
-    /// <summary>
-    /// A point's X and Z.
-    /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 }

@@ -8,7 +8,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The Vehicle info window (README.md "Vehicle info", Meitou's): opened from a vehicle's context menu, it shows what its definition gives and
+/// The Vehicle info window: opened from a vehicle's context menu, it shows what its definition gives and
 /// how it is now (condition, mass, power, speeds, seats, inventory), a dropdown per option slot that makes another choice
 /// (<see cref="ConfigureVehicle"/>; a slot of one choice shows it as text), and for a vehicle with attachments a dropdown that fits another (<see cref="AttachVehicle"/>). It closes when the vehicle is gone.
 /// </summary>
@@ -24,14 +24,8 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
     /// </summary>
     VehicleId _vehicle;
 
-    /// <summary>
-    /// The window is open.
-    /// </summary>
     internal bool Shown => mod.Interface.IsWindowOpen(VehicleInfoLayout.Screen);
 
-    /// <summary>
-    /// The window registered with the engine (its layout, binding and combo box).
-    /// </summary>
     internal void Register() => mod.AddWindow(VehicleInfoLayout.Screen, VehicleInfoLayout.Build(), Bind, Action);
 
     /// <summary>
@@ -43,9 +37,6 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         mod.Interface.OpenWindow(VehicleInfoLayout.Screen);
     }
 
-    /// <summary>
-    /// Once a frame: the window closes once its vehicle is gone.
-    /// </summary>
     internal void Sync()
     {
         if (Shown && Snapshot() is null) mod.Interface.CloseWindow(VehicleInfoLayout.Screen);
@@ -75,9 +66,6 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         BindAttachments(b, v);
     }
 
-    /// <summary>
-    /// A widget's event: an option slot's choice or an attachment picked.
-    /// </summary>
     void Action(MyGuiEvent e)
     {
         if (e.Action != "select" || Snapshot() is not { } v) return;
@@ -104,9 +92,6 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         }
     }
 
-    /// <summary>
-    /// The rows of <paramref name="v"/>: condition, mass, power, top speed, speed, its engine's speed, seats and inventory.
-    /// </summary>
     static List<(string Name, string Value)> Rows(VehicleSnapshot v, EngineRevs revs, UiWindowBind bind)
     {
         var d = v.Definition;
@@ -130,9 +115,6 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
     /// </summary>
     const float WattsPerHorsepower = 745.7f;
 
-    /// <summary>
-    /// An engine's power in kW and in mechanical horsepower.
-    /// </summary>
     static string Power(float watts) => Texts.Tr("{1} kW ({2} hp)", N(watts / 1000), N(watts / WattsPerHorsepower));
 
     /// <summary>
@@ -146,9 +128,6 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         return (MathF.Round(engine.Rpm / 10) * 10).ToString("0", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>
-    /// The inventory row's value: its size and how many items it holds, or none.
-    /// </summary>
     static string Storage(VehicleSnapshot v)
     {
         if (v.Definition.Inventory is not { } grid || v.Destroyed) return Texts.Tr("None");
@@ -222,13 +201,7 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         }
     }
 
-    /// <summary>
-    /// The shown vehicle in this frame's snapshot, or null when it is gone.
-    /// </summary>
     VehicleSnapshot? Snapshot() => _vehicle.IsNone ? null : display.Shown?.Vehicles.FirstOrDefault(v => v.Id == _vehicle);
 
-    /// <summary>
-    /// A whole number, invariant.
-    /// </summary>
     static string N(float v) => MathF.Round(v).ToString("0", CultureInfo.InvariantCulture);
 }

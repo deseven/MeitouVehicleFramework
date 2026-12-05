@@ -5,9 +5,6 @@ namespace VehicleFramework.Audio;
 /// </summary>
 sealed class EngineBandPass(int rate, float damping)
 {
-    /// <summary>
-    /// The filter's low and band states.
-    /// </summary>
     float _low, _band;
 
     /// <summary>
@@ -23,7 +20,7 @@ sealed class EngineBandPass(int rate, float damping)
 }
 
 /// <summary>
-/// A turbocharger over an <see cref="EngineSynth"/> (README.md "Engine sound"; Meitou's, not of enginesound's model): a turbine whose speed
+/// A turbocharger over an <see cref="EngineSynth"/> (Meitou's, not of enginesound's model): a turbine whose speed
 /// lags behind the engine's, heard as a whistle and a rush of air that rise in pitch and level with it, loudest at the top of the engine's
 /// speed under load, and a hiss of let-off air when the throttle closes on a fast turbine.
 /// </summary>
@@ -50,14 +47,16 @@ sealed class EngineTurbo(int rate)
     /// centre (Hz), level and the seconds it fades in.
     /// </summary>
     const float LetOffDrop = 0.5f, LetOffWindow = 0.3f, LetOffSpool = 0.45f, LetOffHertz = 3200, LetOffLevel = 0.2f, LetOffSeconds = 0.12f;
+    /// <summary>
+    /// The damping of the air rush's and of the let-off hiss's filters.
+    /// </summary>
+    const float RushDamping = 0.5f, HissDamping = 0.7f;
+    /// <summary>
+    /// The let-off's level under which it has faded out.
+    /// </summary>
+    const float LetOffFaded = 0.001f;
 
-    /// <summary>
-    /// The filters of the air rush and of the let-off's hiss.
-    /// </summary>
-    readonly EngineBandPass _rush = new(rate, 0.5f), _hiss = new(rate, 0.7f);
-    /// <summary>
-    /// The noise source.
-    /// </summary>
+    readonly EngineBandPass _rush = new(rate, RushDamping), _hiss = new(rate, HissDamping);
     readonly Random _random = new(0x7B0);
     /// <summary>
     /// The turbine's speed (0..1) and the speed it heads for, the whistle's phase, and the let-off's level now.
@@ -84,9 +83,6 @@ sealed class EngineTurbo(int rate)
         }
     }
 
-    /// <summary>
-    /// The next sample.
-    /// </summary>
     public float Next()
     {
         _spool += (_target - _spool) / (rate * (_target > _spool ? SpoolUpSeconds : SpoolDownSeconds));
@@ -95,7 +91,7 @@ sealed class EngineTurbo(int rate)
         float noise = (float)(_random.NextDouble() * 2 - 1);
         float level = _spool * _spool;
         float sound = level * (WhistleLevel * MathF.Sin(2 * MathF.PI * _phase) + RushLevel * _rush.Filter(noise, pitch * RushPitch));
-        if (_letOff > 0.001f)
+        if (_letOff > LetOffFaded)
         {
             sound += _letOff * LetOffLevel * _hiss.Filter(noise, LetOffHertz);
             _letOff -= _letOff / (rate * LetOffSeconds);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pictures of the air vehicles from a VEHICLE_ROUTE_TRACE log (README.md "Debugging"): a flight is three-dimensional, so two views.
+"""Pictures of the air vehicles from a VEHICLE_ROUTE_TRACE log: a flight is three-dimensional, so two views.
 
   flightplot.py <trace> <out dir> [--from tick] [--to tick] [--around tick [--span ticks]] [--name file]
 

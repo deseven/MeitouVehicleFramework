@@ -6,7 +6,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The framework's dev tools for every registered vehicle (README.md "Dev tools"): the <c>vehicle-</c> console commands and their rows in the
+/// The framework's dev tools for every registered vehicle: the <c>vehicle-</c> console commands and their rows in the
 /// debug menu's Mods section. Spawn puts an empty vehicle at the camera's target, recover moves one there, and the cheats
 /// (<see cref="VehicleCheat"/>) switch on and off.
 /// </summary>
@@ -21,9 +21,6 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
         (VehicleCheat.MaxGrip, "vehicle-maxgrip", "Vehicles: max grip", "every tyre grips as well as any can, on any ground"),
     ];
 
-    /// <summary>
-    /// Registers the console commands and the debug rows.
-    /// </summary>
     internal void Register(ModContext mod)
     {
         mod.AddConsoleCommand("vehicle-debug", "vehicle-debug [on|off]", "the vehicles' test tools (the test keys, vehicle-spawn, "
@@ -120,9 +117,6 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
         _ => throw new ArgumentException("usage: " + usage),
     };
 
-    /// <summary>
-    /// A point's X and Z as the console shows them.
-    /// </summary>
     static string Where(Vector3 p) =>
         p.X.ToString("0", CultureInfo.InvariantCulture) + ", " + p.Z.ToString("0", CultureInfo.InvariantCulture);
 }

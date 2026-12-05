@@ -7,7 +7,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The route plan on screen (README.md "Planning"): while a vehicle's way is worked out, the game's map picture in the middle of the
+/// The route plan on screen: while a vehicle's way is worked out, the game's map picture in the middle of the
 /// screen over everything, the game's interface hidden, and each candidate drawn on it as it is driven ahead: grey while in the works,
 /// yellow once it reaches the goal, red when it fails; at the end the one taken in bright green and thicker, and the map fades out
 /// over a second (the vehicle is on its way by then). The game is held paused while the map shows a plan in the works. The map shows the part of the world the candidates cross. Host thread; it reads
@@ -31,6 +31,16 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     /// </summary>
     const float Piece = 32, Chord = 24, Step = 8, Dab = 11;
     const int MostDabs = 400;
+    /// <summary>
+    /// The map frame's padding round the picture (pixels), the most pieces of one rough line, a rough line's stretch shorter than this share of
+    /// <see cref="Chord"/> is skipped, and how a curve is smoothed (points nearer than the first many pixels dropped, corners cut the second many times).
+    /// </summary>
+    const float FramePadding = 6, MinStretch = 0.6f, CurveApart = 12;
+    const int MostPieces = 500, CurveRounds = 3;
+    /// <summary>
+    /// The size (pixels) of the start's and the goal's marks, and the period of the reading squares' pulse (ms per radian).
+    /// </summary>
+    const float FromMark = 10, GoalMark = 14, PulseScale = 160;
 
     static readonly Vector4 Probing = new(0.85f, 0.9f, 1, 0.35f);
     static readonly Vector4 Working = new(0.72f, 0.72f, 0.72f, 1), Rough = new(0.55f, 0.55f, 0.55f, 0.45f), Reached = new(1, 0.85f, 0.15f, 1),
@@ -45,9 +55,6 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     /// </summary>
     ModPauseHold? _pause;
 
-    /// <summary>
-    /// The extension's id.
-    /// </summary>
     public string Id => "vehicle-routes";
 
     public void Register(UiRegistration registration)
@@ -106,25 +113,25 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         var map = new UiNode("vehicle-routes-map")
         {
             Flow = UiFlow.Absolute, Pickable = false, Style = _frame,
-            Placement = new UiPlacement(side + 12, side + 12, new UiLength(-side / 2 - 6, 0.5f), new UiLength(-side / 2 - 6, 0.5f)),
+            Placement = new UiPlacement(side + 2 * FramePadding, side + 2 * FramePadding, new UiLength(-side / 2 - FramePadding, 0.5f), new UiLength(-side / 2 - FramePadding, 0.5f)),
         };
         root.Children.Add(map);
         Files();
         float u = (corner.X + Extent) / (2 * Extent), v = (corner.Y + Extent) / (2 * Extent), share = span / (2 * Extent);
         map.Children.Add(new UiNode("vehicle-routes-picture", UiNodeKind.Image)
         {
-            Argument = UiPatches.Map, Pickable = false, ImageCrop = UiImageCrop.Uv(u, v, u + share, v + share), Placement = new UiPlacement(side, side, 6, 6),
+            Argument = UiPatches.Map, Pickable = false, ImageCrop = UiImageCrop.Uv(u, v, u + share, v + share), Placement = new UiPlacement(side, side, FramePadding, FramePadding),
         });
 
-        Vector2 Place(Vector2 world) => new Vector2(6) + (world - corner) / span * side;
+        Vector2 Place(Vector2 world) => new Vector2(FramePadding) + (world - corner) / span * side;
 
         // The ground being read for the searches: its squares lit, pulsing, until they are in.
-        float pulse = 0.5f + 0.5f * MathF.Sin(now / 160f);
+        float pulse = 0.5f + 0.5f * MathF.Sin(now / PulseScale);
         int square = 0;
         foreach (var reading in GroundKinds.Reading())
         {
-            Vector2 a = Vector2.Clamp(Place(reading), new Vector2(6), new Vector2(6 + side));
-            Vector2 b = Vector2.Clamp(Place(reading + new Vector2(GroundKinds.Square)), new Vector2(6), new Vector2(6 + side));
+            Vector2 a = Vector2.Clamp(Place(reading), new Vector2(FramePadding), new Vector2(FramePadding + side));
+            Vector2 b = Vector2.Clamp(Place(reading + new Vector2(GroundKinds.Square)), new Vector2(FramePadding), new Vector2(FramePadding + side));
             if (b.X - a.X < 1 || b.Y - a.Y < 1) continue;
 
             map.Children.Add(new UiNode($"vehicle-routes-reading-{square++}")
@@ -160,8 +167,8 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         // The one taken last, over the others.
         if (plan.Done && plan.Chosen >= 0 && plan.Chosen < candidates.Length) Curve(map, "taken", candidates[plan.Chosen].Driven, Place, Taken, true);
 
-        Mark(map, "from", Place(plan.From), 10);
-        Mark(map, "goal", Place(plan.Goal), 14);
+        Mark(map, "from", Place(plan.From), FromMark);
+        Mark(map, "goal", Place(plan.Goal), GoalMark);
         return root;
     }
 
@@ -196,11 +203,11 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         var points = Smooth(world, place);
         var from = points[0];
         int piece = 0;
-        for (int k = 1; k < points.Count && piece < 500; k++)
+        for (int k = 1; k < points.Count && piece < MostPieces; k++)
         {
             var to = points[k];
             float length = Vector2.Distance(from, to);
-            if (length < Chord * 0.6f && k < points.Count - 1) continue;
+            if (length < Chord * MinStretch && k < points.Count - 1) continue;
 
             // A long stretch takes several pieces.
             float angle = MathF.Atan2(to.Y - from.Y, to.X - from.X);
@@ -229,7 +236,7 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     {
         if (world.Length < 2 || !UiPatches.Turns || s_lines is not { } lines) return;
 
-        var points = Smooth(world, place, 12, 3);
+        var points = Smooth(world, place, CurveApart, CurveRounds);
         float total = 0;
         for (int k = 1; k < points.Count; k++) total += Vector2.Distance(points[k - 1], points[k]);
 
@@ -290,15 +297,9 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         return points;
     }
 
-    /// <summary>
-    /// A square mark at a point of the map.
-    /// </summary>
     void Mark(UiNode map, string id, Vector2 at, float size) =>
         map.Children.Add(new UiNode("vehicle-routes-" + id) { Style = _mark, Pickable = false, Placement = new UiPlacement(size, size, at.X - size / 2, at.Y - size / 2) });
 
-    /// <summary>
-    /// The line pictures (the mod's own, mod/ui).
-    /// </summary>
     static (string Thin, string Thick)? s_lines;
     static bool s_looked;
 

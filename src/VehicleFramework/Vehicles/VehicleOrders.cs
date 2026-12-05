@@ -6,7 +6,7 @@ using Meitou.Simulation.Player;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The player's orders to riders and the walks to a vehicle (README.md "Orders"). Each tick's commands pass here before the systems take them:
+/// The player's orders to riders and the walks to a vehicle. Each tick's commands pass here before the systems take them:
 /// a move order to a driver becomes its vehicle's goal and goes no further for it; any other order makes a rider get out first and then carry it out
 /// (once it may get out, <see cref="VehicleExits"/>);
 /// a <see cref="BoardOrder"/> sends its characters walking to the vehicle, and each takes a free seat once it gets there; a
@@ -24,9 +24,6 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     /// </summary>
     const float WalkGap = 5;
 
-    /// <summary>
-    /// A character on its way to a vehicle's seat.
-    /// </summary>
     readonly record struct Boarding(CharacterId Character, VehicleId Vehicle, int Seat);
 
     /// <summary>
@@ -165,7 +162,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         vehicles.Repairs.Forget(id);
         if (!world.Characters.TryResolveNext(id, out int slot)) return;
 
-        // On a closed deck: the order walks it there, or is dropped (README.md "Deck passengers").
+        // On a closed deck: the order walks it there, or is dropped.
         if (world.Characters.Cold(slot) is { Deck: { } place } aboard && vehicles.Find(place.Vehicle) is { } deck)
         {
             if (VehicleDecks.Order(world, deck, aboard, place, command)) driven.Add(id);
@@ -175,7 +172,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         if (world.Characters.Cold(slot)?.Riding is not { } seat) return;
         if (vehicles.Find(seat.Vehicle) is not { } v) return;
 
-        // Its own vehicle's inventory is opened from the seat (README.md "Inventory"): the order goes on, the rider stays.
+        // Its own vehicle's inventory is opened from the seat: the order goes on, the rider stays.
         if (command is Items.OpenContainerOrder open && open.Fixture == VehicleInventories.Key(v.Id)) return;
 
         bool drives = v.Definition.Drives(seat.Seat);
@@ -255,9 +252,6 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         return -1;
     }
 
-    /// <summary>
-    /// Whether nobody sits in seat <paramref name="seat"/> nor walks to it.
-    /// </summary>
     bool Free(Vehicle v, int seat) => v.Riders[seat].IsNone && !_boarding.Any(b => b.Vehicle == v.Id && b.Seat == seat);
 
     /// <summary>
@@ -303,14 +297,8 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     static bool Near(Vector3 at, Vehicle v) =>
         Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(v.Position.X, v.Position.Z)) < v.Definition.Radius + BoardReach;
 
-    /// <summary>
-    /// Forgets the walks to <paramref name="vehicle"/> (it was removed).
-    /// </summary>
     public void Forget(VehicleId vehicle) => _boarding.RemoveAll(b => b.Vehicle == vehicle);
 
-    /// <summary>
-    /// Adds the walks to the state hash.
-    /// </summary>
     public void Hash(ref StateHasher hasher)
     {
         hasher.Add(_boarding.Count);

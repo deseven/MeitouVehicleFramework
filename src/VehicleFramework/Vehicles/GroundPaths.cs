@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A ground vehicle's way over the ground near it (README.md "Planning"): A* over a window of the <see cref="GroundMap"/> round the vehicle and
+/// A ground vehicle's way over the ground near it: A* over a window of the <see cref="GroundMap"/> round the vehicle and
 /// its target, the cells nearer a closed one than the body's half width closed too and those a little farther costing more, the ground the
 /// vehicle cannot turn onto from where it heads (inside its turning circles, close behind it) costing more; then the corners a straight line over
 /// ground no worse can skip are dropped. A target no way leads to gets the way to the cell reached nearest it. Safe on any thread.
@@ -41,6 +41,19 @@ internal static class GroundPaths
     /// How many cells past the last skipped one the smoothing still tries.
     /// </summary>
     const int SkipTries = 40;
+    /// <summary>
+    /// The share of the squared turning radius inside which ground counts as in a turning circle, and the squared radius (in radii) within
+    /// which ground close behind the vehicle counts as unreachable.
+    /// </summary>
+    const float CircleShare = 0.8f, BehindReachSquared = 2.25f;
+    /// <summary>
+    /// The length of a diagonal step between two cells, and the slack a queued entry may have over its cell's best cost before it is dropped as old.
+    /// </summary>
+    const float DiagonalStep = 1.4142135f, StaleSlack = 1e-3f;
+    /// <summary>
+    /// How much worse than the cells it skips a straight line's ground may cost and still be clear (a ratio).
+    /// </summary>
+    const float WorseTolerance = 1.05f;
 
     /// <summary>
     /// A round patch of ground closed for one search: a parked vehicle, a spot the vehicle got stuck at.
@@ -98,9 +111,6 @@ internal static class GroundPaths
 
     [ThreadStatic] static Scratch? s_scratch;
 
-    /// <summary>
-    /// The way <paramref name="ask"/> asks for.
-    /// </summary>
     public static Found Find(GroundMap map, Ask ask)
     {
         var s = s_scratch ??= new Scratch();
@@ -194,9 +204,6 @@ internal static class GroundPaths
             if (!s.Road[c]) s.Cost[c] *= RoadCells.OffRoad;
     }
 
-    /// <summary>
-    /// Closes the cells whose middle lies in a patch.
-    /// </summary>
     static void Close(Scratch s, Block block)
     {
         int x0 = Math.Max(0, GroundMap.CellOf(block.At.X - block.Radius) - s.X), x1 = Math.Min(Side - 1, GroundMap.CellOf(block.At.X + block.Radius) - s.X);
@@ -222,8 +229,8 @@ internal static class GroundPaths
             {
                 var to = Point(s, z * Side + x) - at;
                 float along = Vector2.Dot(to, forward), across = MathF.Abs(Vector2.Dot(to, side)) - radius;
-                bool circle = across * across + along * along < 0.8f * radius * radius;
-                bool behind = along < -GroundMap.Cell && to.LengthSquared() < 2.25f * radius * radius;
+                bool circle = across * across + along * along < CircleShare * radius * radius;
+                bool behind = along < -GroundMap.Cell && to.LengthSquared() < BehindReachSquared * radius * radius;
                 if (circle || behind) s.Cost[z * Side + x] *= TurnCost;
             }
         }
@@ -273,9 +280,6 @@ internal static class GroundPaths
     static int CellAt(Scratch s, Vector2 p) =>
         Math.Clamp(GroundMap.CellOf(p.Y) - s.Z, 0, Side - 1) * Side + Math.Clamp(GroundMap.CellOf(p.X) - s.X, 0, Side - 1);
 
-    /// <summary>
-    /// A cell's middle (X, Z).
-    /// </summary>
     static Vector2 Point(Scratch s, int cell) => new((s.X + cell % Side + 0.5f) * GroundMap.Cell, (s.Z + cell / Side + 0.5f) * GroundMap.Cell);
 
     #endregion
@@ -299,7 +303,7 @@ internal static class GroundPaths
         while (s.Queue.TryDequeue(out int cell, out float priority))
         {
             if (cell == goal) return (Trace(s, goal), true, true);
-            if (priority > s.Run[cell] + Heuristic(cell, toward) + 1e-3f) continue;   // an older entry of a cell reached cheaper since
+            if (priority > s.Run[cell] + Heuristic(cell, toward) + StaleSlack) continue;   // an older entry of a cell reached cheaper since
             if (Heuristic(cell, toward) < Heuristic(best, toward)) best = cell;
 
             Expand(s, cell, toward);
@@ -338,7 +342,7 @@ internal static class GroundPaths
 
                 if (s.Climb is not null && (cost *= Climb(s, cx, cz, dx, dz)) == float.PositiveInfinity) continue;
 
-                float run = s.Run[cell] + cost * (dx != 0 && dz != 0 ? 1.4142135f : 1);
+                float run = s.Run[cell] + cost * (dx != 0 && dz != 0 ? DiagonalStep : 1);
                 if (!(run < s.Run[next])) continue;
 
                 (s.Run[next], s.From[next]) = (run, cell);
@@ -394,9 +398,6 @@ internal static class GroundPaths
         return Math.Max(dx, dz) + 0.41421356f * Math.Min(dx, dz);
     }
 
-    /// <summary>
-    /// The cells from the start to <paramref name="end"/> by the search's links.
-    /// </summary>
     static List<int> Trace(Scratch s, int end)
     {
         var cells = new List<int>();
@@ -465,7 +466,7 @@ internal static class GroundPaths
         for (int i = 1; i < steps; i++)
         {
             int cell = CellAt(s, Vector2.Lerp(a, b, i / (float)steps));
-            if (s.Near[cell] < s.Need || s.Cost[cell] > worst * 1.05f) return false;
+            if (s.Near[cell] < s.Need || s.Cost[cell] > worst * WorseTolerance) return false;
             if (s.Climb is null) continue;
 
             int back = Math.Max(0, i - Base);
@@ -478,8 +479,5 @@ internal static class GroundPaths
 
     #endregion
 
-    /// <summary>
-    /// A point's X and Z.
-    /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 }

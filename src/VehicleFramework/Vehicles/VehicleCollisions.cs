@@ -5,7 +5,7 @@ using Meitou.Simulation.Population;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's body meeting characters (README.md "Hitting characters"), for a definition with <see cref="VehicleDefinition.Impacts"/>,
+/// A vehicle's body meeting characters, for a definition with <see cref="VehicleDefinition.Impacts"/>,
 /// once a tick after the physics step (serial). A character standing (not down, not in a seat) whose footprint circle overlaps the body
 /// box is met at the speed the body itself drives into it (<see cref="Push"/>): its own motion at the contact along the contact's
 /// normal, less what the character moves away at. A character that walks or runs into a body is not met, whatever its speed: the
@@ -32,10 +32,11 @@ internal sealed class VehicleCollisions(PopulationData? data)
     /// The ticks before the same vehicle hits the same character again.
     /// </summary>
     const long Cooldown = 30;
-
     /// <summary>
-    /// The tick each vehicle last hit each character.
+    /// How far beyond the vehicle's radius a character is looked at (units).
     /// </summary>
+    const float ReachMargin = 10;
+
     readonly Dictionary<(int Vehicle, CharacterId Character), long> _hits = [];
 
     /// <summary>
@@ -54,7 +55,7 @@ internal sealed class VehicleCollisions(PopulationData? data)
         if (body.Velocity.Linear.LengthSquared() < 1) return;
 
         var table = world.Characters;
-        float reach = v.Definition.Radius + 10;
+        float reach = v.Definition.Radius + ReachMargin;
         for (int s = 0; s < table.HighWater; s++)
         {
             ref var hot = ref table.Next[s];

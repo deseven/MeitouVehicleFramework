@@ -5,7 +5,7 @@ using Meitou.Data.Gameplay.Ai;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A seat held as a job (README.md "Seat jobs"; engine choice): a job of the framework's own type in the character's list
+/// A seat held as a job (engine choice): a job of the framework's own type in the character's list
 /// (<see cref="SeatJobOrder"/>, the vehicle menu's rows with Shift held), its target the seat (<see cref="Key"/>, the job's site). The
 /// game's chooser runs it as any job: while the character sits in its seat the job runs; out of it (a fight, an order, a job higher in
 /// its list) the job can run again once those are over, and the character walks back and sits down. A seat is one character's job: giving
@@ -18,19 +18,17 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
     /// </summary>
     public const TaskType Type = (TaskType)7301;
     public const string Name = "Vehicle seat";
-    /// <summary>
-    /// The prefix of a seat's key.
-    /// </summary>
     const string Prefix = "vehicle-seat:";
     /// <summary>
     /// How far from its vehicle a character still goes to its seat (units: the game's job range), how near the body's footprint it sits
     /// down, how far beside the body it walks to, and how long it waits after a walk that did not get there (seconds).
     /// </summary>
     const float Range = 6500, Reach = 12, WalkGap = 5, RetrySeconds = 3;
-
     /// <summary>
-    /// A character walking to its seat for its job.
+    /// Every this many ticks the retry times that have passed are dropped.
     /// </summary>
+    const int RetryPurgeTicks = 600;
+
     readonly record struct Walk(CharacterId Character, VehicleId Vehicle, int Seat);
 
     /// <summary>
@@ -47,9 +45,6 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
     /// </summary>
     public int Count => _walks.Count;
 
-    /// <summary>
-    /// The key of seat <paramref name="seat"/> of <paramref name="vehicle"/>: the site of its job.
-    /// </summary>
     public static string Key(VehicleId vehicle, int seat) => string.Create(CultureInfo.InvariantCulture, $"{Prefix}{vehicle.Value}:{seat}");
 
     /// <summary>
@@ -229,13 +224,10 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
             _walks.RemoveAt(k);
         }
 
-        if (world.Tick % 600 == 0)
+        if (world.Tick % RetryPurgeTicks == 0)
             foreach (var id in _retry.Where(r => r.Value <= world.Tick).Select(r => r.Key).ToArray()) _retry.Remove(id);
     }
 
-    /// <summary>
-    /// Forgets the walks to <paramref name="vehicle"/> (it was removed).
-    /// </summary>
     public void Forget(VehicleId vehicle) => _walks.RemoveAll(w => w.Vehicle == vehicle);
 
     /// <summary>

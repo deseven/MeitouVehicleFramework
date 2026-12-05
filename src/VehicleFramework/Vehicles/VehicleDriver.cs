@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// How a driver takes its vehicle along a path (README.md "Driving"): it steers toward a point a look-ahead distance along the path (pure
+/// How a driver takes its vehicle along a path: it steers toward a point a look-ahead distance along the path (pure
 /// pursuit: the turn that would arc the vehicle through that point), slows for tight turns, for the ground and the bends its path has ahead and
 /// to stop at the goal, and is there once any part of the body touches the goal (or, for a path that ends short of it, its last point). A goal
 /// close behind is backed up to; one farther behind is reached by a loop at full lock. A vehicle pushing without getting anywhere backs off, the
@@ -108,7 +108,7 @@ internal static class VehicleDriver
     /// </summary>
     const float ShortSlack = 80, ShortSeconds = 4;
     /// <summary>
-    /// Direct control (README.md "Driving"): how far from the body the point stops the vehicle and from where it asks for its full
+    /// Direct control: how far from the body the point stops the vehicle and from where it asks for its full
     /// speed (units: 1 and 10 m; in between, the share of the way from one to the other), which is also how near a point behind is
     /// backed up to and how near the last point ends the move when the orders stop. Backing starts with the point past a right angle
     /// off the nose and ends once it is within <see cref="DirectAhead"/> (radians, about 80 degrees). A hull backs at
@@ -128,6 +128,43 @@ internal static class VehicleDriver
     /// How many times harder than a car's a hull's throttle answers the speed it lacks.
     /// </summary>
     const float HullGain = 5;
+    /// <summary>
+    /// How far ahead the driver looks along its path (seconds of its speed, at least its body's length).
+    /// </summary>
+    const float LookAheadSeconds = 0.8f;
+    /// <summary>
+    /// How many times the aim is brought nearer to clear closed ground, and the share of its distance it keeps each time.
+    /// </summary>
+    const int ClearTries = 5;
+    const float ClearShrink = 0.6f;
+    /// <summary>
+    /// The least steering lock (radians) a turning circle is counted with, and the least bend (radians) of a path that is a bend at all.
+    /// </summary>
+    const float MinLock = 0.05f, MinBend = 0.05f;
+    /// <summary>
+    /// The widest bend (radians) a bend's radius is counted for, and the turn (radians of steering) under which a vehicle counts as going straight.
+    /// </summary>
+    const float MaxBend = 3, StraightTurn = 0.02f;
+    /// <summary>
+    /// The share of its brakes a vehicle counts on to stop, and the least share left after a downhill's pull.
+    /// </summary>
+    const float BrakeShare = 0.5f, MinBrakeShare = 0.2f;
+    /// <summary>
+    /// The speed (units per second) allowed on top of the one that stops at the goal.
+    /// </summary>
+    const float StopLead = 5;
+    /// <summary>
+    /// How many points of a loop at full lock are looked at for room.
+    /// </summary>
+    const int LoopSamples = 12;
+    /// <summary>
+    /// The throttle (share) over which a pushing vehicle counts as trying to move, and the one a stuck vehicle backs off with at most.
+    /// </summary>
+    const float StuckThrottle = 0.5f, BackOffThrottle = 0.7f;
+    /// <summary>
+    /// The seconds between the speed trace's lines.
+    /// </summary>
+    const float TraceSeconds = 2;
 
     /// <summary>
     /// What the driver does this tick: brakes held without a goal or a path, else the throttle, brake and steering that follow the path, a stale
@@ -197,7 +234,7 @@ internal static class VehicleDriver
             route.Arrive();
             return DriveInput.Hold;
         }
-        var aim = Aim(route.Path, route.Next, at, MathF.Max(v.Definition.Size.Z, MathF.Abs(v.Speed) * 0.8f));
+        var aim = Aim(route.Path, route.Next, at, MathF.Max(v.Definition.Size.Z, MathF.Abs(v.Speed) * LookAheadSeconds));
         if (map is not null && route.Forced == 0) aim = ClearAim(v, route, map, at, aim);
         route.Aim = aim;
         var (angle, turn) = Pursuit(v, at, aim);
@@ -208,7 +245,7 @@ internal static class VehicleDriver
     }
 
     /// <summary>
-    /// Direct control (README.md "Driving"): straight at <paramref name="goal"/>, whatever lies between, turning toward it. The speed
+    /// Direct control: straight at <paramref name="goal"/>, whatever lies between, turning toward it. The speed
     /// is by how far the point is from the body: none (the brakes) within <see cref="DirectStop"/>, the full speed from
     /// <see cref="DirectFull"/> on, a share of it in between. A point behind (past a right angle off the nose) within
     /// <see cref="DirectFull"/> is backed up to, the rear turned toward it; a farther one is turned round to going ahead. No path, no
@@ -235,7 +272,7 @@ internal static class VehicleDriver
         }
 
         // The turn is that of a point no farther than the driver looks along a path: toward a far point the pursuit's arc hardly turned.
-        float reach = MathF.Max(d.Size.Z, MathF.Abs(v.Speed) * 0.8f), length = to.Length();
+        float reach = MathF.Max(d.Size.Z, MathF.Abs(v.Speed) * LookAheadSeconds), length = to.Length();
         var aim = length > reach ? at + to * (reach / length) : at + to;
         route.Aim = aim;
         var (angle, turn) = Pursuit(v, at, aim);
@@ -294,7 +331,7 @@ internal static class VehicleDriver
     }
 
     /// <summary>
-    /// Whether the vehicle gets nowhere (README.md "Failed orders"): <see cref="ProgressSeconds"/> passed without its way left
+    /// Whether the vehicle gets nowhere: <see cref="ProgressSeconds"/> passed without its way left
     /// (<see cref="PlanLeft"/>, along its path) getting <see cref="ProgressStep"/> shorter than it ever was on this order. The time counts
     /// while it drives, and on a planned path while it stands too, unless a column holds it back. Not a column's follower (its leader
     /// answers for it), nor on a deck's lane.
@@ -322,7 +359,7 @@ internal static class VehicleDriver
     }
 
     /// <summary>
-    /// Whether the driver is done short of the goal (README.md "Driving", engine choice): within <see cref="ArriveSlack"/> of it, with the goal
+    /// Whether the driver is done short of the goal (engine choice): within <see cref="ArriveSlack"/> of it, with the goal
     /// more than <see cref="SlackAngle"/> off the nose or no nearer for <see cref="SlackSeconds"/>; an order that started within it, within
     /// <see cref="ShortSlack"/> and <see cref="ShortSeconds"/>. Not on the way to a deck's lane (its lead-in point must be met), nor for a hull
     /// that beaches (it lands on the shore), nor while steering.
@@ -435,9 +472,9 @@ internal static class VehicleDriver
     static Vector2 ClearAim(Vehicle v, VehicleRoute route, GroundMap map, Vector2 at, Vector2 aim)
     {
         float reach = Vector2.Distance(at, aim), least = v.Definition.Size.Z / 2;
-        for (int k = 0; k < 5 && reach > least && !Clear(map, at, aim, v.Definition.Size.X / 2); k++)
+        for (int k = 0; k < ClearTries && reach > least && !Clear(map, at, aim, v.Definition.Size.X / 2); k++)
         {
-            reach = MathF.Max(least, reach * 0.6f);
+            reach = MathF.Max(least, reach * ClearShrink);
             aim = Aim(route.Path, route.Next, at, reach);
         }
 
@@ -499,7 +536,7 @@ internal static class VehicleDriver
     }
 
     /// <summary>
-    /// Whether the driver turns round in several points (README.md "Driving"): a way that goes on behind it (the aim more than
+    /// Whether the driver turns round in several points: a way that goes on behind it (the aim more than
     /// <see cref="BackAngle"/> off the nose, the goal farther than it backs up to) where the loop at full lock round to it has no room
     /// (<see cref="LoopRoom"/>) starts a backing leg of <see cref="SwingSeconds"/> (a car in a hollow drove that loop in circles); the leg ends
     /// early once the aim is within a right angle of the nose, and the driver goes on ahead.
@@ -539,13 +576,13 @@ internal static class VehicleDriver
     static bool LoopRoom(Vehicle v, GroundMap map, float side)
     {
         var d = v.Definition;
-        float radius = Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, 0.05f));
+        float radius = Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
         var forward = Vector2.Normalize(Flat(v.Forward) + new Vector2(0, 1e-6f));
         var right = new Vector2(forward.Y, -forward.X);
         var centre = Flat(v.Position) + right * (side * radius);
-        for (int k = 0; k < 12; k++)
+        for (int k = 0; k < LoopSamples; k++)
         {
-            float a = MathF.Tau * k / 12;
+            float a = MathF.Tau * k / LoopSamples;
             var spoke = new Vector2(MathF.Cos(a), MathF.Sin(a));
             foreach (float r in (ReadOnlySpan<float>)[radius - d.Size.X / 2, radius, radius + d.Size.X / 2])
             {
@@ -573,7 +610,7 @@ internal static class VehicleDriver
         float wanted = MathF.Min(MathF.Min(definition.TopSpeed, hull ? HullTurnSpeed(definition, angle) : CornerSpeed(definition, turn)), StopSpeed(v, left, 1));
         wanted = MathF.Min(wanted, Anticipated(v, route, out float ground, out float bend));
         if (behind && !hull) wanted = MathF.Min(wanted, TurningSpeed);
-        if (RouteTrace.On && (route.TraceClock += dt) >= 2)
+        if (RouteTrace.On && (route.TraceClock += dt) >= TraceSeconds)
         {
             route.TraceClock = 0;
             RouteTrace.Speed(v, wanted, CornerSpeed(definition, turn), StopSpeed(v, left, 1), ground, bend, behind);
@@ -622,7 +659,7 @@ internal static class VehicleDriver
     }
 
     /// <summary>
-    /// The fastest the vehicle may go now for what its path has ahead (README.md "Planning"): each stretch's ground (the top speed over the
+    /// The fastest the vehicle may go now for what its path has ahead: each stretch's ground (the top speed over the
     /// root of its cost: steep or wet ground is taken slower) and each bend (the speed of <see cref="CornerGrip"/> g sideways on its radius,
     /// <see cref="BendRadius"/>), reached by braking from here on half its brakes less what the slope pulls it on downhill (at least a fifth
     /// of its brakes: on a long descent the brakes it counted on were not there and it ran wide at the bend below). No cap without a path of
@@ -635,7 +672,7 @@ internal static class VehicleDriver
         if (route.Costs.Count != path.Count || route.Next >= path.Count) return float.MaxValue;
 
         var d = v.Definition;
-        float braking = MathF.Max(d.Braking * 0.5f - Downhill(v, 1), d.Braking * 0.2f), grip = CornerGrip * VehiclePhysics.Gravity;
+        float braking = MathF.Max(d.Braking * BrakeShare - Downhill(v, 1), d.Braking * MinBrakeShare), grip = CornerGrip * VehiclePhysics.Gravity;
         float look = v.Speed * v.Speed / (2 * braking) + d.Size.Z, far = 0;
         var from = Flat(v.Position);
         for (int k = route.Next; k < path.Count && far <= look; k++)
@@ -662,10 +699,10 @@ internal static class VehicleDriver
         var first = b - a;
         var second = c - b;
         float bend = Bend(first, second);
-        if (bend < 0.05f) return null;
+        if (bend < MinBend) return null;
 
         float leg = MathF.Min(MathF.Min(first.Length(), second.Length()), 2 * length) / 2;
-        return leg / MathF.Tan(MathF.Min(bend, 3) / 2);
+        return leg / MathF.Tan(MathF.Min(bend, MaxBend) / 2);
     }
 
     /// <summary>
@@ -693,12 +730,12 @@ internal static class VehicleDriver
     /// </summary>
     static float CornerSpeed(VehicleDefinition definition, float turn)
     {
-        if (MathF.Abs(turn) < 0.02f) return float.MaxValue;
+        if (MathF.Abs(turn) < StraightTurn) return float.MaxValue;
 
         // The wheels turn no further than their lock: the turn asked for an aim close beside the vehicle is far past it, and its
         // speed, counted for that turn, was a crawl too slow to move the vehicle at all (it stood beside a path point, going back
         // and forth by a hand's width).
-        float radius = Wheelbase(definition) / MathF.Tan(MathF.Min(MathF.Abs(turn), MathF.Max(definition.MaxSteer, 0.05f)));
+        float radius = Wheelbase(definition) / MathF.Tan(MathF.Min(MathF.Abs(turn), MathF.Max(definition.MaxSteer, MinLock)));
         return MathF.Sqrt(CornerGrip * VehiclePhysics.Gravity * radius);
     }
 
@@ -719,8 +756,8 @@ internal static class VehicleDriver
     /// </summary>
     static float StopSpeed(Vehicle v, float left, float way)
     {
-        float braking = MathF.Max(v.Definition.Braking * 0.5f - Downhill(v, way), v.Definition.Braking * 0.2f);
-        return MathF.Sqrt(2 * braking * left) + 5;
+        float braking = MathF.Max(v.Definition.Braking * BrakeShare - Downhill(v, way), v.Definition.Braking * MinBrakeShare);
+        return MathF.Sqrt(2 * braking * left) + StopLead;
     }
 
     /// <summary>
@@ -756,7 +793,7 @@ internal static class VehicleDriver
     /// <summary>
     /// The radius of the tightest turn a vehicle of <paramref name="d"/> drives (units).
     /// </summary>
-    internal static float TurningCircle(VehicleDefinition d) => Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, 0.05f));
+    internal static float TurningCircle(VehicleDefinition d) => Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
 
     /// <summary>
     /// The radius of the vehicle's tightest turn (units), for a search whose goal is too far to back up to (0: near enough, or it backs now:
@@ -767,7 +804,7 @@ internal static class VehicleDriver
         var d = v.Definition;
         if (v.Route.Backing || v.Speed < -StuckSpeed || Vector2.Distance(Flat(v.Position), Flat(goal)) < BackLengths * d.Size.Z) return 0;
 
-        return Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, 0.05f));
+        return Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
     }
 
     /// <summary>
@@ -777,7 +814,7 @@ internal static class VehicleDriver
     /// </summary>
     static void WatchStuck(Vehicle v, VehicleRoute route, float throttle, float speed, float way, float dt)
     {
-        route.Stuck = throttle > 0.5f && MathF.Abs(speed) < StuckSpeed ? route.Stuck + dt : MathF.Max(0, route.Stuck - dt);
+        route.Stuck = throttle > StuckThrottle && MathF.Abs(speed) < StuckSpeed ? route.Stuck + dt : MathF.Max(0, route.Stuck - dt);
         if (route.Stuck < (v.Touching ? TouchSeconds : StuckSeconds)) return;
 
         route.Stuck = 0;
@@ -821,12 +858,9 @@ internal static class VehicleDriver
         float swing = route.Retries % 2 == 1 ? MathF.Sign(angle) : -MathF.Sign(angle);
         float speed = v.Speed * route.Escape;
         float brake = Brake(v, speed, BackingSpeed, route.Escape);
-        float throttle = brake > 0 ? 0 : 0.7f * Math.Clamp((BackingSpeed - speed) * SpeedGain * 4, 0, 1);
+        float throttle = brake > 0 ? 0 : BackOffThrottle * Math.Clamp((BackingSpeed - speed) * SpeedGain * 4, 0, 1);
         return new DriveInput(throttle * route.Escape, brake, swing * route.Escape);
     }
 
-    /// <summary>
-    /// A point's X and Z.
-    /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 }

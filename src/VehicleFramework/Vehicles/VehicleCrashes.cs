@@ -5,7 +5,7 @@ using Meitou.Simulation.Population;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's crashes (README.md "Crashes", engine choice; <see cref="CrashDefinition"/>). The jolt is the body's average acceleration
+/// A vehicle's crashes (<see cref="CrashDefinition"/>). The jolt is the body's average acceleration
 /// over the last <see cref="CrashState.Window"/> ticks (0.1 s, a crash pulse's length: the bodies are rigid and stop within a tick, a real frame
 /// crumples over about that long) less gravity, in g, its part along the body's up counting <see cref="CrashDefinition.VerticalShare"/> (the frame,
 /// the tyres and the suspension take vertical loads). An impact runs while the jolt is past the least; when it ends, its peak counts once, the
@@ -28,10 +28,17 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     const float MaxShare = 3;
     /// <summary>
     /// How many times the closing speed an impact's counted velocity change may be at most: a stop and a full rebound (Meitou's: a wall-like
-    /// contact pushing a slow body out at up to its recovery speed threw a 40 t barge crawling at 0.3 m/s at 8 m/s, counted as an 8 g crash,
-    /// **Observed** 2026-12-01).
+    /// contact pushing a slow body out at up to its recovery speed threw a 40 t barge crawling at 0.3 m/s at 8 m/s, counted as an 8 g crash).
     /// </summary>
     const float BounceCap = 2;
+    /// <summary>
+    /// The chance a rider is hurt at the least jolt (it rises to certain at the full one), and the least share of the blunt damage dealt.
+    /// </summary>
+    const float HurtChanceLeast = 0.25f, HurtChanceSpread = 0.75f, BluntLeast = 0.5f;
+    /// <summary>
+    /// How far past half the body's width (units) an air vehicle's thrown rider lands beside its seat.
+    /// </summary>
+    const float AirThrowClearance = 3;
 
     /// <summary>
     /// After the step: <paramref name="v"/>'s jolt this tick (<paramref name="velocity"/> its body's now); an impact that ended counts.
@@ -135,23 +142,23 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     void Injure(World world, Vehicle v, int slot, CharacterCold cold, float share)
     {
         var id = world.Characters.IdOf(slot);
-        if (Roll(world, id, 0) >= 0.25f + 0.75f * MathF.Min(1, share)) return;
+        if (Roll(world, id, 0) >= HurtChanceLeast + HurtChanceSpread * MathF.Min(1, share)) return;
 
-        float blunt = v.Definition.Crashes.RiderBlunt * MathF.Min(MaxShare, share) * (0.5f + Roll(world, id, 2));
+        float blunt = v.Definition.Crashes.RiderBlunt * MathF.Min(MaxShare, share) * (BluntLeast + Roll(world, id, 2));
         if (blunt > 0) VehicleInjuries.Hurt(world, data, slot, cold, new HitDamage(0, blunt, 0), 2, 0);
     }
 
     /// <summary>
     /// A rider the jolt downed, or one in an open seat it threw (<see cref="SeatDefinition.Secured"/>, a chance of the jolt's share), leaves its seat
     /// over the body (its seat lifted by the body's height: not its exit beside it, which in a head-on hit lies against or in what was hit), down
-    /// for <see cref="CrashDefinition.ThrownSeconds"/> at least, flung on at <paramref name="before"/> once its ragdoll starts (README.md "Crashes").
+    /// for <see cref="CrashDefinition.ThrownSeconds"/> at least, flung on at <paramref name="before"/> once its ragdoll starts.
     /// </summary>
     static void ThrowOut(World world, Vehicle v, int seat, int slot, CharacterCold cold, Vector3 before)
     {
         var place = v.Definition.Seats[seat];
         // An air vehicle's frame has a rotor over it and nothing beside its seat: its rider goes out by the seat's side.
         var over = v.Flight is null ? place.Position + new Vector3(0, v.Definition.Size.Y, 0)
-            : place.Position with { X = (place.Side == 0 ? -1 : place.Side) * (v.Definition.Size.X / 2 + 3) };
+            : place.Position with { X = (place.Side == 0 ? -1 : place.Side) * (v.Definition.Size.X / 2 + AirThrowClearance) };
         var at = v.Position + Vector3.Transform(over, v.Rotation);
         world.SystemOf<VehicleSystem>()?.Lost(world, v, slot);
         VehicleRiders.Throw(world, v, seat, slot, cold, at, before, FlightFalls.Down(world, at, before.Y, v.Definition.Crashes.ThrownSeconds));
@@ -226,9 +233,6 @@ internal sealed class CrashState
     /// Whether the body itself touched something during the impact under way (or within the window before it).
     /// </summary>
     public bool Contact { get; private set; }
-    /// <summary>
-    /// Ticks since the body itself last touched something.
-    /// </summary>
     int _sinceTouch = int.MaxValue;
 
     /// <summary>

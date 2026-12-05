@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The buildings a vehicle carries on its deck (README.md "Deck furniture"): a vehicle with a deck and a ramp takes the player's buildings
+/// The buildings a vehicle carries on its deck: a vehicle with a deck and a ramp takes the player's buildings
 /// standing on its deck as cargo (<see cref="Construction.BuildSite.Mount"/>) whenever its deck is closed, and moves them with it; while the deck
 /// is closed they are stowed (<see cref="Construction.BuildSite.Stowed"/>: out of the static world, drawn with the vehicle), and once it opens they
 /// stand again where it stopped. A storage's inventory and a turret go with their buildings (their places follow). Serial phases.
@@ -18,6 +18,10 @@ internal static class VehicleCargo
     /// The ticks between looks for buildings not yet carried while the deck is closed (one loaded on it).
     /// </summary>
     const int LookTicks = 30;
+    /// <summary>
+    /// A carried building closer than this (squared units) to its place, and turned less (the rotations' dot closer to 1 than this), is not moved.
+    /// </summary>
+    const float MovedSquared = 1e-4f, SameTurn = 0.999999f;
 
     /// <summary>
     /// Before the step: a closing deck (and a closed one now and then) takes the buildings on it aboard; its cargo is stowed or stands again as the
@@ -80,7 +84,7 @@ internal static class VehicleCargo
 
             var position = v.Position + Vector3.Transform(mount.Local, v.Rotation);
             var rotation = Quaternion.Normalize(v.Rotation * mount.Turn);
-            if (Vector3.DistanceSquared(position, site.Position) < 1e-4f && MathF.Abs(Quaternion.Dot(rotation, site.Rotation)) > 0.999999f) continue;
+            if (Vector3.DistanceSquared(position, site.Position) < MovedSquared && MathF.Abs(Quaternion.Dot(rotation, site.Rotation)) > SameTurn) continue;
 
             world.Buildings.Move(site, position, rotation);
             world.Machines.Find(id)?.MoveTo(position);

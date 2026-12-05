@@ -60,17 +60,11 @@ internal record struct DriveInput(float Throttle, float Brake, float Steer)
 /// </summary>
 internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHandle body)
 {
-    /// <summary>
-    /// The vehicle's id.
-    /// </summary>
     public VehicleId Id { get; } = id;
     /// <summary>
     /// Its definition, with its attachment when it has one (<see cref="VehicleDefinition.With"/>; <see cref="VehicleAttachments"/>).
     /// </summary>
     public VehicleDefinition Definition { get; private set; } = definition;
-    /// <summary>
-    /// Its body in the vehicles' scene.
-    /// </summary>
     public BodyHandle Body { get; } = body;
     /// <summary>
     /// The wheels, in the definition's order.
@@ -85,7 +79,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public long[] SeatedAt { get; private set; } = new long[definition.Seats.Count];
     /// <summary>
-    /// Its own item storage (README.md "Inventory"; null: its definition gives none). Its items are saved with it.
+    /// Its own item storage (null: its definition gives none). Its items are saved with it.
     /// </summary>
     public Items.Inventory? Inventory { get; set; } = VehicleInventories.Make(definition.Inventory);
 
@@ -104,13 +98,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
         LoadKey = -1;
     }
     /// <summary>
-    /// What it carries on top of its definition's mass, in kilograms (README.md "Load", <see cref="VehicleWeights"/>): its riders, its deck
+    /// What it carries on top of its definition's mass, in kilograms (<see cref="VehicleWeights"/>): its riders, its deck
     /// passengers and its inventory. Not saved: counted again on the first tick after a load.
     /// </summary>
     public float Load { get; set; }
-    /// <summary>
-    /// Its mass now: its definition's and its load.
-    /// </summary>
     public float Mass => Definition.Mass + Load;
     /// <summary>
     /// Who was aboard at the last count (<see cref="VehicleWeights"/>): a change of rider or deck passenger counts the load again at once.
@@ -121,7 +112,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     internal float BodyMass { get; set; }
     /// <summary>
-    /// The damage it has taken (README.md "Health"), up to its definition's <see cref="VehicleDefinition.Health"/>: it is broken from
+    /// The damage it has taken, up to its definition's <see cref="VehicleDefinition.Health"/>: it is broken from
     /// <see cref="VehicleDefinition.BrokenAt"/> of that on (less than 30% left), until it is repaired to under it, and destroyed at all of it.
     /// </summary>
     public float Damage { get; set; }
@@ -131,7 +122,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public bool Broken { get; set; }
     /// <summary>
-    /// Whether it is destroyed (README.md "Health"): its damage reached its health. A wreck for good: it is broken, cannot be
+    /// Whether it is destroyed: its damage reached its health. A wreck for good: it is broken, cannot be
     /// repaired and has lost its inventory.
     /// </summary>
     public bool Destroyed { get; set; }
@@ -212,17 +203,11 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// The characters it carries on its closed deck, in the order they came aboard (<see cref="VehicleDecks"/>).
     /// </summary>
     public List<CharacterId> Aboard { get; } = [];
-    /// <summary>
-    /// Where the driver takes it, its path and its progress.
-    /// </summary>
     public VehicleRoute Route { get; } = new();
     /// <summary>
     /// The origin and turn at the end of the last step (what is published and what the riders follow).
     /// </summary>
     public Vector3 Position;
-    /// <summary>
-    /// The turn at the end of the last step.
-    /// </summary>
     public Quaternion Rotation = Quaternion.Identity;
     /// <summary>
     /// The speed along its length at the end of the last step (units per second).
@@ -246,7 +231,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public bool RampFitted;
     /// <summary>
-    /// Its lights are switched off (README.md "Lights"; false: on auto).
+    /// Its lights are switched off (false: on auto).
     /// </summary>
     public bool LightsOff;
     /// <summary>
@@ -258,7 +243,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public Vector3 Velocity;
     /// <summary>
-    /// An air vehicle's flight (README.md "Flight"; null for the others).
+    /// An air vehicle's flight (null for the others).
     /// </summary>
     internal FlightState? Flight { get; } = definition.Medium == VehicleMedium.Air ? new FlightState() : null;
     /// <summary>
@@ -324,9 +309,6 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// Whether its body touched anything in the last step (a static, another vehicle). Not saved.
     /// </summary>
     internal bool Touching;
-    /// <summary>
-    /// What the driver wants this tick.
-    /// </summary>
     public DriveInput Input = DriveInput.Hold;
     /// <summary>
     /// A restored vehicle's riders by lasting id, seated at its first step (null: none waiting).
@@ -364,9 +346,6 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public bool DrivenBy(CharacterId character) => !character.IsNone && Array.IndexOf(Riders, character) is >= 0 and var seat && Definition.Drives(seat);
 
-    /// <summary>
-    /// The vehicle's forward direction (its +z) in the world.
-    /// </summary>
     public Vector3 Forward => Vector3.Transform(Vector3.UnitZ, Rotation);
 
     /// <summary>
@@ -400,7 +379,7 @@ internal enum RouteFailure
 }
 
 /// <summary>
-/// Where a driver takes its vehicle (README.md "Driving"): the goal, the path the vehicle follows there and the state of the follower.
+/// Where a driver takes its vehicle: the goal, the path the vehicle follows there and the state of the follower.
 /// </summary>
 internal sealed class VehicleRoute
 {
@@ -431,7 +410,7 @@ internal sealed class VehicleRoute
     /// </summary>
     public float SinceAsk = float.MaxValue, SinceOrder = float.MaxValue;
     /// <summary>
-    /// Whether move orders come in quick succession (<see cref="SteerGap"/>): the driver aims straight at the goal (README.md "Driving").
+    /// Whether move orders come in quick succession (<see cref="SteerGap"/>): the driver aims straight at the goal.
     /// </summary>
     public bool Steering;
     /// <summary>
@@ -483,7 +462,7 @@ internal sealed class VehicleRoute
     public (VehicleId Carrier, float X, float Depth)? Lane;
 
     /// <summary>
-    /// A ground vehicle's planned way (README.md "Planning"): the goal its <see cref="Path"/> was planned for (null: none yet, it waits),
+    /// A ground vehicle's planned way: the goal its <see cref="Path"/> was planned for (null: none yet, it waits),
     /// the plan in flight (0: none), whether it must get back onto its path (pushed off it, or backed off something), how many tries at
     /// that failed in a row, and the seconds since the plan was asked for.
     /// </summary>

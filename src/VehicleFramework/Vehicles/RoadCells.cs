@@ -4,7 +4,7 @@ using Meitou.Simulation.Towns;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The level's roads for the ground vehicles' searches (README.md "Planning"): ground off them costs <see cref="OffRoad"/> times more where
+/// The level's roads for the ground vehicles' searches: ground off them costs <see cref="OffRoad"/> times more where
 /// a search's window holds any, so a way keeps to a road that leads its way and leaves it where the road is too steep for the vehicle or
 /// leads elsewhere. The roads are the walkers' (<see cref="RoadNetwork"/>): mostly level, clear ground. Safe on any thread.
 /// </summary>

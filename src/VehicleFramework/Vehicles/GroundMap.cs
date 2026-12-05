@@ -5,7 +5,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// What the ground costs a ground vehicle to cross (README.md "Planning"), in cells of <see cref="Cell"/> units worked out a block at a time and
+/// What the ground costs a ground vehicle to cross, in cells of <see cref="Cell"/> units worked out a block at a time and
 /// kept: a cell is closed where the ground (the terrain at full resolution) is steeper than 30°, a ridge would lift a body's wheels off it, the
 /// water over it is too deep, or the collision stands in the band a body passes through above it (any face of a rock's or a wreck's, a
 /// building's wall but not its floor); open ground costs more the steeper it is past 15° and the deeper its water. Pure reads of the ground and the
@@ -18,9 +18,6 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// A cell's edge (units).
     /// </summary>
     public const float Cell = 10;
-    /// <summary>
-    /// A closed cell's cost.
-    /// </summary>
     public const byte Closed = 255;
     /// <summary>
     /// Open flat ground's cost (a cell's cost is its byte over this).
@@ -44,11 +41,15 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// </summary>
     const float FloorUp = 0.866f;
     /// <summary>
+    /// The length of a collision face's normal (twice its area) under which the face is degenerate and skipped.
+    /// </summary>
+    const float DegenerateFace = 1e-6f;
+    /// <summary>
     /// The water's depths that cost a little and much (units), their costs, and the depth that closes a cell.
     /// </summary>
     const float Wade = 5, Deep = 12, ShallowCost = 2, WadeCost = 6;
     /// <summary>
-    /// The ground's bend (README.md "Planning"): the half span it is measured over (cells; about a wheelbase), the pull a crest may take off a
+    /// The ground's bend: the half span it is measured over (cells; about a wheelbase), the pull a crest may take off a
     /// body before it leaves the ground and a dip may put on its springs (shares of gravity), and the speed its cost is counted against (units
     /// per second, above any vehicle's top: a cell's cost is that over its safe speed, squared, so the driver's top over the cost's root is no
     /// more than that safe speed). A maxed car took a dune crest at 97 km/h, flew and landed on its roof.
@@ -72,9 +73,6 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// </summary>
     const int Kept = 16384;
 
-    /// <summary>
-    /// The blocks worked out, by block column and row.
-    /// </summary>
     readonly ConcurrentDictionary<(int X, int Z), Block> _blocks = new();
 
     /// <summary>
@@ -105,19 +103,10 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     CollisionPatches? _patches;
     public void PlansDone() => _patches?.Clear();
 
-    /// <summary>
-    /// This thread's list of a block's collision triangles.
-    /// </summary>
     [ThreadStatic] static List<Vector3>? s_triangles;
 
-    /// <summary>
-    /// The cell column or row of a coordinate.
-    /// </summary>
     public static int CellOf(float at) => (int)MathF.Floor(at / Cell);
 
-    /// <summary>
-    /// The terrain's height at a point.
-    /// </summary>
     public float Height(float x, float z) => Ground(x, z);
 
     /// <summary>
@@ -358,7 +347,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
             var (a, b, c) = (triangles[t], triangles[t + 1], triangles[t + 2]);
             var normal = Vector3.Cross(b - a, c - a);
             float length = normal.Length();
-            if (length < 1e-6f) continue;
+            if (length < DegenerateFace) continue;
 
             // A building's flat face is a floor to drive on; a rock's or a wreck's is not (a car climbed a scrap plate and hung on it).
             if (t < buildings && MathF.Abs(normal.Y) > FloorUp * length) continue;

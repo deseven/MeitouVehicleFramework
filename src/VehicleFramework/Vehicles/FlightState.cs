@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// What an air vehicle does once it is where it was sent (README.md "Flight"): its menu's choice, saved with it.
+/// What an air vehicle does once it is where it was sent: its menu's choice, saved with it.
 /// </summary>
 public enum FlightMode : byte
 {
@@ -19,7 +19,7 @@ public enum FlightMode : byte
 }
 
 /// <summary>
-/// Where an air vehicle is in its flight (README.md "Flight").
+/// Where an air vehicle is in its flight.
 /// </summary>
 public enum FlightPhase : byte
 {
@@ -65,18 +65,12 @@ public enum FlightPhase : byte
 }
 
 /// <summary>
-/// An air vehicle's flight (README.md "Flight"): its mode, its phase, its rotor and what its pilot asks of it this tick
+/// An air vehicle's flight: its mode, its phase, its rotor and what its pilot asks of it this tick
 /// (<see cref="FlightPilot"/> sets it, <see cref="FlightDynamics"/> flies it).
 /// </summary>
 internal sealed class FlightState
 {
-    /// <summary>
-    /// What it does where it was sent.
-    /// </summary>
     public FlightMode Mode;
-    /// <summary>
-    /// Where it is in its flight.
-    /// </summary>
     public FlightPhase Phase;
     /// <summary>
     /// Its rotor's speed, 0 standing to 1 up to speed.
@@ -113,9 +107,6 @@ internal sealed class FlightState
     /// not each by its own place); null: its own station.
     /// </summary>
     public Vector3? Together;
-    /// <summary>
-    /// The seconds it has been coming down onto its spot.
-    /// </summary>
     public float DescendFor;
     /// <summary>
     /// The speed the ground and the things ahead hold it to now (units per second), let up only gently.
@@ -152,7 +143,7 @@ internal sealed class FlightState
     /// </summary>
     public readonly List<(Vector3 Top, long Tick)> Seen = [];
     /// <summary>
-    /// The ceiling (README.md "Flight", ceiling): the height its origin holds on a leg, raised at once for what stands as high as it
+    /// The ceiling: the height its origin holds on a leg, raised at once for what stands as high as it
     /// flies and lowered only slowly as it flies on (float.MinValue: none yet); and the tallest thing over the ground it has met
     /// lately (units), forgotten as slowly.
     /// </summary>
@@ -232,7 +223,7 @@ internal sealed class FlightState
     /// </summary>
     public float? Lurch;
     /// <summary>
-    /// The share of its engine's power it has (README.md "Flight", emergency): 1, falling by <see cref="FlightPilot.PowerLoss"/> a
+    /// The share of its engine's power it has: 1, falling by <see cref="FlightPilot.PowerLoss"/> a
     /// second while it is broken off the ground, 1 again once repaired. Not saved.
     /// </summary>
     public float Power = 1;

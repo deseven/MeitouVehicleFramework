@@ -40,9 +40,6 @@ static class VehicleLamps
     /// </summary>
     static volatile PropertyInfo? _moving;
 
-    /// <summary>
-    /// The framework's context, for the log.
-    /// </summary>
     static ModContext? _mod;
 
     /// <summary>
@@ -51,9 +48,6 @@ static class VehicleLamps
     static int _missed;
     static bool _ran, _reported;
 
-    /// <summary>
-    /// Whether shown lamps reach the game.
-    /// </summary>
     internal static bool Installed => _moving is not null;
 
     /// <summary>
@@ -129,9 +123,6 @@ static class VehicleLamps
         }
     }
 
-    /// <summary>
-    /// Logs why the lamps are not installed.
-    /// </summary>
     static bool Refuse(string reason)
     {
         _mod?.LogError("the vehicles' lights are not available: " + reason + ".");

@@ -1,7 +1,7 @@
 namespace VehicleFramework.Audio;
 
 /// <summary>
-/// What a rotor's beat is made of (README.md "Flight", sound): the defaults are a light machine's soft beat; a heavy two-blader's
+/// What a rotor's beat is made of: the defaults are a light machine's soft beat; a heavy two-blader's
 /// whop is a lower thump that kicks (<see cref="Punch"/>), a brighter, louder slap and some <see cref="Drive"/>.
 /// </summary>
 public sealed record RotorTone
@@ -74,23 +74,29 @@ public sealed record RotorTone
 }
 
 /// <summary>
-/// A helicopter rotor's sound (README.md "Flight", sound; Meitou's, by the numbers): the blades' beat. Each blade passing gives a low
+/// A helicopter rotor's sound (Meitou's, by the numbers): the blades' beat. Each blade passing gives a low
 /// thump (a damped tone, lower and longer under more lift) and a slap of low-passed noise, over a steady rush of air that swells with
 /// each pass; all of it grows with the rotor's speed, which also sets the beat. Its make is a <see cref="RotorTone"/>. Uses nothing
 /// of the game (tools/EngineSound renders it).
 /// </summary>
 sealed class RotorSynth(int rate, int blades, float rpm, RotorTone? tone = null)
 {
-    /// <summary>
-    /// The overall level.
-    /// </summary>
     const float Level = 0.5f;
+    const float DefaultSlapHz = 720.5f;
+    const float RushShare = 0.3f;
+    const float RushSlowShare = 0.03f;
+    /// <summary>
+    /// How much faster a pass dies away under full lift (per second).
+    /// </summary>
+    const float LiftDecay = 8;
+    const int TailFirstPartial = 6;
+    const int TailLastPartial = 11;
     readonly RotorTone _tone = tone ?? new RotorTone();
     /// <summary>
     /// The slap's low-pass share a sample for its cutoff, and for the default one.
     /// </summary>
-    readonly float _slapDefault = 1 - MathF.Exp(-MathF.Tau * 720.5f / rate);
-    readonly float _slapShare = 1 - MathF.Exp(-MathF.Tau * (tone?.SlapHz ?? 720.5f) / rate);
+    readonly float _slapDefault = 1 - MathF.Exp(-MathF.Tau * DefaultSlapHz / rate);
+    readonly float _slapShare = 1 - MathF.Exp(-MathF.Tau * (tone?.SlapHz ?? DefaultSlapHz) / rate);
     /// <summary>
     /// The seconds over which the speed and the lift heard follow the ones set.
     /// </summary>
@@ -109,9 +115,6 @@ sealed class RotorSynth(int rate, int blades, float rpm, RotorTone? tone = null)
     float _slap, _rush, _rushSlow;
     uint _noise = 0x9E3779B9;
 
-    /// <summary>
-    /// Fills <paramref name="buffer"/> with the next samples.
-    /// </summary>
     public void Read(Span<float> buffer)
     {
         float follow = 1 / (Follow * rate);
@@ -131,11 +134,11 @@ sealed class RotorSynth(int rate, int blades, float rpm, RotorTone? tone = null)
             float white = Noise();
             // The slap: noise under its cutoff; the rush: noise between about 250 Hz and 2.5 kHz.
             _slap += (white - _slap) * _slapShare;
-            _rush += (white - _rush) * 0.3f;
-            _rushSlow += (_rush - _rushSlow) * 0.03f;
+            _rush += (white - _rush) * RushShare;
+            _rushSlow += (_rush - _rushSlow) * RushSlowShare;
 
             float since = (float)_since;
-            float pass = MathF.Exp(-since * (_tone.Decay - 8 * _lift));
+            float pass = MathF.Exp(-since * (_tone.Decay - LiftDecay * _lift));
             float sharp = pass * pass;
             // The tone's phase with its kick: the integral of a pitch falling from 2^Punch times the tone to the tone.
             float hz = float.Lerp(_tone.ThumpLow, _tone.ThumpHigh, _lift);
@@ -160,7 +163,7 @@ sealed class RotorSynth(int rate, int blades, float rpm, RotorTone? tone = null)
                 _tail += _tone.TailHz * _speed / rate;
                 if (_tail >= 1) _tail -= 1;
                 float whine = 0;
-                for (int k = 6; k <= 11; k++) whine += MathF.Sin(MathF.Tau * k * (float)_tail + k);
+                for (int k = TailFirstPartial; k <= TailLastPartial; k++) whine += MathF.Sin(MathF.Tau * k * (float)_tail + k);
                 sample += _tone.Tail * whine;
             }
 

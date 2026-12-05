@@ -9,7 +9,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// Tyre tracks in the game's ground trails (README.md "Tyre tracks", PATCHES.md "Tyre tracks"; Meitou's, drawn only with the <c>trails</c>
+/// Tyre tracks in the game's ground trails (PATCHES.md "Tyre tracks"; Meitou's, drawn only with the <c>trails</c>
 /// switch on): each new snapshot, every grounded wheel on soft ground near the camera's target presses a furrow from where its contact was to
 /// where it is. The engine has no way for a mod to press the ground, so a Harmony postfix on the host's trail update hands the frame's
 /// furrows to its trail renderer. Everything it needs of the engine is looked up by name and checked: when a piece is missing or the patch
@@ -31,10 +31,15 @@ sealed class TyreTracks
     /// most (of the trail's full depth).
     /// </summary>
     const float FullMass = 3000, LeastDepth = 0.5f, MostDepth = 1;
-    /// <summary>
-    /// The most furrows pressed in a frame.
-    /// </summary>
     const int MaxStamps = 128;
+    /// <summary>
+    /// The tracked wheels (8 each of 64 vehicles) above which the wheels of vehicles that are gone are forgotten.
+    /// </summary>
+    const int ForgetAbove = 64 * 8;
+    /// <summary>
+    /// The shortest move of a contact (units) that is pressed as a furrow.
+    /// </summary>
+    const float MinStep = 1e-3f;
     /// <summary>
     /// How far a tyre is still drawn into the ground from the camera's target (the trail renderer's coarse reach).
     /// </summary>
@@ -48,18 +53,9 @@ sealed class TyreTracks
     /// The host's world GPU and its trail renderer fields; null until <see cref="Install"/> succeeds and after a fault.
     /// </summary>
     static volatile FieldInfo? _gpu, _trails;
-    /// <summary>
-    /// The framework's context, for the log.
-    /// </summary>
     static ModContext? _log;
-    /// <summary>
-    /// Whether the patch ran.
-    /// </summary>
     static bool _ran;
 
-    /// <summary>
-    /// Each wheel's last contact, by vehicle and wheel.
-    /// </summary>
     readonly Dictionary<(int Vehicle, int Wheel), Vector3> _last = [];
     /// <summary>
     /// The snapshot last pressed from, and the world.
@@ -126,7 +122,7 @@ sealed class TyreTracks
             }
         }
 
-        if (_last.Count > 64 * 8) Forget(snapshot.Vehicles);
+        if (_last.Count > ForgetAbove) Forget(snapshot.Vehicles);
     }
 
     /// <summary>
@@ -146,7 +142,7 @@ sealed class TyreTracks
         _last[key] = contact;
         var step = new Vector2(contact.X - last.X, contact.Z - last.Z);
         float length = step.Length();
-        if (!had || length < 1e-3f || length > MaxStep || Pending.Count >= MaxStamps) return;
+        if (!had || length < MinStep || length > MaxStep || Pending.Count >= MaxStamps) return;
 
         float depth = Math.Clamp((v.Definition.Mass + v.Load) / FullMass, LeastDepth, MostDepth) * soft;
         var centre = new Vector2(contact.X + last.X, contact.Z + last.Z) / 2;
@@ -167,9 +163,6 @@ sealed class TyreTracks
         _ => 0,
     };
 
-    /// <summary>
-    /// Forgets the wheels of vehicles that are gone.
-    /// </summary>
     void Forget(IReadOnlyList<VehicleSnapshot> now)
     {
         foreach (var key in _last.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _last.Remove(key);
@@ -208,9 +201,6 @@ sealed class TyreTracks
         }
     }
 
-    /// <summary>
-    /// Logs why the tracks are not installed.
-    /// </summary>
     static bool Refuse(string reason)
     {
         _log?.LogError("the vehicles' tyre tracks are not available: " + reason + ".");

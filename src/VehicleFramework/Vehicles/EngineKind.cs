@@ -1,7 +1,7 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The engines the framework's synthesizer can sound like (README.md "Engine sound"; <see cref="EngineSoundDefinition.Kind"/>).
+/// The engines the framework's synthesizer can sound like (<see cref="EngineSoundDefinition.Kind"/>).
 /// </summary>
 public enum EngineKind
 {

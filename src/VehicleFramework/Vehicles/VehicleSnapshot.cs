@@ -16,9 +16,6 @@ public readonly record struct WheelForces(float Load, float Limit, float Drive, 
 /// </summary>
 public readonly record struct WheelView(float Steer, float Spin, float Drop)
 {
-    /// <summary>
-    /// Whether the wheel stands on something.
-    /// </summary>
     public bool Grounded { get; init; }
     /// <summary>
     /// Whether its drive asks for more than its grip holds (it spins: the host kicks dust under it).
@@ -35,7 +32,7 @@ public readonly record struct WheelView(float Steer, float Spin, float Drop)
 }
 
 /// <summary>
-/// A vehicle as a tick publishes it (README.md "Drawing"): its definition, where its origin is and how it is turned, its wheels in the
+/// A vehicle as a tick publishes it: its definition, where its origin is and how it is turned, its wheels in the
 /// definition's order and who sits in each seat (none for a free seat).
 /// </summary>
 public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition, Vector3 Position, Quaternion Rotation, WheelView[] Wheels,
@@ -91,7 +88,7 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float RampFit { get; init; } = 1;
     /// <summary>
-    /// Its lights are switched off (README.md "Lights"; false: on auto).
+    /// Its lights are switched off (false: on auto).
     /// </summary>
     public bool LightsOff { get; init; }
     /// <summary>
@@ -116,15 +113,15 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public bool Night { get; init; }
     /// <summary>
-    /// Its lamps shine now: <see cref="LightsLit"/> at night (their glass glows, README.md "Lights").
+    /// Its lamps shine now: <see cref="LightsLit"/> at night (their glass glows).
     /// </summary>
     public bool LightsShine => LightsLit && Night;
     /// <summary>
-    /// The characters it carries on its closed deck (README.md "Deck passengers").
+    /// The characters it carries on its closed deck.
     /// </summary>
     public CharacterId[] Aboard { get; init; } = [];
     /// <summary>
-    /// Its health left, 0 to 1 (README.md "Health").
+    /// Its health left, 0 to 1.
     /// </summary>
     public float Health { get; init; } = 1;
     /// <summary>
@@ -132,21 +129,21 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public bool Broken { get; init; }
     /// <summary>
-    /// Whether its engine runs or is starting (README.md "Engine sound", starting and stopping), and the seconds of game time since its
+    /// Whether its engine runs or is starting, and the seconds of game time since its
     /// last start began (under <see cref="VehicleEngines.StartSeconds"/>: it is starting and does not drive yet).
     /// </summary>
     public bool EngineOn { get; init; }
     public float EngineAge { get; init; }
     /// <summary>
-    /// Whether it is a hull lying on the ground, standing (README.md "Recover"): its menu offers Recover.
+    /// Whether it is a hull lying on the ground, standing: its menu offers Recover.
     /// </summary>
     public bool Stranded { get; init; }
     /// <summary>
-    /// Whether it is destroyed: a wreck that cannot be repaired (README.md "Health").
+    /// Whether it is destroyed: a wreck that cannot be repaired.
     /// </summary>
     public bool Destroyed { get; init; }
     /// <summary>
-    /// Whether its wreck burns (README.md "Wrecks"): broken, or destroyed not long ago.
+    /// Whether its wreck burns: broken, or destroyed not long ago.
     /// </summary>
     public bool Burning { get; init; }
     /// <summary>
@@ -162,16 +159,16 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float Steer { get; init; }
     /// <summary>
-    /// How many items its inventory holds (README.md "Inventory"; 0 without one).
+    /// How many items its inventory holds (0 without one).
     /// </summary>
     public int Items { get; init; }
     /// <summary>
-    /// What it carries on top of its definition's mass, in kilograms (README.md "Load").
+    /// What it carries on top of its definition's mass, in kilograms.
     /// </summary>
     public float Load { get; init; }
 
     /// <summary>
-    /// The tick its driver last sounded the horn (README.md "Hitting characters", Dodging; negative: never).
+    /// The tick its driver last sounded the horn (negative: never).
     /// </summary>
     public long HornTick { get; init; } = -1;
     /// <summary>
@@ -186,29 +183,26 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     public Vector3 BlastPoint { get; init; }
     /// <summary>
     /// The ground round its first blast (null: none since the load) and the deck buildings destroyed with it, as they stood: what
-    /// the debris falls on and what flies off the deck (README.md "Explosion", debris).
+    /// the debris falls on and what flies off the deck.
     /// </summary>
     public BlastFloor? BlastFloor { get; init; }
     public IReadOnlyList<BlownSite> Blown { get; init; } = [];
 
     /// <summary>
-    /// An air vehicle's flight (README.md "Flight"; null for the others).
+    /// An air vehicle's flight (null for the others).
     /// </summary>
     public FlightView? Flight { get; init; }
 
     /// <summary>
-    /// Whether its seats can be used: not broken and not overturned (README.md "Seats").
+    /// Whether its seats can be used: not broken and not overturned.
     /// </summary>
     public bool Usable => !Broken && Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast;
 
     /// <summary>
-    /// Whether it lies flipped and may be recovered (no deck; README.md "Recover").
+    /// Whether it lies flipped and may be recovered (no deck).
     /// </summary>
     public bool Recoverable => VehicleRecovery.Recoverable(Definition, Rotation);
 
-    /// <summary>
-    /// The point <paramref name="local"/> of the vehicle's space in the world.
-    /// </summary>
     public Vector3 World(Vector3 local) => Position + Vector3.Transform(local, Rotation);
 }
 
@@ -248,9 +242,6 @@ public static class VehicleSnapshots
         /// </summary>
         public IReadOnlyList<VehicleSnapshot> Vehicles => snapshot.Extra<VehicleViews>()?.All ?? [];
 
-        /// <summary>
-        /// Whether the vehicle cheat is on.
-        /// </summary>
         public bool VehicleCheatOn(VehicleCheat cheat) => snapshot.Extra<VehicleViews>()?.Cheats.Contains(cheat) ?? false;
     }
 
@@ -286,7 +277,7 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public Items.Inventory? Inventory { get; init; }
     /// <summary>
-    /// Who holds each seat as a job, by seat (README.md "Seat jobs"; null: nobody).
+    /// Who holds each seat as a job, by seat (null: nobody).
     /// </summary>
     public LastingId[]? SeatJobs { get; init; }
     /// <summary>

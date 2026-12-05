@@ -3,14 +3,11 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The vehicles' spaces published to the engine each tick (docs/modding.md "Carriers"), where the bodies ended last tick, for this tick's
 /// movement. The decks of the vehicles with a deck and a ramp are carrier floors (closed while the ramp is not fully down: nothing outside
-/// reaches them; open: walked onto and built on, README.md "Deck"). The lanes are those of the characters stepping out of a vehicle's way
+/// reaches them; open: walked onto and built on). The lanes are those of the characters stepping out of a vehicle's way
 /// (<see cref="VehicleHorns"/>).
 /// </summary>
 internal sealed class VehicleSpaces
 {
-    /// <summary>
-    /// The framework's owner value.
-    /// </summary>
     static readonly uint Owner = CarrierId.OwnerOf(VehicleFrameworkMod.Id);
 
     /// <summary>

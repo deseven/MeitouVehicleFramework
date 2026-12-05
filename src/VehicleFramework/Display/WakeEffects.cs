@@ -7,7 +7,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The foam a moving hull leaves on the water (README.md "Wakes"; display only): for the water vehicles nearest the camera that are afloat
+/// The foam a moving hull leaves on the water (display only): for the water vehicles nearest the camera that are afloat
 /// and under way, a trail of foam from the end they leave behind and a wash at the end they push ahead, both of the base game's wading foam
 /// (<c>mod/meitou_wake.pu</c>), flat on the water, sized by the hull's beam and a little by its speed. Each is one of three systems by rate,
 /// picked by the speed over the beam, so the patches overlap behind a slow barge and a fast skiff alike. On tracked points renewed each
@@ -37,6 +37,15 @@ sealed class WakeEffects(ModContext mod)
     /// How far over the water the foam lies (units).
     /// </summary>
     const float Lift = 0.2f;
+    /// <summary>
+    /// A foam's size at rest and what the speed adds to it (as a share of the hull's top speed), as a share of the size for the hull's beam;
+    /// how much smaller the wash is than the trail; a patch's width in beams; the least rate and the size limits the systems are asked for.
+    /// </summary>
+    const float RestSize = 0.7f, SpeedSize = 0.3f, BowSize = 0.8f, PatchWidth = 1.2f, MinWanted = 0.01f, MinSize = 0.05f, MaxSize = 100;
+    /// <summary>
+    /// How far inside the bow the wash lies, in beams.
+    /// </summary>
+    const float BowInset = 0.3f;
 
     readonly List<(VehicleSnapshot Vehicle, Vector3 Position, Quaternion Rotation, float Distance)> _offered = [];
     /// <summary>
@@ -53,9 +62,6 @@ sealed class WakeEffects(ModContext mod)
     internal static bool Afloat(VehicleSnapshot v, Vector3 position) =>
         v.Definition.Medium == VehicleMedium.Water && position.Y - v.Definition.Size.Y / 2 < WorldWater.Height;
 
-    /// <summary>
-    /// Offers a vehicle drawn at this pose this frame.
-    /// </summary>
     internal void Offer(VehicleSnapshot v, Vector3 position, Quaternion rotation, Vector3 camera)
     {
         if (MathF.Abs(v.Speed) < TrailFrom || !Afloat(v, position)) return;
@@ -102,24 +108,21 @@ sealed class WakeEffects(ModContext mod)
         return false;
     }
 
-    /// <summary>
-    /// One hull's foam: the trail from the end behind it, the wash at the end ahead once it is fast enough.
-    /// </summary>
     void Foam(VehicleSnapshot v, Vector3 position, Quaternion rotation)
     {
         var d = v.Definition;
         float speed = MathF.Abs(v.Speed), way = MathF.Sign(v.Speed), beam = d.Size.X, half = d.Size.Z / 2;
-        float size = beam / DrawnBeam * (0.7f + 0.3f * MathF.Min(1, speed / MathF.Max(d.TopSpeed, 1)));
-        int rate = Rate(speed / (Spacing * 1.2f * beam));
+        float size = beam / DrawnBeam * (RestSize + SpeedSize * MathF.Min(1, speed / MathF.Max(d.TopSpeed, 1)));
+        int rate = Rate(speed / (Spacing * PatchWidth * beam));
 
         Keep(v.Id, "trail", Trail, rate, Surface(position, rotation, -way * half), size, true);
-        Keep(v.Id, "bow", Bow, rate, Surface(position, rotation, way * (half - 0.3f * beam)), size * 0.8f, speed >= BowFrom);
+        Keep(v.Id, "bow", Bow, rate, Surface(position, rotation, way * (half - BowInset * beam)), size * BowSize, speed >= BowFrom);
     }
 
     /// <summary>
     /// The system rate nearest <paramref name="wanted"/> particles a second, by ratio.
     /// </summary>
-    static int Rate(float wanted) => Rates.MinBy(r => MathF.Abs(MathF.Log(MathF.Max(wanted, 0.01f) / r)));
+    static int Rate(float wanted) => Rates.MinBy(r => MathF.Abs(MathF.Log(MathF.Max(wanted, MinWanted) / r)));
 
     /// <summary>
     /// The point on the water over the hull's centreline <paramref name="along"/> units ahead of its middle.
@@ -143,13 +146,10 @@ sealed class WakeEffects(ModContext mod)
 
         if (!on) return;
 
-        if (mod.KeepEffect(name, anchor.Sized(Math.Clamp(size, 0.05f, 100)).Lit(), Renewal)) _kept[key] = name;
+        if (mod.KeepEffect(name, anchor.Sized(Math.Clamp(size, MinSize, MaxSize)).Lit(), Renewal)) _kept[key] = name;
         _wanted.Add(key);
     }
 
-    /// <summary>
-    /// The tracked point of one end's foam.
-    /// </summary>
     static EffectAnchor Anchor(VehicleId id, string end, Vector3 at) =>
         EffectAnchor.Tracked(string.Create(CultureInfo.InvariantCulture, $"wake {end} {id.Value}"), at);
 }

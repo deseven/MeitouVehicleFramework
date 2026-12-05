@@ -9,9 +9,6 @@ namespace VehicleFramework.Vehicles;
 /// </summary>
 public sealed class DeckPlace(VehicleId vehicle, Vector3 local, float yaw) : CarrierPlace(vehicle.Carrier)
 {
-    /// <summary>
-    /// The vehicle whose deck it stands on.
-    /// </summary>
     public VehicleId Vehicle { get; } = vehicle;
     /// <summary>
     /// Where it stands in the vehicle's space (its feet, on the deck's height).
@@ -40,13 +37,13 @@ public sealed class DeckPlace(VehicleId vehicle, Vector3 local, float yaw) : Car
 }
 
 /// <summary>
-/// Where a building carried on a vehicle's deck stands there (<see cref="Construction.BuildSite.Mount"/>; README.md "Deck furniture"): its
+/// Where a building carried on a vehicle's deck stands there (<see cref="Construction.BuildSite.Mount"/>): its
 /// place and turn in the vehicle's space.
 /// </summary>
 public sealed record DeckMount(VehicleId Vehicle, Vector3 Local, Quaternion Turn);
 
 /// <summary>
-/// The characters on a closed deck (README.md "Deck passengers"). A vehicle with a deck and a ramp that is not open (its ramp not fully down,
+/// The characters on a closed deck. A vehicle with a deck and a ramp that is not open (its ramp not fully down,
 /// <see cref="VehicleDeckNav.Open"/>) takes everyone standing on its deck aboard: it carries them in its own space, they walk only on the deck (its
 /// rectangle less their footprint, out of its other body boxes) and the player's move orders to them walk them there. Once the deck is open again
 /// and the navmesh has it where they stand, they walk on it as anyone does. A tilt past the deck's limit knocks everyone aboard out and throws them
@@ -67,6 +64,10 @@ internal static class VehicleDecks
     /// How far above or below a deck's height a point counts as over it for <see cref="Over"/> (units: a body lying on it).
     /// </summary>
     const float OverReach = 20;
+    /// <summary>
+    /// The distance (units) under which a passenger counts as at its goal and has no direction to walk in.
+    /// </summary>
+    const float MinDistance = 1e-4f;
 
     #region Boarding and leaving
 
@@ -190,7 +191,7 @@ internal static class VehicleDecks
     #region Carrying
 
     /// <summary>
-    /// Whether <paramref name="v"/> is a wreck whose deck is under the water (README.md "Explosion"): it takes nobody aboard, and
+    /// Whether <paramref name="v"/> is a wreck whose deck is under the water: it takes nobody aboard, and
     /// those on it are thrown off as by a tilt, to swim.
     /// </summary>
     internal static bool Awash(Vehicle v) =>
@@ -235,7 +236,7 @@ internal static class VehicleDecks
             float distance = away.Length();
             float speed = MathF.Min(hot.MaxSpeed, SpeedMode.Cap(cold.RunSpeed, hot.WalkSpeed));
             float step = MathF.Min(distance, speed * dt);
-            if (distance > 1e-4f) place.Local += away / distance * step;
+            if (distance > MinDistance) place.Local += away / distance * step;
             if (distance - step <= Arrive) place.Goal = null;
             else walk = Vector3.Transform(away / distance * speed, v.Rotation) with { Y = 0 };
         }
@@ -369,7 +370,7 @@ internal static class VehicleDecks
     }
 
     /// <summary>
-    /// A crash knocks the passenger in <paramref name="slot"/> down (README.md "Crashes"): knocked out for the deck's seconds at least,
+    /// A crash knocks the passenger in <paramref name="slot"/> down: knocked out for the deck's seconds at least,
     /// flung on at <paramref name="fling"/> (the speed it had before the jolt) once its ragdoll starts, held on the deck until then.
     /// </summary>
     public static void Knock(World world, Vehicle v, int slot, CharacterCold cold, Vector3 fling)
@@ -396,8 +397,7 @@ internal static class VehicleDecks
 
     /// <summary>
     /// The player's order to a passenger: a move walks it on the deck toward the target's place in the vehicle's space (kept on the deck), a stop
-    /// stands it; an order to man a turret this vehicle carries walks it behind the turret and goes on (the turret takes it on once it is near,
-    /// README.md "Deck furniture"); any other is dropped while it is aboard. True when the order is taken here.
+    /// stands it; an order to man a turret this vehicle carries walks it behind the turret and goes on (the turret takes it on once it is near); any other is dropped while it is aboard. True when the order is taken here.
     /// </summary>
     public static bool Order(World world, Vehicle v, CharacterCold cold, DeckPlace place, SimCommand command)
     {
@@ -420,9 +420,6 @@ internal static class VehicleDecks
         }
     }
 
-    /// <summary>
-    /// The world point <paramref name="at"/> in the vehicle's space.
-    /// </summary>
     static Vector3 Local(Vehicle v, Vector3 at) => Vector3.Transform(at - v.Position, Quaternion.Conjugate(v.Rotation));
 
     #endregion

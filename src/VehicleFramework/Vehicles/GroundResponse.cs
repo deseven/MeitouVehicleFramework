@@ -8,7 +8,7 @@ namespace VehicleFramework.Vehicles;
 public readonly record struct GroundGrip(float Rolling, float Grip);
 
 /// <summary>
-/// How each ground type slows and holds a vehicle's wheels (README.md "Ground"). The original has no vehicles and its ground types only pick the
+/// How each ground type slows and holds a vehicle's wheels. The original has no vehicles and its ground types only pick the
 /// footstep sounds, so these numbers are Meitou's (engine choice): rolling resistance and tyre grip of road tyres on each surface.
 /// </summary>
 public sealed class GroundResponse
@@ -28,14 +28,11 @@ public sealed class GroundResponse
         _byType = [.. byType];
     }
 
-    /// <summary>
-    /// The number of ground types.
-    /// </summary>
     public const int Count = 9;
 
     /// <summary>
     /// Road tyres: soft sand costs the most, concrete and metal floors roll freely. The original's Mud and Snow are mostly dry ground: its biomes
-    /// type cracked mud flats, tar flats and gritty mud rock as Mud and ash as Snow (README.md "Ground"), so they hold as hard earth and ash.
+    /// type cracked mud flats, tar flats and gritty mud rock as Mud and ash as Snow, so they hold as hard earth and ash.
     /// </summary>
     public static GroundResponse Default { get; } = new(
     [

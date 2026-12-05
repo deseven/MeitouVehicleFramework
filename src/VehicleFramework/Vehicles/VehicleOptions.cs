@@ -1,7 +1,7 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's choice in an option slot changed (README.md "Options"): it takes its definition with the new choice
+/// A vehicle's choice in an option slot changed: it takes its definition with the new choice
 /// (<see cref="VehicleDefinition.With(string, string)"/>), its body the new mass and its wheels the new travel. Serial phases.
 /// </summary>
 internal static class VehicleOptions

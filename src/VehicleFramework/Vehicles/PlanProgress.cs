@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// What a route plan is at, for the map (README.md "Planning"): each candidate's way across the world and how much of it is driven
+/// What a route plan is at, for the map: each candidate's way across the world and how much of it is driven
 /// ahead so far, written by the plan's workers and read by the interface; once done, the candidate taken. Safe on any thread.
 /// </summary>
 internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal)
@@ -66,18 +66,12 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
 
     public void Cancel() => _cancelled = true;
 
-    /// <summary>
-    /// Makes room for <paramref name="count"/> candidates.
-    /// </summary>
     public void Start(int count)
     {
         lock (_lock)
             while (_candidates.Count < count) _candidates.Add(([], [], false, false));
     }
 
-    /// <summary>
-    /// Candidate <paramref name="index"/>'s way across the world.
-    /// </summary>
     public void Way(int index, IReadOnlyList<Vector3> way)
     {
         lock (_lock)
@@ -120,18 +114,12 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
         }
     }
 
-    /// <summary>
-    /// What of candidate <paramref name="index"/> is driven ahead now.
-    /// </summary>
     public void Driven(int index, IReadOnlyList<Vector3> points)
     {
         lock (_lock)
             if (index < _candidates.Count) _candidates[index] = _candidates[index] with { Driven = Flat(points) };
     }
 
-    /// <summary>
-    /// Candidate <paramref name="index"/> is given up.
-    /// </summary>
     public void Fail(int index)
     {
         lock (_lock)
@@ -160,9 +148,6 @@ internal sealed class PlanProgress(VehicleId vehicle, Vector3 from, Vector3 goal
         _done = true;
     }
 
-    /// <summary>
-    /// The candidates as they are now.
-    /// </summary>
     public Candidate[] Candidates()
     {
         lock (_lock)

@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The world's waters for the hulls' far searches (README.md "Water", "Paths"): one cell for every <see cref="Step"/> x <see cref="Step"/>
+/// The world's waters for the hulls' far searches: one cell for every <see cref="Step"/> x <see cref="Step"/>
 /// samples of the heightmap, holding the water's depth over the highest and over the lowest of all its samples, so a strip of land one
 /// sample wide still shows (a decimated heightmap lost it), and how far the cell is from the shore. Read once from the whole heightmap;
 /// not changed after, so safe on any thread.
@@ -42,10 +42,11 @@ internal sealed class SeaChart
     /// </summary>
     const int Edge = 4;
     public const int Pad = 40;
-
     /// <summary>
-    /// The cells along a side.
+    /// The length of a diagonal step between two cells, and the slack a queued entry may have over its cell's best cost before it is dropped as old.
     /// </summary>
+    const float DiagonalStep = 1.4142135f, StaleSlack = 1e-3f;
+
     public readonly int Size;
     /// <summary>
     /// Each cell's depth over its highest and its lowest point (<see cref="PerUnit"/> steps) and its chamfer distance from the shore.
@@ -59,9 +60,6 @@ internal sealed class SeaChart
 
     SeaChart(int size, byte[] least, byte[] most, byte[] offing) => (Size, _least, _most, _offing) = (size, least, most, offing);
 
-    /// <summary>
-    /// Reads the chart from the whole heightmap (every row once).
-    /// </summary>
     public static SeaChart Read(TerrainHeightmap map)
     {
         int inner = (map.Size - 1) / Step, size = inner + 2 * Pad;
@@ -157,9 +155,6 @@ internal sealed class SeaChart
         Math.Clamp((int)MathF.Floor((z + WorldLayout.HalfWorldSize) / Cell) + Pad, 0, Size - 1) * Size
         + Math.Clamp((int)MathF.Floor((x + WorldLayout.HalfWorldSize) / Cell) + Pad, 0, Size - 1);
 
-    /// <summary>
-    /// A cell's middle (X, Z).
-    /// </summary>
     public Vector2 Middle(int cell) =>
         new((cell % Size - Pad + 0.5f) * Cell - WorldLayout.HalfWorldSize, (cell / Size - Pad + 0.5f) * Cell - WorldLayout.HalfWorldSize);
 
@@ -247,7 +242,7 @@ internal sealed class SeaChart
         while (queue.TryDequeue(out int cell, out float priority))
         {
             float here = cost[Local(cell)];
-            if (priority > here + Ahead(cell) + 1e-3f) continue;
+            if (priority > here + Ahead(cell) + StaleSlack) continue;
             if (cell == goal) return Trace(back, Local, goal);
             if (Ahead(cell) < Ahead(best)) best = cell;
 
@@ -262,7 +257,7 @@ internal sealed class SeaChart
                     int next = z * Size + x;
                     if (!Open(next) || dx != 0 && dz != 0 && (!Open(cz * Size + x) || !Open(z * Size + cx))) continue;
 
-                    float step = here + (dx != 0 && dz != 0 ? 1.4142135f : 1) * (Price(cell) + Price(next)) / 2;
+                    float step = here + (dx != 0 && dz != 0 ? DiagonalStep : 1) * (Price(cell) + Price(next)) / 2;
                     if (step >= cost[Local(next)]) continue;
 
                     (cost[Local(next)], back[Local(next)]) = (step, cell);
@@ -311,9 +306,6 @@ internal sealed class SeaChart
         return null;
     }
 
-    /// <summary>
-    /// The cells from the start to <paramref name="goal"/> by the search's links.
-    /// </summary>
     static List<int> Trace(int[] back, Func<int, int> local, int goal)
     {
         var cells = new List<int>();

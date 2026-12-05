@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Air vehicles sent together by one move order, flying as a wedge (README.md "Flight", wedges): the leader first, its followers'
+/// Air vehicles sent together by one move order, flying as a wedge: the leader first, its followers'
 /// places behind it and their places where the order points.
 /// </summary>
 internal sealed class FlightWedge
@@ -24,14 +24,11 @@ internal sealed class FlightWedge
     /// The speed the leader keeps to now (units per second), eased from tick to tick.
     /// </summary>
     public float Pace;
-    /// <summary>
-    /// Where each is sent: the leader to the order's point, the others to their places of the wedge behind it.
-    /// </summary>
     public readonly Dictionary<Vehicle, Vector3> Places = [];
 }
 
 /// <summary>
-/// Air vehicles flying together (README.md "Flight", wedges, engine choice): the ones one move order sends form a wedge (one ahead,
+/// Air vehicles flying together: the ones one move order sends form a wedge (one ahead,
 /// two behind it either side, three behind those), each sent to its place of that wedge at the order's point. On the way a follower
 /// keeps its place off the leader (<see cref="FlightState.Slot"/>), the leader keeps to what its slowest member makes and waits for
 /// one that falls behind or is not up yet (<see cref="FlightState.WedgeCap"/>). Any two air vehicles close in the air push each other
@@ -71,9 +68,6 @@ internal sealed class FlightWedges
     /// </summary>
     const float ApartStanding = 10;
 
-    /// <summary>
-    /// The wedges by convoy.
-    /// </summary>
     readonly Dictionary<int, FlightWedge> _wedges = [];
 
     /// <summary>
@@ -297,8 +291,5 @@ internal sealed class FlightWedges
     internal static float Room(Vehicle a, Vehicle b) =>
         (a.Definition.Flight!.RotorRadius + b.Definition.Flight!.RotorRadius) * ApartShare + ApartMargin;
 
-    /// <summary>
-    /// A point's X and Z.
-    /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 }

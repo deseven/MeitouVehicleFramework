@@ -79,10 +79,6 @@ static class FoliagePosts
         }
     }
 
-    /// <summary>
-    /// The height of the tallest post noted within <paramref name="reach"/> of (<paramref name="x"/>, <paramref name="z"/>); null
-    /// for none.
-    /// </summary>
     internal static float? Tallest(float x, float z, float reach)
     {
         float? top = null;
@@ -106,6 +102,11 @@ static class FoliagePosts
     static readonly Dictionary<(int, int), (float Mean, float Tallest)?> Trees = [];
     static long _scoutedAt = long.MinValue;
     static int _timed;
+
+    /// <summary>
+    /// How many zones placed for the pilots are timed in the log.
+    /// </summary>
+    const int TimedLogs = 5;
 
     /// <summary>
     /// The least a post stands over its foot to count as a tree for what flies (units), and the ticks between two zones placed for it.
@@ -132,7 +133,7 @@ static class FoliagePosts
             {
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 foliage.Zone(zone);
-                if (_timed++ < 5)
+                if (_timed++ < TimedLogs)
                     _mod?.Log($"foliage zone {zone.X},{zone.Y} placed for the pilots in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms.");
             }
             catch (Exception e)
@@ -285,7 +286,7 @@ static class FoliagePosts
 
     /// <summary>
     /// A mesh file's bounds: the stored box read without the geometry, else (an old exporter's wrong chunk lengths stop that walk: most of the
-    /// game's rocks, **Observed** 2026-12-01) the whole file read, its stored box or the box round its triangles; null when neither reads (that
+    /// game's rocks) the whole file read, its stored box or the box round its triangles; null when neither reads (that
     /// object keeps the engine's post).
     /// </summary>
     static OgreBounds? ReadBounds(string file)
@@ -351,9 +352,6 @@ static class FoliagePosts
         _mod?.LogError("the foliage posts patch failed and is off: " + e.GetType().Name + ": " + e.Message);
     }
 
-    /// <summary>
-    /// Logs why the patch is not installed.
-    /// </summary>
     static bool Refuse(string reason)
     {
         _mod?.LogError("foliage posts stay the engine's full height: " + reason + ".");

@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Where a vehicle moves (README.md): on the ground, on water or through the air.
+/// Where a vehicle moves: on the ground, on water or through the air.
 /// </summary>
 public enum VehicleMedium : byte
 {
@@ -18,7 +18,7 @@ public enum VehicleMedium : byte
     Water,
 
     /// <summary>
-    /// Through the air on its <see cref="VehicleDefinition.Flight"/>'s rotor, standing on its wheels when it is down (README.md "Flight").
+    /// Through the air on its <see cref="VehicleDefinition.Flight"/>'s rotor, standing on its wheels when it is down.
     /// </summary>
     Air,
 }
@@ -41,7 +41,7 @@ public enum PowerSource : byte
 }
 
 /// <summary>
-/// A vehicle's drive power (README.md "Power"): an engine's watts, or the driver's by strength.
+/// A vehicle's drive power: an engine's watts, or the driver's by strength.
 /// </summary>
 public sealed record VehiclePower
 {
@@ -101,7 +101,7 @@ public sealed record VehiclePart(string Mesh)
 }
 
 /// <summary>
-/// One wheel (README.md "Wheels"): a ray from its mount straight down the body holds the body up through a spring and a damper, and its tyre
+/// One wheel: a ray from its mount straight down the body holds the body up through a spring and a damper, and its tyre
 /// grips the ground it stands on.
 /// </summary>
 public sealed record WheelDefinition(Vector3 Mount, float Radius)
@@ -154,7 +154,7 @@ public sealed record WheelDefinition(Vector3 Mount, float Radius)
 }
 
 /// <summary>
-/// A ground vehicle's drive axles, drawn only (README.md "Drawing"): from the centreline (x 0, <see cref="Height"/>, the wheel's z) to each
+/// A ground vehicle's drive axles, drawn only: from the centreline (x 0, <see cref="Height"/>, the wheel's z) to each
 /// wheel's centre, following the wheel's drop; each is <see cref="Mesh"/> stretched between its ends. The shaft and the differentials they
 /// start from are the mod's own body meshes.
 /// </summary>
@@ -172,7 +172,7 @@ public sealed record DrivetrainDefinition(string Mesh)
 }
 
 /// <summary>
-/// How a vehicle's body meets characters (README.md "Hitting characters"): below <see cref="MinSpeed"/> of closing speed one no heavier than
+/// How a vehicle's body meets characters: below <see cref="MinSpeed"/> of closing speed one no heavier than
 /// <see cref="HeavyMass"/> stops against them; faster, or heavier, they take the blunt and cut damage the hit's momentum gives, are knocked out and thrown by the body, the vehicle loses the momentum
 /// it gives them, and the driver is taken for their attacker.
 /// </summary>
@@ -222,7 +222,7 @@ public sealed record CharacterImpacts
 }
 
 /// <summary>
-/// A water vehicle's hull (README.md "Water"): how deep it floats, how the water holds it and how fast it turns. Its shape is the body box.
+/// A water vehicle's hull: how deep it floats, how the water holds it and how fast it turns. Its shape is the body box.
 /// </summary>
 public sealed record WaterHull
 {
@@ -252,18 +252,18 @@ public sealed record WaterHull
     /// </summary>
     public float Wash { get; init; } = 0.5f;
     /// <summary>
-    /// Its class, which gives it its place in a convoy (README.md "Columns", at sea).
+    /// Its class, which gives it its place in a convoy.
     /// </summary>
     public HullClass Class { get; init; } = HullClass.Small;
     /// <summary>
-    /// Whether it runs onto the shore (README.md "Water", beaching): a goal on land is driven on to past the last open water, and a move
+    /// Whether it runs onto the shore: a goal on land is driven on to past the last open water, and a move
     /// ends as soon as the hull touches the ground.
     /// </summary>
     public bool Beaches { get; init; }
 }
 
 /// <summary>
-/// A place for a character (README.md "Seats"): where its feet go in the vehicle's space, its name and the clip it holds there. One seat of a
+/// A place for a character: where its feet go in the vehicle's space, its name and the clip it holds there. One seat of a
 /// vehicle is the driver's; a vehicle's seats are taken in their order.
 /// </summary>
 public sealed record SeatDefinition(Vector3 Position)
@@ -282,7 +282,7 @@ public sealed record SeatDefinition(Vector3 Position)
     public string Clip { get; init; } = "sitting chair";
     /// <summary>
     /// Whether its rider is held in, by a cabin or belts (an open seat: false, a buggy's): an open seat's rider is thrown out as a ragdoll once the
-    /// vehicle rolls past its side, or by a hard jolt (README.md "Seats", "Crashes"); a held one stays in until the vehicle stops.
+    /// vehicle rolls past its side, or by a hard jolt; a held one stays in until the vehicle stops.
     /// </summary>
     public bool Secured { get; init; } = true;
     /// <summary>
@@ -294,18 +294,18 @@ public sealed record SeatDefinition(Vector3 Position)
     /// </summary>
     public Vector3? Exit { get; init; }
     /// <summary>
-    /// The turret its rider mans (README.md "Turret seats"; null: an ordinary seat).
+    /// The turret its rider mans (null: an ordinary seat).
     /// </summary>
     public TurretSeat? Turret { get; init; }
     /// <summary>
-    /// Whether its rider walks along on the ground at the seat's point instead of sitting (README.md "Walking seats"): one who pushes a hand
+    /// Whether its rider walks along on the ground at the seat's point instead of sitting: one who pushes a hand
     /// cart by its bar. It plays the game's gait for the vehicle's speed (no <see cref="Clip"/>), stands upright and is not the vehicle's load.
     /// </summary>
     public bool Walks { get; init; }
 }
 
 /// <summary>
-/// A turret a seat's rider mans (README.md "Turret seats"): the BUILDING record whose <c>gun turret</c> it is (a turret that needs no power:
+/// A turret a seat's rider mans: the BUILDING record whose <c>gun turret</c> it is (a turret that needs no power:
 /// the vehicle has none), drawn and aimed from <paramref name="Position"/> of the vehicle's space facing <paramref name="Yaw"/> (radians from its
 /// forward toward +x). Not a building: no job takes it, only its seat's rider.
 /// </summary>
@@ -333,7 +333,7 @@ public sealed record TurretSeat(string Building, Vector3 Position, float Yaw)
 }
 
 /// <summary>
-/// A vehicle's own item storage (README.md "Inventory"): a grid of <paramref name="Width"/> by <paramref name="Height"/> cells; without
+/// A vehicle's own item storage: a grid of <paramref name="Width"/> by <paramref name="Height"/> cells; without
 /// <see cref="Stacks"/> every item takes a cell of its own.
 /// </summary>
 /// <param name="Width">The grid's width (cells).</param>
@@ -347,7 +347,7 @@ public sealed record InventoryDefinition(int Width, int Height)
 }
 
 /// <summary>
-/// How a vehicle's engine sounds (README.md "Engine sound"): the engine's speed at idle and flat out (rpm), which the host's engine
+/// How a vehicle's engine sounds: the engine's speed at idle and flat out (rpm), which the host's engine
 /// synthesizer runs between by the throttle and the speed, which engine it sounds like, whether a turbocharger is heard over it, how much
 /// louder or softer than the synthesizer's level it is heard (dB) and how far.
 /// </summary>
@@ -372,7 +372,7 @@ public sealed record EngineSoundDefinition(float IdleRpm, float MaxRpm)
 }
 
 /// <summary>
-/// How a vehicle's horn sounds (README.md "Hitting characters", Dodging): a beep of two buzzing notes, <see cref="Pitch"/> and
+/// How a vehicle's horn sounds: a beep of two buzzing notes, <see cref="Pitch"/> and
 /// <see cref="Pitch"/> times <see cref="Interval"/>, each with <see cref="Harmonics"/> harmonics; its loudness and how far it is heard.
 /// The default is a car's twin horn.
 /// </summary>
@@ -401,7 +401,7 @@ public sealed record HornDefinition
 }
 
 /// <summary>
-/// An exhaust outlet (README.md "Exhaust"): where its pipe ends in the vehicle's space and the way it points there (any length).
+/// An exhaust outlet: where its pipe ends in the vehicle's space and the way it points there (any length).
 /// </summary>
 /// <param name="Position">The pipe's end (its space).</param>
 /// <param name="Direction">The way the smoke leaves it (its space).</param>
@@ -415,7 +415,7 @@ public sealed record ExhaustPipe(Vector3 Position, Vector3 Direction)
 }
 
 /// <summary>
-/// How an engine's exhaust smokes (README.md "Exhaust"): its colour, the smoke's size from idle to flat out, how dense it is at idle, how much
+/// How an engine's exhaust smokes: its colour, the smoke's size from idle to flat out, how dense it is at idle, how much
 /// opening the throttle puffs, and from what density the thick smoke joins the thin.
 /// </summary>
 public sealed record ExhaustSmoke
@@ -461,7 +461,7 @@ public sealed record ExhaustSmoke
 }
 
 /// <summary>
-/// An attachment a vehicle may take at an attachment point (README.md "Attachments"): its name, its meshes, its mass, the seats it adds after
+/// An attachment a vehicle may take at an attachment point: its name, its meshes, its mass, the seats it adds after
 /// the vehicle's own, and the inventory it gives the vehicle instead of the vehicle's own (null: the vehicle's).
 /// </summary>
 /// <param name="Id">Its id among the vehicle's attachments.</param>
@@ -490,7 +490,7 @@ public sealed record AttachmentDefinition(string Id)
 }
 
 /// <summary>
-/// One of a vehicle's attachment points (README.md "Attachments"): a place that takes one of its attachments at a time, or none.
+/// One of a vehicle's attachment points: a place that takes one of its attachments at a time, or none.
 /// </summary>
 /// <param name="Id">Its id among the vehicle's points (a save names it).</param>
 public sealed record AttachmentPoint(string Id)
@@ -511,7 +511,7 @@ public sealed record AttachmentPoint(string Id)
 }
 
 /// <summary>
-/// A destroyed vehicle's explosion (README.md "Explosion", engine choice; <see cref="VehicleBlasts"/>).
+/// A destroyed vehicle's explosion (<see cref="VehicleBlasts"/>).
 /// </summary>
 public sealed record BlastDefinition
 {
@@ -565,7 +565,7 @@ public sealed record BlastDefinition
 }
 
 /// <summary>
-/// How a vehicle takes its own crashes (README.md "Crashes", engine choice): the body's average acceleration over 0.1 s that gravity does
+/// How a vehicle takes its own crashes: the body's average acceleration over 0.1 s that gravity does
 /// not explain, in g (the vertical part weighed down), past <see cref="MinG"/> costs it a share of its health, the square of the excess
 /// velocity change over <see cref="BreakSpeed"/> (whatever its mass: a heavy vehicle is built to match), once per impact at its peak,
 /// and past <see cref="RiderMinG"/> may hurt and knock down those it carries, more often and harder toward <see cref="RiderFullG"/>. A wall at
@@ -607,7 +607,7 @@ public sealed record CrashDefinition
 }
 
 /// <summary>
-/// A part of a vehicle the player picks one of in its Vehicle info window (README.md "Options"): the mod decides what the slots are (an engine, its
+/// A part of a vehicle the player picks one of in its Vehicle info window: the mod decides what the slots are (an engine, its
 /// suspension, its tyres) and what each choice does. A new vehicle gets each slot's first choice.
 /// </summary>
 /// <param name="Id">The slot's id (saved with the vehicle).</param>
@@ -642,20 +642,20 @@ public sealed record VehicleOption(string Id)
 }
 
 /// <summary>
-/// A solid box of the body besides its main one (<see cref="VehicleDefinition.Size"/>): a cabin, a bulkhead (README.md "Physics"). Its
+/// A solid box of the body besides its main one (<see cref="VehicleDefinition.Size"/>): a cabin, a bulkhead. Its
 /// centre and full size in the vehicle's space (units).
 /// </summary>
 public sealed record BodyBox(Vector3 Centre, Vector3 Size)
 {
     /// <summary>
-    /// Whether fallen characters' bodies meet it (README.md "Hitting characters", afterwards): false for a box that is no solid thing
+    /// Whether fallen characters' bodies meet it: false for a box that is no solid thing
     /// to lie on, as the square round a rotor's blades (a thrown rider landed on it and froze there, in the air beside the wreck).
     /// </summary>
     public bool Carries { get; init; } = true;
 }
 
 /// <summary>
-/// A ramp at the back (README.md "Ramp"): a plate hinged along the vehicle's x at <see cref="Hinge"/>, standing up behind the deck when
+/// A ramp at the back: a plate hinged along the vehicle's x at <see cref="Hinge"/>, standing up behind the deck when
 /// raised and sloping down backwards at <see cref="Lowered"/> when lowered, made longer then until both of its free corners reach the ground (the
 /// one over the deeper ground on it, the other a little into the ground; it stays a rectangle). With <see cref="Slides"/> it is stowed flat inside
 /// the body instead and slides out before it tilts down; a <see cref="Gate"/> closes the deck's gap while it is stowed, and with
@@ -791,7 +791,7 @@ public sealed record RampDefinition(Vector3 Hinge, float Width, float Length)
 }
 
 /// <summary>
-/// A ramp's gate (README.md "Ramp"): a wall across the ramp's whole width standing on its hinge line while the ramp is up, closing the deck's
+/// A ramp's gate: a wall across the ramp's whole width standing on its hinge line while the ramp is up, closing the deck's
 /// gap (a solid box the other vehicles meet); it sinks into the body before the plate moves and rises after it is stowed.
 /// </summary>
 /// <param name="Height">Its height above the hinge (units).</param>
@@ -812,7 +812,7 @@ public sealed record RampGate(float Height)
 }
 
 /// <summary>
-/// The deck characters stand and walk on (README.md "Deck"): a rectangle of the vehicle's space at <see cref="Height"/>, fenced round but
+/// The deck characters stand and walk on: a rectangle of the vehicle's space at <see cref="Height"/>, fenced round but
 /// for the ramp's gap. Body boxes standing on it (a cabin) are kept clear.
 /// </summary>
 /// <param name="Min">The rectangle's least x and z (units).</param>
@@ -821,7 +821,7 @@ public sealed record RampGate(float Height)
 public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
 {
     /// <summary>
-    /// The tilt (radians from upright) past which everyone on the closed deck is knocked out and thrown (README.md "Deck passengers").
+    /// The tilt (radians from upright) past which everyone on the closed deck is knocked out and thrown.
     /// </summary>
     public float TiltLimit { get; init; } = 0.4f;
     /// <summary>
@@ -830,7 +830,7 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
     public float KnockOutSeconds { get; init; } = 20;
 
     /// <summary>
-    /// Pockets out of the deck's sides at its height (README.md "Deck"): rectangles of x and z (Min, Max) each touching the rectangle's
+    /// Pockets out of the deck's sides at its height: rectangles of x and z (Min, Max) each touching the rectangle's
     /// left (its Max.X its Min.X) or right side (its Min.X its Max.X); the side's fence opens onto each, and each is fenced round.
     /// </summary>
     public IReadOnlyList<DeckArea> Pockets { get; init; } = [];
@@ -868,7 +868,7 @@ public sealed record DeckArea(Vector2 Min, Vector2 Max)
 }
 
 /// <summary>
-/// A fixed lamp of a vehicle (README.md "Lights"): a spot at <paramref name="Position"/> of the vehicle's space shining along
+/// A fixed lamp of a vehicle: a spot at <paramref name="Position"/> of the vehicle's space shining along
 /// <paramref name="Direction"/>, drawn as the game's outdoor lamps are (only at night), while the vehicle's lights are on auto and its driver sits in
 /// it. The defaults are a car's headlamp.
 /// </summary>
@@ -910,7 +910,7 @@ public sealed record VehicleLight(Vector3 Position, Vector3 Direction)
 }
 
 /// <summary>
-/// A snap node on a vehicle's deck (README.md "Mount nodes"): a building whose snap node type it is snaps there in build mode, at its place
+/// A snap node on a vehicle's deck: a building whose snap node type it is snaps there in build mode, at its place
 /// facing its yaw, and is carried with the deck (a turret: <c>Node Turret</c>, and only there on a vehicle with turret nodes).
 /// </summary>
 /// <param name="Position">Its place in the vehicle's space, on the deck (units).</param>
@@ -924,7 +924,7 @@ public sealed record VehicleMount(Vector3 Position, float Yaw)
 }
 
 /// <summary>
-/// A kind of vehicle a mod defines (README.md): its body, wheels, seats and power. The vehicle's space has x to the right, y up and z forward,
+/// A kind of vehicle a mod defines: its body, wheels, seats and power. The vehicle's space has x to the right, y up and z forward,
 /// its origin at the body box's middle.
 /// </summary>
 public sealed record VehicleDefinition(string Id)
@@ -942,12 +942,11 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public Vector3 Size { get; init; } = new(18, 6, 36);
     /// <summary>
-    /// The empty vehicle's mass in kilograms (its parts and attachment included); its riders, deck passengers and inventory are its load on top
-    /// (README.md "Load").
+    /// The empty vehicle's mass in kilograms (its parts and attachment included); its riders, deck passengers and inventory are its load on top.
     /// </summary>
     public float Mass { get; init; } = 800;
     /// <summary>
-    /// The load in kilograms the springs, brakes and buoyancy are set for on top of <see cref="Mass"/> (README.md "Load"): at it the vehicle
+    /// The load in kilograms the springs, brakes and buoyancy are set for on top of <see cref="Mass"/>: at it the vehicle
     /// rides at its wheels' <see cref="WheelDefinition.Rest"/>, or floats at its hull's draft; more sags it, less lifts it.
     /// </summary>
     public float DesignLoad { get; init; }
@@ -989,7 +988,7 @@ public sealed record VehicleDefinition(string Id)
     public float TopSpeed { get; init; } = 160;
     /// <summary>
     /// The brakes' deceleration on firm ground (units per second squared, 0.8 g; the tyres' grip may hold less, as a car's brakes lock its wheels).
-    /// A water vehicle's: its screw astern (README.md "Water"), a boat's a tenth to a third of that.
+    /// A water vehicle's: its screw astern, a boat's a tenth to a third of that.
     /// </summary>
     public float Braking { get; init; } = 80;
     /// <summary>
@@ -1005,7 +1004,7 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public WaterHull? Hull { get; init; }
     /// <summary>
-    /// An air vehicle's rotor and how it flies (README.md "Flight"; the others have none).
+    /// An air vehicle's rotor and how it flies (the others have none).
     /// </summary>
     public FlightDefinition? Flight { get; init; }
     /// <summary>
@@ -1013,7 +1012,7 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public CharacterImpacts? Impacts { get; init; }
     /// <summary>
-    /// The damage the vehicle takes before it breaks (README.md "Health"; a blow at a gate does 20 to 60).
+    /// The damage the vehicle takes before it breaks (a blow at a gate does 20 to 60).
     /// </summary>
     public float Health { get; init; } = 1000;
     /// <summary>
@@ -1021,30 +1020,34 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public IReadOnlyList<BodyBox> Boxes { get; init; } = [];
     /// <summary>
-    /// The snap nodes on its deck (README.md "Mount nodes"; none without a deck).
+    /// The snap nodes on its deck (none without a deck).
     /// </summary>
     public IReadOnlyList<VehicleMount> Mounts { get; init; } = [];
     /// <summary>
-    /// Its fixed lamps (README.md "Lights"; none: it has no lights and no lights row).
+    /// Its fixed lamps (none: it has no lights and no lights row).
     /// </summary>
     public IReadOnlyList<VehicleLight> Lights { get; init; } = [];
     /// <summary>
-    /// How it takes its own crashes (README.md "Crashes").
+    /// How it takes its own crashes.
     /// </summary>
     public CrashDefinition Crashes { get; init; } = new();
     /// <summary>
-    /// How it blows up when it is destroyed (README.md "Explosion"); null: as <see cref="Explosion"/> has it.
+    /// How it blows up when it is destroyed; null: as <see cref="Explosion"/> has it.
     /// </summary>
     public BlastDefinition? Blast { get; init; }
     /// <summary>
-    /// The share of its health left under which it is broken (README.md "Health"; null: 0.3, an air vehicle's 0.5, so that one
+    /// The share of its health left under which it is broken (null: 0.3, an air vehicle's 0.5, so that one
     /// broken in the air has health left for its landing).
     /// </summary>
     public float? BreaksUnder { get; init; }
     /// <summary>
+    /// The share of health left under which a vehicle is broken when <see cref="BreaksUnder"/> is null: an air one's, and any other's.
+    /// </summary>
+    const float BreaksUnderAir = 0.5f, BreaksUnderGround = 0.3f;
+    /// <summary>
     /// The share of its health in damage from which it is broken.
     /// </summary>
-    public float BrokenAt => 1 - (BreaksUnder ?? (Medium == VehicleMedium.Air ? 0.5f : 0.3f));
+    public float BrokenAt => 1 - (BreaksUnder ?? (Medium == VehicleMedium.Air ? BreaksUnderAir : BreaksUnderGround));
 
     /// <summary>
     /// Its blast: its own, else the default one for a vehicle with an engine; null for one without (nothing to blow up: it neither
@@ -1052,19 +1055,19 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public BlastDefinition? Explosion => Blast ?? (Power.Source == PowerSource.Engine ? BlastDefinition.Default : null);
     /// <summary>
-    /// Its own item storage (README.md "Inventory"; null: none).
+    /// Its own item storage (null: none).
     /// </summary>
     public InventoryDefinition? Inventory { get; init; }
     /// <summary>
-    /// How its engine sounds (README.md "Engine sound"; null: it makes no engine sound, a pedalled or paddled one).
+    /// How its engine sounds (null: it makes no engine sound, a pedalled or paddled one).
     /// </summary>
     public EngineSoundDefinition? EngineSound { get; init; }
     /// <summary>
-    /// How its driver's horn sounds (README.md "Hitting characters", Dodging; null: silent, those in its way still step aside).
+    /// How its driver's horn sounds (null: silent, those in its way still step aside).
     /// </summary>
     public HornDefinition? Horn { get; init; } = new();
     /// <summary>
-    /// Its exhaust outlets (README.md "Exhaust"; none: no smoke), smoking while its engine runs.
+    /// Its exhaust outlets (none: no smoke), smoking while its engine runs.
     /// </summary>
     public IReadOnlyList<ExhaustPipe> Exhausts { get; init; } = [];
     /// <summary>
@@ -1072,17 +1075,17 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public ExhaustSmoke? Smoke { get; init; }
     /// <summary>
-    /// The top of its engine, where a small fire burns and mild smoke rises while it is broken (README.md "Wrecks"; its space; null: no engine,
+    /// The top of its engine, where a small fire burns and mild smoke rises while it is broken (its space; null: no engine,
     /// nothing burns).
     /// </summary>
     public Vector3? WreckFire { get; init; }
     /// <summary>
     /// How wide what burns there is (units): the engine, or the hood over it. The fire is made a tenth wider than it and the smoke
-    /// grows with it (README.md "Wrecks").
+    /// grows with it.
     /// </summary>
     public float WreckFireSize { get; init; } = 6;
     /// <summary>
-    /// The attachments its one attachment point may take (README.md "Attachments"; none: it has no such point). A vehicle with several
+    /// The attachments its one attachment point may take (none: it has no such point). A vehicle with several
     /// points names them in <see cref="Points"/> instead.
     /// </summary>
     public IReadOnlyList<AttachmentDefinition> Attachments { get; init; } = [];
@@ -1091,7 +1094,7 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public const int MaxPoints = 3;
     /// <summary>
-    /// Its attachment points when it has more than one, each taking one of its own attachments (README.md "Attachments"; instead of
+    /// Its attachment points when it has more than one, each taking one of its own attachments (instead of
     /// <see cref="Attachments"/>, at most <see cref="MaxPoints"/>).
     /// </summary>
     public IReadOnlyList<AttachmentPoint> Points { get; init; } = [];
@@ -1115,7 +1118,7 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public const int MaxOptionSlots = 4;
     /// <summary>
-    /// The parts the player picks in the info window (README.md "Options"; none: no choices).
+    /// The parts the player picks in the info window (none: no choices).
     /// </summary>
     public IReadOnlyList<OptionSlot> Options { get; init; } = [];
     /// <summary>
@@ -1249,14 +1252,14 @@ public sealed record VehicleDefinition(string Id)
         Seats[seat].Name is { Length: > 0 } name ? name : "Seat " + (seat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// The index of the driver's seat (-1: none).
-    /// </summary>
-    /// <summary>
     /// Whether whoever has <paramref name="seat"/> drives: the driver's seat, and with a driver who walks every other walking seat too
-    /// (README.md "Walking seats": any of a team leads it where it is told).
+    /// (any of a team leads it where it is told).
     /// </summary>
     public bool Drives(int seat) => seat == DriverSeat || seat >= 0 && seat < Seats.Count && Seats[seat].Walks && Seats[DriverSeat].Walks;
 
+    /// <summary>
+    /// The index of the driver's seat (-1: none).
+    /// </summary>
     public int DriverSeat
     {
         get
@@ -1419,7 +1422,7 @@ public sealed record VehicleDefinition(string Id)
 }
 
 /// <summary>
-/// How an air vehicle flies (README.md "Flight"): a helicopter's rotor. What it lifts and how fast it climbs come from its engine's power
+/// How an air vehicle flies: a helicopter's rotor. What it lifts and how fast it climbs come from its engine's power
 /// (<see cref="VehicleDefinition.Power"/>), the rotor's size and its mass with its load, by the momentum theory of a hovering rotor; the
 /// rest is how its pilot flies it.
 /// </summary>
@@ -1457,7 +1460,7 @@ public sealed record FlightDefinition
     public float SinkRate { get; init; } = 35;
     /// <summary>
     /// The fastest it comes down onto its landing spot from high up (units per second): it starts down gently, comes to this while
-    /// it has far to go, and slows again for the touch (README.md "Flight", landing).
+    /// it has far to go, and slows again for the touch.
     /// </summary>
     public float DescentRate { get; init; } = 90;
     /// <summary>
@@ -1480,13 +1483,13 @@ public sealed record FlightDefinition
     /// </summary>
     public float Gusts { get; init; } = 14;
     /// <summary>
-    /// How steadily it flies, 0 to 1 (README.md "Flight", steadiness): 0 is a machine cobbled together, thrown about by the air and
+    /// How steadily it flies, 0 to 1: 0 is a machine cobbled together, thrown about by the air and
     /// swaying as its pilot corrects; toward 1 the gusts and its wandering go (by this share) and its attitude follows what the
     /// pilot asks more tightly (up to four times as fast), so it holds its place and its line. A mod sets it for the machine.
     /// </summary>
     public float Steadiness { get; init; }
     /// <summary>
-    /// The rotors drawn turning (README.md "Flight", drawing; none: nothing turns).
+    /// The rotors drawn turning (none: nothing turns).
     /// </summary>
     public IReadOnlyList<RotorDefinition> Rotors { get; init; } = [];
     /// <summary>
@@ -1526,7 +1529,7 @@ public sealed record FlightDefinition
 }
 
 /// <summary>
-/// A rotor drawn turning with an air vehicle (README.md "Flight", drawing): its mesh, its hub's place in the vehicle's space and the
+/// A rotor drawn turning with an air vehicle: its mesh, its hub's place in the vehicle's space and the
 /// axis it turns about, at <see cref="Rpm"/> when up to speed.
 /// </summary>
 /// <param name="Mesh">The rotor's mesh, its origin at the hub's middle.</param>
@@ -1546,7 +1549,7 @@ public sealed record RotorDefinition(string Mesh, Vector3 Position, Vector3 Axis
 }
 
 /// <summary>
-/// How an air vehicle's rotor sounds (README.md "Flight", sound): its blades' beat on top of the engine sound.
+/// How an air vehicle's rotor sounds: its blades' beat on top of the engine sound.
 /// </summary>
 public sealed record RotorSoundDefinition
 {
@@ -1567,7 +1570,7 @@ public sealed record RotorSoundDefinition
 }
 
 /// <summary>
-/// A water vehicle's class (README.md "Columns", at sea): what it is in a convoy, whatever its size. A carrier is one the convoy is
+/// A water vehicle's class: what it is in a convoy, whatever its size. A carrier is one the convoy is
 /// there to bring across (a ferry, a landing craft).
 /// </summary>
 public enum HullClass

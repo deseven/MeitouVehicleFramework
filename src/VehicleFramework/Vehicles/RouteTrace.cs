@@ -13,10 +13,9 @@ internal static class RouteTrace
 {
     static readonly string? s_path = Environment.GetEnvironmentVariable("VEHICLE_ROUTE_TRACE");
     static readonly Lock s_write = new();
+    const float ShownMax = 9999;
+    const int ShuffleWindowTicks = 450, ShuffleFlips = 3, ShuffleLogGapTicks = 300, PlanFineMapPoints = 40;
 
-    /// <summary>
-    /// Whether the log is written.
-    /// </summary>
     public static bool On => s_path is { Length: > 0 };
 
     /// <summary>
@@ -44,7 +43,7 @@ internal static class RouteTrace
     {
         float top = v.Definition.TopSpeed, cap = v.SpeedCap;
         string by = behind ? "turning-round" : wanted >= top ? "top" : wanted == bend ? "bend" : wanted == ground ? "ground" : wanted == corner ? "steering" : wanted == stop ? "stop" : "cap";
-        static float Shown(float value) => MathF.Min(value, 9999);
+        static float Shown(float value) => MathF.Min(value, ShownMax);
         Write(string.Create(CultureInfo.InvariantCulture,
             $"speed {Name(v)} at={At(v.Position)} speed={v.Speed:0} wanted={Shown(wanted):0} by={by} top={top:0} steering={Shown(corner):0} stop={Shown(stop):0} ground={Shown(ground):0} bend={Shown(bend):0} cap={Shown(cap):0} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * 180 / MathF.PI:0} on={(v.Wheels.Length > 0 ? v.Wheels[0].Ground.ToString() : "water")}"));
     }
@@ -55,7 +54,7 @@ internal static class RouteTrace
     static readonly Dictionary<int, (int Sign, List<long> Flips, long Logged)> s_shuffles = [];
 
     /// <summary>
-    /// Logs a vehicle that shuffles: its driver's throttle changed sign four times within three seconds (it goes ahead and back by a
+    /// Logs a vehicle that shuffles: its driver's throttle changed sign <see cref="ShuffleFlips"/> times within <see cref="ShuffleWindowTicks"/> ticks (it goes ahead and back by a
     /// hand's width). What the driver sees: the path's points round the one it heads for, in the vehicle's own frame.
     /// </summary>
     public static void Shuffle(Vehicle v, long tick)
@@ -66,9 +65,9 @@ internal static class RouteTrace
         if (!s_shuffles.TryGetValue(v.Id.Value, out var state)) state = (sign, [], -1000);
         if (sign != state.Sign) state.Flips.Add(tick);
 
-        state.Flips.RemoveAll(t => tick - t > 450);
+        state.Flips.RemoveAll(t => tick - t > ShuffleWindowTicks);
         s_shuffles[v.Id.Value] = (sign, state.Flips, state.Logged);
-        if (state.Flips.Count < 3 || tick - state.Logged < 300) return;
+        if (state.Flips.Count < ShuffleFlips || tick - state.Logged < ShuffleLogGapTicks) return;
 
         s_shuffles[v.Id.Value] = (sign, state.Flips, tick);
         var route = v.Route;
@@ -86,9 +85,6 @@ internal static class RouteTrace
         Write(text.ToString());
     }
 
-    /// <summary>
-    /// A plan's answer for <paramref name="v"/>.
-    /// </summary>
     public static void Plan(Vehicle v, Vector3 goal, RoutePlanner.Plan plan)
     {
         if (!On) return;
@@ -102,23 +98,17 @@ internal static class RouteTrace
         if (plan.FailedAt is { } failed)
         {
             if (CoarsePaths.Latest is { } far) text.Append(CoarsePaths.Describe(far, GroundMap.Latest, Flat(failed), plan.Points, 30));
-            if (GroundMap.Latest is { } fine) text.Append(Ground(fine, failed, plan.Points, Math.Max(0, plan.Points.Count - 40), plan.Points.Count));
+            if (GroundMap.Latest is { } fine) text.Append(Ground(fine, failed, plan.Points, Math.Max(0, plan.Points.Count - PlanFineMapPoints), plan.Points.Count));
         }
 
         if (text.Length > 0) Write("plan-detail\n" + text);
     }
 
-    /// <summary>
-    /// A near search of <paramref name="v"/> found no way to <paramref name="target"/>.
-    /// </summary>
     public static void NearFail(Vehicle v, Vector3 target, int fails)
     {
         if (On) Write($"near-fail {Name(v)} at={At(v.Position)} target={At(target)} fails={fails}");
     }
 
-    /// <summary>
-    /// <paramref name="v"/> got stuck.
-    /// </summary>
     public static void Stuck(Vehicle v, int retries)
     {
         if (!On) return;

@@ -4,7 +4,7 @@ using Meitou.Simulation.Movement;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Vehicles driven together (README.md "Convoys", engine choice): the vehicles one move order sends make a convoy of their own
+/// Vehicles driven together (engine choice): the vehicles one move order sends make a convoy of their own
 /// (<see cref="Vehicle.Convoy"/>), several of them each to its own place of a grid round the target, and those in group speed far from it a
 /// column (<see cref="VehicleColumns"/>); each tick a player's driver keeps to its column's cap, else to the speed mode the HUD gives it (walk:
 /// its walk speed, run: half its top speed by the ground's grip (<see cref="RunCap"/>), free: none, group: its convoy's, the slowest vehicle's
@@ -115,7 +115,7 @@ internal static class VehicleConvoys
             // A wedge keeps its own together (FlightWedges): group speed adds nothing to it.
             else if (cold.IsPlayer && !(cold.RunSpeed == SpeedMode.Group && wedges.Of(v) is not null)) v.SpeedCap = ModeCap(world, v, cold, groups);
 
-            // Those who walk with it go no faster than the slowest of them does now (README.md "Walking seats").
+            // Those who walk with it go no faster than the slowest of them does now.
             if (Legs(world, v) is var legs && legs < v.SpeedCap) (v.SpeedCap, v.SoftCap) = (legs, false);
 
             // Keeping behind is never soft.
@@ -252,26 +252,14 @@ internal static class VehicleConvoys
         return MathF.Abs(local.X) <= v.Definition.Size.X / 2 + reach + WayMargin ? MathF.Max(0, gap) : null;
     }
 
-    /// <summary>
-    /// The way <paramref name="v"/> goes: its forward, or its back while it backs.
-    /// </summary>
     static Vector3 Way(Vehicle v) => v.Speed >= 0 ? v.Forward : -v.Forward;
 
-    /// <summary>
-    /// <paramref name="v"/>'s velocity over the ground (along its length at its speed).
-    /// </summary>
     static Vector3 Velocity(Vehicle v) => v.Forward * v.Speed;
 
     #endregion
 
-    /// <summary>
-    /// The driver of <paramref name="v"/>, or null without one.
-    /// </summary>
     static CharacterCold? DriverOf(World world, Vehicle v) =>
         world.Characters.TryResolveNext(v.Driver, out int slot) ? world.Characters.Cold(slot) : null;
 
-    /// <summary>
-    /// A point's X and Z.
-    /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 }

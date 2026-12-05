@@ -5,7 +5,7 @@ using Meitou.Simulation.Population;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Those who left an air vehicle in the air (README.md "Flight", getting out): each is hurt when its fall ends, by the speed it lands
+/// Those who left an air vehicle in the air: each is hurt when its fall ends, by the speed it lands
 /// at. The engine's ragdolls take no damage from a fall, so the framework counts it: the time and the speed of a free fall from where it
 /// left to the ground under it. Not saved. Serial phases.
 /// </summary>
@@ -18,9 +18,6 @@ internal sealed class FlightFalls
     const float G = 9.81f, Harmless = 5, BluntPerSpeed = 12;
     const int Parts = 3;
 
-    /// <summary>
-    /// One falling: who, the tick it lands and the damage then.
-    /// </summary>
     readonly record struct Fall(CharacterId Character, long Lands, float Blunt);
 
     readonly List<Fall> _falls = [];
@@ -62,9 +59,6 @@ internal sealed class FlightFalls
     /// </summary>
     const float Lie = 3;
 
-    /// <summary>
-    /// Each one whose fall has ended is hurt.
-    /// </summary>
     public void Step(World world, PopulationData? data)
     {
         for (int k = _falls.Count - 1; k >= 0; k--)

@@ -65,18 +65,9 @@ static class SoundParts
 /// </summary>
 abstract class OneShot
 {
-    /// <summary>
-    /// The whole sound.
-    /// </summary>
     protected float[] Samples = [];
-    /// <summary>
-    /// The samples read so far.
-    /// </summary>
     int _read;
 
-    /// <summary>
-    /// Fills <paramref name="buffer"/> with the next samples.
-    /// </summary>
     public void Read(Span<float> buffer)
     {
         int count = Math.Min(buffer.Length, Samples.Length - _read);

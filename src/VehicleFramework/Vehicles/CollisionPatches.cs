@@ -4,7 +4,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The buildings' and the foliage's collision for a plan's workers (README.md "Planning"), a patch of <see cref="Side"/> fine map blocks
+/// The buildings' and the foliage's collision for a plan's workers, a patch of <see cref="Side"/> fine map blocks
 /// at a time: asked of the host once, by one worker at a time, sorted by block and kept while plans are in the works. The host keeps
 /// the collision of 24 zones besides the loaded ones and reads a zone again whenever it is asked for one it dropped: a few workers, each
 /// somewhere else, made it read the same zones thousands of times and queued for it for most of their time. One patch asks for 8 at

@@ -1,7 +1,7 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's load (README.md "Load"): its riders and deck passengers, each its body (<see cref="MaleBody"/> or <see cref="FemaleBody"/>) and
+/// A vehicle's load: its riders and deck passengers, each its body (<see cref="MaleBody"/> or <see cref="FemaleBody"/>) and
 /// everything in its inventory (what it wears included), its own inventory's items, and the vehicles held on its closed deck, each its whole
 /// mass with its own load (<see cref="VehicleLoads"/>: held, they push nothing on it; one on an open deck stands on it through its wheels
 /// already). Counted once a second, each vehicle on its own tick of

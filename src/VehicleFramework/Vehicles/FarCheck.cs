@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Drives a far way ahead of the vehicle (README.md "Planning") as its driver will: the near search itself (<see cref="GroundPaths"/>, the
+/// Drives a far way ahead of the vehicle as its driver will: the near search itself (<see cref="GroundPaths"/>, the
 /// body's width, the buildings and the foliage) toward the point <see cref="Ahead"/> units on along the way, <see cref="Advance"/> units of
 /// what it finds taken, and again from there. What it gets through is the way the near searches will find; where it makes no headway, the
 /// far search goes round (<see cref="Result.Barrier"/>). The far search's own check counts a cell's closed share and took a row of rocks
@@ -27,6 +27,12 @@ internal static class FarCheck
     /// The least and the most radius of the ground closed where it made no headway (units).
     /// </summary>
     const float LeastBarrier = 150, MostBarrier = 400;
+    /// <summary>
+    /// The least squared distance (units squared) between two points of the driven way for the heading to be taken from them, how often
+    /// (in searches) the map is told the points, and how far the target creeps on when the vehicle has got near it (units).
+    /// </summary>
+    const float MinHeadingSquared = 100, CarrotStep = Advance / 5;
+    const int ReportEvery = 3;
 
     /// <summary>
     /// What a check asks with: the body's half width, the spots closed for its near searches (where it got stuck) and the steepest ground
@@ -85,7 +91,7 @@ internal static class FarCheck
             for (int k = points.Count - 1; k > 0; k--)
             {
                 var last = Flat(points[^1]) - Flat(points[k - 1]);
-                if (last.LengthSquared() < 100) continue;
+                if (last.LengthSquared() < MinHeadingSquared) continue;
 
                 heading = Vector2.Normalize(last);
                 break;
@@ -97,7 +103,7 @@ internal static class FarCheck
             if (found.Points.Count > 1) Take(points, costs, found);
             else if (!found.Reached) break;
 
-            if (ask.Driven is not null && steps % 3 == 2) ask.Driven(points);
+            if (ask.Driven is not null && steps % ReportEvery == ReportEvery - 1) ask.Driven(points);
 
             at = points[^1];
             float left = Vector2.Distance(Flat(at), Flat(target));
@@ -107,7 +113,7 @@ internal static class FarCheck
             (best, stalls) = along > best + Headway ? (along, 0) : (best, stalls + 1);
             if (stalls >= MaxStalls) break;
 
-            while (carrot < total && Vector2.Distance(Flat(at), Flat(PointAt(way, carrot))) < Ahead) carrot = MathF.Min(total, carrot + Advance / 5);
+            while (carrot < total && Vector2.Distance(Flat(at), Flat(PointAt(way, carrot))) < Ahead) carrot = MathF.Min(total, carrot + CarrotStep);
         }
 
         // What stopped it lies between where it got to and where it headed.

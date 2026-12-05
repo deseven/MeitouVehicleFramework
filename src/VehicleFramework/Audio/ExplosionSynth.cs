@@ -9,9 +9,6 @@ namespace VehicleFramework.Audio;
 /// </summary>
 sealed class ExplosionSynth : OneShot
 {
-    /// <summary>
-    /// The sound's length in seconds.
-    /// </summary>
     public const float Seconds = 4.5f;
 
     public ExplosionSynth(int rate, int seed, float size = 1)

@@ -27,7 +27,7 @@ readonly record struct EngineCycle(float Turns, float PistonStrokes, float Ignit
 readonly record struct EngineCylinderTone(float Offset, int Bank, float Exhaust, float Intake, float Extractor);
 
 /// <summary>
-/// What makes <see cref="EngineSynth"/> sound like one engine or another (README.md "Engine sound"): the cycle, the cylinders and their firing
+/// What makes <see cref="EngineSynth"/> sound like one engine or another: the cycle, the cylinders and their firing
 /// order, the exhaust's pipes and the mix. The defaults are enginesound's default preset, which <see cref="EngineKind.Inline4"/> is; the other
 /// kinds are Meitou's tunings of the same model.
 /// </summary>
@@ -41,13 +41,7 @@ sealed record EngineTone
         (0.0009583333f, 0.00014583333f, 0.0005833333f), (0.00033333333f, 0.000125f, 0.00175f), (0.00070833333f, 0.00022916666f, 0.0027083333f),
     ];
 
-    /// <summary>
-    /// The cycle.
-    /// </summary>
     public EngineCycle Cycle { get; init; } = EngineCycle.FourStroke;
-    /// <summary>
-    /// The cylinders.
-    /// </summary>
     public required EngineCylinderTone[] Cylinders { get; init; }
     /// <summary>
     /// The straight pipe from each exhaust bank's collector to the muffler (seconds of sound): banks with pipes of their own lengths keep
@@ -66,9 +60,6 @@ sealed record EngineTone
     /// The levels of the intake, the exhaust and the block's vibration in the mix.
     /// </summary>
     public (float Intake, float Exhaust, float Vibration) Mix { get; init; } = (0.32493597f, 0.63871837f, 0.036345694f);
-    /// <summary>
-    /// The intake's noise level.
-    /// </summary>
     public float IntakeNoise { get; init; } = 0.18112472f;
     /// <summary>
     /// The cutoff of the block's vibration (Hz): higher lets the knock through.
@@ -104,9 +95,6 @@ sealed record EngineTone
     /// </summary>
     public (float Up, float Down) RevSeconds { get; init; } = (1.0f, 1.6f);
 
-    /// <summary>
-    /// The tone of <paramref name="kind"/>.
-    /// </summary>
     public static EngineTone For(EngineKind kind) => kind switch
     {
         EngineKind.Inline6 => new() { Cylinders = Even(6, 1, 1), CrankFluctuation = 0.15f },

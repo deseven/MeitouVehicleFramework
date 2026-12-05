@@ -5,11 +5,16 @@ using Meitou.Simulation.Population;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// What a vehicle does to a body (README.md "Hitting characters", "Crashes"): its damage dealt over body parts chosen as a blow chooses them,
+/// What a vehicle does to a body: its damage dealt over body parts chosen as a blow chooses them,
 /// and a knockout; one downed by it stops where it is. Serial phases.
 /// </summary>
 internal static class VehicleInjuries
 {
+    /// <summary>
+    /// The strength taken for a character without stats.
+    /// </summary>
+    const float DefaultStrength = 50;
+
     /// <summary>
     /// <paramref name="damage"/> shared over <paramref name="parts"/> body parts of the character in <paramref name="slot"/>, then, when it is
     /// still up and <paramref name="knockOutSeconds"/> is positive, a knockout of at least that long. Whether it died.
@@ -22,7 +27,7 @@ internal static class VehicleInjuries
         var ctx = new MedicalContext(data.Bodies.Constants, data.Bodies.Options, race)
         {
             Toughness = cold.Stats?.ScaledToughness ?? 0,
-            Strength = cold.Stats?.Strength ?? 50,
+            Strength = cold.Stats?.Strength ?? DefaultStrength,
             HasStats = cold.Stats is not null,
             Seed = world.Seed,
             CharacterKey = Rng.Key(table.IdOf(slot)),

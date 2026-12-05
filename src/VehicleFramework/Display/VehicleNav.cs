@@ -4,24 +4,18 @@ using Meitou.Modding;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The open decks in the navmesh (README.md "Parked deck"): a vehicle whose deck is open (<see cref="VehicleDeckNav.Open"/>) has its deck's shape
+/// The open decks in the navmesh: a vehicle whose deck is open (<see cref="VehicleDeckNav.Open"/>) has its deck's shape
 /// in the navmesh (<see cref="ModContext.Navigation"/>) while it stays so; its shape goes once it closes or the vehicle is gone, and every shape is
 /// added again after the navmesh's reset.
 /// </summary>
 sealed class VehicleNav(ModContext mod)
 {
-    /// <summary>
-    /// The vehicles whose deck is in the navmesh.
-    /// </summary>
     readonly HashSet<VehicleId> _open = [];
     /// <summary>
     /// The navmesh's generation the shapes were added in.
     /// </summary>
     int _generation = -1;
 
-    /// <summary>
-    /// Once a frame: the decks opened since added, those closed or gone removed.
-    /// </summary>
     internal void Update(WorldSnapshot snapshot)
     {
         if (mod.Navigation.Generation != _generation)

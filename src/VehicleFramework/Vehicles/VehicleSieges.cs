@@ -6,7 +6,7 @@ using Meitou.Simulation.Movement;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Attackers swinging at a vehicle to get at those it carries (README.md "Health"), as a gate's are (Task_BashDoor): a melee attacker
+/// Attackers swinging at a vehicle to get at those it carries, as a gate's are (Task_BashDoor): a melee attacker
 /// whose target stands on a closed deck it is not on (it cannot swing up through the deck, <see cref="CombatSystem.OtherFloor"/>) or sits
 /// in a seat (not a walking one) walks to the body's side and swings: at the vehicle when the seat is held (<see cref="SeatDefinition.Secured"/>: a
 /// cabin protects its rider), each blow the door's damage off the vehicle's health, and at the rider itself over the side when the seat is open
@@ -36,6 +36,16 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
     /// How far over a body's side an attacker's blow reaches without its weapon (units).
     /// </summary>
     const float ArmReach = 14;
+    /// <summary>
+    /// How much a blunt and a cut part weigh in the damage a hit on a rider costs the vehicle (a pierce part weighs 1), and the blunt damage
+    /// of a blow with no weapon's packet.
+    /// </summary>
+    const float BluntWeight = 2, CutWeight = 0.5f, BareBlow = 20;
+    /// <summary>
+    /// The gap under which an attacker counts as under the body, the nudge that gives it a direction out, and the squared distance under which it
+    /// has no side to face.
+    /// </summary>
+    const float UnderBodyGap = 1e-3f, OutNudge = 1e-3f, MinFaceSquared = 1e-4f;
 
     /// <summary>
     /// The collateral damage noted since the last step, in the order the hits landed.
@@ -53,7 +63,7 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
         if (v.Definition.Seats[seat.Seat].Walks) return;
 
         float blunt = hit.Damage.Blunt + hit.Absorbed.Blunt, cut = hit.Damage.Cut + hit.Absorbed.Cut, pierce = hit.Damage.Pierce + hit.Absorbed.Pierce;
-        float damage = CollateralShare * MathF.Min(2 * blunt + 0.5f * cut + pierce, CollateralMost);
+        float damage = CollateralShare * MathF.Min(BluntWeight * blunt + CutWeight * cut + pierce, CollateralMost);
         if (damage > 0) _collateral.Add((v.Id, damage));
     }
 
@@ -160,11 +170,11 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
         var edge = new Vector2(Math.Clamp(local.X, -half.X, half.X), Math.Clamp(local.Z, -half.Z, half.Z));
         var away = new Vector2(local.X, local.Z) - edge;
         float gap = away.Length();
-        if (gap < 1e-3f)
+        if (gap < UnderBodyGap)
         {
             // Under the body: out by the nearer side.
             bool across = half.X - MathF.Abs(local.X) < half.Z - MathF.Abs(local.Z);
-            away = across ? new Vector2(MathF.Sign(local.X) + 1e-3f, 0) : new Vector2(0, MathF.Sign(local.Z) + 1e-3f);
+            away = across ? new Vector2(MathF.Sign(local.X) + OutNudge, 0) : new Vector2(0, MathF.Sign(local.Z) + OutNudge);
             edge = across ? new Vector2(MathF.CopySign(half.X, away.X), local.Z) : new Vector2(local.X, MathF.CopySign(half.Z, away.Y));
             gap = 0;
         }
@@ -206,7 +216,7 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
         }
 
         var face = new Vector2(side.X - n.Position.X, side.Z - n.Position.Z);
-        if (face.LengthSquared() > 1e-4f) n.Yaw = MathF.Atan2(face.X, face.Y);
+        if (face.LengthSquared() > MinFaceSquared) n.Yaw = MathF.Atan2(face.X, face.Y);
         if (c.BashTime < 0) c.BashTime = 0;
         if (!locks.BashBlowLands(c, world.Tick, world.TickSeconds)) return;
 
@@ -217,7 +227,7 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
             return;
         }
 
-        float damage = packet is var (cut, blunt, animal) ? LockSystem.BlowDamage(cut, blunt, animal) : 20;
+        float damage = packet is var (cut, blunt, animal) ? LockSystem.BlowDamage(cut, blunt, animal) : BareBlow;
         world.Floaters?.Enqueue(Floater.BuildingHit(side, (int)damage));
         vehicles.Hurt(world, v, damage);
     }
@@ -244,12 +254,12 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
     /// </summary>
     void Strike(World world, CombatSystem combat, Vehicle v, int attacker, int rider, (float Cut, float Blunt, bool Animal)? packet)
     {
-        var (cut, blunt, _) = packet ?? (0, 20, false);
+        var (cut, blunt, _) = packet ?? (0, BareBlow, false);
         if (world.Characters.Cold(rider) is not { } cold) return;
 
         bool death = VehicleInjuries.Hurt(world, vehicles.Data, rider, cold, new Meitou.Simulation.Bodies.HitDamage(cut, blunt, 0), 1, 0);
         combat.ModBlow(world, attacker, rider, death);
-        vehicles.Hurt(world, v, CollateralShare * MathF.Min(2 * blunt + 0.5f * cut, CollateralMost));
+        vehicles.Hurt(world, v, CollateralShare * MathF.Min(BluntWeight * blunt + CutWeight * cut, CollateralMost));
     }
 
     /// <summary>

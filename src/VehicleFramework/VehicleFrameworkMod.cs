@@ -5,16 +5,13 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework;
 
 /// <summary>
-/// Meitou's vehicle framework (README.md), a code mod: the vehicles a vehicle mod registers (<see cref="AddVehicle"/>), their simulation
+/// Meitou's vehicle framework, a code mod: the vehicles a vehicle mod registers (<see cref="AddVehicle"/>), their simulation
 /// (<see cref="VehicleSystem"/>, after the animation), their display and interface (<see cref="VehicleDisplay"/>) and the dev tools for all of
 /// them (<see cref="VehicleTools"/>). A vehicle mod declares it as a
 /// dependency and gets it with <c>context.Dependency&lt;VehicleFrameworkMod&gt;(VehicleFrameworkMod.Id)</c>.
 /// </summary>
 public sealed class VehicleFrameworkMod : IMod
 {
-    /// <summary>
-    /// The framework's manifest id.
-    /// </summary>
     public const string Id = "VehicleFramework";
 
     /// <summary>
@@ -22,9 +19,6 @@ public sealed class VehicleFrameworkMod : IMod
     /// </summary>
     readonly Dictionary<string, VehicleDefinition> _definitions = [with(StringComparer.Ordinal)];
 
-    /// <summary>
-    /// The registered definitions by id.
-    /// </summary>
     public IReadOnlyDictionary<string, VehicleDefinition> Definitions => _definitions;
 
     /// <summary>
@@ -58,7 +52,7 @@ public sealed class VehicleFrameworkMod : IMod
     }
 
     /// <summary>
-    /// A kind of vehicle (README.md): a <see cref="SpawnVehicle"/> naming its id puts one in the world. Called from a vehicle mod's
+    /// A kind of vehicle: a <see cref="SpawnVehicle"/> naming its id puts one in the world. Called from a vehicle mod's
     /// <see cref="IMod.Initialize"/>. A definition that cannot be built, or whose id is registered already, throws (refusing that mod).
     /// </summary>
     public void AddVehicle(VehicleDefinition definition)

@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Characters in seats (README.md "Seats"): seating one, keeping it at its seat as the vehicle moves, and putting it out beside the vehicle.
+/// Characters in seats: seating one, keeping it at its seat as the vehicle moves, and putting it out beside the vehicle.
 /// Serial phases only.
 /// </summary>
 internal static class VehicleRiders
@@ -14,7 +14,7 @@ internal static class VehicleRiders
     const float OutGap = 6;
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s seats can be used (README.md "Seats"): not broken and not overturned; riders leave one that is not once
+    /// Whether <paramref name="v"/>'s seats can be used: not broken and not overturned; riders leave one that is not once
     /// it is slow, and nobody boards it until it is repaired or recovered.
     /// </summary>
     public static bool Usable(Vehicle v) => !v.Broken && !Overturned(v);
@@ -64,7 +64,7 @@ internal static class VehicleRiders
     {
         cold.SetMod(new VehicleSeat(v.Id, seat));
         if (cold.ModHold?.By != v.Id.Carrier) cold.ModHold = new CharacterHold(v.Id.Carrier);
-        // A walker plays no clip of the seat's: the game's own gait, for the speed it is moved at (README.md "Walking seats").
+        // A walker plays no clip of the seat's: the game's own gait, for the speed it is moved at.
         cold.ModClip = v.Definition.Seats[seat].Walks ? null : new ModClip(v.Definition.Seats[seat].Clip, long.MaxValue);
         cold.CarriedTurret = null;
 
@@ -103,7 +103,7 @@ internal static class VehicleRiders
     }
 
     /// <summary>
-    /// Throws the rider in <paramref name="seat"/> (its slot <paramref name="slot"/>) out of <paramref name="v"/> (README.md "Seats", "Crashes"): out
+    /// Throws the rider in <paramref name="seat"/> (its slot <paramref name="slot"/>) out of <paramref name="v"/>: out
     /// of its seat, put at <paramref name="at"/> and down for at least <paramref name="seconds"/> (one down already stays so), its ragdoll flung
     /// on at <paramref name="fling"/> once it starts.
     /// </summary>
@@ -159,7 +159,7 @@ internal static class VehicleRiders
     }
 
     /// <summary>
-    /// Puts the walker in <paramref name="slot"/> at its place by <paramref name="v"/> (README.md "Walking seats"): on the ground under the
+    /// Puts the walker in <paramref name="slot"/> at its place by <paramref name="v"/>: on the ground under the
     /// seat's point, upright, facing the vehicle's way and moving as the vehicle does over the ground, which is what its gait is played for.
     /// Writes that character only and reads the vehicle as its last step left it: safe in a parallel phase.
     /// </summary>

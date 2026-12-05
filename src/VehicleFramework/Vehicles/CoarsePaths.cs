@@ -5,7 +5,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A ground vehicle's way far ahead (README.md "Planning"): A* over the terrain in cells of <see cref="Cell"/> units, a cell closed where the
+/// A ground vehicle's way far ahead: A* over the terrain in cells of <see cref="Cell"/> units, a cell closed where the
 /// terrain is steeper than a vehicle takes or the water too deep and costing more the steeper and wetter it is (<see cref="GroundMap"/>'s rules,
 /// without the buildings and the foliage, which the near searches meet); then the corners a straight line over ground no worse can skip are
 /// dropped. The navmesh's way is a walker's and goes down a cliff a walker can; this one finds the way round it while it is still far off. A
@@ -25,9 +25,6 @@ internal static class CoarsePaths
     /// Cells along a block's side of the kept costs (a power of two: <see cref="Shift"/>), and the blocks kept before all are dropped.
     /// </summary>
     const int Side = 16, Shift = 4, Kept = 16384;
-    /// <summary>
-    /// How many cells along the window's side at most.
-    /// </summary>
     const int MaxSide = 520;
 
     /// <summary>
@@ -59,14 +56,8 @@ internal static class CoarsePaths
         /// </summary>
         public readonly ConcurrentDictionary<(int X, int Z), float> Refined = new();
 
-        /// <summary>
-        /// The cost of cell (<paramref name="x"/>, <paramref name="z"/>).
-        /// </summary>
         public byte At(int x, int z) => BlockOf(x, z).Costs[Index(x, z)];
 
-        /// <summary>
-        /// A cell's place in its block's arrays.
-        /// </summary>
         public static int Index(int x, int z) => (z & (Side - 1)) * Side + (x & (Side - 1));
 
         /// <summary>
@@ -175,6 +166,16 @@ internal static class CoarsePaths
     /// </summary>
     const int CheckRounds = 6;
     const float OpenRound = 150;
+    /// <summary>
+    /// A cell of the way counts as costing more (the way is searched again) from this times its old cost.
+    /// </summary>
+    const float RefineGain = 1.2f;
+    /// <summary>
+    /// Smoothing: how many cells past the farthest one reached it still looks for a straight line, and how much dearer than the worst skipped
+    /// cell a cell on the line may be.
+    /// </summary>
+    const int SmoothLookahead = 30;
+    const float SmoothTolerance = 1.05f;
 
     /// <summary>
     /// The way from <paramref name="from"/> to <paramref name="target"/> (cut to <see cref="Reach"/>), the round patches of
@@ -346,9 +347,6 @@ internal static class CoarsePaths
             }
         }
 
-        /// <summary>
-        /// Marks the cells the level's roads cross.
-        /// </summary>
         public void Roads(Meitou.Simulation.Towns.RoadNetwork roads)
         {
             var road = new bool[_cost.Length];
@@ -430,7 +428,7 @@ internal static class CoarsePaths
                 var middle = Point(c);
                 if (fine.TryAt(middle.X, middle.Y, out _)) map.Refined[at] = refined;
 
-                changed |= way.Contains(c) && refined > _cost[c] * 1.2f;
+                changed |= way.Contains(c) && refined > _cost[c] * RefineGain;
                 _cost[c] = refined;
             }
 
@@ -518,9 +516,6 @@ internal static class CoarsePaths
         public int CellOf(Vector2 p) =>
             Math.Clamp((int)MathF.Floor(p.Y / Cell) - _z, 0, _height - 1) * _width + Math.Clamp((int)MathF.Floor(p.X / Cell) - _x, 0, _width - 1);
 
-        /// <summary>
-        /// A cell's middle (X, Z).
-        /// </summary>
         Vector2 Point(int cell) => new((_x + cell % _width + 0.5f) * Cell, (_z + cell / _width + 0.5f) * Cell);
 
         /// <summary>
@@ -549,9 +544,6 @@ internal static class CoarsePaths
             return (Trace(from, best), false);
         }
 
-        /// <summary>
-        /// One cell's open neighbours offered to the search.
-        /// </summary>
         void Expand(int cell, int goal, float[] run, int[] from, PriorityQueue<int, float> queue)
         {
             int cx = cell % _width, cz = cell / _width;
@@ -617,7 +609,7 @@ internal static class CoarsePaths
             {
                 int far = at + 1;
                 float worst = MathF.Max(_cost[cells[at]], _cost[cells[at + 1]]);
-                for (int k = at + 2; k < cells.Count && k <= far + 30; k++)
+                for (int k = at + 2; k < cells.Count && k <= far + SmoothLookahead; k++)
                 {
                     worst = MathF.Max(worst, _cost[cells[k]]);
                     if (Clear(Point(cells[at]), Point(cells[k]), worst)) far = k;
@@ -641,7 +633,7 @@ internal static class CoarsePaths
             for (int i = 1; i < steps; i++)
             {
                 int cell = CellOf(Vector2.Lerp(a, b, i / (float)steps));
-                if (_cost[cell] > worst * 1.05f) return false;
+                if (_cost[cell] > worst * SmoothTolerance) return false;
                 if (Climb is null) continue;
 
                 // The line's rise over the last two samples (a cell's length), as a step's is.

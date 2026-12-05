@@ -46,14 +46,17 @@ internal struct VehicleTag
 /// </summary>
 internal struct VehicleContacts : INarrowPhaseCallbacks
 {
-    /// <summary>
-    /// The bodies' tags.
-    /// </summary>
     public CollidableProperty<VehicleTag> Tags;
 
     /// <summary>
-    /// Initializes the tags for the simulation.
+    /// A contact whose normal's up part is under this (45 degrees from flat) is wall-like.
     /// </summary>
+    const float WallNormalY = 0.7f;
+    /// <summary>
+    /// The contact spring's frequency (Hz).
+    /// </summary>
+    const float ContactFrequency = 30;
+
     public readonly void Initialize(Simulation simulation) => Tags.Initialize(simulation);
 
     /// <summary>
@@ -93,11 +96,11 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
         // A wall-like contact (its normal under 45 degrees from flat: a building, a rock's flank, another vehicle's side) is springy and slides,
         // so a body glances off and a head-on hit rebounds a little instead of stopping dead (Meitou: Bepu's restitution is a soft, under-damped
         // contact spring allowed to push out fast); the ground and what the body lies on keep the stiff, damped contact.
-        bool wall = manifold.Count > 0 && MathF.Abs(Wall(ref manifold)) < 0.7f;
+        bool wall = manifold.Count > 0 && MathF.Abs(Wall(ref manifold)) < WallNormalY;
         if (Touching(ref manifold)) Touch(pair);
         pairMaterial = wall
-            ? new PairMaterialProperties(VehiclePhysics.WallFriction, VehiclePhysics.WallRecovery, new SpringSettings(30, VehiclePhysics.WallDamping))
-            : new PairMaterialProperties(VehiclePhysics.Friction, VehiclePhysics.RecoverySpeed, new SpringSettings(30, 1));
+            ? new PairMaterialProperties(VehiclePhysics.WallFriction, VehiclePhysics.WallRecovery, new SpringSettings(ContactFrequency, VehiclePhysics.WallDamping))
+            : new PairMaterialProperties(VehiclePhysics.Friction, VehiclePhysics.RecoverySpeed, new SpringSettings(ContactFrequency, 1));
         return true;
     }
 
@@ -135,16 +138,10 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
         return normal.Y;
     }
 
-    /// <summary>
-    /// Every child contact is kept.
-    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly bool ConfigureContactManifold(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB,
         ref ConvexContactManifold manifold) => true;
 
-    /// <summary>
-    /// Nothing to free.
-    /// </summary>
     public readonly void Dispose() { }
 }
 
@@ -153,45 +150,21 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
 /// </summary>
 internal struct VehicleIntegration : IPoseIntegratorCallbacks
 {
-    /// <summary>
-    /// The gravity of one step.
-    /// </summary>
     Vector3Wide _gravityDt;
-    /// <summary>
-    /// The angular damping factor of one step.
-    /// </summary>
     Vector<float> _angular;
 
-    /// <summary>
-    /// Angular motion is integrated without conserving momentum.
-    /// </summary>
     public readonly AngularIntegrationMode AngularIntegrationMode => AngularIntegrationMode.Nonconserving;
-    /// <summary>
-    /// Unconstrained bodies take no substeps.
-    /// </summary>
     public readonly bool AllowSubstepsForUnconstrainedBodies => false;
-    /// <summary>
-    /// Kinematic bodies are not integrated.
-    /// </summary>
     public readonly bool IntegrateVelocityForKinematics => false;
 
-    /// <summary>
-    /// Nothing to set up.
-    /// </summary>
     public readonly void Initialize(Simulation simulation) { }
 
-    /// <summary>
-    /// Works out the step's gravity and damping.
-    /// </summary>
     public void PrepareForIntegration(float dt)
     {
         _gravityDt = Vector3Wide.Broadcast(new Vector3(0, -VehiclePhysics.Gravity * dt, 0));
         _angular = new Vector<float>(1 / (1 + VehiclePhysics.AngularDamping * dt));
     }
 
-    /// <summary>
-    /// Adds gravity and damps the spin.
-    /// </summary>
     public readonly void IntegrateVelocity(Vector<int> bodyIndices, Vector3Wide position, QuaternionWide orientation, BodyInertiaWide localInertia,
         Vector<int> integrationMask, int workerIndex, Vector<float> dt, ref BodyVelocityWide velocity)
     {
@@ -207,9 +180,6 @@ internal struct VehicleIntegration : IPoseIntegratorCallbacks
 /// </summary>
 internal struct WheelSweep : ISweepHitHandler
 {
-    /// <summary>
-    /// The bodies' tags.
-    /// </summary>
     public CollidableProperty<VehicleTag> Tags;
     /// <summary>
     /// The vehicle the wheel is on (its bodies are not its ground).
@@ -219,17 +189,8 @@ internal struct WheelSweep : ISweepHitHandler
     /// The nearest hit's distance along the sweep (float.MaxValue: none).
     /// </summary>
     public float T;
-    /// <summary>
-    /// The nearest hit's point and surface normal.
-    /// </summary>
     public Vector3 Point, Normal;
-    /// <summary>
-    /// The static the nearest hit is on, when it is on one.
-    /// </summary>
     public StaticHandle Static;
-    /// <summary>
-    /// The body the nearest hit is on, when it is on one (<see cref="OnBody"/>).
-    /// </summary>
     public BodyHandle Body;
     /// <summary>
     /// Whether the nearest hit is on a body (another vehicle), not a static.
@@ -248,9 +209,6 @@ internal struct WheelSweep : ISweepHitHandler
     public readonly bool AllowTest(CollidableReference collidable, int childIndex) =>
         collidable.Mobility == CollidableMobility.Static || childIndex < Tags[collidable.BodyHandle].Ghosts;
 
-    /// <summary>
-    /// Keeps the nearest hit.
-    /// </summary>
     public void OnHit(ref float maximumT, float t, in Vector3 hitLocation, in Vector3 hitNormal, CollidableReference collidable)
     {
         if (t >= T) return;
@@ -302,7 +260,7 @@ internal struct TopRay : IRayHitHandler
 }
 
 /// <summary>
-/// The physics scene of the vehicles (README.md "Physics"): a deterministic Bepu simulation of its own, stepped in game time (the ragdolls'
+/// The physics scene of the vehicles: a deterministic Bepu simulation of its own, stepped in game time (the ragdolls'
 /// scene steps in real time, so the two cannot share one), the vehicle bodies, and static ground and building tiles round them.
 /// </summary>
 internal sealed class VehiclePhysics : IDisposable
@@ -327,31 +285,24 @@ internal sealed class VehiclePhysics : IDisposable
     /// The slant a ground vehicle's main box's bottom ends are cut at (radians from flat: 30 degrees).
     /// </summary>
     public const float Chamfer = MathF.PI / 6;
+    /// <summary>
+    /// The solver's velocity iterations per substep and substeps per step.
+    /// </summary>
+    const int VelocityIterations = 4, Substeps = 2;
+    /// <summary>
+    /// A ramp plate is made again when its size is this much (squared units: 0.5 units) off.
+    /// </summary>
+    const float PlateResizeSquared = 0.25f;
 
-    /// <summary>
-    /// The memory pool of the simulation.
-    /// </summary>
     public readonly BufferPool Pool = new();
-    /// <summary>
-    /// The Bepu simulation.
-    /// </summary>
     public readonly Simulation Simulation;
-    /// <summary>
-    /// The static ground and building tiles round the vehicles.
-    /// </summary>
     public readonly StaticTiles Tiles;
-    /// <summary>
-    /// The bodies' tags (<see cref="VehicleTag"/>).
-    /// </summary>
     readonly CollidableProperty<VehicleTag> _tags;
 
-    /// <summary>
-    /// Makes the deterministic simulation (2 substeps of 4 velocity iterations per step).
-    /// </summary>
     public VehiclePhysics()
     {
         _tags = new CollidableProperty<VehicleTag>(Pool);
-        Simulation = Simulation.Create(Pool, new VehicleContacts { Tags = _tags }, new VehicleIntegration(), new SolveDescription(4, 2));
+        Simulation = Simulation.Create(Pool, new VehicleContacts { Tags = _tags }, new VehicleIntegration(), new SolveDescription(VelocityIterations, Substeps));
         Simulation.Deterministic = true;
         // The foliage's collision too (rocks, trees): characters stand on the rocks the navmesh has, and wheels rolled through them.
         Tiles = new StaticTiles(Simulation, Pool) { IncludeFoliage = true };
@@ -404,7 +355,7 @@ internal sealed class VehiclePhysics : IDisposable
     /// <summary>
     /// A ground vehicle's main box with its bottom front and rear edges cut away at <see cref="Chamfer"/> (as a vehicle's approach and departure
     /// angles): a nose or tail meeting the ground at a slant slides on a sloped face instead of digging a corner in, whose box face then met
-    /// the terrain as a wall and stopped the body dead (README.md "Physics"). The cut takes at most a quarter of the length off each end.
+    /// the terrain as a wall and stopped the body dead. The cut takes at most a quarter of the length off each end.
     /// </summary>
     CompoundChild Chamfered(VehicleDefinition definition)
     {
@@ -432,7 +383,7 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public void SetPlate(ref (BodyHandle Body, Vector3 Size)? plate, int owner, Vector3 size, RigidPose pose, BodyVelocity velocity)
     {
-        if (plate is { } had && Vector3.DistanceSquared(had.Size, size) > 0.25f)
+        if (plate is { } had && Vector3.DistanceSquared(had.Size, size) > PlateResizeSquared)
         {
             RemoveBody(had.Body);
             plate = null;
@@ -464,9 +415,6 @@ internal sealed class VehiclePhysics : IDisposable
         return touch;
     }
 
-    /// <summary>
-    /// The vehicle <paramref name="body"/> belongs to (its id's value).
-    /// </summary>
     public int OwnerOf(BodyHandle body) => _tags[body].Owner;
 
     /// <summary>
@@ -474,9 +422,6 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public void SetCarrier(BodyHandle body, int carrier) => _tags[body].Carrier = carrier;
 
-    /// <summary>
-    /// Removes a body and its shapes.
-    /// </summary>
     public void RemoveBody(BodyHandle body)
     {
         var shape = Simulation.Bodies[body].Collidable.Shape;
@@ -533,14 +478,8 @@ internal sealed class VehiclePhysics : IDisposable
         return (ray.T, ray.Hit.Mobility == CollidableMobility.Static ? 0 : _tags[ray.Hit.BodyHandle].Owner);
     }
 
-    /// <summary>
-    /// Steps the bodies by <paramref name="dt"/> seconds on the calling thread.
-    /// </summary>
     public void Step(float dt) => Simulation.Timestep(dt);
 
-    /// <summary>
-    /// Frees the simulation and its memory.
-    /// </summary>
     public void Dispose()
     {
         Simulation.Dispose();

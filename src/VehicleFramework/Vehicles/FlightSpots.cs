@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Where an air vehicle lands (README.md "Flight", landing): the spot nearest the point it was sent to, that point itself when it will
+/// Where an air vehicle lands: the spot nearest the point it was sent to, that point itself when it will
 /// do, read off the physics scene by looks straight down. A spot is on the bare ground (dry, where a character can stand), on a
 /// roof a character can stand on, or on the open deck of a vehicle with its ramp down; what lies under its wheels is level, nothing rises under its body, and nothing reaches
 /// up to its rotor's sweep.
@@ -16,6 +16,10 @@ internal static class FlightSpots
     /// </summary>
     const float RingStep = 25;
     const int RingMost = 24;
+    /// <summary>
+    /// The points a ring has per ring out, before <see cref="RingMost"/> and <see cref="RingApart"/> limit them.
+    /// </summary>
+    const int RingPoints = 8;
     /// <summary>
     /// How far apart the points of a wide ring are at most (units).
     /// </summary>
@@ -32,11 +36,19 @@ internal static class FlightSpots
     const float TipGap = 8, BladeGap = 8;
     const int SweepPoints = 10;
     /// <summary>
+    /// The inner circle of looks over the sweep, as a share of the outer one's radius.
+    /// </summary>
+    const float InnerSweepShare = 0.55f;
+    /// <summary>
+    /// The distance from the search's centre inside which a refused point is counted as near, in the trace (units).
+    /// </summary>
+    const float NearRange = 600;
+    /// <summary>
     /// How far over the terrain the ground's surface may lie and still be the bare ground (units), and the least it lies over the water.
     /// </summary>
     const float GroundSlack = 4, Dry = 0.5f;
     /// <summary>
-    /// A roof (README.md "Flight", landing): how far over the terrain the topmost floor a character can stand on lies at least
+    /// A roof: how far over the terrain the topmost floor a character can stand on lies at least
     /// (units), and how far the scene's top there may differ from that floor.
     /// </summary>
     const float RoofOver = 20, RoofSlack = 8;
@@ -82,9 +94,6 @@ internal static class FlightSpots
     }
 
     /// <summary>
-    /// Whether a look down met an air vehicle in the air.
-    /// </summary>
-    /// <summary>
     /// Whether another air vehicle within <paramref name="reach"/> of <paramref name="round"/> has a spot it has not come down
     /// onto yet: beside it there will be room once it stands.
     /// </summary>
@@ -126,7 +135,7 @@ internal static class FlightSpots
         for (int ring = 0; ring * RingStep <= reach; ring++)
         {
             // Far out the points of a ring stay about RingApart apart: 24 of them left gaps a spot fell through.
-            int count = ring == 0 ? 1 : Math.Max(Math.Min(8 * ring, RingMost), (int)(MathF.Tau * ring * RingStep / RingApart));
+            int count = ring == 0 ? 1 : Math.Max(Math.Min(RingPoints * ring, RingMost), (int)(MathF.Tau * ring * RingStep / RingApart));
             for (int k = 0; k < count; k++)
             {
                 float angle = MathF.Tau * k / count;
@@ -175,12 +184,9 @@ internal static class FlightSpots
     static void Note(int why, Vector3 p)
     {
         s_why[why]++;
-        if (Vector2.Distance(new Vector2(p.X, p.Z), new Vector2(s_round.X, s_round.Z)) < 600) s_near[why]++;
+        if (Vector2.Distance(new Vector2(p.X, p.Z), new Vector2(s_round.X, s_round.Z)) < NearRange) s_near[why]++;
     }
 
-    /// <summary>
-    /// The last search's count, for the trace.
-    /// </summary>
     internal static string Why =>
         $"points: {s_taken} in another's room, {s_unlikely} unlikely (water {s_why[0]}, unwalkable {s_why[1]}, slope {s_why[2]}, trunk {s_why[3]}; within 60 m: water {s_near[0]}, unwalkable {s_near[1]}, slope {s_near[2]}, trunk {s_near[3]}), {s_refused} refused by the scene{(s_refused > 0 ? $" (the first: {s_reasons[s_first]})" : "")}";
 
@@ -300,10 +306,6 @@ internal static class FlightSpots
     }
 
     /// <summary>
-    /// The surface's height at <paramref name="p"/> when the vehicle, turned by <paramref name="turn"/>, can stand with its origin over
-    /// it; null when it cannot.
-    /// </summary>
-    /// <summary>
     /// Why the scene refused the search's first point, for the trace.
     /// </summary>
     static readonly string[] s_reasons = ["nothing to stand on at its middle", "nothing to stand on under a wheel", "not level", "something under the body", "a trunk", "something in the sweep"];
@@ -315,6 +317,10 @@ internal static class FlightSpots
         return null;
     }
 
+    /// <summary>
+    /// The surface's height at <paramref name="p"/> when the vehicle, turned by <paramref name="turn"/>, can stand with its origin over
+    /// it; null when it cannot.
+    /// </summary>
     static float? Takes(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, Vector3 p, Quaternion turn)
     {
         var d = v.Definition;
@@ -349,7 +355,7 @@ internal static class FlightSpots
         // No tree's trunk within its sweep: a trunk is too thin for the looks down below to find.
         foreach (var post in FoliagePosts.Near(hub.X, hub.Z, flight.RotorRadius + TipGap + PostRoom))
             if (post.W > middle.Y + BodyRise) return No(4);
-        foreach (float share in (ReadOnlySpan<float>)[1, 0.55f])
+        foreach (float share in (ReadOnlySpan<float>)[1, InnerSweepShare])
         {
             float radius = (flight.RotorRadius + TipGap) * share;
             for (int k = 0; k < SweepPoints; k++)

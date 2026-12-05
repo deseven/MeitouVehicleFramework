@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Driving onto and off an open deck in a straight line (README.md "Deck lanes", engine choice). A ground vehicle without a deck of its own
+/// Driving onto and off an open deck in a straight line. A ground vehicle without a deck of its own
 /// sent to a goal on the open deck of a vehicle with a ramp takes one of the deck's lanes (straight lines along the ramp's way through its opening,
 /// as many as fit side by side, a lane another vehicle is going into taken last): it drives as usual to a lead-in point on that lane's line
 /// two body lengths and more outside the ramp (one that must share its lane waits there while another goes to a deeper place of it), then crawls straight along the line
@@ -55,7 +55,7 @@ internal static class VehicleDeckRoutes
             Plan(system, v, start: true);
         }
 
-        // A plain drive (no deck stages) keeps its old path until the new one is in (README.md "Driving").
+        // A plain drive (no deck stages) keeps its old path until the new one is in.
         if (route.Goal == goal && route.Final is null && route.Forced == 0) route.Resume(kept);
     }
 
@@ -313,8 +313,5 @@ internal static class VehicleDeckRoutes
     /// </summary>
     static Vector3 World(Vehicle c, Vector3 local) => c.Position + Vector3.Transform(local, c.Rotation);
 
-    /// <summary>
-    /// A point's X and Z.
-    /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 }

@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The vehicles' path searches (README.md "Planning", "Water"): a ground vehicle's whole way to its goal, planned before it sets off
+/// The vehicles' path searches: a ground vehicle's whole way to its goal, planned before it sets off
 /// (<see cref="RoutePlanner"/>) and then only got back onto when it is pushed off it (<see cref="Rejoin"/>); a column's follower's near
 /// searches to the one ahead (<see cref="GroundPaths"/>); a water vehicle's way over the water grid (<see cref="WaterPaths"/>). All on
 /// workers (at once when the searches are synchronous); each answer is taken in at the first tick after it is ready.
@@ -49,6 +49,23 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// closed ground within <see cref="MovingReach"/> (units) of the vehicle searching.
     /// </summary>
     const float ParkedSpeed = 2, MovingReach = 500;
+    /// <summary>
+    /// The room (units) added to each member's footprint side, and to the lead's half diagonal, when a convoy's end spot is sized.
+    /// </summary>
+    const float FootprintPad = 20, RoomPad = 10;
+    /// <summary>
+    /// How many of the processor's cores a plan leaves to the game's own threads.
+    /// </summary>
+    const int SparedCores = 2;
+    /// <summary>
+    /// The depth the bed is taken at past the world's edge (units): deep open sea.
+    /// </summary>
+    const float OpenSeaBed = -1e4f;
+    /// <summary>
+    /// The ticks between two traces of an idle driven vehicle, and the ground speed under which it counts as idle (units per second).
+    /// </summary>
+    const int IdleTraceTicks = 300;
+    const float IdleSpeed = 3;
 
     /// <summary>
     /// The ground's costs (null until the first ground search).
@@ -125,7 +142,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         // An air vehicle flies straight there (FlightPilot): no search.
         if (route.Goal is not { } goal || v.Driver.IsNone || v.Definition.Medium == VehicleMedium.Air) return;
 
-        // Under direct control it goes straight at the goal (README.md "Driving"): no search for a goal that moves every tick.
+        // Under direct control it goes straight at the goal: no search for a goal that moves every tick.
         if (route.Steering && route.Chase is null && !route.Trailing && route.Forced == 0) return;
 
         if (v.Definition.Medium == VehicleMedium.Water)
@@ -145,7 +162,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         if (route.Forced != 0 || route.Trailing) return;
 
-        if (RouteTrace.On && tick % 300 == 0 && v.GroundSpeed < 3) RouteTrace.Idle(v);
+        if (RouteTrace.On && tick % IdleTraceTicks == 0 && v.GroundSpeed < IdleSpeed) RouteTrace.Idle(v);
 
         // A column's follower closes up on the one ahead with near searches of its own.
         if (route.Chase is not null)
@@ -181,10 +198,10 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             if (other != v && (v.Convoy == 0 || other.Convoy != v.Convoy)) continue;
 
             halfWidth = MathF.Max(halfWidth, other.Definition.Size.X / 2);
-            area += (other.Definition.Size.X + 20) * (other.Definition.Size.Z + 20);
+            area += (other.Definition.Size.X + FootprintPad) * (other.Definition.Size.Z + FootprintPad);
         }
 
-        float room = MathF.Max(new System.Numerics.Vector2(v.Definition.Size.X, v.Definition.Size.Z).Length() / 2 + 10, MathF.Sqrt(area / MathF.PI));
+        float room = MathF.Max(new System.Numerics.Vector2(v.Definition.Size.X, v.Definition.Size.Z).Length() / 2 + RoomPad, MathF.Sqrt(area / MathF.PI));
 
         var forward = Flat(v.Forward);
         forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitY;
@@ -193,7 +210,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             Roads, Blocks(v, vehicles, tick)) { TopSpeed = v.Definition.TopSpeed, Length = v.Definition.Size.Z, Room = room, Circle = VehicleDriver.TurningCircle(v.Definition) };
 
         // Every core but two works on a plan: the game's own threads keep theirs.
-        int workers = synchronous ? 1 : Math.Max(1, Environment.ProcessorCount - 2);
+        int workers = synchronous ? 1 : Math.Max(1, Environment.ProcessorCount - SparedCores);
         var progress = new PlanProgress(v.Id, v.Position, goal);
         PlanProgress.Latest = progress;
         long id = -Interlocked.Increment(ref _waterIds);
@@ -365,7 +382,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     }
 
     /// <summary>
-    /// A near search for a column's follower (README.md "Columns"), on a worker unless synchronous: to the point of the trail it closes
+    /// A near search for a column's follower, on a worker unless synchronous: to the point of the trail it closes
     /// up on (<see cref="VehicleRoute.Chase"/>).
     /// </summary>
     void AskNear(Vehicle v, IReadOnlyList<Vehicle> vehicles, long tick)
@@ -429,9 +446,6 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         return blocks;
     }
 
-    /// <summary>
-    /// Ends <paramref name="v"/>'s order for <paramref name="why"/>.
-    /// </summary>
     static void Fail(Vehicle v, RouteFailure why)
     {
         v.Route.Set(null);
@@ -495,7 +509,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
     /// <summary>
     /// A water path that, for a hull that <paramref name="beaches"/>, goes on from its last open water to the goal itself (on land: the hull runs
-    /// aground on the way, which ends the move, README.md "Water"); as found otherwise, or when none was.
+    /// aground on the way, which ends the move); as found otherwise, or when none was.
     /// </summary>
     static IReadOnlyList<System.Numerics.Vector3> Beached(IReadOnlyList<System.Numerics.Vector3> path, System.Numerics.Vector3 goal, bool beaches) =>
         beaches && path.Count > 0 ? [.. path, goal with { Y = path[^1].Y }] : path;
@@ -511,7 +525,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     }
 
     /// <summary>
-    /// How deep <paramref name="v"/> floats as it is loaded (units): its draft by its mass over its design mass (README.md "Load"), no
+    /// How deep <paramref name="v"/> floats as it is loaded (units): its draft by its mass over its design mass, no
     /// deeper than its body is high.
     /// </summary>
     public static float Draught(Vehicle v)
@@ -521,15 +535,15 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     }
 
     /// <summary>
-    /// What <paramref name="v"/> needs of the water on its way, as it is loaded: its depth under the water and
-    /// <see cref="HullMargin"/> + <see cref="DraftShare"/> of it more, its half width and <see cref="BeamShare"/> of its width +
-    /// <see cref="BeamMargin"/> round its middle line, its body's height above the water, the radius it turns on.
-    /// </summary>
-    /// <summary>
     /// How much wider than its tightest turn a hull's bends are laid: its helm is not hard over all the way through one.
     /// </summary>
     const float EasyTurn = 1.8f;
 
+    /// <summary>
+    /// What <paramref name="v"/> needs of the water on its way, as it is loaded: its depth under the water and
+    /// <see cref="HullMargin"/> + <see cref="DraftShare"/> of it more, its half width and <see cref="BeamShare"/> of its width +
+    /// <see cref="BeamMargin"/> round its middle line, its body's height above the water, the radius it turns on.
+    /// </summary>
     public static WaterPaths.Hold HoldOf(Vehicle v)
     {
         var d = v.Definition;
@@ -547,12 +561,12 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     public float TerrainAt(float x, float z) => SeaBed(Terrain, x, z);
 
     /// <summary>
-    /// The bed under the water for the hulls' ways: the terrain, and past the world's edge deep open sea (README.md "Water", paths).
+    /// The bed under the water for the hulls' ways: the terrain, and past the world's edge deep open sea.
     /// </summary>
     static float SeaBed(FullTerrain terrain, float x, float z)
     {
         const float half = Meitou.Data.World.WorldLayout.HalfWorldSize;
-        return MathF.Abs(x) > half || MathF.Abs(z) > half ? -1e4f : terrain.HeightAt(x, z);
+        return MathF.Abs(x) > half || MathF.Abs(z) > half ? OpenSeaBed : terrain.HeightAt(x, z);
     }
 
     /// <summary>
@@ -639,14 +653,8 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         }
     }
 
-    /// <summary>
-    /// A point's X and Z.
-    /// </summary>
     static System.Numerics.Vector2 Flat(System.Numerics.Vector3 p) => new(p.X, p.Z);
 
-    /// <summary>
-    /// One water answer for the vehicle whose request it is.
-    /// </summary>
     static void Take(IReadOnlyList<Vehicle> vehicles, long id, IReadOnlyList<System.Numerics.Vector3> points)
     {
         foreach (var v in vehicles)
@@ -672,9 +680,6 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         }
     }
 
-    /// <summary>
-    /// Stops the service's threads.
-    /// </summary>
     public void Dispose()
     {
         _terrain?.Dispose();

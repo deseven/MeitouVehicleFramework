@@ -1,8 +1,8 @@
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The switch over the vehicles' test tools (README.md "Agent commands", vehicle-debug): the test keys, the spawn, the recover by
-/// command, the cheats and the vehicle command's tests. On at every start for now (the user's choice), not saved.
+/// The switch over the vehicles' test tools (vehicle-debug): the test keys, the spawn, the recover by
+/// command, the cheats and the vehicle command's tests. On at every start for now, not saved.
 /// </summary>
 static class VehicleDebug
 {

@@ -42,7 +42,7 @@ public sealed record SpawnVehicle(string Definition, Vector3 Position, float Yaw
 public sealed record RemoveVehicle(VehicleId Vehicle) : SimCommand;
 
 /// <summary>
-/// The right click on a vehicle (README.md "Getting in"): each character (the selection when none named) walks to it and takes a free seat in
+/// The right click on a vehicle: each character (the selection when none named) walks to it and takes a free seat in
 /// the seats' order; the first takes <see cref="Seat"/> when it is free. A character already in the vehicle moves to <see cref="Seat"/> at once.
 /// </summary>
 public sealed record BoardOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle) : OrderCommand
@@ -54,42 +54,42 @@ public sealed record BoardOrder(IReadOnlyList<CharacterId> Characters, VehicleId
 }
 
 /// <summary>
-/// The driver's Lower ramp / Raise ramp (README.md "Ramp"): the vehicle's ramp goes down (<see cref="Lower"/>) or up, when the rules let it
+/// The driver's Lower ramp / Raise ramp: the vehicle's ramp goes down (<see cref="Lower"/>) or up, when the rules let it
 /// (<see cref="VehicleRamps"/>); the player is told when they do not.
 /// </summary>
 public sealed record RampOrder(VehicleId Vehicle, bool Lower) : SimCommand;
 
 /// <summary>
-/// A seat given as a job (README.md "Seat jobs"; the vehicle menu's rows with Shift held): the first of the characters (the selection when
+/// A seat given as a job (the vehicle menu's rows with Shift held): the first of the characters (the selection when
 /// none named) that is the player's holds <see cref="Seat"/> of the vehicle as a job of its list, as any job.
 /// </summary>
 public sealed record SeatJobOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int Seat) : OrderCommand;
 
 /// <summary>
 /// A test aid (the agent's <c>vehicle engineer</c>): each character (the selection when none named) takes the game's Engineer job, as
-/// Shift with a build order gives it, to try the job's vehicle repairs (README.md "Health", repair).
+/// Shift with a build order gives it, to try the job's vehicle repairs.
 /// </summary>
 public sealed record EngineerJobTest(IReadOnlyList<CharacterId> Characters) : OrderCommand;
 
 /// <summary>
-/// Exit vehicle (README.md "Getting out"): each character (the selection when none named) in a seat gets out beside its vehicle.
+/// Exit vehicle: each character (the selection when none named) in a seat gets out beside its vehicle.
 /// </summary>
 public sealed record LeaveVehicleOrder(IReadOnlyList<CharacterId> Characters) : OrderCommand;
 
 /// <summary>
-/// Repair on a damaged vehicle (README.md "Health"): each character (the selection when none named) not seated walks to the vehicle and
+/// Repair on a damaged vehicle: each character (the selection when none named) not seated walks to the vehicle and
 /// mends it (<see cref="VehicleRepairs"/>).
 /// </summary>
 public sealed record RepairVehicleOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle) : OrderCommand;
 
 /// <summary>
-/// Damage dealt to a vehicle (README.md "Health"; a mod's explosion, the agent's test): it takes <see cref="Damage"/> as a besieger's blow
+/// Damage dealt to a vehicle (a mod's explosion, the agent's test): it takes <see cref="Damage"/> as a besieger's blow
 /// does, and breaks when that uses up its health.
 /// </summary>
 public sealed record DamageVehicle(VehicleId Vehicle, float Damage) : SimCommand;
 
 /// <summary>
-/// Recover on a flipped vehicle without a deck (README.md "Recover"): it is put down upright on the nearest level spot round it. With
+/// Recover on a flipped vehicle without a deck: it is put down upright on the nearest level spot round it. With
 /// <see cref="At"/> any vehicle is moved there instead, flipped or not, deck or not (a mod's recovery of a stuck or lost vehicle).
 /// </summary>
 public sealed record RecoverVehicle(VehicleId Vehicle) : SimCommand
@@ -115,7 +115,7 @@ public sealed record PlaceVehicle(VehicleId Vehicle, Vector3 Position, Quaternio
 }
 
 /// <summary>
-/// A test (the agent's <c>order launch</c>, README.md "Deck passengers"): <see cref="Vehicle"/> driven forward at <see cref="Speed"/> m/s while
+/// A test (the agent's <c>order launch</c>): <see cref="Vehicle"/> driven forward at <see cref="Speed"/> m/s while
 /// it pitches nose down evenly to <see cref="Degrees"/> over <see cref="Seconds"/>, then let go (<see cref="VehicleTilt"/>).
 /// </summary>
 public sealed record TiltVehicle(VehicleId Vehicle, float Degrees, float Seconds, float Speed) : SimCommand
@@ -127,14 +127,14 @@ public sealed record TiltVehicle(VehicleId Vehicle, float Degrees, float Seconds
 }
 
 /// <summary>
-/// Makes <see cref="Choice"/> in the option slot <see cref="Slot"/> of a vehicle (README.md "Options"; the vehicle info window's dropdowns):
+/// Makes <see cref="Choice"/> in the option slot <see cref="Slot"/> of a vehicle (the vehicle info window's dropdowns):
 /// <see cref="VehicleOptions"/>. Taken while paused too, so a save made then keeps it.
 /// </summary>
 public sealed record ConfigureVehicle(VehicleId Vehicle, string Slot, string Choice) : SimCommand, IPausedCommand;
 
 /// <summary>
 /// Fits <see cref="Attachment"/> (an attachment's id; null: none) to a vehicle at its attachment point <see cref="Point"/> (null: the point
-/// that has such an attachment, the first one for none) (README.md "Attachments"; the vehicle info window): <see cref="VehicleAttachments"/>.
+/// that has such an attachment, the first one for none) (the vehicle info window): <see cref="VehicleAttachments"/>.
 /// Taken while paused too, so a save made then keeps it.
 /// </summary>
 public sealed record AttachVehicle(VehicleId Vehicle, string? Attachment) : SimCommand, IPausedCommand
@@ -146,19 +146,19 @@ public sealed record AttachVehicle(VehicleId Vehicle, string? Attachment) : SimC
 }
 
 /// <summary>
-/// Switches a vehicle's lights off, or back to auto (README.md "Lights"): its Lights row. Taken while paused too.
+/// Switches a vehicle's lights off, or back to auto: its Lights row. Taken while paused too.
 /// </summary>
 /// <param name="Vehicle">The vehicle.</param>
 /// <param name="Off">Off; false: auto.</param>
 public sealed record VehicleLightsOrder(VehicleId Vehicle, bool Off) : SimCommand, IPausedCommand;
 
 /// <summary>
-/// Sets what an air vehicle does where it is sent (README.md "Flight"): its menu's mode row. Taken while paused too.
+/// Sets what an air vehicle does where it is sent: its menu's mode row. Taken while paused too.
 /// </summary>
 public sealed record FlightModeOrder(VehicleId Vehicle, FlightMode Mode) : SimCommand, IPausedCommand;
 
 /// <summary>
-/// The framework's cheats (README.md "Cheats"): switched for every vehicle of the world until it is left; not saved.
+/// The framework's cheats: switched for every vehicle of the world until it is left; not saved.
 /// </summary>
 public enum VehicleCheat
 {

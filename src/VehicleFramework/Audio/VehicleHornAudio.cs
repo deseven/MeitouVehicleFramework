@@ -5,24 +5,18 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Audio;
 
 /// <summary>
-/// The vehicles' horns as heard (README.md "Hitting characters", Dodging): when a vehicle's driver sounds the horn
+/// The vehicles' horns as heard: when a vehicle's driver sounds the horn
 /// (<see cref="VehicleSnapshot.HornTick"/> moves on) a <see cref="HornSynth"/> of its definition's <see cref="HornDefinition"/> plays on a
 /// sound object of its own at the vehicle and follows it, one at a time for a vehicle (a fast game's horns do not pile up). Display only, by the frame (<see cref="ModContext.Streams"/>).
 /// </summary>
 sealed class VehicleHornAudio(ModContext mod)
 {
-    /// <summary>
-    /// The sample rate the horn is made at.
-    /// </summary>
     const int Rate = 48000;
     /// <summary>
     /// The real seconds after its beep a horn's sound object is kept.
     /// </summary>
     const float Tail = 0.2f;
 
-    /// <summary>
-    /// The synthesizer as the game's audio reads it.
-    /// </summary>
     sealed class SynthStream(HornSynth synth) : ISampleStream
     {
         public void Read(Span<float> buffer) => synth.Read(buffer);
@@ -63,9 +57,6 @@ sealed class VehicleHornAudio(ModContext mod)
         End(frame.Seconds);
     }
 
-    /// <summary>
-    /// Another world: every horn stops.
-    /// </summary>
     void Reset()
     {
         foreach (var s in _sounding.Values) mod.Streams.Stop(s.Stream, 0);

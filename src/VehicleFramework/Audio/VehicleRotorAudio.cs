@@ -5,7 +5,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Audio;
 
 /// <summary>
-/// The air vehicles' rotors heard (README.md "Flight", sound; display only): one whose definition has a
+/// The air vehicles' rotors heard (display only): one whose definition has a
 /// <see cref="RotorSoundDefinition"/> runs a <see cref="RotorSynth"/> on a sound object of its own at its place while its rotor turns,
 /// the <see cref="MaxRotors"/> nearest within their reach, on top of its engine's sound.
 /// </summary>

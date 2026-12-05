@@ -5,7 +5,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicles under the pointer (README.md "Interface"), as the engine's world objects (<see cref="ModContext.AddWorldObjects"/>): a right
+/// The vehicles under the pointer, as the engine's world objects (<see cref="ModContext.AddWorldObjects"/>): a right
 /// click's target is a vehicle's body box (one with a deck: its other body boxes, so a click on its deck walks there), its quick action sends the
 /// selected characters not in it to board it and its menu has its rows (<see cref="VehicleMenus"/>); a left click selects it by its whole body. A
 /// right press on a closed deck the selection stands on walks them there over the deck.
@@ -36,6 +36,11 @@ static class VehiclePicks
 
         return best is { } found ? Picked(context, found, bestT) : null;
     }
+
+    /// <summary>
+    /// A ray direction component under this is parallel to the slab's planes.
+    /// </summary>
+    const float ParallelRay = 1e-6f;
 
     /// <summary>
     /// A picked vehicle as a world object: its quick action boards it with the selected characters not in it (none: the menu opens).
@@ -76,9 +81,6 @@ static class VehiclePicks
         return best;
     }
 
-    /// <summary>
-    /// Where the ray enters the vehicle's whole body (its box and its other body boxes), or null when it misses.
-    /// </summary>
     internal static float? BodyT((Vector3 Origin, Vector3 Direction) ray, VehicleSnapshot v)
     {
         float? best = BoxT(ray, v, Vector3.Zero, v.Definition.Size / 2);
@@ -101,7 +103,7 @@ static class VehiclePicks
         for (int axis = 0; axis < 3; axis++)
         {
             float o = origin[axis], d = direction[axis], h = half[axis];
-            if (MathF.Abs(d) < 1e-6f)
+            if (MathF.Abs(d) < ParallelRay)
             {
                 if (MathF.Abs(o) > h) return null;
                 continue;

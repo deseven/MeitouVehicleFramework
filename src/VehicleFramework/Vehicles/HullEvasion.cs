@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Hulls keep clear of one another (README.md "Water", keeping clear; engine choice): each tick a driven hull under way looks
+/// Hulls keep clear of one another: each tick a driven hull under way looks
 /// <see cref="Horizon"/> ahead, both going on as they go, for another hull its body would come within <see cref="Margin"/> of. The one that
 /// has to give way heads off its way (<see cref="Vehicle.EvadeTurn"/>, more the sooner they would meet) and, close to it, slows down; the
 /// other stands on. Who gives way, as at sea: to a hull that lies still or is not under way, everyone; of two meeting head on, both, each to
@@ -17,11 +17,11 @@ internal static class HullEvasion
     /// How far ahead a hull looks (s, in steps of <see cref="Step"/>), the room it keeps between the two bodies (units), and how soon
     /// before they would meet the one that stands on acts too (s).
     /// </summary>
+    const float Horizon = 12, Step = 1, Margin = 12, Late = 3;
     /// <summary>
     /// How soon before they would touch two hulls of one column act at all (s).
     /// </summary>
     const float Close = 2;
-    const float Horizon = 12, Step = 1, Margin = 12, Late = 3;
     /// <summary>
     /// The most a hull heads off its way (radians, about 45 degrees) and the least, the seconds before a meeting from which it slows,
     /// the share of its top speed it then keeps at least, and how long it keeps to the side it chose (s).
@@ -31,6 +31,14 @@ internal static class HullEvasion
     /// The speed under which a hull lies still (units per second).
     /// </summary>
     const float Still = 3;
+    /// <summary>
+    /// How much of the way two hulls go the same way (the dot of their headings) counts as overtaking, and as meeting head on (negated).
+    /// </summary>
+    const float SameWay = 0.5f;
+    /// <summary>
+    /// How often the trace's picture of the hulls is written (s).
+    /// </summary>
+    const float PictureSeconds = 1;
     /// <summary>
     /// The speed under which a hull that touches something on its way to a column's spot stays where it is (units per second).
     /// </summary>
@@ -103,7 +111,7 @@ internal static class HullEvasion
     static float s_sincePicture;
 
     /// <summary>
-    /// The trace's picture of the hulls (README.md "Debugging"): every second each one's place, heading, speed, the point it steers
+    /// The trace's picture of the hulls: every second each one's place, heading, speed, the point it steers
     /// for, its turn off its way, its cap and its place in its column; and at once, with a line saying who, when two come to touch
     /// (their rectangles within <see cref="BumpGap"/>).
     /// </summary>
@@ -129,7 +137,7 @@ internal static class HullEvasion
         }
 
         s_sincePicture += dt;
-        if (!bump && (s_sincePicture < 1 || hulls.All(v => v.Route.Goal is null))) return;
+        if (!bump && (s_sincePicture < PictureSeconds || hulls.All(v => v.Route.Goal is null))) return;
 
         s_sincePicture = 0;
         var c = System.Globalization.CultureInfo.InvariantCulture;
@@ -197,14 +205,14 @@ internal static class HullEvasion
         if (columns.Of(v) is { } column && columns.Of(other) == column) return VehicleColumns.After(column, v, other);
 
         // Head on: both to their right.
-        if (same < -0.5f)
+        if (same < -SameWay)
         {
             side = 1;
             return true;
         }
 
         // One behind the other: the one astern keeps clear.
-        if (same > 0.5f) return local.Z > 0;
+        if (same > SameWay) return local.Z > 0;
 
         // Crossing: the one with the other on its right passes astern of it.
         side = 1;

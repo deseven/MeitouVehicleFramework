@@ -6,7 +6,7 @@ using Meitou.Modding;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Vehicle repairs as work of the game's Engineer job (PATCHES.md "Engineer job"; README.md "Health", repair): the engine's job finds
+/// Vehicle repairs as work of the game's Engineer job (PATCHES.md "Engineer job"): the engine's job finds
 /// building sites and doors only and no mod can add work to a game job, so two Harmony patches on its production system ask the framework
 /// when the job finds none: a postfix on <c>Runnable</c> lets the job run while <see cref="VehicleRepairs.Wanted"/> has a vehicle for the
 /// character, and a prefix on <c>StartJob</c> starts that repair (<see cref="VehicleRepairs.StartJob"/>) in place of the engine's start.
@@ -15,9 +15,6 @@ namespace VehicleFramework.Vehicles;
 /// </summary>
 static class EngineerRepairs
 {
-    /// <summary>
-    /// The engine's methods the patches go on.
-    /// </summary>
     const string RunnableMethod = "Runnable", StartMethod = "StartJob";
 
     /// <summary>

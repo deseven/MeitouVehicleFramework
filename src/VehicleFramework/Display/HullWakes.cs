@@ -9,7 +9,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The hulls in the engine's wave field (README.md "Wakes", PATCHES.md "Hull wakes"; display only): while the game's water contact switch is
+/// The hulls in the engine's wave field (PATCHES.md "Hull wakes"; display only): while the game's water contact switch is
 /// on, each hull afloat near the camera's target is given to the field as a few capsules along its water line, as the host gives the
 /// characters' bodies, so a moving hull raises a bow wave, leaves a hollow and a V of ripples behind it and churns foam where it cuts the
 /// surface, all the field's own. The capsules are made in the frame callback and handed over by a Harmony postfix on the host's wake update.
@@ -27,6 +27,10 @@ static class HullWakes
     /// How much shorter a row ends at the bow per unit off the centreline (a pointed bow).
     /// </summary>
     const float BowTaper = 0.8f;
+    /// <summary>
+    /// The share of the field's reach, round the camera's target, within which a capsule's ends must lie, and the least length of a row (units).
+    /// </summary>
+    const float NearReach = 1.5f, MinRowLength = 0.1f;
 
     /// <summary>
     /// The frame's hulls, each its capsules; filled by the frame callback, taken by the patch (both on the host's thread, locked all the same).
@@ -67,9 +71,6 @@ static class HullWakes
         }
     }
 
-    /// <summary>
-    /// Starts a frame's hulls.
-    /// </summary>
     internal static void Begin()
     {
         lock (Pending) Pending.Clear();
@@ -89,12 +90,12 @@ static class HullWakes
 
         float half = d.Size.X / 2, length = d.Size.Z / 2;
         int rows = Math.Clamp((int)MathF.Ceiling(half / RowRadius), 1, MaxRows);
-        float radius = half / rows, near = 1.5f * WaterRipples.Reach;
+        float radius = half / rows, near = NearReach * WaterRipples.Reach;
         Parts.Clear();
         for (int r = 0; r < rows; r++)
         {
             float x = -half + radius * (2 * r + 1);
-            float back = -length + radius, front = MathF.Max(back + 0.1f, length - radius - MathF.Abs(x) * BowTaper);
+            float back = -length + radius, front = MathF.Max(back + MinRowLength, length - radius - MathF.Abs(x) * BowTaper);
             int pieces = Math.Max(1, (int)MathF.Ceiling((front - back) / MaxLength));
             for (int p = 0; p < pieces; p++)
             {
@@ -109,9 +110,6 @@ static class HullWakes
         lock (Pending) Pending.Add([.. Parts]);
     }
 
-    /// <summary>
-    /// The hull's point (<paramref name="x"/>, <paramref name="z"/>) at the water's level.
-    /// </summary>
     static Vector3 Level(Vector3 position, Quaternion rotation, float x, float z) =>
         (position + Vector3.Transform(new Vector3(x, 0, z), rotation)) with { Y = WorldWater.Height };
 

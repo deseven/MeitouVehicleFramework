@@ -6,7 +6,7 @@ using Meitou.Simulation.Towns;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A ground vehicle's way across the world (README.md "Planning"): A* over the terrain in cells of <see cref="Cell"/> units, from the
+/// A ground vehicle's way across the world: A* over the terrain in cells of <see cref="Cell"/> units, from the
 /// vehicle to its goal however far, over as much of the world as it takes (it widens by itself: the cells are worked out as the search
 /// reaches them, up to <see cref="MaxExpansions"/>). A cell costs more the more of it is steeper than the vehicle drives up, is closed
 /// where most of it is cliff or deep water, is not entered where the ground rises into it more than the vehicle climbs, and costs less on
@@ -40,6 +40,14 @@ internal static class TripPaths
     /// A square's steepness as kept: rise over run times this, in a byte.
     /// </summary>
     const float Scale = 200;
+    /// <summary>
+    /// The steepest value a square's steepness takes as kept (255 marks deep water).
+    /// </summary>
+    const float MaxSlope = 254;
+    /// <summary>
+    /// A search looks at its <c>cancelled</c> every this many cells plus one (a power of two minus one, for a mask).
+    /// </summary>
+    const int CancelPollMask = 4095;
 
     /// <summary>
     /// A cell: its middle's height, its ground type there, and its squares' steepness (<see cref="Scale"/>; 255: deep water).
@@ -51,7 +59,7 @@ internal static class TripPaths
         /// </summary>
         public int Steeper(float grade)
         {
-            byte limit = (byte)MathF.Min(254, grade * Scale);
+            byte limit = (byte)MathF.Min(MaxSlope, grade * Scale);
             int count = 0;
             for (int k = 0; k < 8; k++)
             {
@@ -98,7 +106,7 @@ internal static class TripPaths
                     float a = heights[c], b = heights[c + 1], d = heights[c + Sub + 1], e = heights[c + Sub + 2];
                     float rise = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(e - d)), MathF.Max(MathF.Abs(d - a), MathF.Abs(e - b)));
                     bool drowned = WorldWater.Height - (a + b + d + e) / 4 > Deep;
-                    ulong slope = drowned ? 255UL : (ulong)MathF.Min(254, rise / step * Scale);
+                    ulong slope = drowned ? 255UL : (ulong)MathF.Min(MaxSlope, rise / step * Scale);
                     int square = k * Sub + i;
                     if (square < 8) low |= slope << (8 * square);
                     else high |= slope << (8 * (square - 8));
@@ -112,9 +120,6 @@ internal static class TripPaths
             return info;
         }
 
-        /// <summary>
-        /// The cells the level's roads cross.
-        /// </summary>
         static HashSet<(int X, int Z)> RoadCellsOf(RoadNetwork? roads)
         {
             var cells = new HashSet<(int X, int Z)>();
@@ -165,7 +170,7 @@ internal static class TripPaths
         {
             if (cell == end) return new Found(Trace(map, came, cell, from, goal), true, expanded);
             if (!done.Add(cell)) continue;
-            if (++expanded > most || (expanded & 4095) == 0 && cancelled()) break;
+            if (++expanded > most || (expanded & CancelPollMask) == 0 && cancelled()) break;
 
             float left = Left(cell, end);
             if (left < bestLeft) (best, bestLeft) = (cell, left);

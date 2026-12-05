@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Where a plan's worker spends its time (README.md "Planning"; the trace's candidate lines): seconds by kind of work on this thread
+/// Where a plan's worker spends its time (the trace's candidate lines): seconds by kind of work on this thread
 /// since <see cref="Reset"/>. A candidate is one thread, so its clock is its own.
 /// </summary>
 internal static class PlanClock

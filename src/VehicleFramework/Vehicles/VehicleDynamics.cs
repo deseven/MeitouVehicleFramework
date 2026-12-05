@@ -5,7 +5,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The forces of a vehicle's wheels (README.md "Wheels"), one physics step at a time: each wheel casts a ray down the body from its mount;
+/// The forces of a vehicle's wheels, one physics step at a time: each wheel casts a ray down the body from its mount;
 /// where it meets the ground (or another vehicle, which takes the push back and whose motion the tyre's is measured against) a spring and a damper
 /// push the body up at the contact, and the tyre pushes along the ground: the drive (the power over
 /// the speed), the rolling resistance and the brake along the wheel, and the grip across it, all within the ground's grip times the wheel's load:
@@ -48,6 +48,10 @@ internal static class VehicleDynamics
     /// How far below the water level a vehicle's origin is drowned: it is held by the water's drag (units).
     /// </summary>
     const float DrownDepth = 4;
+    /// <summary>
+    /// The fastest a steering wheel turns (radians per second).
+    /// </summary>
+    const float SteerRate = 2;
 
     /// <summary>
     /// The grip of every tyre with the max grip cheat (<see cref="VehicleCheat.MaxGrip"/>): a racing slick's on dry tarmac, past which more
@@ -74,7 +78,7 @@ internal static class VehicleDynamics
         var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip };
 
         v.Under = 0;
-        // A wreck has lost its wheels (README.md "Explosion"): it lies on its body.
+        // A wreck has lost its wheels: it lies on its body.
         for (int i = 0; v.Destroyed && i < v.Wheels.Length; i++)
             (v.Wheels[i].Compression, v.Wheels[i].Grounded, v.Wheels[i].Spinning, v.Wheels[i].SpinRate, v.Wheels[i].Forces) = (0, false, false, 0, default);
 
@@ -131,27 +135,12 @@ internal static class VehicleDynamics
         /// The body's pose (Bepu's: its point is the centre of mass).
         /// </summary>
         public readonly RigidPose Pose = pose;
-        /// <summary>
-        /// The body's motion.
-        /// </summary>
         public readonly BodyVelocity Velocity = velocity;
-        /// <summary>
-        /// The body's up and forward directions.
-        /// </summary>
         public readonly Vector3 Up = Vector3.Transform(Vector3.UnitY, pose.Orientation), Forward = Vector3.Transform(Vector3.UnitZ, pose.Orientation);
-        /// <summary>
-        /// The vehicle space's origin in the world.
-        /// </summary>
         public readonly Vector3 Origin = pose.Position - Vector3.Transform(definition.CentreOfMass, pose.Orientation);
 
-        /// <summary>
-        /// A point of the vehicle's space in the world.
-        /// </summary>
         public Vector3 World(Vector3 local) => Origin + Vector3.Transform(local, Pose.Orientation);
 
-        /// <summary>
-        /// The velocity of the body's material at a world point.
-        /// </summary>
         public Vector3 At(Vector3 point) => Velocity.Linear + Vector3.Cross(Velocity.Angular, point - Pose.Position);
     }
 
@@ -167,7 +156,7 @@ internal static class VehicleDynamics
     static void Steer(ref WheelState state, WheelDefinition wheel, float maxSteer, float steer, float dt)
     {
         float wanted = wheel.Steers ? Math.Clamp(steer, -1, 1) * maxSteer : 0;
-        float step = 2 * dt;
+        float step = SteerRate * dt;
         state.Steer += Math.Clamp(wanted - state.Steer, -step, step);
     }
 
@@ -195,7 +184,7 @@ internal static class VehicleDynamics
         // Past its travel (the ground over the mount: a bump) the wheel rises into its arch on the bump stop.
         float compression = wheel.Travel + lift - hit.T;
         // The damper's speed within what a damper moves (MaxRate): a jump of the ground under the tyre in one step (a rock's edge met, a wheel
-        // landing from the air) is no compression speed; read as one, it kicked a 40 t barge with 57 g on one wheel (Observed 2026-12-01).
+        // landing from the air) is no compression speed; read as one, it kicked a 40 t barge with 57 g on one wheel.
         float rate = state.Grounded ? Math.Clamp((compression - state.Compression) / dt, -MaxRate, MaxRate) : 0;
         // Kneeling for its ramp, the spring pushes as if that much less pressed: the body sinks by it.
         float kneel = definition.Ramp?.Kneeled(v.RampLowered) ?? 0;
@@ -286,9 +275,6 @@ internal static class VehicleDynamics
         /// The mass each wheel's brake is made for: its force is the same whatever the load, so a laden vehicle stops later.
         /// </summary>
         readonly float _brakeShare = definition.DesignMass / definition.Wheels.Count;
-        /// <summary>
-        /// How the ground types grip.
-        /// </summary>
         readonly GroundResponse _ground = definition.Ground ?? GroundResponse.Default;
 
         /// <summary>

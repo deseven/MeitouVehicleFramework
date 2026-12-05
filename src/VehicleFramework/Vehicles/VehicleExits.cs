@@ -1,7 +1,7 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The rules on getting out (README.md "Seats"): nobody gets out of a vehicle going faster than <see cref="ExitSpeed"/>, and for
+/// The rules on getting out: nobody gets out of a vehicle going faster than <see cref="ExitSpeed"/>, and for
 /// <see cref="GraceSeconds"/> after sitting down only the player's order gets a rider out (one getting in to flee is not pulled out by the fight
 /// it flees; one still slow then is stuck and gets out to fight). A player's order that would get a rider out (any but the driving ones, a leave
 /// order too) is held only while the vehicle is too fast, then the rider gets out and the order is given again; an order to the driver drops the
@@ -34,9 +34,6 @@ internal sealed class VehicleExits
     /// </summary>
     public int Count => _held.Count;
 
-    /// <summary>
-    /// Whether <paramref name="v"/> goes too fast for anyone to get out.
-    /// </summary>
     public static bool Moving(Vehicle v) => (!v.Held || v.Paused) && v.GroundSpeed > ExitSpeed || v.Airborne;
 
     /// <summary>

@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// What stands on the ground, for what flies (README.md "Flight", the survey): the top of the tallest thing in each
+/// What stands on the ground, for what flies: the top of the tallest thing in each
 /// <see cref="Cell"/>-unit cell, read from the triangles the engine has gathered for a zone's buildings and foliage
 /// (<see cref="Ragdolls.IRagdollEnvironment.Buildings"/>, <see cref="Ragdolls.IRagdollEnvironment.Foliage"/>) without building any of it into the
 /// physics scene. The scene is built a 32-unit tile at a time on a small budget, about a second ahead of a helicopter at speed; a
@@ -25,9 +25,6 @@ internal sealed class FlightSurvey(Ragdolls.IRagdollEnvironment environment)
     /// Each read cell's top (float.MinValue: nothing stands there).
     /// </summary>
     readonly Dictionary<(int, int), float> _tops = [];
-    /// <summary>
-    /// A scratch list of a cell's triangles.
-    /// </summary>
     readonly List<Vector3> _gathered = [];
     /// <summary>
     /// The environment's generation the tops were read at, the tick of the last reads and how many there were in it.

@@ -6,9 +6,6 @@ namespace VehicleFramework.Vehicles;
 /// </summary>
 public static class VehicleState
 {
-    /// <summary>
-    /// The framework's owner value in a carrier id.
-    /// </summary>
     static readonly uint Owner = CarrierId.OwnerOf(VehicleFrameworkMod.Id);
 
     /// <summary>

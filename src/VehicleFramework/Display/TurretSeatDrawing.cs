@@ -6,15 +6,12 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The turrets of a vehicle's turret seats (README.md "Turret seats"), drawn with the vehicle: each seat's turret building as it is built
+/// The turrets of a vehicle's turret seats, drawn with the vehicle: each seat's turret building as it is built
 /// (<see cref="ModMeshes.DrawBuilding"/>) at its place on the vehicle, its barrel turned as its gunner aims it (the turret's key is the seat's,
 /// <see cref="TurretSeat.Key"/>).
 /// </summary>
 sealed class TurretSeatDrawing(ModContext mod)
 {
-    /// <summary>
-    /// Draws <paramref name="v"/>'s seat turrets at its pose this frame.
-    /// </summary>
     internal void Draw(VehicleSnapshot v, Vector3 position, Quaternion rotation)
     {
         var seats = v.Definition.Seats;

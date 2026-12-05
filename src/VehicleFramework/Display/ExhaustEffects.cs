@@ -6,7 +6,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The running engines' exhaust smoke (README.md "Exhaust"): each outlet of the <see cref="MaxVehicles"/> nearest vehicles to the camera within
+/// The running engines' exhaust smoke each outlet of the <see cref="MaxVehicles"/> nearest vehicles to the camera within
 /// <see cref="Reach"/> keeps the framework's thin smoke, the thick smoke joining it above the smoke's <see cref="ExhaustSmoke.ThickFrom"/>
 /// density and a puff while the throttle surges, sized by the density, on points that move with the vehicle. Display only.
 /// </summary>
@@ -29,27 +29,19 @@ sealed class ExhaustEffects(ModContext mod, EngineRevs revs)
     /// How far under <see cref="ExhaustSmoke.ThickFrom"/> the thick smoke goes again, and the weighted surge a puff needs.
     /// </summary>
     const float ThickHold = 0.1f, PuffFrom = 0.12f;
+    const float LoadWeight = 0.7f, RevWeight = 0.3f;
+    const float MinOutletScale = 0.1f;
+    const float PuffSizeBase = 0.8f, PuffSizeSpread = 0.4f;
+    const float ParallelDot = 0.9999f;
 
     /// <summary>
     /// A vehicle offered this frame: it, its pose and its distance to the camera, squared.
     /// </summary>
     readonly List<(VehicleSnapshot Vehicle, Vector3 Position, Quaternion Rotation, float Distance)> _offered = [];
-    /// <summary>
-    /// The smokes kept on each smoking vehicle's outlets (system and outlet), by vehicle.
-    /// </summary>
     readonly Dictionary<VehicleId, HashSet<(string System, int Pipe)>> _kept = [];
-    /// <summary>
-    /// The vehicles smoking this frame (reused).
-    /// </summary>
     readonly HashSet<VehicleId> _smoking = [];
-    /// <summary>
-    /// Whether the systems were seen missing (logged once).
-    /// </summary>
     bool _missingLogged;
 
-    /// <summary>
-    /// A vehicle drawn this frame at <paramref name="position"/>, turned by <paramref name="rotation"/>: a candidate to smoke.
-    /// </summary>
     internal void Offer(VehicleSnapshot v, Vector3 position, Quaternion rotation, Vector3 camera)
     {
         if (v.Definition.Exhausts.Count == 0 || revs.Of(v.Id) is null) return;
@@ -98,15 +90,12 @@ sealed class ExhaustEffects(ModContext mod, EngineRevs revs)
         return false;
     }
 
-    /// <summary>
-    /// The vehicle's outlets smoke by its running engine's density this frame.
-    /// </summary>
     void Smoke(VehicleSnapshot v, Vector3 position, Quaternion rotation)
     {
         var engine = revs.Of(v.Id)!;
         var style = v.Definition.Smoke ?? ExhaustSmoke.For(engine.Sound.Kind);
         float surge = engine.Surge * style.Puff;
-        float density = Math.Clamp(style.Idle + (1 - style.Idle) * (0.7f * engine.Load + 0.3f * engine.RpmShare) + surge, 0, 1);
+        float density = Math.Clamp(style.Idle + (1 - style.Idle) * (LoadWeight * engine.Load + RevWeight * engine.RpmShare) + surge, 0, 1);
         float size = style.IdleSize + (style.FullSize - style.IdleSize) * density;
 
         if (!_kept.TryGetValue(v.Id, out var kept)) _kept[v.Id] = kept = [];
@@ -118,16 +107,13 @@ sealed class ExhaustEffects(ModContext mod, EngineRevs revs)
         {
             var at = position + Vector3.Transform(pipes[p].Position, rotation);
             var turn = Facing(Vector3.Transform(pipes[p].Direction, rotation));
-            float scale = MathF.Max(0.1f, pipes[p].Scale);
+            float scale = MathF.Max(MinOutletScale, pipes[p].Scale);
             Keep(v.Id, kept, Thin, p, at, turn, size * scale, style.Tint, true);
             Keep(v.Id, kept, Thick, p, at, turn, size * scale, style.Tint, thick);
-            Keep(v.Id, kept, Puff, p, at, turn, style.FullSize * scale * (0.8f + 0.4f * MathF.Min(1, surge)), style.Tint, puff);
+            Keep(v.Id, kept, Puff, p, at, turn, style.FullSize * scale * (PuffSizeBase + PuffSizeSpread * MathF.Min(1, surge)), style.Tint, puff);
         }
     }
 
-    /// <summary>
-    /// <paramref name="system"/> kept on outlet <paramref name="pipe"/> at <paramref name="at"/> while <paramref name="on"/>, else stopped.
-    /// </summary>
     void Keep(VehicleId id, HashSet<(string, int)> kept, string system, int pipe, Vector3 at, Quaternion turn, float size, Vector3 tint, bool on)
     {
         var anchor = Anchor(id, system, pipe, at, turn);
@@ -148,15 +134,12 @@ sealed class ExhaustEffects(ModContext mod, EngineRevs revs)
     {
         var d = Vector3.Normalize(direction);
         float dot = Vector3.Dot(Vector3.UnitY, d);
-        if (dot > 0.9999f) return Quaternion.Identity;
-        if (dot < -0.9999f) return Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
+        if (dot > ParallelDot) return Quaternion.Identity;
+        if (dot < -ParallelDot) return Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
 
         return Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d)), MathF.Acos(dot));
     }
 
-    /// <summary>
-    /// A vehicle's outlet point for one system, named by the vehicle, the system and the outlet.
-    /// </summary>
     static EffectAnchor Anchor(VehicleId id, string system, int pipe, Vector3 at, Quaternion turn) =>
         EffectAnchor.Tracked(string.Create(CultureInfo.InvariantCulture, $"exhaust {system} {id.Value} {pipe}"), at, turn);
 }

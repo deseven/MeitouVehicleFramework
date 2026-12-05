@@ -8,7 +8,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicles drawn each frame (README.md "Drawing"): every part, wheel and ramp plate of each vehicle as moving meshes
+/// The vehicles drawn each frame every part, wheel and ramp plate of each vehicle as moving meshes
 /// (<see cref="ModContext.Meshes"/>), its pose between the last two snapshots by the frame's alpha; its stowed cargo
 /// (<see cref="CargoDrawing"/>) and its seats' turrets (<see cref="TurretSeatDrawing"/>) with it; a broken one's engine burning
 /// (<see cref="WreckEffects"/>); dust kicked where a driven wheel spins or pulls away (<see cref="ModContext.GroundEffect"/>); the lit vehicles'
@@ -21,7 +21,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// </summary>
     static readonly Quaternion HalfTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
     /// <summary>
-    /// A lamp's glow on its glass (README.md "Lights"): the framework's particle system, its size (units) and how long a renewal keeps it.
+    /// A lamp's glow on its glass the framework's particle system, its size (units) and how long a renewal keeps it.
     /// </summary>
     const string GlowSystem = "meitou_lamp_glow";
     const float GlowSize = 2.2f, GlowRenewal = 0.25f;
@@ -30,25 +30,16 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// (units).
     /// </summary>
     const float GlowSetBack = 0.33f, GlowHide = 200;
-    /// <summary>
-    /// The lamps glowing at the last frame, by vehicle and lamp.
-    /// </summary>
     readonly HashSet<(int Vehicle, int Lamp)> _glowing = [];
     /// <summary>
-    /// The seconds between two dust kicks of a wheel, and each kick's.
+    /// The seconds between two dust kicks of a wheel.
     /// </summary>
     const double KickEvery = 0.15;
-    /// <summary>
-    /// The seconds of one dust kick.
-    /// </summary>
     const float KickSeconds = 0.25f;
     /// <summary>
     /// The speed (units/s) under which a vehicle counts as standing, and the seconds after it moves off during which its driven wheels kick dust.
     /// </summary>
     const float StillSpeed = 5;
-    /// <summary>
-    /// The seconds after a vehicle moves off during which its driven wheels kick dust.
-    /// </summary>
     const double PullAwaySeconds = 1.2;
     /// <summary>
     /// How fast the ground slides across a wheel (units per second) before it kicks dust, and the share of its grip it must be using: a tyre
@@ -61,9 +52,6 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// </summary>
     static readonly HashSet<GroundType> Dusty = [GroundType.Sand, GroundType.Dirt, GroundType.Mud, GroundType.Snow];
 
-    /// <summary>
-    /// One mesh of a vehicle this frame.
-    /// </summary>
     readonly record struct Piece(string Mesh, float Scale, Quaternion Turn, Vector3 Origin)
     {
         /// <summary>
@@ -72,9 +60,6 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         public float Stretch { get; init; } = 1;
     }
 
-    /// <summary>
-    /// The vehicles of the snapshot before, by id.
-    /// </summary>
     readonly Dictionary<VehicleId, VehicleSnapshot> _before = [];
     /// <summary>
     /// This vehicle's pieces, reused.
@@ -92,28 +77,13 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// When each vehicle last stood (real seconds).
     /// </summary>
     readonly Dictionary<VehicleId, double> _stillAt = [];
-    /// <summary>
-    /// The cargo on the vehicles' closed decks.
-    /// </summary>
     readonly CargoDrawing _cargo = new(mod);
-    /// <summary>
-    /// The turrets of the vehicles' turret seats.
-    /// </summary>
     readonly TurretSeatDrawing _turrets = new(mod);
-    /// <summary>
-    /// The broken vehicles' fire and smoke.
-    /// </summary>
     readonly WreckEffects _wrecks = new(mod);
-    /// <summary>
-    /// The running engines' exhaust smoke.
-    /// </summary>
     readonly ExhaustEffects _exhaust = new(mod, revs);
-    /// <summary>
-    /// The foam the moving hulls leave on the water (README.md "Wakes").
-    /// </summary>
     readonly WakeEffects _wakes = new(mod);
     /// <summary>
-    /// This frame's lamps of the lit vehicles (README.md "Lights"), in the world's space.
+    /// This frame's lamps of the lit vehicles, in the world's space.
     /// </summary>
     readonly List<WorldLight> _lamps = [];
 
@@ -180,7 +150,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             if (drivetrain is not null) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
         }
 
-        // The ramp's plate where its slide and tilt have it, a plate that only tilts made as long as its fit, and its gate (README.md "Ramp").
+        // The ramp's plate where its slide and tilt have it, a plate that only tilts made as long as its fit, and its gate.
         if (definition.Ramp is { } ramp)
         {
             float lowered = before is null ? now.RampLowered : before.RampLowered + (now.RampLowered - before.RampLowered) * alpha;
@@ -215,7 +185,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     const float RotorStep = 0.38f;
 
     /// <summary>
-    /// An air vehicle's rotors (README.md "Flight", drawing): each turned on about its axis by this frame's share of its speed.
+    /// An air vehicle's rotors: each turned on about its axis by this frame's share of its speed.
     /// </summary>
     void Rotors(VehicleSnapshot now, VehicleSnapshot? before, float alpha, Vector3 position, Quaternion rotation)
     {
@@ -243,7 +213,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     readonly Random _random = new(7);
 
     /// <summary>
-    /// The rotor's wash (README.md "Flight", drawing): low over loose ground, the ground's own dust at points round under its sweep.
+    /// The rotor's wash: low over loose ground, the ground's own dust at points round under its sweep.
     /// </summary>
     void Wash(ModFrame frame, VehicleSnapshot v, Vector3 position, double clock)
     {
@@ -258,6 +228,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     }
 
     /// <summary>
+    /// The shortest rod drawn (units), and the z of a rod's direction under which it points straight back (its turn from z is then half a turn).
+    /// </summary>
+    const float MinRodLength = 1e-3f, OppositeZ = -0.9999f;
+
+    /// <summary>
     /// A drivetrain rod from <paramref name="from"/> to <paramref name="to"/> (the vehicle's space): its mesh turned from z onto the line and
     /// stretched to its length.
     /// </summary>
@@ -265,10 +240,10 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     {
         var line = to - from;
         float length = line.Length();
-        if (length < 1e-3f) return;
+        if (length < MinRodLength) return;
 
         var along = line / length;
-        var turn = along.Z < -0.9999f
+        var turn = along.Z < OppositeZ
             ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI)
             : Quaternion.Normalize(new Quaternion(Vector3.Cross(Vector3.UnitZ, along), 1 + along.Z));
         _pieces.Add(new Piece(drivetrain.Mesh, drivetrain.Radius, rotation * turn, position + Vector3.Transform(from, rotation))
@@ -296,7 +271,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     }
 
     /// <summary>
-    /// Lamp <paramref name="lamp"/>'s glow while it shines (README.md "Lights"), set back into the lamp by a third of its radius along the lamp's
+    /// Lamp <paramref name="lamp"/>'s glow while it shines, set back into the lamp by a third of its radius along the lamp's
     /// facing; renewed each frame, it goes out by itself. A stopped effect's particles stay where it last was, so a glow going out is renewed
     /// once more under the ground (<see cref="GlowHide"/>): its last points follow it there out of sight instead of hanging where a moving
     /// vehicle left them.
@@ -314,14 +289,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         mod.KeepEffect(GlowSystem, anchor.Sized(GlowSize), GlowRenewal, l.Colour);
     }
 
-    /// <summary>
-    /// The tint a destroyed vehicle is drawn with: soot.
-    /// </summary>
     internal static readonly Vector3 BurntTint = new(0.22f, 0.2f, 0.19f);
 
-    /// <summary>
-    /// The frame's pieces drawn under the vehicle's key.
-    /// </summary>
     void Meshes(VehicleSnapshot v)
     {
         _meshes.Clear();
@@ -331,7 +300,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             _meshes.Add(new ModMesh(p.Mesh, scale * Matrix4x4.CreateFromQuaternion(p.Turn) * Matrix4x4.CreateTranslation(p.Origin)));
         }
 
-        // A destroyed one is burnt: drawn dark (README.md "Wrecks").
+        // A destroyed one is burnt: drawn dark.
         mod.Meshes.Draw(Key(v.Id), _meshes, v.Destroyed ? BurntTint : null);
     }
 
@@ -394,9 +363,6 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         return _stillAt.TryGetValue(v.Id, out double still) && clock - still < PullAwaySeconds;
     }
 
-    /// <summary>
-    /// What was kept of vehicles that are gone.
-    /// </summary>
     void Forget(IReadOnlyList<VehicleSnapshot> now)
     {
         if (_stillAt.Count > now.Count)
@@ -407,9 +373,6 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         foreach (var id in _washed.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _washed.Remove(id);
     }
 
-    /// <summary>
-    /// The key of a vehicle's meshes.
-    /// </summary>
     static string Key(VehicleId id) => "vehicle " + id.Value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
@@ -423,9 +386,6 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         return (wheel.Mount - new Vector3(0, view.Drop, 0), turn);
     }
 
-    /// <summary>
-    /// A wheel's view between two snapshots.
-    /// </summary>
     static WheelView Mix(WheelView a, WheelView b, float alpha) =>
         new(float.Lerp(a.Steer, b.Steer, alpha), Interp.LerpAngle(a.Spin, b.Spin, alpha), float.Lerp(a.Drop, b.Drop, alpha));
 }

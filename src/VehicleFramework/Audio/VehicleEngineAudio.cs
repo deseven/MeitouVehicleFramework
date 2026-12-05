@@ -6,60 +6,33 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Audio;
 
 /// <summary>
-/// The vehicles' engine sounds (README.md "Engine sound", engine choice): a vehicle whose definition has an <see cref="EngineSoundDefinition"/>
+/// The vehicles' engine sounds a vehicle whose definition has an <see cref="EngineSoundDefinition"/>
 /// runs an <see cref="EngineSynth"/> of its kind on a sound object of its own at its origin while it has a driver and is not broken, the
 /// <see cref="MaxEngines"/> nearest to the ears within its reach, its speed and load the running engine's (<see cref="EngineRevs"/>). It
 /// starts and stops with a short fade. Display only, by the frame (<see cref="ModContext.Streams"/>).
 /// </summary>
 sealed class VehicleEngineAudio(ModContext mod, EngineRevs revs)
 {
-    /// <summary>
-    /// The sample rate the engines are made at.
-    /// </summary>
     const int Rate = 48000;
-    /// <summary>
-    /// How many engines run at once, the nearest.
-    /// </summary>
     const int MaxEngines = 6;
     /// <summary>
     /// How much farther than its reach (<see cref="EngineSoundDefinition.Reach"/>, as the Sound range setting stretches it) an engine still runs.
     /// </summary>
     const float RadiusMargin = 1.1f;
-    /// <summary>
-    /// The seconds of an engine's fade in and out.
-    /// </summary>
     const float FadeSeconds = 0.4f;
 
-    /// <summary>
-    /// The synthesizer as the game's audio reads it.
-    /// </summary>
     sealed class SynthStream(EngineSynth synth) : ISampleStream
     {
         public void Read(Span<float> buffer) => synth.Read(buffer);
     }
 
-    /// <summary>
-    /// A running engine: its stream, synthesizer and the sound it was made for.
-    /// </summary>
     sealed class Running(ModStream stream, EngineSynth synth, EngineSoundDefinition sound)
     {
-        /// <summary>
-        /// Its stream.
-        /// </summary>
         public readonly ModStream Stream = stream;
-        /// <summary>
-        /// Its synthesizer.
-        /// </summary>
         public readonly EngineSynth Synth = synth;
-        /// <summary>
-        /// The sound it was made for.
-        /// </summary>
         public readonly EngineSoundDefinition Sound = sound;
     }
 
-    /// <summary>
-    /// The running engines by vehicle.
-    /// </summary>
     readonly Dictionary<VehicleId, Running> _running = [];
     /// <summary>
     /// This frame's engines that may run, the nearest by their reach first (its distance's square over the reach's, reused).
@@ -86,9 +59,6 @@ sealed class VehicleEngineAudio(ModContext mod, EngineRevs revs)
         foreach (var (v, _) in _wanted) Follow(v);
     }
 
-    /// <summary>
-    /// Another world: every engine stops.
-    /// </summary>
     void Reset()
     {
         foreach (var r in _running.Values) mod.Streams.Stop(r.Stream, 0);

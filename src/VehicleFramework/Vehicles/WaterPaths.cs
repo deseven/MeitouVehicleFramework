@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Paths for water vehicles (README.md "Water"): the navmesh keeps no boat off land, so they search the water themselves. The way across
+/// Paths for water vehicles: the navmesh keeps no boat off land, so they search the water themselves. The way across
 /// the world comes from the <see cref="SeaChart"/> (it keeps off the shore where it can); where the chart cannot say that the hull is clear
 /// (near the shore, in a channel, at both ends) the way is searched cell by cell over the terrain at full resolution and the buildings'
 /// collision (a pier, a walkway, a stilt house), within a corridor round the chart's way; a stretch with no way through closes the chart
@@ -41,6 +41,13 @@ internal static class WaterPaths
     /// </summary>
     const int PullReach = 64;
     const float Sample = 8, RoundShare = 0.25f, RoundMost = 200;
+    /// <summary>
+    /// How much dearer than the way it replaces a line may be to be taken (a share), the corner's share a hull too wide for a tight corner
+    /// cuts, how many times a corner's cut is halved when blocked, and the cosine of the angle between a corner's legs below which it is a
+    /// hairpin that is left as it is.
+    /// </summary>
+    const float PullSlack = 1.02f, WideRoundShare = 0.4f, HairpinDot = -0.995f;
+    const int RoundTries = 3;
 
     /// <summary>
     /// What a hull needs of a cell: the water's depth under it, the room round it (its clearance) and how far above the water its top reaches;
@@ -320,7 +327,7 @@ internal static class WaterPaths
             int far = at + 1, most = Math.Min(points.Count - 1, at + PullReach);
             for (int k = most; k > at + 1; k--)
             {
-                if (!free(points[at], points[k], (spent[k] - spent[at]) * 1.02f)) continue;
+                if (!free(points[at], points[k], (spent[k] - spent[at]) * PullSlack)) continue;
 
                 far = k;
                 break;
@@ -348,9 +355,9 @@ internal static class WaterPaths
             {
                 var into = points[i - 1] - points[i];
                 var out_ = points[i + 1] - points[i];
-                float cut = MathF.Min(MathF.Max(RoundMost, turn) / (pass + 1), MathF.Min(into.Length(), out_.Length()) * (turn > RoundMost ? 0.4f : RoundShare));
+                float cut = MathF.Min(MathF.Max(RoundMost, turn) / (pass + 1), MathF.Min(into.Length(), out_.Length()) * (turn > RoundMost ? WideRoundShare : RoundShare));
                 bool cutOff = false;
-                for (int half = 0; half < 3 && !cutOff && cut >= Cell && Vector3.Dot(Vector3.Normalize(into), Vector3.Normalize(out_)) >= -0.995f; half++, cut /= 2)
+                for (int half = 0; half < RoundTries && !cutOff && cut >= Cell && Vector3.Dot(Vector3.Normalize(into), Vector3.Normalize(out_)) >= HairpinDot; half++, cut /= 2)
                 {
                     var before = points[i] + Vector3.Normalize(into) * cut;
                     var after = points[i] + Vector3.Normalize(out_) * cut;
@@ -370,9 +377,6 @@ internal static class WaterPaths
         return points;
     }
 
-    /// <summary>
-    /// A point's X and Z, and a flat point at the water level.
-    /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
     static Vector3 Lift(Vector2 p) => new(p.X, WorldWater.Height, p.Y);
 
@@ -381,9 +385,6 @@ internal static class WaterPaths
     /// </summary>
     internal sealed class Grid(Func<float, float, float> terrain, Ragdolls.IRagdollEnvironment? buildings, Hold hold, IReadOnlyList<Block>? blocks = null)
     {
-        /// <summary>
-        /// A scratch list of a cell's building triangles.
-        /// </summary>
         readonly List<Vector3> _triangles = [];
         /// <summary>
         /// The cells worked out: whether each is open.

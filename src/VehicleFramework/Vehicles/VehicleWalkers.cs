@@ -1,7 +1,7 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The riders of walking seats (README.md "Walking seats"; <see cref="SeatDefinition.Walks"/>) put at their places before the tick's
+/// The riders of walking seats (<see cref="SeatDefinition.Walks"/>) put at their places before the tick's
 /// animation, each in its own partition: the animation plays a character's gait for the way it moved in the tick, and one put there after
 /// it (as the seated are, <see cref="VehicleSystem"/>'s step) would stand still to it. They are a tick behind their vehicle's body for it.
 /// </summary>
@@ -12,9 +12,6 @@ public sealed class VehicleWalkers : ITickSystem
     /// </summary>
     VehicleSystem? _vehicles;
 
-    /// <summary>
-    /// Finds the vehicle system.
-    /// </summary>
     public void Schedule(World world) => _vehicles = world.SystemOf<VehicleSystem>();
 
     /// <summary>

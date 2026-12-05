@@ -5,7 +5,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The terrain at full resolution for the vehicles' searches (README.md "Planning"), safe on any thread: blocks of the game's heightmap read as
+/// The terrain at full resolution for the vehicles' searches, safe on any thread: blocks of the game's heightmap read as
 /// they are needed, under a lock, and kept. The walkability's terrain is a coarse grid away from the area loaded at the start and lost the
 /// gullies a car wedged in; the environment's full heightmap (the vehicles' physics ground) may only be read on the simulation thread. Where the
 /// heightmap cannot be opened or a block holds no sample, the walkability's terrain stands in.
@@ -48,11 +48,12 @@ internal sealed class FullTerrain : IDisposable
     /// block from the file took it seconds a search.
     /// </summary>
     const int RoughStep = 4;
+    /// <summary>
+    /// How far short of the last rough sample a lookup is clamped, so the sample after it exists for the interpolation.
+    /// </summary>
+    const float RoughEdge = 1.001f;
     Task<(ushort[] Samples, int Size)?>? _rough;
 
-    /// <summary>
-    /// Starts reading the rough heights, when not started yet.
-    /// </summary>
     public void WarmRough()
     {
         if (_map is null || _rough is not null) return;
@@ -84,9 +85,6 @@ internal sealed class FullTerrain : IDisposable
     /// </summary>
     Task<SeaChart?>? _chart;
 
-    /// <summary>
-    /// Starts reading the chart, when not started yet.
-    /// </summary>
     public void WarmChart()
     {
         if (_map is null || _chart is not null) return;
@@ -132,7 +130,7 @@ internal sealed class FullTerrain : IDisposable
         if (_rough?.Result is not { } rough) return HeightAt(x, z);
 
         float spacing = WorldLayout.SampleSpacing * RoughStep;
-        float u = Math.Clamp((x + WorldLayout.HalfWorldSize) / spacing, 0, rough.Size - 1.001f), v = Math.Clamp((z + WorldLayout.HalfWorldSize) / spacing, 0, rough.Size - 1.001f);
+        float u = Math.Clamp((x + WorldLayout.HalfWorldSize) / spacing, 0, rough.Size - RoughEdge), v = Math.Clamp((z + WorldLayout.HalfWorldSize) / spacing, 0, rough.Size - RoughEdge);
         int c = (int)u, r = (int)v;
         float fu = u - c, fv = v - r;
         int at = r * rough.Size + c;
@@ -141,9 +139,6 @@ internal sealed class FullTerrain : IDisposable
         return h * (WorldLayout.MaxHeight / ushort.MaxValue);
     }
 
-    /// <summary>
-    /// The terrain's height at a point.
-    /// </summary>
     public float HeightAt(float x, float z)
     {
         if (_map is null) return _walk.TerrainHeight(x, z);
@@ -171,9 +166,6 @@ internal sealed class FullTerrain : IDisposable
         }
     }
 
-    /// <summary>
-    /// Closes the heightmap.
-    /// </summary>
     public void Dispose()
     {
         lock (_read) _map?.Dispose();

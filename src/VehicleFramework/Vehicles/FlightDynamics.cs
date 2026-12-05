@@ -3,7 +3,7 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The forces on an air vehicle (README.md "Flight"), one physics step at a time. Its wheels hold it up on the ground as a ground
+/// The forces on an air vehicle, one physics step at a time. Its wheels hold it up on the ground as a ground
 /// vehicle's do, brakes on. While its pilot flies it, the rotor lifts along the body's up: as much as holds its weight and gives the rise
 /// the pilot asks, within what its engine's power lifts with that rotor (<see cref="FlightDefinition.Thrust"/>); the body leans toward
 /// the way it is to speed up (the lift's flat part is all that moves it over the ground, against the air's drag) and turns its nose to
@@ -30,6 +30,14 @@ internal static class FlightDynamics
     /// How fast a falling one is turned about its mast by its rotor still running (radians per second squared at full speed).
     /// </summary>
     const float FallSpin = 2.5f;
+    /// <summary>
+    /// The least of the body's up (its cosine to vertical) the lift is divided by, so a body on its side does not ask for endless lift.
+    /// </summary>
+    const float MinUpForLift = 0.5f;
+    /// <summary>
+    /// How much more a body's spin follows its wanted attitude with full steadiness (1 + this).
+    /// </summary>
+    const float SteadyResponseGain = 3;
 
     /// <summary>
     /// One step of <paramref name="dt"/> seconds: the wheels and the air's drag, then the rotor's lift and the body's attitude.
@@ -70,11 +78,11 @@ internal static class FlightDynamics
         float rise = Math.Clamp((f.Rise - velocity.Y) * RiseGain, -RiseShare * VehiclePhysics.Gravity, RiseShare * VehiclePhysics.Gravity);
         // In an emergency the air it sinks through helps its rotor, as it does a falling one's.
         if (f.Phase == FlightPhase.Emergency) most += weight * MathF.Pow(MathF.Max(0, -velocity.Y) / FallSink, 2);
-        float lift = Math.Clamp(mass * (VehiclePhysics.Gravity + rise) / MathF.Max(up.Y, 0.5f), 0, most);
+        float lift = Math.Clamp(mass * (VehiclePhysics.Gravity + rise) / MathF.Max(up.Y, MinUpForLift), 0, most);
         body.ApplyImpulse(up * (lift * dt), Vector3.Zero);
         f.Lift = most > 0 ? lift / flight.Thrust(v.Definition.Power.Watts) : 0;
 
-        // A broken one is all loose (the user's rule): thrown about by the air in full, its attitude followed slackly.
+        // A broken one is all loose: thrown about by the air in full, its attitude followed slackly.
         float steady = v.Broken ? 0 : Math.Clamp(flight.Steadiness, 0, 1);
         Gust(v, body, flight, steady, time, dt);
         float authority = Math.Clamp((lift / weight - AuthorityFrom) / AuthoritySpan, 0, 1);
@@ -88,13 +96,17 @@ internal static class FlightDynamics
     const float FallLift = 0.8f, FallStill = 0.35f;
     internal const float FallSink = 150;
     /// <summary>
+    /// The most of its weight a falling rotor's lift may come to.
+    /// </summary>
+    const float FallLiftMost = 1.5f;
+    /// <summary>
     /// The lurch of one whose controls are let go: the speed it is shoved off at (units per second) and the tumble over that side
     /// (radians per second).
     /// </summary>
     const float LurchPush = 35, LurchTumble = 0.9f;
 
     /// <summary>
-    /// Without power in the air (README.md "Flight", falling): the rotor still turns and lifts as it runs down, and the air it sinks
+    /// Without power in the air: the rotor still turns and lifts as it runs down, and the air it sinks
     /// through keeps driving it, more the faster it sinks; so it comes down slower than a body falls, and hits hard all the same. The
     /// rotor still running turns the body about its mast, its tail rotor's hold gone.
     /// </summary>
@@ -102,7 +114,7 @@ internal static class FlightDynamics
     {
         float sink = MathF.Max(0, -body.Velocity.Linear.Y) / FallSink;
         float lift = MathF.Min(most, FallLift * weight) + weight * sink * sink * (FallStill + (1 - FallStill) * rotor);
-        if (up.Y > 0) body.ApplyImpulse(up * (MathF.Min(lift, 1.5f * weight) * dt), Vector3.Zero);
+        if (up.Y > 0) body.ApplyImpulse(up * (MathF.Min(lift, FallLiftMost * weight) * dt), Vector3.Zero);
         body.Velocity.Angular += up * (FallSpin * rotor * dt);
     }
 
@@ -110,9 +122,17 @@ internal static class FlightDynamics
     /// The share of a gust's push that also tips the body (radians per second squared per unit per second squared).
     /// </summary>
     const float GustTip = 0.012f;
+    /// <summary>
+    /// The phase a gust's waves are shifted by for each vehicle id (radians; about the golden angle, so ids don't line up).
+    /// </summary>
+    const float GustPhasePerId = 2.399f;
+    /// <summary>
+    /// The period of the slow wave that makes it blow harder now and then (seconds), the least share of the gust it keeps and the share the wave adds.
+    /// </summary>
+    const float GustBlowPeriod = 11.3f, GustBlowLeast = 0.35f, GustBlowSwing = 0.65f;
 
     /// <summary>
-    /// The air's knocks (README.md "Flight", gusts): a push that wanders in strength and direction over a few seconds, each vehicle's
+    /// The air's knocks: a push that wanders in strength and direction over a few seconds, each vehicle's
     /// its own (waves of periods that never line up, by its id), as a force of the definition's <see cref="FlightDefinition.Gusts"/>
     /// on its design mass, so a lighter load is thrown about more, and tipping the body with it.
     /// </summary>
@@ -121,12 +141,12 @@ internal static class FlightDynamics
         float loose = 1 - steady;
         if (flight.Gusts * loose <= 0) return;
 
-        float phase = v.Id.Value * 2.399f;
+        float phase = v.Id.Value * GustPhasePerId;
         static float Wave(float t, float a, float b, float c, float phase) =>
             0.5f * MathF.Sin(MathF.Tau * t / a + phase) + 0.3f * MathF.Sin(MathF.Tau * t / b + 1.7f * phase) + 0.2f * MathF.Sin(MathF.Tau * t / c + 2.9f * phase);
 
         // Now and then it blows harder: the square of a slow wave.
-        float blow = 0.35f + 0.65f * MathF.Pow(0.5f + 0.5f * MathF.Sin(MathF.Tau * time / 11.3f + phase), 2);
+        float blow = GustBlowLeast + GustBlowSwing * MathF.Pow(0.5f + 0.5f * MathF.Sin(MathF.Tau * time / GustBlowPeriod + phase), 2);
         var push = new Vector3(Wave(time, 2.3f, 3.7f, 0.9f, phase), 0.5f * Wave(time, 1.9f, 4.3f, 0.7f, phase + 1), Wave(time, 2.9f, 3.1f, 1.1f, phase + 2))
             * (flight.Gusts * loose * blow);
         body.ApplyImpulse(push * (v.Definition.DesignMass * dt), Vector3.Zero);
@@ -155,7 +175,7 @@ internal static class FlightDynamics
         float about = Math.Clamp(off * AttitudeGain, -flight.TurnRate, flight.TurnRate);
 
         var now = body.Velocity.Angular;
-        float response = SpinResponse * (1 + 3 * steady);
+        float response = SpinResponse * (1 + SteadyResponseGain * steady);
         body.Velocity.Angular = now + (over + new Vector3(0, about, 0) - now) * (MathF.Min(1, response * dt) * authority);
     }
 }

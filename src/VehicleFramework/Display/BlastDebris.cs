@@ -7,11 +7,11 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// What a blast tears off a vehicle (README.md "Explosion", debris). The first blast throws its wheels, its attachments' meshes, its
+/// What a blast tears off a vehicle. The first blast throws its wheels, its attachments' meshes, its
 /// rotors and the buildings that stood on its deck (<see cref="VehicleSnapshot.Blown"/>); every blast throws scrap (the game's iron
 /// plates and bars, <see cref="MostScrap"/> a vehicle and <see cref="MostScrapInAll"/> in all). Each piece flies from where it was,
 /// tumbling, falls on the ground sampled round the blast (<see cref="BlastFloor"/>; through water to the bed, slowly), bounces,
-/// slides out, turns onto its flat side and stays there, until the camera is <see cref="Far"/> from it (the user's wish: no
+/// slides out, turns onto its flat side and stays there, until the camera is <see cref="Far"/> from it (no
 /// vanishing while one looks). Display only: the pieces touch nothing and are not saved; a piece that lies costs its draw alone.
 /// </summary>
 sealed class BlastDebris(ModContext mod)
@@ -35,6 +35,18 @@ sealed class BlastDebris(ModContext mod)
     /// The scrap of one blast (least, most), of one vehicle and of all vehicles (the oldest wreck's goes first).
     /// </summary>
     const int ScrapLeast = 4, ScrapMost = 7, MostScrap = 28, MostScrapInAll = 140;
+    /// <summary>
+    /// How far from the blast's point scrap starts, sideways and up (units), and the least of its width's share of its length.
+    /// </summary>
+    const float ScrapSpread = 4, ScrapWidthLeast = 0.6f;
+    /// <summary>
+    /// A building piece's bounce radius and its size for the throw's slowing (units).
+    /// </summary>
+    const float BuildingRadius = 4, BuildingThrowSize = 8;
+    /// <summary>
+    /// The largest bounce radius of a box-like piece (units) and the widest aside a piece is thrown from its way off the blast (radians).
+    /// </summary>
+    const float BounceRadiusMost = 8, AsideMost = 0.6f;
     /// <summary>
     /// The scrap meshes of the game with their half sizes (units of the mesh), and the sizes they are thrown at (units: a plate's
     /// side, a bar's length).
@@ -63,9 +75,6 @@ sealed class BlastDebris(ModContext mod)
         public bool Upright, IsScrap, Down, Still;
     }
 
-    /// <summary>
-    /// A wreck's pieces, its ground and the order it came in.
-    /// </summary>
     sealed class Wreck(BlastFloor floor, long order)
     {
         public readonly BlastFloor Floor = floor;
@@ -94,7 +103,7 @@ sealed class BlastDebris(ModContext mod)
             Attachments(v, wreck, rng);
             Rotors(v, wreck, rng);
             foreach (var site in v.Blown)
-                wreck.Pieces.Add(Thrown(v, rng, new Piece { Building = site.Record, At = site.Position, Turn = site.Rotation, Radius = 4, Upright = true }, 8));
+                wreck.Pieces.Add(Thrown(v, rng, new Piece { Building = site.Record, At = site.Position, Turn = site.Rotation, Radius = BuildingRadius, Upright = true }, BuildingThrowSize));
         }
 
         // Scrap, by the blast's place on a hull under water too: it is thrown up from the surface.
@@ -104,12 +113,12 @@ sealed class BlastDebris(ModContext mod)
         {
             var (mesh, half, least, most) = Scrap[rng.Next(Scrap.Length)];
             float size = Between(rng, least, most) / (2 * MathF.Max(half.X, MathF.Max(half.Y, half.Z)));
-            var scale = new Vector3(size) * new Vector3(Between(rng, 0.6f, 1), 1, Between(rng, 0.6f, 1));
+            var scale = new Vector3(size) * new Vector3(Between(rng, ScrapWidthLeast, 1), 1, Between(rng, ScrapWidthLeast, 1));
             var piece = new Piece
             {
                 Mesh = mesh,
                 Shape = Matrix4x4.CreateScale(scale),
-                At = from + new Vector3(Between(rng, -4, 4), Between(rng, 0, 4), Between(rng, -4, 4)),
+                At = from + new Vector3(Between(rng, -ScrapSpread, ScrapSpread), Between(rng, 0, ScrapSpread), Between(rng, -ScrapSpread, ScrapSpread)),
                 Turn = Quaternion.CreateFromYawPitchRoll(Between(rng, 0, MathF.Tau), Between(rng, 0, MathF.Tau), 0),
                 IsScrap = true,
             };
@@ -145,7 +154,7 @@ sealed class BlastDebris(ModContext mod)
     }
 
     /// <summary>
-    /// The meshes of its attachments (README.md "Attachments"), each about its own middle.
+    /// The meshes of its attachments, each about its own middle.
     /// </summary>
     void Attachments(VehicleSnapshot v, Wreck wreck, Random rng)
     {
@@ -165,9 +174,6 @@ sealed class BlastDebris(ModContext mod)
         }
     }
 
-    /// <summary>
-    /// An air vehicle's rotors, each from its hub.
-    /// </summary>
     void Rotors(VehicleSnapshot v, Wreck wreck, Random rng)
     {
         if (v.Definition.Flight is not { } flight) return;
@@ -195,7 +201,7 @@ sealed class BlastDebris(ModContext mod)
         float least = MathF.Min(half.X, MathF.Min(half.Y, half.Z)), most = MathF.Max(half.X, MathF.Max(half.Y, half.Z));
         piece.Flat = least == half.X ? Vector3.UnitX : least == half.Y ? Vector3.UnitY : Vector3.UnitZ;
         piece.Lying = least;
-        piece.Radius = MathF.Max(least, MathF.Min(half.X + half.Y + half.Z - least - most, 8));
+        piece.Radius = MathF.Max(least, MathF.Min(half.X + half.Y + half.Z - least - most, BounceRadiusMost));
     }
 
     /// <summary>
@@ -206,7 +212,7 @@ sealed class BlastDebris(ModContext mod)
     {
         var away = (piece.At - v.BlastPoint) with { Y = 0 };
         away = !around && away.LengthSquared() > 1 ? Vector3.Normalize(away) : Vector3.Transform(Vector3.UnitX, v.Rotation);
-        away = Vector3.Transform(away, Quaternion.CreateFromAxisAngle(Vector3.UnitY, around ? Between(rng, 0, MathF.Tau) : Between(rng, -0.6f, 0.6f)));
+        away = Vector3.Transform(away, Quaternion.CreateFromAxisAngle(Vector3.UnitY, around ? Between(rng, 0, MathF.Tau) : Between(rng, -AsideMost, AsideMost)));
         float slow = Math.Clamp(Big / MathF.Max(size, 0.01f), SlowLeast, 1);
         piece.Velocity = (away * Between(rng, OutLeast, OutMost) + Vector3.UnitY * Between(rng, UpLeast, UpMost)) * slow;
         piece.Axis = Vector3.Normalize(new Vector3(Between(rng, -1, 1), Between(rng, -0.3f, 0.3f), Between(rng, -1, 1)) + Vector3.UnitX * 0.01f);
@@ -304,9 +310,6 @@ sealed class BlastDebris(ModContext mod)
         p.Still = slower <= 0 && off - step <= 1e-3f;
     }
 
-    /// <summary>
-    /// Another world: no pieces.
-    /// </summary>
     internal void Clear() => _wrecks.Clear();
 
     static float Between(Random rng, float least, float most) => least + (most - least) * rng.NextSingle();
@@ -325,9 +328,6 @@ sealed class MeshSizes(ModContext mod)
 
     readonly Dictionary<string, (Vector3 Centre, Vector3 Half)> _known = [];
 
-    /// <summary>
-    /// The middle and half size of <paramref name="mesh"/> in its own space.
-    /// </summary>
     internal (Vector3 Centre, Vector3 Half) Of(string mesh)
     {
         if (_known.TryGetValue(mesh, out var known)) return known;

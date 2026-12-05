@@ -5,7 +5,7 @@ using Meitou.Simulation.Ragdolls;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The vehicles (README.md): Meitou's own, the original has none. A vehicle mod registers a <see cref="VehicleDefinition"/>
+/// The vehicles: Meitou's own, the original has none. A vehicle mod registers a <see cref="VehicleDefinition"/>
 /// (<see cref="VehicleFrameworkMod.AddVehicle"/>); a <see cref="SpawnVehicle"/> puts one in the world. Each tick (serial, after the animation) their
 /// bodies step in a physics scene of their own on the wheels' forces and their drivers' wishes, and their riders are kept at their seats. Orders to
 /// riders are taken before the systems see them (<see cref="Take"/>). The engine's hooks: the vehicles are its carriers (seats, decks, carried
@@ -24,9 +24,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// Ground tile units the vehicles may build in one tick (as the ragdolls' budget).
     /// </summary>
     const int TileBudget = 8;
-    /// <summary>
-    /// How far round a vehicle's footprint its ground tiles reach.
-    /// </summary>
     const float TileMargin = 16;
     /// <summary>
     /// How much farther round the footprint tiles are built ahead of need (units, and seconds of the vehicle's speed): a new tile's buildings are
@@ -50,59 +47,42 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// How fast a broken vehicle's speed dies away (per second; engine choice: to a tenth in about 0.8 s).
     /// </summary>
     const float BrokenStop = 3;
-
+    const int ForgetEveryTicks = 60;
     /// <summary>
-    /// The definitions by id.
+    /// The squared speed (units squared per second squared) over which a destroyed hull still counts as moving.
     /// </summary>
+    const float SinkingSpeedSquared = 4;
+    /// <summary>
+    /// The speed (units per second) over which a vehicle is not still, and over which a hold change is traced.
+    /// </summary>
+    const float MovingSpeed = 1, TraceHoldSpeed = 5;
+    /// <summary>
+    /// The squared horizontal length under which a direction away from the body is none.
+    /// </summary>
+    const float NoDirectionSquared = 1e-4f;
+
     readonly IReadOnlyDictionary<string, VehicleDefinition> _definitions;
     /// <summary>
     /// What the ragdolls fall onto, also the vehicles' ground (null: the world's walkable ground).
     /// </summary>
     IRagdollEnvironment? _environment;
-    /// <summary>
-    /// What the ground is made of.
-    /// </summary>
     readonly IGroundTypes _ground;
-    /// <summary>
-    /// The vehicles in the world, in the order they came.
-    /// </summary>
     readonly List<Vehicle> _vehicles = [];
-    /// <summary>
-    /// The scene (made with the first vehicle).
-    /// </summary>
     VehiclePhysics? _physics;
-    /// <summary>
-    /// The path searches (made with the first vehicle).
-    /// </summary>
     VehiclePaths? _paths;
     /// <summary>
     /// Whether the path searches answer at once (the determinism tests).
     /// </summary>
     readonly bool _synchronousPaths;
-    /// <summary>
-    /// The last vehicle id handed out.
-    /// </summary>
     int _lastId;
-    /// <summary>
-    /// The vehicles' hits on characters.
-    /// </summary>
     readonly VehicleCollisions _collisions;
-    /// <summary>
-    /// The vehicles' own crashes.
-    /// </summary>
     readonly VehicleCrashes _crashes;
     readonly VehicleBlasts _blasts;
-    /// <summary>
-    /// The vehicles in the ragdoll scene.
-    /// </summary>
     readonly VehicleObstacles _obstacles = new();
     /// <summary>
     /// The population data (the item factory a saved inventory is filled from; null in a bare test world).
     /// </summary>
     readonly Population.PopulationData? _data;
-    /// <summary>
-    /// The population data (the bodies' rules), for what hurts a rider.
-    /// </summary>
     internal Population.PopulationData? Data => _data;
     /// <summary>
     /// The world the system runs in, once ready or ticked (a save names the riders by their lasting ids in it).
@@ -135,79 +115,34 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Horns = new VehicleHorns(data);
     }
 
-    /// <summary>
-    /// The registered definitions by id.
-    /// </summary>
     public IReadOnlyDictionary<string, VehicleDefinition> Definitions => _definitions;
 
-    /// <summary>
-    /// The number of vehicles in the world.
-    /// </summary>
     public int Count => _vehicles.Count;
 
-    /// <summary>
-    /// The vehicles in the world, in the order they came.
-    /// </summary>
     internal IReadOnlyList<Vehicle> All => _vehicles;
 
-    /// <summary>
-    /// The orders to riders and the walks to seats.
-    /// </summary>
     internal VehicleOrders Orders { get; }
-    /// <summary>
-    /// The riders waiting for their vehicle to slow down to get out (<see cref="VehicleExits"/>).
-    /// </summary>
     internal VehicleExits Exits { get; } = new();
-    /// <summary>
-    /// The attackers swinging at vehicles to reach those on their decks (<see cref="VehicleSieges"/>).
-    /// </summary>
     internal VehicleSieges Sieges { get; }
-    /// <summary>
-    /// The characters repairing vehicles (<see cref="VehicleRepairs"/>).
-    /// </summary>
     internal VehicleRepairs Repairs { get; }
-    /// <summary>
-    /// The seats held as jobs (<see cref="VehicleSeatJobs"/>).
-    /// </summary>
     internal VehicleSeatJobs SeatJobs { get; }
 
-    /// <summary>
-    /// The seat jobs' contributor for the game's chooser.
-    /// </summary>
     public void Register(Ai.ChooserRegistry chooser)
     {
         ArgumentNullException.ThrowIfNull(chooser);
         chooser.Jobs(VehicleSeatJobs.Type, SeatJobs);
     }
-    /// <summary>
-    /// The decks and lanes published to the engine (<see cref="VehicleSpaces"/>).
-    /// </summary>
     internal VehicleSpaces Spaces { get; } = new();
-    /// <summary>
-    /// Who steps out of the vehicles' way, and their horns (<see cref="VehicleHorns"/>).
-    /// </summary>
     internal VehicleHorns Horns { get; }
-    /// <summary>
-    /// The convoys on their way (<see cref="VehicleColumns"/>).
-    /// </summary>
     internal VehicleColumns Columns { get; } = new();
-    /// <summary>
-    /// The air vehicles flying together.
-    /// </summary>
     internal FlightWedges Wedges { get; } = new();
     /// <summary>
     /// What stands on the ground far ahead, for the pilots (<see cref="FlightSurvey"/>; made once the environment is there).
     /// </summary>
     internal FlightSurvey? Survey => _survey ??= _environment is { } known ? new FlightSurvey(known) : null;
     FlightSurvey? _survey;
-    /// <summary>
-    /// The last convoy number handed out (<see cref="VehicleConvoys"/>).
-    /// </summary>
     internal int LastConvoy;
 
-    /// <summary>
-    /// The vehicle <paramref name="id"/>, or null when it is gone.
-    /// </summary>
     internal Vehicle? Find(VehicleId id)
     {
         foreach (var v in _vehicles)
@@ -296,6 +231,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// The deepest water a ground vehicle is put in (units).
     /// </summary>
     const float SpawnDepth = 10;
+    /// <summary>
+    /// How far over the water level the walkable height still counts as the water's surface (units).
+    /// </summary>
+    const float WaterSurfaceSlack = 1;
 
     /// <summary>
     /// Where a new vehicle's origin goes for <paramref name="at"/>, or null when a water vehicle finds no water (none deep enough for its hull
@@ -316,7 +255,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         float ground = world.Walkability.GroundHeight(at.X, at.Z, at.Y);
         // The navmesh's swimmers stand on the water's surface: the vehicle goes on the bed under it, unless something stands over the water.
         float terrain = world.Walkability.TerrainHeight(at.X, at.Z);
-        if (ground <= WorldWater.Height + 1 && terrain < ground)
+        if (ground <= WorldWater.Height + WaterSurfaceSlack && terrain < ground)
         {
             if (WorldWater.Height - terrain > SpawnDepth) return null;
 
@@ -384,8 +323,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// The tilt of vehicle <paramref name="id"/> without its yaw (its turn = this after the yaw about up its riders face), what its riders lean by
-    /// (README.md "Seats"); null when it is gone.
+    /// The tilt of vehicle <paramref name="id"/> without its yaw (its turn = this after the yaw about up its riders face), what its riders lean by; null when it is gone.
     /// </summary>
     public Quaternion? LeanOf(VehicleId id) =>
         Find(id) is { } v ? v.Rotation * Quaternion.Conjugate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, v.Yaw)) : null;
@@ -427,7 +365,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// An air vehicle's mode set (README.md "Flight"): to land, one hovering with nowhere to go lands where it is; to hover, one
+    /// An air vehicle's mode set: to land, one hovering with nowhere to go lands where it is; to hover, one
     /// looking for its spot or coming down stays in the air.
     /// </summary>
     static void SetMode(FlightState flight, FlightMode mode)
@@ -528,12 +466,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Falls.Step(world, _data);
         _obstacles.Step(world, _vehicles, _physics!);
         _physics!.Tiles.Sweep(world.Tick);
-        if (world.Tick % 60 == 0) _collisions.Forget(world.Tick);
+        if (world.Tick % ForgetEveryTicks == 0) _collisions.Forget(world.Tick);
     }
 
-    /// <summary>
-    /// One vehicle's forces for one physics step: its wheels', or its hull's.
-    /// </summary>
     void StepOne(Vehicle v, VehicleDynamics.Surfaces surfaces, float watts, float dt, float time)
     {
         // Broken: it stops hard, whatever its wheels or hull do; one in the air falls.
@@ -550,7 +485,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     const float SinkSeconds = 12;
 
     /// <summary>
-    /// The share of its buoyancy <paramref name="v"/>'s hull has (README.md "Explosion"): all of it until it is destroyed, then less
+    /// The share of its buoyancy <paramref name="v"/>'s hull has: all of it until it is destroyed, then less
     /// evenly over <see cref="SinkSeconds"/> from its blast to none (a loaded wreck: none), so it sinks.
     /// </summary>
     float Afloat(Vehicle v) =>
@@ -560,7 +495,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// Whether <paramref name="v"/> is a destroyed hull still going down: not on the bed yet, or still moving there.
     /// </summary>
     static bool Sinking(World world, Vehicle v) =>
-        v.Destroyed && v.Definition.Medium == VehicleMedium.Water && (!Grounded(world, v) || v.Velocity.LengthSquared() > 4);
+        v.Destroyed && v.Definition.Medium == VehicleMedium.Water && (!Grounded(world, v) || v.Velocity.LengthSquared() > SinkingSpeedSquared);
 
     /// <summary>
     /// Before the step: its riders checked, its ground tiles covered, what its driver wants, a path asked for, and whether its body is held.
@@ -624,7 +559,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         bool going = v.Route.Goal is not null && !v.Driver.IsNone || v.Airborne;
         // A kneeling ramp on the move keeps the body free: held, it would not sink or rise on its springs.
         bool kneeling = v.Definition.Ramp is { Kneel: > 0 } && v.RampLowered is > 0 and < 1;
-        v.StillTicks = going || kneeling || MathF.Abs(v.Speed) > 1 ? 0 : v.StillTicks + 1;
+        v.StillTicks = going || kneeling || MathF.Abs(v.Speed) > MovingSpeed ? 0 : v.StillTicks + 1;
         bool open = v.RampDown && v.RampLowered >= 1;   // a building while its ramp is down: it does not drift off its navmesh
         bool parked = v.StillTicks > ParkTicks && UnderParked(v);
         if (v.Tilt is { Done: true }) v.Tilt = null;
@@ -640,7 +575,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         // A blast's push is the body's own for a while: a parked one, a deck open as a building.
         // So is a wreck's hull until it lies on the bed: afloat with its ramp down it would hang there as a building.
         bool hold = moved || uncovered || world.Tick >= v.ThrownUntil && !Sinking(world, v) && (parked || open || away);
-        if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > 5 || v.Destroyed))
+        if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > TraceHoldSpeed || v.Destroyed))
         {
             RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"hold {v.Definition.Id}#{v.Id.Value} {(hold ? "held" : "let go")} at tick {world.Tick} at=({v.Position.X:0},{v.Position.Z:0}) speed={v.Speed:0} why: moved={moved} tiles-not-ready={uncovered} parked={parked} ramp-open={open} driver-asleep={away} collision-generation={_environment!.Generation}"));
@@ -678,7 +613,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// Who a message about <paramref name="v"/>'s driving names (README.md "Failed orders"): its driver, with the vehicle ("Beep (on Mule)"); the
+    /// Who a message about <paramref name="v"/>'s driving names: its driver, with the vehicle ("Beep (on Mule)"); the
     /// vehicle alone without one.
     /// </summary>
     internal static string Who(World world, Vehicle v) =>
@@ -691,7 +626,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     bool UnderParked(Vehicle v) => v.Under == 0 || Find(new VehicleId(v.Under)) is not { } under || under.Held;
 
     /// <summary>
-    /// <paramref name="damage"/> taken by <paramref name="v"/> (README.md "Health"): from <see cref="VehicleDefinition.BrokenAt"/> of its health
+    /// <paramref name="damage"/> taken by <paramref name="v"/>: from <see cref="VehicleDefinition.BrokenAt"/> of its health
     /// it is broken (<see cref="Break"/>), at all of it destroyed (<see cref="Destroy"/>), at once when one hit takes it there. Serial phases.
     /// </summary>
     internal void Hurt(World world, Vehicle v, float damage)
@@ -739,7 +674,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     const float BurnSeconds = 180;
 
     /// <summary>
-    /// <paramref name="v"/> is destroyed (README.md "Health"): it blows up (<see cref="VehicleBlasts"/>), a wreck for good that burns for
+    /// <paramref name="v"/> is destroyed: it blows up (<see cref="VehicleBlasts"/>), a wreck for good that burns for
     /// <see cref="BurnSeconds"/>, its inventory and the buildings on its deck lost with it; nobody repairs it, and the player is told.
     /// </summary>
     void Destroy(World world, Vehicle v)
@@ -776,7 +711,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     const float ThrownSeconds = 10;
 
     /// <summary>
-    /// The water's damage to a ground vehicle (README.md "Health"), per second: none while its wheels' bottoms are less than their diameter under
+    /// The water's damage to a ground vehicle, per second: none while its wheels' bottoms are less than their diameter under
     /// the water, from <see cref="FloodLeast"/> there rising evenly to <see cref="FloodMost"/> at <see cref="FloodDeepest"/> diameters and on.
     /// </summary>
     const float FloodLeast = 1, FloodMost = 1000, FloodDeepest = 10;
@@ -809,12 +744,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// Whether a hull that beaches (<see cref="WaterHull.Beaches"/>) touches the ground: the terrain within <see cref="GroundTouch"/> of a point of
     /// its body box's bottom (its corners, edge middles and middle). Its move ends when it comes to touch it, not while it leaves the shore it
-    /// touched (README.md "Water").
+    /// touched.
     /// </summary>
     static bool Aground(World world, Vehicle v) => v.Definition is { Medium: VehicleMedium.Water, Hull.Beaches: true } && Grounded(world, v);
 
     /// <summary>
-    /// Whether a water vehicle lies on the ground, standing (README.md "Recover"): any hull's, one that beaches on purpose too. Its menu
+    /// Whether a water vehicle lies on the ground, standing: any hull's, one that beaches on purpose too. Its menu
     /// then offers Recover.
     /// </summary>
     static bool Stranded(World world, Vehicle v) =>
@@ -845,9 +780,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     static bool DriverAway(World world, Vehicle v) =>
         !v.Driver.IsNone && world.Characters.TryResolveNext(v.Driver, out int slot) && world.Characters.Next[slot].Dormant;
 
-    /// <summary>
-    /// Holds the body still (kinematic) or lets it move again.
-    /// </summary>
     void Hold(Vehicle v, bool held, bool pause = false, long tick = 0)
     {
         if (held == v.Held) return;
@@ -872,7 +804,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// The drive's power now, in watts (README.md "Power"): an engine's own; a manual one's the work of its driver and of every other
+    /// The drive's power now, in watts: an engine's own; a manual one's the work of its driver and of every other
     /// rider of a walking seat, each by its own strength (0 with nobody at it).
     /// </summary>
     static float Watts(World world, Vehicle v)
@@ -902,7 +834,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// that broke or lies overturned (<see cref="VehicleRiders.Usable"/>) stays seated while it still slides or tumbles and gets out once it is
     /// slower than <see cref="VehicleExits.ExitSpeed"/>. One in a fight gets out once it may (<see cref="VehicleExits.MayLeave"/>: the vehicle slow
     /// and the rider past its boarding grace), but a turret seat's gunner fights from it; so does one the chooser started on another job
-    /// of its list (README.md "Seat jobs").
+    /// of its list.
     /// </summary>
     void CheckRiders(World world, Vehicle v)
     {
@@ -937,18 +869,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         }
     }
 
-    /// <summary>
-    /// A landed hit on a rider costs its vehicle too (<see cref="VehicleSieges.Collateral"/>).
-    /// </summary>
     public void HitResolved(World world, in Combat.CombatHit hit) => Sieges.Collateral(world, hit);
 
-    /// <summary>
-    /// The riders falling from air vehicles (<see cref="FlightFalls"/>).
-    /// </summary>
     internal FlightFalls Falls { get; } = new();
 
     /// <summary>
-    /// The rider of <paramref name="seat"/> leaves an air vehicle in the air (README.md "Flight", getting out): out of its seat and
+    /// The rider of <paramref name="seat"/> leaves an air vehicle in the air: out of its seat and
     /// clear of the frame, beside the body on its seat's side at the seat's height, down for the crashes'
     /// <see cref="CrashDefinition.ThrownSeconds"/>, its ragdoll moving on as the vehicle moved, pushed out from it and up a little (as one
     /// thrown in a rollover), and hurt by the fall when it lands (<see cref="FlightFalls"/>).
@@ -959,14 +885,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         float side = place.Side == 0 ? -1 : place.Side;
         var at = v.Position + Vector3.Transform(place.Position with { X = side * (v.Definition.Size.X / 2 + RollGap) }, v.Rotation);
         var away = Vector3.Transform(new Vector3(side, 0, 0), v.Rotation) with { Y = 0 };
-        var fling = v.Velocity + (away.LengthSquared() > 1e-4f ? Vector3.Normalize(away) : Vector3.UnitX) * RollPush + new Vector3(0, RollLift, 0);
+        var fling = v.Velocity + (away.LengthSquared() > NoDirectionSquared ? Vector3.Normalize(away) : Vector3.UnitX) * RollPush + new Vector3(0, RollLift, 0);
         var id = world.Characters.IdOf(slot);
         VehicleRiders.Throw(world, v, seat, slot, cold, at, fling, FlightFalls.Down(world, at, fling.Y, v.Definition.Crashes.ThrownSeconds));
         Falls.Add(world, id, at, fling.Y);
     }
 
     /// <summary>
-    /// Throws the rider of open seat <paramref name="seat"/> out of a vehicle rolling over (README.md "Seats"): from <see cref="RollStart"/>,
+    /// Throws the rider of open seat <paramref name="seat"/> out of a vehicle rolling over: from <see cref="RollStart"/>,
     /// down for the crashes' <see cref="CrashDefinition.ThrownSeconds"/>, its ragdoll flung on at the body's motion there pushed out from the
     /// body and up.
     /// </summary>
@@ -975,7 +901,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var at = RollStart(world, v, seat);
         var away = at - v.Position;
         away.Y = 0;
-        var outward = away.LengthSquared() > 1e-4f ? Vector3.Normalize(away) : Vector3.UnitX;
+        var outward = away.LengthSquared() > NoDirectionSquared ? Vector3.Normalize(away) : Vector3.UnitX;
 
         var body = _physics!.Simulation.Bodies[v.Body];
         var motion = body.Velocity.Linear + Vector3.Cross(body.Velocity.Angular, at - body.Pose.Position);
@@ -986,7 +912,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
     /// <summary>
     /// The character in <paramref name="slot"/> is thrown from <paramref name="v"/> (out of its seat or off its feet on its deck) while it
-    /// is on its way (README.md "Failed orders"): the order ends, its column's too, an air vehicle hovers where it is, and the player is
+    /// is on its way: the order ends, its column's too, an air vehicle hovers where it is, and the player is
     /// told when the character or the driver is theirs. Nothing for a vehicle going nowhere. Called before the character leaves.
     /// </summary>
     internal void Lost(World world, Vehicle v, int slot)
@@ -1111,19 +1037,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// </summary>
     public IReadOnlyList<SimCommand> Take(World world, IReadOnlyList<SimCommand> commands) => Orders.Take(world, commands);
 
-    /// <summary>
-    /// The world is ready (loaded, imported or new): the system keeps it for the save.
-    /// </summary>
     public void Ready(World world, bool fromSave) => _world = world;
 
-    /// <summary>
-    /// A vehicle's own inventory by its key (<see cref="VehicleInventories.Find"/>).
-    /// </summary>
     public Locks.Fixture? Container(World world, string site) => VehicleInventories.Find(world, site);
 
-    /// <summary>
-    /// Whether the character sits in the vehicle the inventory is of (<see cref="VehicleInventories.Inside"/>).
-    /// </summary>
     public bool Reaches(World world, int slot, string site) => VehicleInventories.Inside(world, slot, site);
 
     #endregion
@@ -1136,9 +1053,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     public object? Publish(World world) =>
         _vehicles.Count == 0 && _cheats.Count == 0 ? null : new VehicleViews(Views()) { Cheats = new HashSet<VehicleCheat>(_cheats) };
 
-    /// <summary>
-    /// Every vehicle as drawn now.
-    /// </summary>
     VehicleSnapshot[] Views()
     {
 
@@ -1151,9 +1065,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         return list;
     }
 
-    /// <summary>
-    /// One vehicle as drawn.
-    /// </summary>
     VehicleSnapshot SnapshotOf(Vehicle v)
     {
         var wheels = new WheelView[v.Wheels.Length];
@@ -1305,9 +1216,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         return v.Inventory;
     }
 
-    /// <summary>
-    /// Seats a restored vehicle's riders that are in the world now; the others are forgotten.
-    /// </summary>
     void SeatWaiting(World world, Vehicle v)
     {
         if (v.JobsWaiting is { } holders)
@@ -1375,9 +1283,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         foreach (var cheat in _cheats.Order()) hasher.Add((int)cheat);
     }
 
-    /// <summary>
-    /// Frees the scene and stops the path threads.
-    /// </summary>
     public void Dispose()
     {
         _paths?.Dispose();

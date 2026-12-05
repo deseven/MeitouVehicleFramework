@@ -3,7 +3,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The steepest ground a vehicle drives up, by ground type (README.md "Planning"): what its tyres hold as <see cref="VehicleDynamics"/>
+/// The steepest ground a vehicle drives up, by ground type: what its tyres hold as <see cref="VehicleDynamics"/>
 /// counts it. On a grade the load moves to the rear wheels by the height of the centre of mass; the driven wheels push with at most the
 /// ground's grip times the tyre's times their load, against the grade's pull and every wheel's rolling resistance. A rear-drive car on sand
 /// holds about 10 degrees, the same with all wheels driven about 20; the searches took 30 for all and sent it up dunes it spun its wheels on.
@@ -24,6 +24,10 @@ internal static class ClimbLimits
     /// The speed a climb is taken at at least (units per second): the engine must push the loaded vehicle up at it.
     /// </summary>
     const float ClimbSpeed = 20;
+    /// <summary>
+    /// The step (rise over run) the tyres' hold is searched in.
+    /// </summary>
+    const float GradeStep = 0.01f;
     /// <summary>
     /// A driver's strength a hand-driven vehicle's limits are worked out for.
     /// </summary>
@@ -68,7 +72,7 @@ internal static class ClimbLimits
         {
             var ground = response[(GroundType)type];
             float grade = Least;
-            while (grade + 0.01f <= Most && Holds(d, ground, grade + 0.01f)) grade += 0.01f;
+            while (grade + GradeStep <= Most && Holds(d, ground, grade + GradeStep)) grade += GradeStep;
 
             limits[type] = MathF.Max(Least, MathF.Min(grade, push - ground.Rolling) * Share);
         }

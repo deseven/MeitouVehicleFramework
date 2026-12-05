@@ -4,7 +4,7 @@ using Meitou.Simulation.Towns;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A ground vehicle's whole way to its goal, worked out before it sets off (README.md "Planning"): stage after stage of a far search
+/// A ground vehicle's whole way to its goal, worked out before it sets off: stage after stage of a far search
 /// (<see cref="CoarsePaths"/>) toward the point its reach along the navmesh's guide, each driven ahead with the near search
 /// (<see cref="FarCheck"/>) from where the last one ended, then one near search to the goal itself. The answer is the points the driver
 /// follows as they are; no way to the goal is an answer too, and the vehicle does not set off. It waits for ground whose collision is
@@ -13,8 +13,7 @@ namespace VehicleFramework.Vehicles;
 internal static class RoutePlanner
 {
     /// <summary>
-    /// The stages a plan has at most, how short a stage's way may be before it counts as no way on (units), and how near an earlier
-    /// stage's end a later one may end before the plan counts as going in circles.
+    /// The stages a plan has at most.
     /// </summary>
     const int MaxStages = 400;
     /// <summary>
@@ -55,6 +54,10 @@ internal static class RoutePlanner
     /// as the same.
     /// </summary>
     const float TripBarrierAhead = 250, TripBarrierRadius = 450, StageShort = 400, BranchBack = 600, BesideWay = 2.5f * TripPaths.Cell;
+    /// <summary>
+    /// How far short of the start and the goal a closed patch of the way across the world ends (units).
+    /// </summary>
+    const float BarrierMargin = 2 * TripPaths.Cell;
 
     /// <summary>
     /// What a plan's candidates share: when one last got farther.
@@ -142,7 +145,7 @@ internal static class RoutePlanner
         var threads = new List<Thread>();
         var ways = new List<string>();
         var taken = new HashSet<(int X, int Z)>();
-        int budget = 1_500_000;
+        int budget = FirstBudget;
         for (int k = 0; k < count && !cancelled(); k++)
         {
             int candidate = k;
@@ -179,7 +182,7 @@ internal static class RoutePlanner
         string gaveUp = "";
         while (threads.Any(t => t.IsAlive))
         {
-            Thread.Sleep(50);
+            Thread.Sleep(PollMillis);
             if (Volatile.Read(ref stop)) continue;
 
             int there = plans.Count(p => p is { Reached: true });
@@ -216,10 +219,19 @@ internal static class RoutePlanner
     }
 
     /// <summary>
+    /// The cells the first search across the world may work out, the floor of the others' budget and how many times what the first took it is.
+    /// </summary>
+    const int FirstBudget = 1_500_000, MinBudget = 200_000, BudgetFactor = 8;
+    /// <summary>
+    /// The milliseconds between two looks at the candidates' threads.
+    /// </summary>
+    const int PollMillis = 50;
+
+    /// <summary>
     /// The cells another search for the same trip may work out: several times what the first took, and no fewer than a floor. A goal
     /// the closed patches cut off made a search work out the whole world, on every worker at once, for minutes and gigabytes.
     /// </summary>
-    static int Budget(TripPaths.Found first) => Math.Max(200_000, first.Expanded * 8);
+    static int Budget(TripPaths.Found first) => Math.Max(MinBudget, first.Expanded * BudgetFactor);
 
     /// <summary>
     /// How many candidates at the goal make the rest not worth waiting for, and from when on (s) one is enough.
@@ -319,7 +331,7 @@ internal static class RoutePlanner
             if (deadEnds.Count >= MostDeadEnds) return Done(false, why + "; too many ways ended nowhere");
 
             var closed = Ahead(way.Points, end);
-            float room = MathF.Min(Vector2.Distance(closed, Flat(ask.From)), Vector2.Distance(closed, Flat(ask.Goal))) - 2 * TripPaths.Cell;
+            float room = MathF.Min(Vector2.Distance(closed, Flat(ask.From)), Vector2.Distance(closed, Flat(ask.Goal))) - BarrierMargin;
             tripBarriers.Add((closed, MathF.Min(radius, MathF.Max(0, room))));
 
             long worldClock = PlanClock.Start();
@@ -590,6 +602,10 @@ internal static class RoutePlanner
     /// climb is measured (three cells, as the near search's).
     /// </summary>
     const float PullMost = 2000, PullStep = GroundMap.Cell, PullMargin = 12;
+    /// <summary>
+    /// How much dearer than the stretch it replaces a cell of a straight line may be (a share).
+    /// </summary>
+    const float CostSlack = 1.05f;
     const int PullPoints = 60, PullBase = 3;
 
     /// <summary>
@@ -654,7 +670,7 @@ internal static class RoutePlanner
 
             int x = GroundMap.CellOf(p.X), z = GroundMap.CellOf(p.Y);
             var cell = fine.CellAt(x, z);
-            if (cell.Cost / GroundMap.Unit > worst * 1.05f) return false;
+            if (cell.Cost / GroundMap.Unit > worst * CostSlack) return false;
 
             // Ground steeper than it drives up, whichever way it falls; and the climb along the line over the last cells.
             float limit = ask.Climb[cell.Type];
@@ -671,9 +687,6 @@ internal static class RoutePlanner
         return true;
     }
 
-    /// <summary>
-    /// Waits a moment for ground to be read.
-    /// </summary>
     static void Sleep()
     {
         long clock = PlanClock.Start();
@@ -695,6 +708,11 @@ internal static class RoutePlanner
     }
 
     /// <summary>
+    /// The squared length (units) of a way's last stretch under which it has no heading.
+    /// </summary>
+    const float NoHeading = 1e-6f;
+
+    /// <summary>
     /// Where the way heads at its end: along its last stretch, or <paramref name="start"/> while it has none.
     /// </summary>
     static Vector2 Heading(List<Vector3> points, Vector2 start)
@@ -702,8 +720,13 @@ internal static class RoutePlanner
         if (points.Count < 2) return start;
 
         var way = Flat(points[^1]) - Flat(points[^2]);
-        return way.LengthSquared() > 1e-6f ? Vector2.Normalize(way) : start;
+        return way.LengthSquared() > NoHeading ? Vector2.Normalize(way) : start;
     }
+
+    /// <summary>
+    /// How many far searches' reaches past its place the scan along the guide goes on for a nearer one.
+    /// </summary>
+    const float ScanReaches = 3;
 
     /// <summary>
     /// A stage's target from <paramref name="from"/>: the goal within a far search's reach or without a guide, else the point that reach
@@ -728,7 +751,7 @@ internal static class RoutePlanner
             }
 
             start += length;
-            if (start > along + 3 * CoarsePaths.Reach) break;
+            if (start > along + ScanReaches * CoarsePaths.Reach) break;
         }
 
         along = at;

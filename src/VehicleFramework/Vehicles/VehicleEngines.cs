@@ -1,7 +1,7 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Whether a vehicle's engine runs (README.md "Engine sound", starting and stopping; engine choice): it starts when its driver sits down,
+/// Whether a vehicle's engine runs: it starts when its driver sits down,
 /// stops after standing with nowhere to go for a time of its own (<see cref="IdleFor"/>) and starts again when it is sent somewhere. A start takes
 /// <see cref="StartSeconds"/>, and the vehicle does not drive until it is over. Without a driver, or broken, it is off. A vehicle that is
 /// not driven by an engine, and an air vehicle (its rotor has its own run-up), runs whenever it is crewed. Not saved: a loaded vehicle's

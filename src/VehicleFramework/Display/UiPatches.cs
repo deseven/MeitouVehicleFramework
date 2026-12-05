@@ -32,9 +32,6 @@ static class UiPatches
     static volatile object? _channel;
     static FieldInfo? _hidden;
 
-    /// <summary>
-    /// Whether turned pictures are drawn turned, and whether the interface can be hidden.
-    /// </summary>
     internal static bool Turns => _turns;
     internal static bool Hides => _hidden is not null && _channel is not null;
 
@@ -103,9 +100,6 @@ static class UiPatches
         }
     }
 
-    /// <summary>
-    /// The postfix: a picture node asking to be turned gets the painter's <c>ImageAngle</c>.
-    /// </summary>
     static void AfterControl(UiNode node, UiControl __result)
     {
         try

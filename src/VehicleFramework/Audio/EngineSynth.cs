@@ -1,7 +1,7 @@
 namespace VehicleFramework.Audio;
 
 /// <summary>
-/// An engine's sound made as it plays (README.md "Engine sound"; a port of DasEtwas' enginesound generator, MIT, THIRD_PARTY_NOTICES.md, after
+/// An engine's sound made as it plays (a port of DasEtwas' enginesound generator, MIT, THIRD_PARTY_NOTICES.md, after
 /// Baldan, Lachambre, Delle Monache and Boussard 2015, "Physically informed car engine sound synthesis for virtual and augmented
 /// environments"): cylinders whose pistons and combustions push into waveguide pipes, intake and exhaust valves opening their ends in the
 /// cycle, the exhausts of each bank joined in a collector into a straight pipe, the pipes into a muffler; the mix is the intake, the exhaust
@@ -20,6 +20,10 @@ sealed class EngineSynth
     /// </summary>
     const float CrankCutoff = 57.236862f, DcCutoff = 0.5f;
     /// <summary>
+    /// The intake noise's cutoff (Hz; enginesound's default preset).
+    /// </summary>
+    const float IntakeNoiseCutoff = 10937.52f;
+    /// <summary>
     /// The master level (enginesound's 0.1, times 4, Meitou's: its loudness at a buggy's speeds is about the game's effects'; the first try at 2.5
     /// was heard too quiet).
     /// </summary>
@@ -29,29 +33,14 @@ sealed class EngineSynth
     /// </summary>
     const float LoudnessGlide = 0.0005f;
 
-    /// <summary>
-    /// The sample rate it makes.
-    /// </summary>
     readonly int _rate;
-    /// <summary>
-    /// The engine it sounds like.
-    /// </summary>
     readonly EngineTone _tone;
     /// <summary>
-    /// The engine's speeds at idle and flat out (rpm), which the turbocharger goes by.
+    /// Idle and flat-out speeds (rpm).
     /// </summary>
     readonly float _idleRpm, _maxRpm;
-    /// <summary>
-    /// The cylinders.
-    /// </summary>
     readonly EngineCylinder[] _cylinders;
-    /// <summary>
-    /// The pipe from each bank's collector to the muffler.
-    /// </summary>
     readonly EngineWaveGuide[] _straightPipes;
-    /// <summary>
-    /// The muffler's chambers, side by side.
-    /// </summary>
     readonly EngineWaveGuide[] _muffler;
     /// <summary>
     /// Each bank's exhaust collector's pressure, its pressure at the last sample shared between its cylinders, how many cylinders it has, and
@@ -59,9 +48,6 @@ sealed class EngineSynth
     /// </summary>
     readonly float[] _exhaustCollectors, _lastExhaust, _bankCylinders;
     readonly (float X0, float X1)[] _straight;
-    /// <summary>
-    /// The turbocharger (null: none).
-    /// </summary>
     readonly EngineTurbo? _turbo;
     /// <summary>
     /// The filters: the intake noise's, the block vibration's, the crank wander's and the one taken off the output against a DC offset.
@@ -71,9 +57,6 @@ sealed class EngineSynth
     /// The tone's low-pass over the mix, two poles (null: none).
     /// </summary>
     readonly EngineLowPass? _toneLp, _toneLp2;
-    /// <summary>
-    /// The noise source.
-    /// </summary>
     readonly Random _random = new(0x5EED);
     /// <summary>
     /// The source of the weak combustions (<see cref="EngineTone.Misfire"/>).
@@ -83,19 +66,9 @@ sealed class EngineSynth
     /// The crank's place in the cycle (0..1), the intake collector's pressure, the current loudness and this block's chance of a weak combustion.
     /// </summary>
     float _crank, _intakeCollector, _loudness, _weakChance;
-    /// <summary>
-    /// The engine's speed (rpm) as last set.
-    /// </summary>
     float _rpm;
-    /// <summary>
-    /// The load as last set (0 idle .. 1 full).
-    /// </summary>
     float _load;
 
-    /// <summary>
-    /// An engine of <paramref name="tone"/> at <paramref name="rate"/> samples a second, its pipes sized for it, running between
-    /// <paramref name="idleRpm"/> and <paramref name="maxRpm"/>, with a turbocharger or not.
-    /// </summary>
     public EngineSynth(int rate, EngineTone tone, float idleRpm, float maxRpm, bool turbo)
     {
         _rate = rate;
@@ -107,7 +80,7 @@ sealed class EngineSynth
         int banks = _straightPipes.Length;
         (_exhaustCollectors, _lastExhaust, _straight) = (new float[banks], new float[banks], new (float, float)[banks]);
         _bankCylinders = [.. Enumerable.Range(0, banks).Select(b => (float)_cylinders.Count(c => c.Bank == b))];
-        _intakeNoiseLp = new EngineLowPass(10937.52f, rate);
+        _intakeNoiseLp = new EngineLowPass(IntakeNoiseCutoff, rate);
         _vibrationLp = new EngineLowPass(tone.VibrationCutoff, rate);
         _crankLp = new EngineLowPass(CrankCutoff, rate);
         _dcLp = new EngineLowPass(DcCutoff, rate);

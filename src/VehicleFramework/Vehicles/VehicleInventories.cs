@@ -4,7 +4,7 @@ using Meitou.Simulation.Items;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's own item storage (README.md "Inventory"): a grid its definition gives (<see cref="InventoryDefinition"/>; without stacking
+/// A vehicle's own item storage: a grid its definition gives (<see cref="InventoryDefinition"/>; without stacking
 /// every item a cell of its own), opened as a container by its key (<see cref="Key"/>, resolved by <see cref="GroundBags.Find"/> as a ground bag's
 /// is: a fixture made for each ask, never registered, its contents the vehicle's own inventory), and made again when an attachment changes it,
 /// what no longer fits dropped beside the vehicle.
@@ -15,6 +15,10 @@ public static class VehicleInventories
     /// The prefix of a vehicle inventory's container key; no fixture id has it.
     /// </summary>
     const string Prefix = "vehicle-inventory:";
+    /// <summary>
+    /// How far (units) past half the vehicle's width the spot beside it lies.
+    /// </summary>
+    const float BesideGap = 6;
 
     /// <summary>
     /// The container key of vehicle <paramref name="id"/>'s inventory.
@@ -79,7 +83,7 @@ public static class VehicleInventories
     /// </summary>
     static Vector3 Beside(World world, Vehicle v)
     {
-        var at = v.Position + Vector3.Transform(new Vector3(-(v.Definition.Size.X / 2 + 6), 0, 0), v.Rotation);
+        var at = v.Position + Vector3.Transform(new Vector3(-(v.Definition.Size.X / 2 + BesideGap), 0, 0), v.Rotation);
         return at with { Y = world.Walkability.GroundHeight(at.X, at.Z, at.Y) };
     }
 }

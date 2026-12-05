@@ -5,42 +5,36 @@ using System.Text.Json;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The vehicles in a save (README.md "Saving"): the framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its
+/// The vehicles in a save: the framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its
 /// <c>IModSaveData</c>), a JSON list with each vehicle's definition, pose, riders (by lasting id, seated again at the first step once they are in
 /// the world), ramp, damage, attachment, option choices and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
 /// they are taken aboard again where they stand.
 /// </summary>
 static class VehicleSave
 {
-    /// <summary>
-    /// One vehicle as written.
-    /// </summary>
     sealed record Entry(string Definition, float[] Pose, string[] Riders, bool RampDown, float Damage, string? Attachment, string? Items)
     {
         /// <summary>
-        /// Its choice in each option slot, by slot id (README.md "Options"; null in a save from before them: the first ones).
+        /// Its choice in each option slot, by slot id (null in a save from before them: the first ones).
         /// </summary>
         public Dictionary<string, string>? Options { get; init; }
         public bool LightsOff { get; init; }
         /// <summary>
-        /// Its attachment at each point, by point id (README.md "Attachments"; null in a save from before the points: <see cref="Attachment"/>
+        /// Its attachment at each point, by point id (null in a save from before the points: <see cref="Attachment"/>
         /// is the first point's, which is still written for it).
         /// </summary>
         public Dictionary<string, string>? Attachments { get; init; }
         /// <summary>
-        /// An air vehicle's mode (README.md "Flight"; <see cref="FlightMode"/>'s number) and whether it was in the air.
+        /// An air vehicle's mode (<see cref="FlightMode"/>'s number) and whether it was in the air.
         /// </summary>
         public int FlightMode { get; init; }
         public bool Flying { get; init; }
         /// <summary>
-        /// Who holds each seat as a job, by seat, as <see cref="Riders"/> are written (README.md "Seat jobs"; null: nobody).
+        /// Who holds each seat as a job, by seat, as <see cref="Riders"/> are written (null: nobody).
         /// </summary>
         public string[]? SeatJobs { get; init; }
     }
 
-    /// <summary>
-    /// Writes <paramref name="vehicles"/> to <paramref name="stream"/>.
-    /// </summary>
     public static void Write(Stream stream, IEnumerable<SavedVehicle> vehicles)
     {
         var entries = vehicles.Select(v => new Entry(v.Definition,

@@ -4,7 +4,7 @@ using Meitou.Simulation.Ragdolls;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The vehicles in the ragdoll scene (README.md "Hitting characters", "Deck passengers"): each body that hits characters or has a deck is
+/// The vehicles in the ragdoll scene: each body that hits characters or has a deck is
 /// put there where it is now, moving as it does (<see cref="MovingObstacles"/>), as its solid boxes (the main box, the others, a deck's fence) and
 /// its ramp's plate, so a ragdoll it threw lands on it, slides off it or is swept by it, and one thrown on its deck stays inside its fence. The
 /// ragdoll of a character it struck passes through it a moment (<see cref="RagdollSystem"/>, <see cref="BodyTag.Passes"/>).
@@ -36,9 +36,6 @@ internal sealed class VehicleObstacles
         }
     }
 
-    /// <summary>
-    /// Takes vehicle <paramref name="id"/>'s body and plate out of the ragdoll scene.
-    /// </summary>
     public static void Remove(World world, VehicleId id)
     {
         if (world.SystemOf<RagdollSystem>() is not { } ragdolls) return;
@@ -60,14 +57,19 @@ internal sealed class VehicleObstacles
     }
 
     /// <summary>
+    /// The speed (units per second) over which a vehicle counts as moving to those lying on it.
+    /// </summary>
+    const float MovingSpeed = 1;
+
+    /// <summary>
     /// How <paramref name="v"/> moves those lying on it now: its jolt, its tilt, its ramp between raised and lowered, and whether it moves at all
-    /// (not held, or faster than 1 unit/s).
+    /// (not held, or faster than <see cref="MovingSpeed"/>).
     /// </summary>
     static MovingObstacles.Unrest UnrestOf(Vehicle v)
     {
         float upY = Vector3.Transform(Vector3.UnitY, v.Rotation).Y;
         bool ramp = v.Definition.Ramp is not null && v.RampLowered is > 0 and < 1;
-        return new MovingObstacles.Unrest(v.Crash.Last, upY, ramp, !v.Held && v.GroundSpeed > 1);
+        return new MovingObstacles.Unrest(v.Crash.Last, upY, ramp, !v.Held && v.GroundSpeed > MovingSpeed);
     }
 
     /// <summary>

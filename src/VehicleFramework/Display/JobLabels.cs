@@ -6,15 +6,12 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The seat a seat job's row names in the jobs list (PATCHES.md "Job labels"; README.md "Seat jobs"): the game's list shows a mod's job
+/// The seat a seat job's row names in the jobs list (PATCHES.md "Job labels"): the game's list shows a mod's job
 /// by its type's name alone, so a postfix on its row text adds the vehicle and the seat ("Vehicle seat: Mule, Driver"). Display only.
 /// Fails safe: without the patch the rows read "Vehicle seat".
 /// </summary>
 static class JobLabels
 {
-    /// <summary>
-    /// The engine's jobs panel and its row text method.
-    /// </summary>
     const string PanelType = "Meitou.Game.Ui.OrdersPanel", TextMethod = "JobRowText";
 
     /// <summary>
@@ -75,9 +72,6 @@ static class JobLabels
         }
     }
 
-    /// <summary>
-    /// Logs why the patch is not there.
-    /// </summary>
     static bool Refuse(string reason)
     {
         _mod?.LogError("the seat jobs' rows do not name their seats: " + reason + ".");

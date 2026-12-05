@@ -5,7 +5,7 @@ using Meitou.Simulation.Population;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A destroyed vehicle blows up (README.md "Explosion", engine choice; <see cref="BlastDefinition"/>), under its body at a random
+/// A destroyed vehicle blows up (<see cref="BlastDefinition"/>), under its body at a random
 /// point of its footprint's middle part, a big one several times in quick succession over its body: the body is pushed up there, a little aslant (by its mass a car flies or rolls, a heavy hull
 /// is bumped); every rider is hurt and thrown out in a random direction; whoever stands on its deck or near it is hurt and knocked
 /// away, and the vehicles on its deck or near it are pushed and damaged, both by their distance from the point. Serial phases.
@@ -35,6 +35,15 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
     /// The share of the body's half width and half length a later blast lies within, and of its half height above or below its middle.
     /// </summary>
     const float Outer = 0.85f, High = 0.6f;
+    /// <summary>
+    /// The least and the spread of the random factor on a push and a fling (0.7 to 1.3), and the least of the one on a character's injury
+    /// (0.5 to 1.5).
+    /// </summary>
+    const float ForceLeast = 0.7f, ForceSpread = 0.6f, InjuryLeast = 0.5f;
+    /// <summary>
+    /// The least and the spread of the angle a rider is thrown up at (degrees), and how far beside an air vehicle's body its seat's side is (units).
+    /// </summary>
+    const float RiseLeast = 35, RiseSpread = 35, SeatSideGap = 3;
 
     /// <summary>
     /// <paramref name="v"/> was destroyed: its first blast, and the rest of them set to follow (<see cref="BlastDefinition.Count"/>).
@@ -79,7 +88,7 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
         var point = v.Position + Vector3.Transform(new Vector3(x, first ? 0 : (Roll(world, key, 6) * 2 - 1) * half.Y * High, z), v.Rotation);
         float lean = Roll(world, key, 2) * Lean, turn = Roll(world, key, 3) * MathF.Tau;
         var way = new Vector3(MathF.Sin(lean) * MathF.Cos(turn), MathF.Cos(lean), MathF.Sin(lean) * MathF.Sin(turn));
-        float impulse = blast.Push(d.Mass) * (0.7f + 0.6f * Roll(world, key, 4)) / MathF.Sqrt(blast.Count(d.Size));
+        float impulse = blast.Push(d.Mass) * (ForceLeast + ForceSpread * Roll(world, key, 4)) / MathF.Sqrt(blast.Count(d.Size));
         var before = v.Velocity;
 
         (v.BlastTick, v.BlastPoint) = (world.Tick, point);
@@ -125,11 +134,11 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
             Injure(world, slot, cold, blast, 1, key, 0);
             var place = d.Seats[s];
             var over = v.Flight is null ? place.Position + new Vector3(0, d.Size.Y, 0)
-                : place.Position with { X = (place.Side == 0 ? -1 : place.Side) * (d.Size.X / 2 + 3) };
+                : place.Position with { X = (place.Side == 0 ? -1 : place.Side) * (d.Size.X / 2 + SeatSideGap) };
             var at = v.Position + Vector3.Transform(over, v.Rotation);
-            float turn = Roll(world, key, 2) * MathF.Tau, rise = (35 + 35 * Roll(world, key, 3)) * MathF.PI / 180;
+            float turn = Roll(world, key, 2) * MathF.Tau, rise = (RiseLeast + RiseSpread * Roll(world, key, 3)) * MathF.PI / 180;
             var fling = before + new Vector3(MathF.Cos(rise) * MathF.Cos(turn), MathF.Sin(rise), MathF.Cos(rise) * MathF.Sin(turn))
-                * (blast.Fling * (0.7f + 0.6f * Roll(world, key, 4)));
+                * (blast.Fling * (ForceLeast + ForceSpread * Roll(world, key, 4)));
             VehicleRiders.Throw(world, v, s, slot, cold, at, fling, FlightFalls.Down(world, at, fling.Y, d.Crashes.ThrownSeconds));
             system.Falls.Add(world, id, at, fling.Y);
         }
@@ -228,7 +237,7 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
     /// </summary>
     void Injure(World world, int slot, CharacterCold cold, BlastDefinition blast, float share, ulong key, float seconds)
     {
-        var damage = new HitDamage(blast.Cut * share * (0.5f + Roll(world, key, 0)), blast.Blunt * share * (0.5f + Roll(world, key, 1)), 0);
+        var damage = new HitDamage(blast.Cut * share * (InjuryLeast + Roll(world, key, 0)), blast.Blunt * share * (InjuryLeast + Roll(world, key, 1)), 0);
         VehicleInjuries.Hurt(world, data, slot, cold, damage, blast.Parts, seconds);
     }
 

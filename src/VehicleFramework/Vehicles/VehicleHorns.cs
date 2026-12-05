@@ -4,7 +4,7 @@ using Meitou.Data.Gameplay.Ai;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Who steps out of a driving vehicle's way, and its horn (README.md "Hitting characters", Dodging; engine choice). A vehicle that hits
+/// Who steps out of a driving vehicle's way, and its horn (engine choice). A vehicle that hits
 /// characters and drives sweeps a lane ahead of its body; a character in it that yields (<see cref="Yields"/>) is noticed, the driver sounds
 /// the horn (<see cref="Vehicle.HornTick"/>, <see cref="HornSeconds"/> long), and <see cref="ReactSeconds"/> after hearing it the character
 /// steps out sideways, to the body's side it is on, until it stands <see cref="ClearMargin"/> past the lane's edge; then it stands still for
@@ -53,6 +53,10 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
     /// How far from where it was noticed a character still stands in its own lane (units).
     /// </summary>
     const float Slack = 1;
+    /// <summary>
+    /// The squared length under which a way out is no direction; the seconds a tick count is allowed to overshoot before it rounds up.
+    /// </summary>
+    const float MinAwaySquared = 1e-6f, TickTolerance = 1e-3f;
 
     /// <summary>
     /// A character noticed in a vehicle's lane: the tick it heard the horn (<see cref="long.MaxValue"/>: not yet) and the last tick it was in
@@ -60,17 +64,8 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
     /// </summary>
     sealed class Notice
     {
-        /// <summary>
-        /// The tick it heard the horn.
-        /// </summary>
         public long Heard = long.MaxValue;
-        /// <summary>
-        /// The last tick it was in the lane.
-        /// </summary>
         public long Seen;
-        /// <summary>
-        /// Whether it is stepping out.
-        /// </summary>
         public bool Stepping;
     }
 
@@ -79,9 +74,6 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
     /// </summary>
     static readonly CarrierId PauseCarrier = CarrierId.Of(VehicleFrameworkMod.Id + ".pause", 0);
 
-    /// <summary>
-    /// The characters noticed, by vehicle.
-    /// </summary>
     readonly Dictionary<(int Vehicle, CharacterId Character), Notice> _notices = [];
     /// <summary>
     /// The notices to forget this tick, reused.
@@ -95,9 +87,6 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
     /// The characters standing still after stepping out: their hold and the tick it ends.
     /// </summary>
     readonly Dictionary<CharacterId, (CharacterHold Hold, long Until)> _pauses = [];
-    /// <summary>
-    /// The pauses to end this tick, reused.
-    /// </summary>
     readonly List<CharacterId> _ended = [];
     /// <summary>
     /// The squads' memory of this step (their temporary enemies; null without the combat system).
@@ -170,7 +159,7 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
             _stepping.Add(key.Item2);
             var side = Vector3.Transform(new Vector3(local.X < 0 ? -1 : 1, 0, 0), v.Rotation);
             var away = new Vector2(side.X, side.Z);
-            if (away.LengthSquared() > 1e-6f) lanes.Add(Own(hot.Position, radius, Vector2.Normalize(away)));
+            if (away.LengthSquared() > MinAwaySquared) lanes.Add(Own(hot.Position, radius, Vector2.Normalize(away)));
         }
     }
 
@@ -326,5 +315,5 @@ internal sealed class VehicleHorns(Population.PopulationData? data)
     /// <summary>
     /// <paramref name="seconds"/> in ticks, rounded up.
     /// </summary>
-    static long Ticks(World world, float seconds) => (long)MathF.Ceiling(seconds / world.TickSeconds - 1e-3f);
+    static long Ticks(World world, float seconds) => (long)MathF.Ceiling(seconds / world.TickSeconds - TickTolerance);
 }

@@ -3,16 +3,13 @@ using static VehicleFramework.Audio.SoundParts;
 namespace VehicleFramework.Audio;
 
 /// <summary>
-/// A vehicle breaking down (Meitou's, by ear): one soft thud (a low note falling from 70 to 42 Hz with a dull knock of noise) and
+/// A vehicle breaking down (by ear): one soft thud (a low note falling from 70 to 42 Hz with a dull knock of noise) and
 /// pressure hissing away after it. Crunches, knocks, ringing metal and rows of small blasts were tried and dropped.
 /// <paramref name="seed"/> makes each one its own; <paramref name="size"/> lowers the thud for a bigger vehicle (1: a car). Uses nothing
 /// of the game (tools/EngineSound renders it).
 /// </summary>
 sealed class BreakSynth : OneShot
 {
-    /// <summary>
-    /// The sound's length in seconds.
-    /// </summary>
     public const float Seconds = 2.8f;
     /// <summary>
     /// The seconds from the thud to the hiss.

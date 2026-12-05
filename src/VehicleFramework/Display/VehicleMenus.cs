@@ -6,7 +6,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// A vehicle's right-click rows and its selection panel (README.md "Interface"). The rows, on the vehicle's menu and on a rider's (for its
+/// A vehicle's right-click rows and its selection panel. The rows, on the vehicle's menu and on a rider's (for its
 /// vehicle): one per free seat ("Sit: " and its name, none while the vehicle is broken or overturned), its ramp's for its driver, its lights' for one
 /// with lights, Repair while it
 /// is damaged, Recover while it lies flipped, Exit vehicle for the selected characters in it, Inventory for one with its own storage and Vehicle
@@ -14,28 +14,21 @@ namespace VehicleFramework.Display;
 /// </summary>
 sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs revs) : IUiExtension
 {
-    /// <summary>
-    /// The prefix of a vehicle's world-object id.
-    /// </summary>
     const string Prefix = "vehicle ";
 
     /// <summary>
-    /// The extension's id.
+    /// Km/h for a speed in world units a second (10 units to a metre).
     /// </summary>
+    const float UnitsPerSecondToKmh = 0.36f;
+
     public string Id => "vehicles";
 
-    /// <summary>
-    /// The vehicle's rows on its own menu and on its riders'.
-    /// </summary>
     public void Register(UiRegistration registration)
     {
         registration.AddMenuVerbs(ObjectVerbs);
         registration.AddCharacterMenuVerbs(RiderVerbs);
     }
 
-    /// <summary>
-    /// A vehicle's world-object id.
-    /// </summary>
     internal static string ObjectId(VehicleId id) => Prefix + id.Value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
@@ -70,12 +63,9 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         };
     }
 
-    /// <summary>
-    /// The panel's lines: its speed, and its engine's speed for one with an engine.
-    /// </summary>
     List<(string, string)> PanelLines(VehicleSnapshot v)
     {
-        var lines = new List<(string, string)> { (Texts.Tr("Speed:"), Texts.Tr("{1,num} km/h", (int)MathF.Round(MathF.Abs(v.Speed) * 0.36f))) };
+        var lines = new List<(string, string)> { (Texts.Tr("Speed:"), Texts.Tr("{1,num} km/h", (int)MathF.Round(MathF.Abs(v.Speed) * UnitsPerSecondToKmh))) };
         if (v.Definition.EngineSound is not null) lines.Add((Texts.Tr("RPM:"), VehicleInfoWindow.Rpm(v, revs)));
         if (v.Flight is { } flight)
         {
@@ -86,9 +76,6 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         return lines;
     }
 
-    /// <summary>
-    /// The rows of a vehicle's own menu.
-    /// </summary>
     List<UiMenuVerb> ObjectVerbs(UiMenuTargetContext context)
     {
         if (context.Target is not { Kind: UiMenuTargetKind.ModObject, Record: VehicleFrameworkMod.Id, Id: { } id }) return [];
@@ -96,9 +83,6 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         return Find(display.Shown, id) is { Destroyed: false } v ? Verbs(v, context.Selected, context.Tick, context.Enqueue, context.Shift) : [];
     }
 
-    /// <summary>
-    /// A rider's vehicle's rows on the rider's menu.
-    /// </summary>
     List<UiMenuVerb> RiderVerbs(UiMenuContext context)
     {
         var target = context.Target.Id;
@@ -117,7 +101,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         var characters = shown?.Characters.Where(c => selected.Contains(c.Id)).ToList() ?? [];
         if ((characters.FirstOrDefault(c => c.FirstSelected) ?? characters.FirstOrDefault()) is not { } lead) return verbs;
 
-        // With Shift held the menu gives jobs, as the game's does (README.md "Seat jobs"): a row per seat, and nothing else.
+        // With Shift held the menu gives jobs, as the game's does: a row per seat, and nothing else.
         if (shift)
         {
             SeatJobs(verbs, vehicle, lead.Id, tick, enqueue);
@@ -127,7 +111,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         Seats(verbs, vehicle, lead.Id, tick, enqueue);
         if (RampVerb(vehicle, selected, tick, enqueue) is { } ramp) verbs.Add(ramp);
 
-        // Its lights (README.md "Lights"): off, or back to auto.
+        // Its lights: off, or back to auto.
         if (vehicle.Definition.Lights.Count > 0)
         {
             bool off = !vehicle.LightsOff;
@@ -135,7 +119,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
                 () => enqueue(new VehicleLightsOrder(vehicle.Id, off) { Tick = tick })));
         }
 
-        // Its flight mode (README.md "Flight"): what it does where it is sent.
+        // Its flight mode: what it does where it is sent.
         if (vehicle.Flight is { } flight)
         {
             var next = flight.Mode == FlightMode.Land ? FlightMode.Hover : FlightMode.Land;
@@ -143,10 +127,10 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
                 () => enqueue(new FlightModeOrder(vehicle.Id, next) { Tick = tick })));
         }
 
-        // Repair (README.md "Health"): the selected characters not seated walk to it and mend it.
+        // Repair: the selected characters not seated walk to it and mend it.
         if (vehicle.Health < 1 && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Repair"), () => enqueue(new RepairVehicleOrder([.. selected], vehicle.Id) { Tick = tick })));
 
-        // Recover (README.md "Recover"): a flipped vehicle without a deck is set back on its wheels nearby, a stranded hull on the water.
+        // Recover: a flipped vehicle without a deck is set back on its wheels nearby, a stranded hull on the water.
         if ((vehicle.Recoverable || vehicle.Stranded) && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Recover"), () => enqueue(new RecoverVehicle(vehicle.Id) { Tick = tick })));
 
         var riders = characters.Where(c => vehicle.Riders.Contains(c.Id)).Select(c => c.Id).ToArray();
@@ -154,7 +138,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         string exit = walking ? Texts.Tr("Let go") : Texts.Tr("Exit vehicle");
         if (riders.Length > 0) verbs.Add(new(exit, () => enqueue(new LeaveVehicleOrder(riders) { Tick = tick })));
 
-        // Its own storage (README.md "Inventory"), opened as a container is, and its info window (README.md "Vehicle info").
+        // Its own storage, opened as a container is, and its info window.
         string storage = VehicleInventories.Key(vehicle.Id);
         if (vehicle.Definition.Inventory is not null && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Inventory"), () => mod.Interface.OpenContainer(storage)));
         verbs.Add(new(Texts.Tr("Vehicle info"), () => display.Info.Open(vehicle.Id)));
@@ -190,7 +174,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     }
 
     /// <summary>
-    /// Lower ramp / Raise ramp (README.md "Ramp"): offered when a selected character drives the vehicle and it has a ramp; the simulation says when
+    /// Lower ramp / Raise ramp: offered when a selected character drives the vehicle and it has a ramp; the simulation says when
     /// the rules refuse it. Null otherwise.
     /// </summary>
     static UiMenuVerb? RampVerb(VehicleSnapshot vehicle, IReadOnlyList<CharacterId> selected, long tick, Action<SimCommand> enqueue)

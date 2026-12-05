@@ -4,7 +4,7 @@ using BepuPhysics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Vehicles carried on another's closed deck (README.md "Vehicles on a deck"): a vehicle with no deck of its own whose wheels stand on a
+/// Vehicles carried on another's closed deck: a vehicle with no deck of its own whose wheels stand on a
 /// deck vehicle with a ramp, its deck closed (<see cref="VehicleDeckNav.Open"/> false), is fixed there in the carrier's space: held (kinematic),
 /// touching the carrier no more, and put each step where the carrier has it, moving as that point does. It is let go, a body again with that
 /// motion, once the deck opens, the carrier tilts past its deck's limit (as the passengers are thrown, <see cref="DeckDefinition.TiltLimit"/>) or

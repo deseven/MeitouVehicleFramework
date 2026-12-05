@@ -8,7 +8,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// A vehicle breaking and blowing up, as heard and seen (README.md "Explosion"): when its <see cref="VehicleSnapshot.BrokeTick"/> moves
+/// A vehicle breaking and blowing up, as heard and seen: when its <see cref="VehicleSnapshot.BrokeTick"/> moves
 /// on, a <see cref="BreakSynth"/> at it; when its <see cref="VehicleSnapshot.BlastTick"/> does, an <see cref="ExplosionSynth"/> at the
 /// blast's point (lower and longer the heavier the vehicle, each one of its own character), a fireball there, and one burst of dark smoke and one of sparks, all sized
 /// by the vehicle (mod/meitou_blast.pu). Display only, by the frame.
@@ -58,14 +58,8 @@ sealed class BlastEffects(ModContext mod)
     /// The world they were seen in (<see cref="ModFrame.WorldNumber"/>); another one stops the sounds.
     /// </summary>
     int _world = -1;
-    /// <summary>
-    /// What the blasts tore off.
-    /// </summary>
     readonly BlastDebris _debris = new(mod);
 
-    /// <summary>
-    /// Once a frame: a break or a blast since the last frame is played; the sounds that ended are let go.
-    /// </summary>
     internal void Update(ModFrame frame)
     {
         if (_world != frame.WorldNumber)
@@ -102,8 +96,10 @@ sealed class BlastEffects(ModContext mod)
     }
 
     /// <summary>
-    /// <paramref name="v"/> blew up: the sound, the fireball, the smoke and the sparks at the blast's point.
+    /// The fireball's size: the body's narrower side over <see cref="UnitsPerFireSize"/>, within <see cref="SmallestFire"/>..<see cref="BiggestFire"/>.
     /// </summary>
+    const float UnitsPerFireSize = 8, SmallestFire = 1, BiggestFire = 3.5f;
+
     void Blast(VehicleSnapshot v)
     {
         var d = v.Definition;
@@ -126,15 +122,12 @@ sealed class BlastEffects(ModContext mod)
         if (at.Y < WorldWater.Height) return;
 
         // By the body's width: a car's fireball swallows it, a big hull's is a part of it (it has several).
-        float size = Math.Clamp(MathF.Min(d.Size.X, d.Size.Z) / 8, 1, 3.5f);
+        float size = Math.Clamp(MathF.Min(d.Size.X, d.Size.Z) / UnitsPerFireSize, SmallestFire, BiggestFire);
         mod.PlayEffect(FireSystem, EffectAnchor.At(at).Sized(size), FireSeconds);
         mod.PlayEffect(SmokeSystem, EffectAnchor.At(at).Sized(size).Lit(), SmokeSeconds);
         mod.PlayEffect(SparkSystem, EffectAnchor.At(at).Sized(size), SparkSeconds);
     }
 
-    /// <summary>
-    /// Plays a one-shot sound at <paramref name="at"/> when it is within its reach of the ears.
-    /// </summary>
     void Play(OneShot synth, float seconds, Vector3 at, float volumeDb, float reach)
     {
         if (mod.Streams.HeardDistanceSquared(at) > reach * reach) return;

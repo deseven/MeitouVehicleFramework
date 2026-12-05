@@ -5,7 +5,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicles' display and interface (README.md "Drawing", "Interface"): drawn, heard and put in the navmesh each frame, picked, selected and
+/// The vehicles' display and interface: drawn, heard and put in the navmesh each frame, picked, selected and
 /// given their menus, their info window and their build floors, through the engine's mod hooks. Host thread.
 /// </summary>
 sealed class VehicleDisplay(ModContext mod)
@@ -20,57 +20,26 @@ sealed class VehicleDisplay(ModContext mod)
     /// </summary>
     internal VehicleId? Selected => _panelFrame >= _frames - 1 ? _panelVehicle : null;
 
-    /// <summary>
-    /// The info window.
-    /// </summary>
     internal VehicleInfoWindow Info => field ??= new VehicleInfoWindow(mod, this, _revs);
 
     /// <summary>
     /// The running engines' speed and load, which the drawing's exhaust and the engine sounds follow.
     /// </summary>
     readonly EngineRevs _revs = new();
-    /// <summary>
-    /// The drawing.
-    /// </summary>
     VehicleDrawing Drawing => field ??= new VehicleDrawing(mod, _revs);
-    /// <summary>
-    /// The engine sounds.
-    /// </summary>
     VehicleEngineAudio Engines => field ??= new VehicleEngineAudio(mod, _revs);
-    /// <summary>
-    /// The rotors' sounds.
-    /// </summary>
     VehicleRotorAudio Rotors => field ??= new VehicleRotorAudio(mod);
-    /// <summary>
-    /// The horns.
-    /// </summary>
     VehicleHornAudio Horns => field ??= new VehicleHornAudio(mod);
-    /// <summary>
-    /// The breaks and explosions.
-    /// </summary>
     BlastEffects Blasts => field ??= new BlastEffects(mod);
-    /// <summary>
-    /// The tyre tracks.
-    /// </summary>
     TyreTracks Tracks { get; } = new();
-    /// <summary>
-    /// The open decks in the navmesh.
-    /// </summary>
     readonly VehicleNav _nav = new(mod);
     /// <summary>
     /// The frames counted, and the vehicle whose panel the host last asked for and in which frame: the host asks for the selected object's panel
     /// every frame, so a vehicle asked for in this frame or the last is the selected one.
     /// </summary>
     long _frames, _panelFrame = -2;
-    /// <summary>
-    /// The vehicle whose panel the host last asked for.
-    /// </summary>
     VehicleId _panelVehicle;
 
-    /// <summary>
-    /// Registers the frame, the picks, the deck walks, the panels, the info window, the decks' placement rule, the menus, the
-    /// console commands, the lamps patch and the tyre tracks patch.
-    /// </summary>
     internal void Register()
     {
         mod.AddFrame(Frame);
@@ -93,7 +62,7 @@ sealed class VehicleDisplay(ModContext mod)
     }
 
     /// <summary>
-    /// The test keys (Z and X by default; README.md "Explosion"): the selected vehicle, else each vehicle a selected character rides
+    /// The test keys (Z and X by default): the selected vehicle, else each vehicle a selected character rides
     /// or stands on the deck of, is broken (damaged down to <see cref="VehicleDefinition.BrokenAt"/>; nothing for one broken already) or
     /// destroyed; with Shift, 5 s of game time later. Nothing while <see cref="VehicleDebug"/> is off.
     /// </summary>
@@ -116,7 +85,7 @@ sealed class VehicleDisplay(ModContext mod)
     /// </summary>
     internal static DamageVehicle? Hit(VehicleSnapshot v, bool destroy, long tick)
     {
-        float health = v.Definition.Health, damage = destroy ? health : (v.Health - (1 - v.Definition.BrokenAt)) * health + 0.01f * health;
+        float health = v.Definition.Health, damage = destroy ? health : (v.Health - (1 - v.Definition.BrokenAt)) * health + BreakMargin * health;
         return v.Destroyed || !destroy && v.Broken || damage <= 0 ? null : new DamageVehicle(v.Id, damage) { Tick = tick };
     }
 
@@ -124,11 +93,14 @@ sealed class VehicleDisplay(ModContext mod)
     /// The vehicles a test key lit with Shift: the game seconds each has left and what happens then.
     /// </summary>
     const float FuseSeconds = 5;
-    readonly Dictionary<VehicleId, (float Left, bool Destroy)> _fuses = [];
 
     /// <summary>
-    /// The lit vehicles whose time is up break or blow up.
+    /// The health, as a share of the vehicle's full health, a test break leaves above the breaking line.
     /// </summary>
+    const float BreakMargin = 0.01f;
+
+    readonly Dictionary<VehicleId, (float Left, bool Destroy)> _fuses = [];
+
     void Fuses(ModFrame frame)
     {
         foreach (var (id, (left, destroy)) in _fuses.ToArray())
@@ -145,9 +117,6 @@ sealed class VehicleDisplay(ModContext mod)
         }
     }
 
-    /// <summary>
-    /// Once a frame: the vehicles drawn, heard and their open decks put in the navmesh; the info window closed once its vehicle is gone.
-    /// </summary>
     void Frame(ModFrame frame)
     {
         Shown = frame.Snapshot;
@@ -164,13 +133,10 @@ sealed class VehicleDisplay(ModContext mod)
         Info.Sync();
     }
 
-    /// <summary>
-    /// Notes that the host asked for vehicle <paramref name="id"/>'s panel (it is selected).
-    /// </summary>
     internal void PanelAsked(VehicleId id) => (_panelVehicle, _panelFrame) = (id, _frames);
 
     /// <summary>
-    /// The text refusing a building on a vehicle's deck that the deck does not carry (README.md "Deck furniture": furniture and turrets only,
+    /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only,
     /// what the framework moves with a deck); null for anything else.
     /// </summary>
     static string? Refuse(PlacementAsk ask)

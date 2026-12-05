@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The spot a plan really heads for (README.md "Planning"): the goal as it was given when the vehicle (its whole convoy) fits there on
+/// The spot a plan really heads for: the goal as it was given when the vehicle (its whole convoy) fits there on
 /// ground it can stand on, else the nearest spot round it where it does. A goal set on the map lands on a mountain top, in a rock or in
 /// a lake as often as not, and the plan then had nowhere to end. Whether the spot can be reached is the plan's to find out.
 /// </summary>

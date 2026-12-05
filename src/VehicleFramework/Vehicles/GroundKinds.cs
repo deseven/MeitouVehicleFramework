@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The terrain's ground types for the vehicles' searches (README.md "Planning"), safe on any thread: read from the host a square of
+/// The terrain's ground types for the vehicles' searches, safe on any thread: read from the host a square of
 /// <see cref="Chunk"/> units at a time, every <see cref="Step"/> units, and kept. The host keeps a few of its terrain maps at a time and
 /// answers nothing while one loads: a plan's workers, each asking about another part of the world, made it load the same maps over and
 /// over and never got their answers. Here one thread at a time asks, for a whole square, and waits for the map.
@@ -21,6 +21,14 @@ internal sealed class GroundKinds(IGroundTypes? types)
     /// How long a map is waited for between tries (ms), and how many tries.
     /// </summary>
     const int WaitMillis = 20, MaxWaits = 400;
+    /// <summary>
+    /// The squares warmed each way round a point, and the probes along a square's side that tell whether its map is loaded.
+    /// </summary>
+    const int WarmRadius = 2, ProbeSide = 5;
+    /// <summary>
+    /// How many single points of a loaded map may be waited for in all (a point without an answer is the sea or the world's edge).
+    /// </summary>
+    const int MaxPointWaits = 50;
 
     readonly ConcurrentDictionary<(int X, int Z), byte[]> _chunks = new();
     readonly Lock _fill = new();
@@ -50,8 +58,8 @@ internal sealed class GroundKinds(IGroundTypes? types)
 
         Task.Run(() =>
         {
-            for (int dz = -2; dz <= 2; dz++)
-                for (int dx = -2; dx <= 2; dx++)
+            for (int dz = -WarmRadius; dz <= WarmRadius; dz++)
+                for (int dx = -WarmRadius; dx <= WarmRadius; dx++)
                     if (!_chunks.ContainsKey((key.Item1 + dx, key.Item2 + dz))) Fill((key.Item1 + dx, key.Item2 + dz));
         });
     }
@@ -87,14 +95,14 @@ internal sealed class GroundKinds(IGroundTypes? types)
             bool loaded = false;
             for (int waits = 0; !loaded && waits < MaxWaits; waits++)
             {
-                for (int probe = 0; probe < 25 && !loaded; probe++)
-                    loaded = types!.Terrain(key.X * Chunk + (probe % 5 + 0.5f) * Chunk / 5, key.Z * Chunk + (probe / 5 + 0.5f) * Chunk / 5) is not null;
+                for (int probe = 0; probe < ProbeSide * ProbeSide && !loaded; probe++)
+                    loaded = types!.Terrain(key.X * Chunk + (probe % ProbeSide + 0.5f) * Chunk / ProbeSide, key.Z * Chunk + (probe / ProbeSide + 0.5f) * Chunk / ProbeSide) is not null;
 
                 if (!loaded) Thread.Sleep(WaitMillis);
             }
 
             var chunk = new byte[Side * Side];
-            int spare = 50;
+            int spare = MaxPointWaits;
             for (int k = 0; k < Side; k++)
             {
                 for (int i = 0; i < Side; i++)

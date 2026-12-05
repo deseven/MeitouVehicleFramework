@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Setting a flipped vehicle back on its wheels (README.md "Recover"): a vehicle without a deck lying more than 60° off upright is put down
+/// Setting a flipped vehicle back on its wheels: a vehicle without a deck lying more than 60° off upright is put down
 /// again, upright and facing its heading, on the nearest spot round it that is walkable, dry and level enough under its footprint.
 /// </summary>
 internal static class VehicleRecovery
@@ -17,18 +17,17 @@ internal static class VehicleRecovery
     /// The rings of the search for a spot: their spacing (units) and count (to 300 units out).
     /// </summary>
     const float RingStep = 20;
-    /// <summary>
-    /// How many rings round the vehicle are searched.
-    /// </summary>
     const int Rings = 15;
+    const int PointsPerRing = 8, MaxRingPoints = 32;
+    /// <summary>
+    /// The squared horizontal length of the nose's direction under which the nose counts as pointing straight up or down.
+    /// </summary>
+    const float StraightUpSquared = 0.01f;
     /// <summary>
     /// The most the ground under the footprint's corners may differ in height, as a share of the body's length (about 8°).
     /// </summary>
     const float LevelShare = 0.15f;
 
-    /// <summary>
-    /// Whether a vehicle may be recovered: it has no deck and lies flipped.
-    /// </summary>
     public static bool Recoverable(VehicleDefinition d, Quaternion rotation) =>
         d.Deck is null && Vector3.Transform(Vector3.UnitY, rotation).Y < UprightLeast;
 
@@ -38,7 +37,7 @@ internal static class VehicleRecovery
     public static float Heading(Quaternion rotation)
     {
         var forward = Vector3.Transform(Vector3.UnitZ, rotation);
-        if (forward.X * forward.X + forward.Z * forward.Z < 0.01f) forward = Vector3.Transform(Vector3.UnitY, rotation);
+        if (forward.X * forward.X + forward.Z * forward.Z < StraightUpSquared) forward = Vector3.Transform(Vector3.UnitY, rotation);
 
         return MathF.Atan2(forward.X, forward.Z);
     }
@@ -54,7 +53,7 @@ internal static class VehicleRecovery
 
         for (int ring = 0; ring <= Rings; ring++)
         {
-            int count = ring == 0 ? 1 : Math.Min(8 * ring, 32);
+            int count = ring == 0 ? 1 : Math.Min(PointsPerRing * ring, MaxRingPoints);
             for (int k = 0; k < count; k++)
             {
                 float angle = MathF.Tau * k / count;
@@ -66,9 +65,6 @@ internal static class VehicleRecovery
         return null;
     }
 
-    /// <summary>
-    /// Whether the ground at <paramref name="p"/> takes the vehicle: walkable, dry, and level enough under its footprint's corners.
-    /// </summary>
     static bool Level(IWalkability walk, VehicleDefinition d, Vector3 p, float yaw)
     {
         if (!walk.IsWalkable(p.X, p.Z) || walk.TerrainHeight(p.X, p.Z) < WorldWater.Height) return false;

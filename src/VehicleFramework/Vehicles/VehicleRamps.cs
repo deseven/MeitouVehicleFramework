@@ -4,7 +4,7 @@ using Meitou.Data.World;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's ramp (README.md "Ramp"): the driver's order lowers or raises it; it moves at its definition's pace. The vehicle drives only
+/// A vehicle's ramp: the driver's order lowers or raises it; it moves at its definition's pace. The vehicle drives only
 /// with it fully raised (its driver holds it meanwhile); it lowers only while the vehicle stands (a goal it had is dropped), made long enough
 /// for both of its free corners to reach the ground; it rises only while nobody but the player's characters stands on the deck, and whoever
 /// stands on the plate then is put down on the ground behind it.
@@ -32,6 +32,14 @@ internal static class VehicleRamps
     /// How many times faster a broken vehicle's ramp falls than it is lowered.
     /// </summary>
     const float FallSpeed = 4;
+    /// <summary>
+    /// How far over the water level the walkable height still counts as the water's surface (units).
+    /// </summary>
+    const float SurfaceSlack = 1;
+    /// <summary>
+    /// How far under and over the plate's slope a character still stands on it (units).
+    /// </summary>
+    const float PlateBelow = 6, PlateAbove = 12;
 
     /// <summary>
     /// Whether the vehicle may drive: it has no ramp, or its ramp is fully raised and not going down.
@@ -210,7 +218,7 @@ internal static class VehicleRamps
         float ground = walk.GroundHeight(at.X, at.Z, at.Y);
 
         // Over water the walkable ground is the water's surface: the plate goes on to the bed, or that far under the surface.
-        if (ground <= WorldWater.Height + 1) ground = MathF.Max(walk.TerrainHeight(at.X, at.Z), WorldWater.Height - WaterReach);
+        if (ground <= WorldWater.Height + SurfaceSlack) ground = MathF.Max(walk.TerrainHeight(at.X, at.Z), WorldWater.Height - WaterReach);
         return at.Y <= ground;
     }
 
@@ -263,11 +271,8 @@ internal static class VehicleRamps
         if (MathF.Abs(local.X - ramp.Hinge.X) > ramp.Width / 2 || along < 0 || along > length || length <= 0) return false;
 
         float surface = ramp.Hinge.Y + (edge.Y - ramp.Hinge.Y) * along / length;
-        return local.Y > surface - 6 && local.Y < surface + 12;
+        return local.Y > surface - PlateBelow && local.Y < surface + PlateAbove;
     }
 
-    /// <summary>
-    /// The world point <paramref name="at"/> in the vehicle's space.
-    /// </summary>
     static Vector3 Local(Vehicle v, Vector3 at) => Vector3.Transform(at - v.Position, Quaternion.Conjugate(v.Rotation));
 }

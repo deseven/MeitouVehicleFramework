@@ -1,7 +1,7 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A vehicle's attachment at one of its points changed (README.md "Attachments"): it takes its bare definition with the new one
+/// A vehicle's attachment at one of its points changed: it takes its bare definition with the new one
 /// (<see cref="VehicleDefinition.WithAttachment"/>); the riders of seats it no longer has get out, and the items its inventory no longer holds are dropped
 /// beside it (<see cref="VehicleInventories.Refit"/>). Serial phases.
 /// </summary>

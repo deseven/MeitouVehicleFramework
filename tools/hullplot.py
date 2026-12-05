@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Top-down pictures of the hulls from a VEHICLE_ROUTE_TRACE log (README.md "Debugging").
+"""Top-down pictures of the hulls from a VEHICLE_ROUTE_TRACE log.
 
   hullplot.py <trace> <out dir> [--bumps [n]] [--at HH:MM:SS ...] [--every s] [--trail s]
 
