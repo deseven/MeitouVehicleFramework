@@ -225,3 +225,42 @@ msgstr "Полёт прерван: {1} сломан."
 
 msgid "The flight stopped: {1} lost its pilot."
 msgstr "Полёт прерван: {1} остался без пилота."
+
+msgid "Vehicles: tech preview"
+msgstr "Транспорт: техническое превью"
+
+msgid "Welcome to the tech preview of the Meitou Vehicle Framework."
+msgstr "Добро пожаловать в техническое превью Meitou Vehicle Framework."
+
+msgid "Limitations"
+msgstr "Ограничения"
+
+msgid "- Vehicles are not part of the world yet: get them from the console (vehicle-spawn) or the debug menu (F10)."
+msgstr "- Транспорт пока не встроен в мир: получить его можно через консоль (vehicle-spawn) или меню отладки (F10)."
+
+msgid "- There is no fuel: every vehicle runs forever."
+msgstr "- Топлива нет: любой транспорт работает бесконечно."
+
+msgid "- NPCs can't use vehicles and have no good weapons against them."
+msgstr "- NPC не умеют пользоваться транспортом, и у них нет хорошего оружия против него."
+
+msgid "Basics"
+msgstr "Основы"
+
+msgid "- Every way to interact with a vehicle is in its right-click menu."
+msgstr "- Все способы взаимодействия с транспортом есть в его меню по правой кнопке."
+
+msgid "- Two ways to drive: hold the right button to steer directly, or click once to let the driver find the way."
+msgstr "- Два способа вождения: удерживайте правую кнопку для прямого управления или щёлкните один раз и водитель сам найдёт путь."
+
+msgid "- A seat can be given to a character as a job."
+msgstr "- Места можно назначать персонажу как работу."
+
+msgid "- The Engineer job repairs stopped vehicles on its own."
+msgstr "- Работа инженера сама чинит остановившийся транспорт."
+
+msgid "Acknowledged"
+msgstr "Понятно"
+
+msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
+msgstr "Будем рады отзывам: на странице в Мастерской Steam, в issues репозитория или в Discord MeitouClient."

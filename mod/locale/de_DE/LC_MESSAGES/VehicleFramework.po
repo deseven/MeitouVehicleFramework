@@ -225,3 +225,42 @@ msgstr "Der Flug wurde abgebrochen: {1} ist kaputt."
 
 msgid "The flight stopped: {1} lost its pilot."
 msgstr "Der Flug wurde abgebrochen: {1} hat seinen Piloten verloren."
+
+msgid "Vehicles: tech preview"
+msgstr "Fahrzeuge: Tech-Vorschau"
+
+msgid "Welcome to the tech preview of the Meitou Vehicle Framework."
+msgstr "Willkommen zur Tech-Vorschau des Meitou Vehicle Framework."
+
+msgid "Limitations"
+msgstr "Einschränkungen"
+
+msgid "- Vehicles are not part of the world yet: get them from the console (vehicle-spawn) or the debug menu (F10)."
+msgstr "- Fahrzeuge sind noch kein Teil der Welt: Hol sie dir über die Konsole (vehicle-spawn) oder das Debug-Menü (F10)."
+
+msgid "- There is no fuel: every vehicle runs forever."
+msgstr "- Es gibt keinen Treibstoff: Jedes Fahrzeug läuft ewig."
+
+msgid "- NPCs can't use vehicles and have no good weapons against them."
+msgstr "- NPCs können keine Fahrzeuge benutzen und haben keine guten Waffen gegen sie."
+
+msgid "Basics"
+msgstr "Grundlagen"
+
+msgid "- Every way to interact with a vehicle is in its right-click menu."
+msgstr "- Alles, was du mit einem Fahrzeug tun kannst, steht in seinem Rechtsklick-Menü."
+
+msgid "- Two ways to drive: hold the right button to steer directly, or click once to let the driver find the way."
+msgstr "- Zwei Arten zu fahren: Rechte Maustaste halten, um direkt zu lenken, oder einmal klicken, damit der Fahrer den Weg findet."
+
+msgid "- A seat can be given to a character as a job."
+msgstr "- Ein Sitz kann einem Charakter als Job zugewiesen werden."
+
+msgid "- The Engineer job repairs stopped vehicles on its own."
+msgstr "- Der Ingenieur-Job repariert stehende Fahrzeuge von selbst."
+
+msgid "Acknowledged"
+msgstr "Verstanden"
+
+msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
+msgstr "Feedback ist willkommen: auf der Steam-Workshop-Seite, in den Issues des Repositorys oder auf dem MeitouClient-Discord."

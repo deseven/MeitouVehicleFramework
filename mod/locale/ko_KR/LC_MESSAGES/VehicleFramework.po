@@ -225,3 +225,42 @@ msgstr "편대가 멈췄습니다: {1}이(가) 고장 났습니다."
 
 msgid "The flight stopped: {1} lost its pilot."
 msgstr "편대가 멈췄습니다: {1}의 조종사가 사라졌습니다."
+
+msgid "Vehicles: tech preview"
+msgstr "차량: 기술 미리보기"
+
+msgid "Welcome to the tech preview of the Meitou Vehicle Framework."
+msgstr "Meitou Vehicle Framework의 기술 미리보기에 오신 것을 환영합니다."
+
+msgid "Limitations"
+msgstr "제한 사항"
+
+msgid "- Vehicles are not part of the world yet: get them from the console (vehicle-spawn) or the debug menu (F10)."
+msgstr "- 차량은 아직 세계에 통합되지 않았습니다. 콘솔(vehicle-spawn)이나 디버그 메뉴(F10)로 얻으세요."
+
+msgid "- There is no fuel: every vehicle runs forever."
+msgstr "- 연료가 없습니다. 모든 차량은 끝없이 달립니다."
+
+msgid "- NPCs can't use vehicles and have no good weapons against them."
+msgstr "- NPC는 차량을 쓸 수 없고 차량에 맞설 좋은 무기도 없습니다."
+
+msgid "Basics"
+msgstr "기본"
+
+msgid "- Every way to interact with a vehicle is in its right-click menu."
+msgstr "- 차량과 상호작용하는 모든 방법은 우클릭 메뉴에 있습니다."
+
+msgid "- Two ways to drive: hold the right button to steer directly, or click once to let the driver find the way."
+msgstr "- 운전 방법은 두 가지입니다. 오른쪽 버튼을 누른 채 직접 조종하거나, 한 번 클릭해 운전자가 길을 찾게 합니다."
+
+msgid "- A seat can be given to a character as a job."
+msgstr "- 좌석은 캐릭터에게 작업으로 맡길 수 있습니다."
+
+msgid "- The Engineer job repairs stopped vehicles on its own."
+msgstr "- 엔지니어 작업은 멈춘 차량을 스스로 수리합니다."
+
+msgid "Acknowledged"
+msgstr "확인"
+
+msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
+msgstr "피드백을 환영합니다: Steam 창작마당 페이지, 저장소의 이슈, 또는 MeitouClient 디스코드에 남겨 주세요."

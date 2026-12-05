@@ -225,3 +225,42 @@ msgstr "编队已停下：{1}已损坏。"
 
 msgid "The flight stopped: {1} lost its pilot."
 msgstr "编队已停下：{1}失去了驾驶员。"
+
+msgid "Vehicles: tech preview"
+msgstr "载具：技术预览"
+
+msgid "Welcome to the tech preview of the Meitou Vehicle Framework."
+msgstr "欢迎体验 Meitou Vehicle Framework 的技术预览。"
+
+msgid "Limitations"
+msgstr "限制"
+
+msgid "- Vehicles are not part of the world yet: get them from the console (vehicle-spawn) or the debug menu (F10)."
+msgstr "- 载具尚未融入世界：请通过控制台（vehicle-spawn）或调试菜单（F10）获取。"
+
+msgid "- There is no fuel: every vehicle runs forever."
+msgstr "- 没有燃料：所有载具都能一直运行。"
+
+msgid "- NPCs can't use vehicles and have no good weapons against them."
+msgstr "- NPC 不会使用载具，也没有对付载具的好武器。"
+
+msgid "Basics"
+msgstr "基础"
+
+msgid "- Every way to interact with a vehicle is in its right-click menu."
+msgstr "- 与载具互动的所有方式都在它的右键菜单里。"
+
+msgid "- Two ways to drive: hold the right button to steer directly, or click once to let the driver find the way."
+msgstr "- 两种驾驶方式：按住右键直接操控，或单击一次让驾驶员自己找路。"
+
+msgid "- A seat can be given to a character as a job."
+msgstr "- 座位可以作为工作分配给角色。"
+
+msgid "- The Engineer job repairs stopped vehicles on its own."
+msgstr "- 工程师工作会自动修理停下的载具。"
+
+msgid "Acknowledged"
+msgstr "知道了"
+
+msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
+msgstr "欢迎反馈：可在 Steam 创意工坊页面、仓库的 issue 或 MeitouClient 的 Discord 上留言。"

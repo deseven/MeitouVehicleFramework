@@ -225,3 +225,42 @@ msgstr "編隊が停止した：{1}が故障した。"
 
 msgid "The flight stopped: {1} lost its pilot."
 msgstr "編隊が停止した：{1}の操縦士がいなくなった。"
+
+msgid "Vehicles: tech preview"
+msgstr "乗り物：技術プレビュー"
+
+msgid "Welcome to the tech preview of the Meitou Vehicle Framework."
+msgstr "Meitou Vehicle Frameworkの技術プレビューへようこそ。"
+
+msgid "Limitations"
+msgstr "制限事項"
+
+msgid "- Vehicles are not part of the world yet: get them from the console (vehicle-spawn) or the debug menu (F10)."
+msgstr "- 乗り物はまだ世界に組み込まれていません。コンソール（vehicle-spawn）かデバッグメニュー（F10）で出してください。"
+
+msgid "- There is no fuel: every vehicle runs forever."
+msgstr "- 燃料はありません。どの乗り物もいつまでも動きます。"
+
+msgid "- NPCs can't use vehicles and have no good weapons against them."
+msgstr "- NPCは乗り物を使えず、乗り物に有効な武器も持っていません。"
+
+msgid "Basics"
+msgstr "基本"
+
+msgid "- Every way to interact with a vehicle is in its right-click menu."
+msgstr "- 乗り物への操作はすべて右クリックメニューにあります。"
+
+msgid "- Two ways to drive: hold the right button to steer directly, or click once to let the driver find the way."
+msgstr "- 運転は二通り：右ボタンを押し続けて直接操縦するか、一度クリックして運転手に道を探させます。"
+
+msgid "- A seat can be given to a character as a job."
+msgstr "- 座席はキャラクターの仕事として割り当てられます。"
+
+msgid "- The Engineer job repairs stopped vehicles on its own."
+msgstr "- エンジニアの仕事は止まった乗り物を自動で修理します。"
+
+msgid "Acknowledged"
+msgstr "了解"
+
+msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
+msgstr "フィードバックを歓迎します：Steamワークショップのページ、リポジトリのIssue、またはMeitouClientのDiscordへ。"

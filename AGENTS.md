@@ -83,6 +83,7 @@ Beyond describing a vehicle, a mod has these extension points. Keep them general
 - `Simulation/`: a real `VehicleSystem` stepped in the engine's `World` on flat ground (`SimWorld`): settling, determinism by state hash, save and load, the health rules, events, riders, a boat and a helicopter. Whatever acts on characters must run inside a tick (`SerialSteps`).
 - Test what would hurt if it broke silently (a rule, an invariant, a format, a safety net), as properties and not as copies of the formulas. A change to such behaviour comes with its test; a new text comes with its nine catalogue entries, or `TranslationTests` fails.
 - A save keeps how a vehicle stood or moved (wheel compression, body velocity, still ticks, held), so a world loaded from a save stays in step by hash with the one it was saved from while its vehicles are parked or coasting (`SaveTests`). A driver's route is not saved: a vehicle under way coasts to a stop after a load.
+- The tests don't run `VehicleFrameworkMod.Initialize` (it needs the engine's mod host), so they can't catch a registration the engine refuses (a key action's label over 48 characters, a bad window layout): after touching what `Initialize` registers, load the mod once, in the game or with the engine's `meitou-tools mod-check`, and look for `not loaded` in its output.
 - Not covered: drawing, the interface, sound output, seat jobs and the Engineer patch (they need a mod context), inventories and injuries (they need the game's data), planning on the real terrain.
 
 ## Rules
