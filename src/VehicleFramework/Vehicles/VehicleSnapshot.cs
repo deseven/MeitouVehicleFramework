@@ -199,9 +199,9 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     public bool Usable => !Broken && Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast;
 
     /// <summary>
-    /// Whether it lies flipped and may be recovered (no deck).
+    /// Whether its menu offers Recover (<see cref="VehicleSystem.Recoverable"/>).
     /// </summary>
-    public bool Recoverable => VehicleRecovery.Recoverable(Definition, Rotation);
+    public bool Recoverable { get; init; }
 
     public Vector3 World(Vector3 local) => Position + Vector3.Transform(local, Rotation);
 }

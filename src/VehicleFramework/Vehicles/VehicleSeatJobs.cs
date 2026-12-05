@@ -148,7 +148,7 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
         var id = table.IdOf(slot);
         if (_walks.Exists(w => w.Character == id) && cold.Running is { Source: Ai.TaskSource.Job, Row: Type } run && run.Job == k)
             return Ai.DecisionCheck.Runs;
-        if (_retry.TryGetValue(id, out long until) && world.Tick < until) return Ai.DecisionCheck.No("its way there failed just now");
+        if (_retry.TryGetValue(id, out long until) && world.Tick < until) return Ai.DecisionCheck.No("it left a vehicle or failed to reach its seat just now");
 
         return Vector3.DistanceSquared(table.Next[slot].Position, v.Position) <= Range * Range
             ? Ai.DecisionCheck.Run
@@ -227,6 +227,12 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
         if (world.Tick % RetryPurgeTicks == 0)
             foreach (var id in _retry.Where(r => r.Value <= world.Tick).Select(r => r.Key).ToArray()) _retry.Remove(id);
     }
+
+    /// <summary>
+    /// A character left a vehicle's seat: no seat job runs for it for <see cref="RetrySeconds"/>, so one who gets out is not walked
+    /// straight back in (a job given by hand meanwhile runs at once, <see cref="Give"/>).
+    /// </summary>
+    public void Left(World world, CharacterId character) => _retry[character] = world.Tick + (long)(RetrySeconds / world.TickSeconds);
 
     public void Forget(VehicleId vehicle) => _walks.RemoveAll(w => w.Vehicle == vehicle);
 

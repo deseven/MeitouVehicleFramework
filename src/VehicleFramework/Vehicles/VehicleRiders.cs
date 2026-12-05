@@ -113,6 +113,7 @@ internal static class VehicleRiders
     {
         var rider = v.Riders[seat];
         v.Riders[seat] = CharacterId.None;
+        world.SystemOf<VehicleSystem>()?.SeatJobs.Left(world, rider);
         if (v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);   // the last who drove it
         if (slot < 0 || world.Characters.Cold(slot) is not { } cold) return rider;
 

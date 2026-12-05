@@ -163,8 +163,8 @@ msgstr "Vola e resta in volo"
 msgid "Fly and land"
 msgstr "Vola e atterra"
 
-msgid "Height:"
-msgstr "Altezza:"
+msgid "Altitude:"
+msgstr "Altitudine:"
 
 msgid "{1,num} m"
 msgstr "{1,num} m"

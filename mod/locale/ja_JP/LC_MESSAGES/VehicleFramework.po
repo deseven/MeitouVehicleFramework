@@ -163,7 +163,7 @@ msgstr "飛行してホバリング"
 msgid "Fly and land"
 msgstr "飛行して着陸"
 
-msgid "Height:"
+msgid "Altitude:"
 msgstr "高度："
 
 msgid "{1,num} m"

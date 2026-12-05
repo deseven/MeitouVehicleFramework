@@ -159,17 +159,17 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     const float WaterSearch = 2000;
 
     /// <summary>
-    /// Sets a flipped vehicle without a deck back on its wheels (<see cref="VehicleRecovery"/>): upright, facing its heading, resting on the nearest
-    /// level spot round it, still and with its goal dropped; its riders stay seated. Nothing happens when it is upright, has a deck or no spot is
-    /// near. A stranded hull (<see cref="Stranded"/>) is recovered round where it lies. With <see cref="RecoverVehicle.At"/> any vehicle is put on the nearest spot round that point instead, and whoever stands on its deck
-    /// is left where they stand.
+    /// Recovers a vehicle that may be (<see cref="Recoverable"/>): set upright, facing its heading, on the nearest level spot round it
+    /// (a hull on the nearest water deep enough), still and with its goal dropped; a tilted one's riders stay seated. Nothing happens when
+    /// it may not be or no spot is near. With <see cref="RecoverVehicle.At"/> any vehicle is put on the nearest spot round that point
+    /// instead, and whoever stands on it is left where they stand.
     /// </summary>
     void Recover(World world, Vehicle v, Vector3? at)
     {
         var d = v.Definition;
-        // A hull lying on the ground goes back onto the nearest water deep enough for it.
-        if (at is null && Stranded(world, v)) at = v.Position;
-        if (at is null && !VehicleRecovery.Recoverable(d, v.Rotation)) return;
+        if (at is null && !Recoverable(world, v)) return;
+        // A hull that touches the ground or lies capsized goes onto the nearest water deep enough for it, upright.
+        if (at is null && d.Medium == VehicleMedium.Water) at = v.Position;
 
         float yaw = VehicleRecovery.Heading(v.Rotation);
         var round = at ?? v.Position;
@@ -772,6 +772,19 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     static bool Aground(World world, Vehicle v) => v.Definition is { Medium: VehicleMedium.Water, Hull.Beaches: true } && Grounded(world, v);
 
     /// <summary>
+    /// Whether the vehicle may be recovered (its menu's Recover): a ground vehicle tilted past <see cref="VehicleRecovery.GroundTilt"/>
+    /// (one with a deck never: what stands on it would be left in the air), a water vehicle that touches the ground or is tilted as
+    /// far (capsized), an air vehicle
+    /// on the ground tilted past <see cref="VehicleRecovery.AirTilt"/>. A wreck never.
+    /// </summary>
+    internal static bool Recoverable(World world, Vehicle v) => !v.Destroyed && v.Definition.Medium switch
+    {
+        VehicleMedium.Water => Grounded(world, v) || VehicleRecovery.Tilted(v.Rotation, VehicleRecovery.GroundTilt),
+        VehicleMedium.Air => !v.Airborne && VehicleRecovery.Tilted(v.Rotation, VehicleRecovery.AirTilt),
+        _ => v.Definition.Deck is null && VehicleRecovery.Tilted(v.Rotation, VehicleRecovery.GroundTilt),
+    };
+
+    /// <summary>
     /// Whether a water vehicle lies on the ground, standing: any hull's, one that beaches on purpose too. Its menu
     /// then offers Recover.
     /// </summary>
@@ -1141,6 +1154,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Broken = v.Broken,
             Destroyed = v.Destroyed,
             Stranded = world is { } sea && Stranded(sea, v),
+            Recoverable = world is { } here && Recoverable(here, v),
             EngineOn = v.EngineOn,
             EngineAge = v.EngineOn && world is { } now ? (now.Tick - v.EngineStarted) * now.TickSeconds : 0,
             Burning = v.Destroyed ? (world?.Tick ?? 0) < v.BurnUntil : v.Broken,

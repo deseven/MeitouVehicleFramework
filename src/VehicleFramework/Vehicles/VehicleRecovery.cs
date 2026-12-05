@@ -28,8 +28,17 @@ internal static class VehicleRecovery
     /// </summary>
     const float LevelShare = 0.15f;
 
-    public static bool Recoverable(VehicleDefinition d, Quaternion rotation) =>
-        d.Deck is null && Vector3.Transform(Vector3.UnitY, rotation).Y < UprightLeast;
+    /// <summary>
+    /// The tilt past which a vehicle may be recovered (degrees off upright; upside down counts): a ground or water vehicle's, and an air
+    /// vehicle's standing on the ground, which tips over sooner.
+    /// </summary>
+    public const float GroundTilt = 30, AirTilt = 20;
+
+    /// <summary>
+    /// Whether <paramref name="rotation"/> leans more than <paramref name="degrees"/> off upright.
+    /// </summary>
+    public static bool Tilted(Quaternion rotation, float degrees) =>
+        Vector3.Transform(Vector3.UnitY, rotation).Y < MathF.Cos(degrees * MathF.PI / 180);
 
     /// <summary>
     /// The facing a flipped vehicle keeps: the yaw of its forward direction, or of its up direction when its nose points straight up or down.

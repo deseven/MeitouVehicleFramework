@@ -163,7 +163,7 @@ msgstr "Лететь и зависнуть"
 msgid "Fly and land"
 msgstr "Лететь и сесть"
 
-msgid "Height:"
+msgid "Altitude:"
 msgstr "Высота:"
 
 msgid "{1,num} m"

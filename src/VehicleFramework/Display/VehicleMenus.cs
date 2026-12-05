@@ -70,7 +70,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         if (v.Flight is { } flight)
         {
             lines.Add((Texts.Tr("Mode:"), flight.Mode == FlightMode.Hover ? Texts.Tr("Fly and hover") : Texts.Tr("Fly and land")));
-            lines.Add((Texts.Tr("Height:"), Texts.Tr("{1,num} m", (int)MathF.Round(MathF.Max(0, flight.Above) / 10))));
+            lines.Add((Texts.Tr("Altitude:"), Texts.Tr("{1,num} m", (int)MathF.Round(MathF.Max(0, flight.Above) / 10))));
         }
 
         return lines;
@@ -130,8 +130,8 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         // Repair: the selected characters not seated walk to it and mend it.
         if (vehicle.Health < 1 && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Repair"), () => enqueue(new RepairVehicleOrder([.. selected], vehicle.Id) { Tick = tick })));
 
-        // Recover: a flipped vehicle without a deck is set back on its wheels nearby, a stranded hull on the water.
-        if ((vehicle.Recoverable || vehicle.Stranded) && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Recover"), () => enqueue(new RecoverVehicle(vehicle.Id) { Tick = tick })));
+        // Recover: a tilted vehicle is set upright nearby, a hull that touches the ground or lies capsized on the water.
+        if (vehicle.Recoverable) verbs.Add(new(Texts.Tr("Recover"), () => enqueue(new RecoverVehicle(vehicle.Id) { Tick = tick })));
 
         var riders = characters.Where(c => vehicle.Riders.Contains(c.Id)).Select(c => c.Id).ToArray();
         bool walking = riders.Length > 0 && riders.All(id => Array.IndexOf(vehicle.Riders, id) is >= 0 and var s && vehicle.Definition.Seats[s].Walks);

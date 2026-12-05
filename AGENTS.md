@@ -46,6 +46,8 @@ Main types by area, in `Vehicles/` unless noted:
 
 **Design rules** (decided on purpose, don't tune them away)
 - Health: 30% or more left a vehicle works, under that it is broken (an air vehicle under 50%, `VehicleDefinition.BreaksUnder`), none left it is destroyed: a wreck for good.
+- Recover is offered by one rule (`VehicleSystem.Recoverable`): a ground vehicle tilted past 30 degrees, a water vehicle that touches the ground or is tilted past 30 degrees, an air vehicle on the ground tilted past 20 degrees; never a wreck.
+- A character who leaves a vehicle's seat is not sent back to a seat job for 3 s (`VehicleSeatJobs.Left`), so getting out is not undone at once.
 - Direct control is simple: straight at the point, speed by its distance, no path, plan or stuck handling while it lasts.
 - A vehicle hurts a character only with its own motion toward it; a character running into a vehicle is never hurt and never moves it.
 - Protection from attackers is a feature of a cabin or a closed deck; the rider of an open seat can be struck over the side.

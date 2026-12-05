@@ -163,7 +163,7 @@ msgstr "비행 후 제자리 비행"
 msgid "Fly and land"
 msgstr "비행 후 착륙"
 
-msgid "Height:"
+msgid "Altitude:"
 msgstr "고도:"
 
 msgid "{1,num} m"
