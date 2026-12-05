@@ -126,6 +126,20 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public CharacterId[] Aboard { get; init; } = [];
     /// <summary>
+    /// The deck level each of <see cref="Aboard"/> stands on, in its order (<see cref="DeckLevel.Number"/>; on stairs, the end it is nearer);
+    /// empty for a deck of one level, where all stand on the main deck (0).
+    /// </summary>
+    public int[] AboardLevels { get; init; } = [];
+
+    /// <summary>
+    /// The deck level <paramref name="character"/> stands on aboard, or null when it is not aboard.
+    /// </summary>
+    public int? LevelOf(CharacterId character)
+    {
+        int index = Array.IndexOf(Aboard, character);
+        return index < 0 ? null : index < AboardLevels.Length ? AboardLevels[index] : 0;
+    }
+    /// <summary>
     /// Its health left, 0 to 1.
     /// </summary>
     public float Health { get; init; } = 1;

@@ -106,6 +106,9 @@ msgstr "車両情報"
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "乗り物の上には家具とタレットしか建てられない。"
 
+msgid "Buildings can only be built on a vehicle's main deck."
+msgstr "建物は乗り物のメインデッキにしか建てられない。"
+
 msgid "Turn lights off"
 msgstr "ライトを消す"
 

@@ -23,6 +23,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - More engine types and energy sources beyond combustion and muscle
 - Combat AI: crews that use their vehicle in a fight on their own (keeping range, bringing turrets to bear, pulling out when it breaks)
 - Vehicle-specific weapons beyond the game's mounted turrets
+- Decks of several levels: holds and upper decks joined by stairs, cut away as the game's buildings are. Walking between levels on a closed deck is done; walking between them on an open deck, building on the other levels, picking through a hidden level and decks on air vehicles are still to come
 
 ## Phase III: a place in the world
 - Integration with the game world: vehicles as a part of it, not only something spawned from the console

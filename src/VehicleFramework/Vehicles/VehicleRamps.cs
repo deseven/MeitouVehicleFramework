@@ -226,7 +226,7 @@ internal static class VehicleRamps
     }
 
     /// <summary>
-    /// Whether a character not of the player's stands on the deck (riders in seats aside).
+    /// Whether a character not of the player's stands on the deck, on any of its levels (riders in seats aside).
     /// </summary>
     static bool StrangerAboard(World world, Vehicle v)
     {
@@ -236,7 +236,7 @@ internal static class VehicleRamps
         for (int s = 0; s < table.HighWater; s++)
         {
             if (!table.Next[s].Alive || table.Cold(s) is not { IsPlayer: false, Riding: null }) continue;
-            if (deck.Holds(Local(v, table.Next[s].Position))) return true;
+            if (deck.LevelAt(Local(v, table.Next[s].Position)) is not null) return true;
         }
 
         return false;

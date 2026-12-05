@@ -12,7 +12,8 @@ namespace VehicleFramework.Display;
 /// (<see cref="ModContext.Meshes"/>), its pose between the last two snapshots by the frame's alpha; its stowed cargo
 /// (<see cref="CargoDrawing"/>) and its seats' turrets (<see cref="TurretSeatDrawing"/>) with it; a broken one's engine burning
 /// (<see cref="WreckEffects"/>); dust kicked where a driven wheel spins or pulls away (<see cref="ModContext.GroundEffect"/>); the lit vehicles'
-/// lamps (<see cref="VehicleLamps"/>), their glass glowing at night. Display only.
+/// lamps (<see cref="VehicleLamps"/>), their glass glowing at night. The levels above the one the player looks at are cut away
+/// (<see cref="DeckCutaway"/>). Display only.
 /// </summary>
 sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
 {
@@ -112,11 +113,12 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         HullWakes.Begin();
         foreach (var v in now)
         {
-            var (position, rotation) = Pose(v, _before.GetValueOrDefault(v.Id), frame.Alpha);
+            int? viewed = DeckCutaway.Viewed(v, frame.Shown);
+            var (position, rotation) = Pose(v, _before.GetValueOrDefault(v.Id), frame.Alpha, viewed);
             Kick(frame, v, clock);
             Wash(frame, v, position, clock);
             Meshes(v);
-            _cargo.Draw(frame.Snapshot, v, position, rotation);
+            if (DeckCutaway.ShowsCargo(viewed)) _cargo.Draw(frame.Snapshot, v, position, rotation);
             _turrets.Draw(v, position, rotation);
             _wrecks.Burn(v, position, rotation);
             // A wreck only burns: no exhaust, wake, foam or lamps (a sinking hull's foam rows showed through the water).
@@ -136,9 +138,10 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     }
 
     /// <summary>
-    /// The vehicle's pieces this frame (its parts, wheels and ramp plate between the two snapshots) and its pose.
+    /// The vehicle's pieces this frame (its parts, wheels and ramp plate between the two snapshots; not the parts of the levels above
+    /// <paramref name="viewed"/>) and its pose.
     /// </summary>
-    (Vector3 Position, Quaternion Rotation) Pose(VehicleSnapshot now, VehicleSnapshot? before, float alpha)
+    (Vector3 Position, Quaternion Rotation) Pose(VehicleSnapshot now, VehicleSnapshot? before, float alpha, int? viewed)
     {
         _pieces.Clear();
         var position = before is null ? now.Position : Interp.Lerp(before.Position, now.Position, alpha);
@@ -150,7 +153,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         for (int i = 0; i < definition.Parts.Count; i++)
         {
             var part = definition.Parts[i];
-            if (gone?.Contains(part) == true)
+            // A part on a deck level cut away from view is kept the same way, so cutting a level away does not make the hull again.
+            if (gone?.Contains(part) == true || !DeckCutaway.Shows(part, viewed))
             {
                 _pieces.Add(new Piece(part.Mesh, Gone, rotation, position));
                 continue;

@@ -139,12 +139,13 @@ sealed class VehicleDisplay(ModContext mod)
     internal void PanelAsked(VehicleId id) => (_panelVehicle, _panelFrame) = (id, _frames);
 
     /// <summary>
-    /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only,
-    /// what the framework moves with a deck); null for anything else.
+    /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only, on the main deck: what the
+    /// framework moves with a deck); null for anything else.
     /// </summary>
     static string? Refuse(PlacementAsk ask)
     {
         if (ask.Carrier is not { } carrier || VehicleState.Vehicle(carrier) is null) return null;
+        if (VehicleState.Level(carrier) != 0) return Texts.Tr("Buildings can only be built on a vehicle's main deck.");
 
         var b = ask.Building;
         if (b.IsInteriorFurniture || b.IsExteriorFurniture || b.HasGunTurret) return null;

@@ -1214,6 +1214,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             RampFit = v.RampFit,
             LightsOff = v.LightsOff,
             Aboard = [.. v.Aboard],
+            AboardLevels = world is { } aboard ? VehicleDecks.Levels(aboard, v) : [],
             Health = Math.Clamp(1 - v.Damage / v.Definition.Health, 0, 1),
             Broken = v.Broken,
             Destroyed = v.Destroyed,
@@ -1424,6 +1425,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             foreach (var w in v.Wheels) hasher.Add(w.Compression);
             foreach (var r in v.Riders) hasher.Add(r);
             foreach (var a in v.Aboard) hasher.Add(a);
+            if (_world is { } world) VehicleDecks.Hash(world, v, ref hasher);
             hasher.Add(v.Damage);
             hasher.Add(v.Load);
             hasher.Add(v.Cargo.Count);
