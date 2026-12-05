@@ -4,9 +4,9 @@
 // replaced in turn flickered) and once the lamp goes out the glow fades within 0.25 s (a long-lived point stayed in the world). Units of 10 cm.
 // Material: the base game's kenshi_light_point1 (additive, unlit, no depth write; what stands in front of it still hides it).
 
-system meitou_lamp_glow
+system vehicle_lamp_glow
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     keep_local                                  true
     technique
     {

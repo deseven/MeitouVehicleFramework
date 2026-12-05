@@ -13,7 +13,7 @@ namespace VehicleFramework.Display;
 /// </summary>
 sealed class WreckEffects(ModContext mod)
 {
-    const string FireSystem = "kenshi_fire1_small", SmokeSystem = "meitou_exhaust_thick";
+    const string FireSystem = "kenshi_fire1_small", SmokeSystem = "vehicle_exhaust_thick";
     /// <summary>
     /// The seconds each renewal keeps the effects (renewed each frame while it burns).
     /// </summary>

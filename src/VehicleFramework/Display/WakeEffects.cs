@@ -9,16 +9,16 @@ namespace VehicleFramework.Display;
 /// <summary>
 /// The foam a moving hull leaves on the water (display only): for the water vehicles nearest the camera that are afloat
 /// and under way, a trail of foam from the end they leave behind and a wash at the end they push ahead, both of the base game's wading foam
-/// (<c>mod/meitou_wake.pu</c>), flat on the water, sized by the hull's beam and a little by its speed. Each is one of three systems by rate,
+/// (<c>mod/vehicle_wake.pu</c>), flat on the water, sized by the hull's beam and a little by its speed. Each is one of three systems by rate,
 /// picked by the speed over the beam, so the patches overlap behind a slow barge and a fast skiff alike. On tracked points renewed each
 /// frame, so the foam stays where it was laid.
 /// </summary>
 sealed class WakeEffects(ModContext mod)
 {
     /// <summary>
-    /// The systems (<c>mod/meitou_wake.pu</c>): the trail and the wash, each by its rate (particles a second).
+    /// The systems (<c>mod/vehicle_wake.pu</c>): the trail and the wash, each by its rate (particles a second).
     /// </summary>
-    const string Trail = "meitou_wake_trail_", Bow = "meitou_wake_bow_";
+    const string Trail = "vehicle_wake_trail_", Bow = "vehicle_wake_bow_";
     static readonly int[] Rates = [1, 3, 9];
     /// <summary>
     /// The beam the systems are drawn for (units), and how many patch widths (1.2 beams) apart the patches of a trail lie.
@@ -102,7 +102,7 @@ sealed class WakeEffects(ModContext mod)
         if (!_missingLogged && mod.HasEffect("WadingFoam"))
         {
             _missingLogged = true;
-            mod.LogError($"the boats' wakes are off: the particle system {Trail}1 is not loaded (mod/meitou_wake.pu).");
+            mod.LogError($"the boats' wakes are off: the particle system {Trail}1 is not loaded (mod/vehicle_wake.pu).");
         }
 
         return false;

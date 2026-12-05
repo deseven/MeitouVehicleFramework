@@ -53,5 +53,8 @@ You'll need the [.NET 11 SDK](https://dotnet.microsoft.com/download), a checkout
 
 Environment variables with their defaults are listed at the top of `build.sh` (`KENSHI_PATH`, `MEITOU_REPO`, `MEITOU_GAME_DIR`). Build the engine again after it changes: the mod compiles against its assemblies.
 
+## Making a vehicle mod
+See [USING_FRAMEWORK.md](USING_FRAMEWORK.md): a quick start with the smallest mod that adds a car, and an overview of what a vehicle can have.
+
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md). The engine sound generator is a port of [enginesound](https://github.com/DasEtwas/enginesound) (MIT, [notices](mod/THIRD_PARTY_NOTICES.md)).

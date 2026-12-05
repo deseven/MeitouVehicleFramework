@@ -3,9 +3,9 @@
 // 1 m wide (units of 10 cm): the framework sizes each by the hull's beam. One system a rate (particles a second: 1, 3, 9), picked by the
 // hull's speed over its beam so the patches overlap behind a slow barge and a fast skiff alike. The three differ only in their emission rates.
 
-system meitou_wake_trail_1
+system vehicle_wake_trail_1
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                Wade-base
@@ -132,9 +132,9 @@ system meitou_wake_trail_1
     }
 }
 
-system meitou_wake_bow_1
+system vehicle_wake_bow_1
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                Wade-splashes
@@ -261,9 +261,9 @@ system meitou_wake_bow_1
     }
 }
 
-system meitou_wake_trail_3
+system vehicle_wake_trail_3
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                Wade-base
@@ -390,9 +390,9 @@ system meitou_wake_trail_3
     }
 }
 
-system meitou_wake_bow_3
+system vehicle_wake_bow_3
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                Wade-splashes
@@ -519,9 +519,9 @@ system meitou_wake_bow_3
     }
 }
 
-system meitou_wake_trail_9
+system vehicle_wake_trail_9
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                Wade-base
@@ -648,9 +648,9 @@ system meitou_wake_trail_9
     }
 }
 
-system meitou_wake_bow_9
+system vehicle_wake_bow_9
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                Wade-splashes

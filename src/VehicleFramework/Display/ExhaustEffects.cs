@@ -13,9 +13,9 @@ namespace VehicleFramework.Display;
 sealed class ExhaustEffects(ModContext mod, EngineRevs revs)
 {
     /// <summary>
-    /// The framework's exhaust systems (mod/meitou_exhaust.pu).
+    /// The framework's exhaust systems (mod/vehicle_exhaust.pu).
     /// </summary>
-    const string Thin = "meitou_exhaust_thin", Thick = "meitou_exhaust_thick", Puff = "meitou_exhaust_puff";
+    const string Thin = "vehicle_exhaust_thin", Thick = "vehicle_exhaust_thick", Puff = "vehicle_exhaust_puff";
     /// <summary>
     /// How many vehicles smoke at once, and how far from the camera (units).
     /// </summary>
@@ -85,7 +85,7 @@ sealed class ExhaustEffects(ModContext mod, EngineRevs revs)
         if (!_missingLogged && mod.HasEffect("kenshi_smoke1"))
         {
             _missingLogged = true;
-            mod.LogError($"the exhaust smoke is off: the particle system {Thin} is not loaded (mod/meitou_exhaust.pu).");
+            mod.LogError($"the exhaust smoke is off: the particle system {Thin} is not loaded (mod/vehicle_exhaust.pu).");
         }
         return false;
     }

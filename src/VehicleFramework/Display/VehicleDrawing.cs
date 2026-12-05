@@ -23,7 +23,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// <summary>
     /// A lamp's glow on its glass the framework's particle system, its size (units) and how long a renewal keeps it.
     /// </summary>
-    const string GlowSystem = "meitou_lamp_glow";
+    const string GlowSystem = "vehicle_lamp_glow";
     const float GlowSize = 2.2f, GlowRenewal = 0.25f;
     /// <summary>
     /// How far a glow sits back into its lamp, as a share of its radius, and how far under a glow going out is moved to fade out of sight

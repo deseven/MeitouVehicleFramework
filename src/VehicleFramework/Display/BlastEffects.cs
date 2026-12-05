@@ -11,7 +11,7 @@ namespace VehicleFramework.Display;
 /// A vehicle breaking and blowing up, as heard and seen: when its <see cref="VehicleSnapshot.BrokeTick"/> moves
 /// on, a <see cref="BreakSynth"/> at it; when its <see cref="VehicleSnapshot.BlastTick"/> does, an <see cref="ExplosionSynth"/> at the
 /// blast's point (lower and longer the heavier the vehicle, each one of its own character), a fireball there, and one burst of dark smoke and one of sparks, all sized
-/// by the vehicle (mod/meitou_blast.pu). Display only, by the frame.
+/// by the vehicle (mod/vehicle_blast.pu). Display only, by the frame.
 /// </summary>
 sealed class BlastEffects(ModContext mod)
 {
@@ -29,7 +29,7 @@ sealed class BlastEffects(ModContext mod)
     /// effect's end takes its particles with it, so each is kept as long as its particles live (the game's own kenshi_explosion1
     /// showed as a small glow only).
     /// </summary>
-    const string FireSystem = "meitou_blast_fire", SmokeSystem = "meitou_blast_smoke", SparkSystem = "meitou_blast_sparks";
+    const string FireSystem = "vehicle_blast_fire", SmokeSystem = "vehicle_blast_smoke", SparkSystem = "vehicle_blast_sparks";
     const float FireSeconds = 1.2f, SmokeSeconds = 7, SparkSeconds = 2;
     /// <summary>
     /// The explosion's sound by the vehicle's mass: size 1 at <see cref="CarMass"/> (kg), <see cref="PerDecade"/> more for each ten

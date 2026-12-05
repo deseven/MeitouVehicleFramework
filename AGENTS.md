@@ -13,6 +13,7 @@ This file is a map plus what is easy to break. Everything else is in the code an
 | `mod/` | Installed as is: manifest (`meitou.json`), `VehicleFramework.mod`, translations (`locale/`), particle scripts, notices. |
 | `tools/` | `EngineSound` (renders the sounds to WAV files without the game), `flightplot.py` and `hullplot.py` (draw a route trace). |
 | `PATCHES.md` | Every Harmony patch on the engine. |
+| `USING_FRAMEWORK.md` | The quick start for mod authors and the overview of what a vehicle can have. Keep it in step when the public API changes. |
 | `build.sh`, `Directory.Build.props`, `global.json`, `.gitignore` | Shared with the other Meitou mods as identical copies: a change goes to all of them. |
 
 Main types by area, in `Vehicles/` unless noted:
@@ -53,7 +54,7 @@ Main types by area, in `Vehicles/` unless noted:
 - Sounds are synthesized and tuned by ear: render them with `tools/EngineSound` and listen before and after a change. Settled by ear, don't redo without being asked: the default rotor sound (attempts at a heavier, punchier beat were all rejected), and the break and explosion sounds (nothing that rings; the break is one soft thud and a hiss).
 
 **Mod and engine**
-- Content ids and resource names (materials, meshes, particle scripts) share a global namespace with every other mod: keep the `meitou` prefix.
+- Content ids and resource names (vehicles, materials, meshes, particle scripts) share a global namespace with the game and every mod: each mod prefixes its own. The framework's own are `vehicle_*`.
 - Every text of the framework's own goes through `Texts.Tr` and the catalogs in `mod/locale/` (a new text is added to all nine). A mod's texts go through its definition's `Text`.
 - A particle effect's end takes its particles with it: a one-burst effect needs an emitter `duration` in its `.pu` and to be played for as long as its particles live.
 - The framework knows nothing about specific vehicle mods, and the engine knows nothing about the framework: what the engine lacks is patched (`PATCHES.md`), an engine change is proposed to the user first.

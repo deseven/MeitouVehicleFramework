@@ -2,9 +2,9 @@
 // that billows out and rises, and one of sparks thrown up and falling back. Units of 10 cm; the framework sizes them by the vehicle.
 // Materials: the base game's kenshi_smoke2_add, kenshi_smoke1 and kenshi_dustparticle2.
 
-system meitou_blast_smoke
+system vehicle_blast_smoke
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                kenshi_smoke1
@@ -77,9 +77,9 @@ system meitou_blast_smoke
     }
 }
 
-system meitou_blast_sparks
+system vehicle_blast_sparks
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                kenshi_dustparticle2
@@ -126,9 +126,9 @@ system meitou_blast_sparks
     }
 }
 
-system meitou_blast_fire
+system vehicle_blast_fire
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                kenshi_smoke2_add

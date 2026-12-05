@@ -1,9 +1,9 @@
 // The vehicles' exhaust smoke (README.md "Exhaust"): neutral grey puffs leaving along +Y (the pipe's way, the anchor's turn) and drifting
 // up; the framework tints them per engine and sizes them by the density. Units of 10 cm. Material: the base game's kenshi_smoke1.
 
-system meitou_exhaust_thin
+system vehicle_exhaust_thin
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                kenshi_smoke1
@@ -70,9 +70,9 @@ system meitou_exhaust_thin
     }
 }
 
-system meitou_exhaust_thick
+system vehicle_exhaust_thick
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                kenshi_smoke1
@@ -139,9 +139,9 @@ system meitou_exhaust_thick
     }
 }
 
-system meitou_exhaust_puff
+system vehicle_exhaust_puff
 {
-    category                                    meitou_vehicles
+    category                                    vehicle_effects
     technique
     {
         material                                kenshi_smoke1
