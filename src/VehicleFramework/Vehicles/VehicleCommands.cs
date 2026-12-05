@@ -127,6 +127,12 @@ public sealed record TiltVehicle(VehicleId Vehicle, float Degrees, float Seconds
 }
 
 /// <summary>
+/// The player has read the framework's notice number <see cref="Number"/> (the welcome window's button): kept with the save, so it is not
+/// shown again in that game. Taken while paused too.
+/// </summary>
+public sealed record ReadVehicleNotice(int Number) : SimCommand, IPausedCommand;
+
+/// <summary>
 /// Makes <see cref="Choice"/> in the option slot <see cref="Slot"/> of a vehicle (the vehicle info window's dropdowns):
 /// <see cref="VehicleOptions"/>. Taken while paused too, so a save made then keeps it.
 /// </summary>

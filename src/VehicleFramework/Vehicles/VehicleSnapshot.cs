@@ -228,6 +228,10 @@ public sealed record VehicleViews(IReadOnlyList<VehicleSnapshot> All)
     /// The cheats switched on (<see cref="VehicleCheat"/>).
     /// </summary>
     public IReadOnlySet<VehicleCheat> Cheats { get; init; } = new HashSet<VehicleCheat>();
+    /// <summary>
+    /// The number of the last notice the player has read in this game (0: none).
+    /// </summary>
+    public int NoticeRead { get; init; }
 }
 
 /// <summary>
@@ -241,6 +245,11 @@ public static class VehicleSnapshots
         /// The vehicles in the snapshot (empty without any).
         /// </summary>
         public IReadOnlyList<VehicleSnapshot> Vehicles => snapshot.Extra<VehicleViews>()?.All ?? [];
+
+        /// <summary>
+        /// The number of the framework's last notice read in this game (0: none).
+        /// </summary>
+        public int VehicleNoticeRead => snapshot.Extra<VehicleViews>()?.NoticeRead ?? 0;
 
         public bool VehicleCheatOn(VehicleCheat cheat) => snapshot.Extra<VehicleViews>()?.Cheats.Contains(cheat) ?? false;
     }

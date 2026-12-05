@@ -12,7 +12,7 @@ public class VehicleSaveTests
     static List<(SavedVehicle Vehicle, string? Items)> Read(string json)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-        return [.. VehicleSave.Read(stream)];
+        return [.. VehicleSave.Read(stream).Vehicles];
     }
 
     static SavedVehicle Everything() => new("test-heli", new Vector3(10, 20, 30), Quaternion.Normalize(new Quaternion(0.1f, 0.2f, 0.3f, 0.9f)),
@@ -35,7 +35,7 @@ public class VehicleSaveTests
 
         VehicleSave.Write(stream, [saved]);
         stream.Position = 0;
-        var (read, items) = Assert.Single(VehicleSave.Read(stream));
+        var (read, items) = Assert.Single(VehicleSave.Read(stream).Vehicles);
 
         Assert.Null(items);
         Assert.Equal(saved.Definition, read.Definition);
@@ -61,7 +61,7 @@ public class VehicleSaveTests
 
         VehicleSave.Write(stream, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0)]);
         stream.Position = 0;
-        var read = Assert.Single(VehicleSave.Read(stream)).Vehicle;
+        var read = Assert.Single(VehicleSave.Read(stream).Vehicles).Vehicle;
 
         Assert.Null(read.Attachments);
         Assert.Null(read.Options);
@@ -138,5 +138,32 @@ public class VehicleSaveTests
     {
         Assert.Empty(Read("null"));
         Assert.Empty(Read("[]"));
+    }
+
+    [Fact]
+    public void TheNumberOfTheLastNoticeReadIsKeptWithTheVehicles()
+    {
+        using var stream = new MemoryStream();
+
+        VehicleSave.Write(stream, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0)], noticeRead: 3);
+        stream.Position = 0;
+        var read = VehicleSave.Read(stream);
+
+        Assert.Equal(3, read.NoticeRead);
+        Assert.Single(read.Vehicles);
+    }
+
+    /// <summary>
+    /// A save from before the notices were numbered is the vehicles' list alone: its game has read none.
+    /// </summary>
+    [Fact]
+    public void ASaveFromBeforeTheNoticesHasReadNone()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("""[{"Definition":"test-car","Pose":[0,0,0,0,0,0,1],"Riders":[],"RampDown":false,"Damage":0}]"""));
+
+        var read = VehicleSave.Read(stream);
+
+        Assert.Equal(0, read.NoticeRead);
+        Assert.Single(read.Vehicles);
     }
 }

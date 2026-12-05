@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// The vehicles in a save: the framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its
-/// <c>IModSaveData</c>), a JSON list with each vehicle's definition, pose, riders (by lasting id, seated again at the first step once they are in
+/// The framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its <c>IModSaveData</c>): a JSON object with the number of the
+/// last notice read and the list of the vehicles (a save from before the notices' number is that list alone), each with its definition, pose, riders (by lasting id, seated again at the first step once they are in
 /// the world), ramp, damage, attachment, option choices, how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
 /// they are taken aboard again where they stand.
 /// </summary>
@@ -43,7 +43,17 @@ static class VehicleSave
         public bool Held { get; init; }
     }
 
-    public static void Write(Stream stream, IEnumerable<SavedVehicle> vehicles)
+    /// <summary>
+    /// The file as written: the last notice read and the vehicles.
+    /// </summary>
+    sealed record File(int Notice, List<Entry> Vehicles);
+
+    /// <summary>
+    /// What a save holds: the number of the last notice read (0: none) and the vehicles, each with its inventory's items as written (null: none).
+    /// </summary>
+    public sealed record Saved(int NoticeRead, IReadOnlyList<(SavedVehicle Vehicle, string? Items)> Vehicles);
+
+    public static void Write(Stream stream, IEnumerable<SavedVehicle> vehicles, int noticeRead = 0)
     {
         var entries = vehicles.Select(v => new Entry(v.Definition,
             [v.Position.X, v.Position.Y, v.Position.Z, v.Rotation.X, v.Rotation.Y, v.Rotation.Z, v.Rotation.W],
@@ -61,15 +71,24 @@ static class VehicleSave
             Still = v.Still,
             Held = v.Held,
         }).ToList();
-        JsonSerializer.Serialize(stream, entries);
+        JsonSerializer.Serialize(stream, new File(noticeRead, entries));
     }
 
     /// <summary>
-    /// The vehicles <paramref name="stream"/> holds, each with its inventory's items as written (null: none); a malformed entry is left out.
+    /// What <paramref name="stream"/> holds; a malformed vehicle is left out.
     /// </summary>
-    public static IEnumerable<(SavedVehicle Vehicle, string? Items)> Read(Stream stream)
+    public static Saved Read(Stream stream)
     {
-        var entries = JsonSerializer.Deserialize<List<Entry>>(stream) ?? [];
+        using var document = JsonDocument.Parse(stream);
+        var root = document.RootElement;
+        if (root.ValueKind == JsonValueKind.Array) return new Saved(0, [.. Vehicles(root.Deserialize<List<Entry>>() ?? [])]);
+
+        var file = root.Deserialize<File>();
+        return new Saved(file?.Notice ?? 0, [.. Vehicles(file?.Vehicles ?? [])]);
+    }
+
+    static IEnumerable<(SavedVehicle Vehicle, string? Items)> Vehicles(List<Entry> entries)
+    {
         foreach (var e in entries)
         {
             if (e.Pose is not { Length: 7 } p || e.Definition is null || e.Riders is null) continue;

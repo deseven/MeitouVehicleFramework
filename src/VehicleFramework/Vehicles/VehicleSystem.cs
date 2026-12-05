@@ -94,6 +94,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     readonly HashSet<VehicleCheat> _cheats = [];
 
     /// <summary>
+    /// The number of the last notice the player has read in this game (<see cref="ReadVehicleNotice"/>; 0: none). Saved.
+    /// </summary>
+    public int NoticeRead { get; private set; }
+
+    /// <summary>
     /// The system over the registered <paramref name="definitions"/>; <paramref name="environment"/> and <paramref name="ground"/> are the host's
     /// (null: the world's walkable ground, <see cref="PlainGround"/>); it tells <paramref name="listeners"/> (null: none) what happens.
     /// </summary>
@@ -366,6 +371,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is AttachVehicle attach && Find(attach.Vehicle) is { } fitted) VehicleAttachments.Attach(world, fitted, attach.Attachment, attach.Point);
             else if (command is ConfigureVehicle part && Find(part.Vehicle) is { } refit) VehicleOptions.Fit(_physics!, refit, part.Slot, part.Choice);
             else if (command is TiltVehicle tilt && Find(tilt.Vehicle) is { } tilted) tilted.Tilt = new VehicleTilt(tilt, tilted.Position, TiltTurn(tilt, tilted));
+            else if (command is ReadVehicleNotice read) NoticeRead = Math.Max(NoticeRead, read.Number);
             else if (command is SetVehicleCheat cheat && cheat.On) _cheats.Add(cheat.Cheat);
             else if (command is SetVehicleCheat off) _cheats.Remove(off.Cheat);
         }
@@ -1088,7 +1094,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// The vehicles as drawn now, the snapshot's extra (<see cref="VehicleViews"/>); null without one.
     /// </summary>
     public object? Publish(World world) =>
-        _vehicles.Count == 0 && _cheats.Count == 0 ? null : new VehicleViews(Views()) { Cheats = new HashSet<VehicleCheat>(_cheats) };
+        _vehicles.Count == 0 && _cheats.Count == 0 && NoticeRead == 0
+            ? null
+            : new VehicleViews(Views()) { Cheats = new HashSet<VehicleCheat>(_cheats), NoticeRead = NoticeRead };
 
     VehicleSnapshot[] Views()
     {
@@ -1181,14 +1189,16 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// Writes the vehicles for the save (<see cref="VehicleSave"/>), between ticks.
     /// </summary>
-    public void Write(Stream stream) => VehicleSave.Write(stream, Saved());
+    public void Write(Stream stream) => VehicleSave.Write(stream, Saved(), NoticeRead);
 
     /// <summary>
     /// Puts the saved vehicles back, right after the save is loaded (<see cref="VehicleSave"/>): each with its inventory's items.
     /// </summary>
     public void Read(Stream stream)
     {
-        foreach (var (saved, items) in VehicleSave.Read(stream))
+        var save = VehicleSave.Read(stream);
+        NoticeRead = save.NoticeRead;
+        foreach (var (saved, items) in save.Vehicles)
             if (Restore(saved) is { } inventory && items is not null && _data is not null) Locks.ContainerSave.Read(items, inventory, _data.Items);
     }
 
@@ -1372,6 +1382,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         hasher.Add(Falls.Count);
         hasher.Add(Wedges.Count);
         foreach (var cheat in _cheats.Order()) hasher.Add((int)cheat);
+        hasher.Add(NoticeRead);
     }
 
     public void Dispose()

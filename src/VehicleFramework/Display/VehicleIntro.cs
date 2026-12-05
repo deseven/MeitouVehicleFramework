@@ -3,16 +3,30 @@ using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Game.Ui;
 using Meitou.Modding;
+using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The tech preview's welcome: a window shown once after the game starts, over the first world, with what is missing yet, how the
-/// vehicles are used and where to leave feedback, closed by its one button. Drawn with the game's own skins: painted headings over
-/// paper panels, as its stats window.
+/// The framework's notice to the player, now the tech preview's welcome: a window with what is missing yet, how the vehicles are used and
+/// where to leave feedback, closed by its one button. The notices are numbered and only the last one (<see cref="Latest"/>) is ever shown,
+/// to a game whose save has not read it (<see cref="Vehicles.ReadVehicleNotice"/>): a new game or a save from before the mod once, and again
+/// after an update that brings a notice of a higher number. Drawn with the game's own skins: painted headings over paper panels, as its stats
+/// window.
 /// </summary>
 static class VehicleIntro
 {
+    /// <summary>
+    /// The number of the notice this window shows: raise it when its text is replaced by a new notice that those who read the old one
+    /// should see.
+    /// </summary>
+    internal const int Latest = 1;
+
+    /// <summary>
+    /// The ticks before a game that has not taken the read notice's number is told again (a load in between).
+    /// </summary>
+    const int TellAgainTicks = 60;
+
     const string Screen = "vehicle-intro", Root = "Root", Button = "Acknowledge", Welcome = "Welcome", Feedback = "Feedback";
 
     /// <summary>
@@ -90,19 +104,36 @@ static class VehicleIntro
     static float Height(Section[] sections) =>
         Top + WelcomeLines * Line + Gap + sections.Sum(s => HeadingHeight + s.PanelHeight + Gap) + FeedbackLines * Line + Gap + ButtonHeight + Bottom;
 
+    /// <summary>
+    /// Registers the window and shows it over a game that has not read the notice, once a session; its button closes it and has the game
+    /// keep the notice's number. A game loaded later in the session that lacks the number is given it without the window again.
+    /// </summary>
     internal static void Register(ModContext mod)
     {
+        bool shown = false, read = false;
+        long? told = null;
         mod.AddWindow(Screen, Layout(), Bind, e =>
         {
-            if (e.Widget == Button) mod.Interface.CloseWindow(Screen);
-        });
-        bool shown = false;
-        mod.AddFrame(_ =>
-        {
-            if (shown) return;
+            if (e.Widget != Button) return;
 
-            shown = true;
-            mod.Interface.OpenWindow(Screen);
+            read = true;
+            mod.Interface.CloseWindow(Screen);
+        });
+        mod.AddFrame(frame =>
+        {
+            if (frame.Snapshot.VehicleNoticeRead >= Latest) return;
+
+            if (!read)
+            {
+                if (!shown) mod.Interface.OpenWindow(Screen);
+                shown = true;
+                return;
+            }
+
+            if (told is { } at && frame.Tick >= at && frame.Tick < at + TellAgainTicks) return;
+
+            told = frame.Tick;
+            mod.Enqueue(new ReadVehicleNotice(Latest) { Tick = mod.Tick });
         });
     }
 

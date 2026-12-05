@@ -118,4 +118,23 @@ public class SaveTests
         Assert.Equal(TestVehicles.Car, left.Definition.Id);
         Assert.Equal(100, left.Position.X, 1f);
     }
+
+    /// <summary>
+    /// A notice read stays read in the games loaded from its save, with or without vehicles, and is never set back by an older number.
+    /// </summary>
+    [Fact]
+    public void ANoticeReadIsKeptByTheSaveAndNotSetBack()
+    {
+        using var before = new SimWorld();
+        Assert.Equal(0, before.Vehicles.NoticeRead);
+
+        before.Send(tick => new ReadVehicleNotice(2) { Tick = tick });
+        before.Send(tick => new ReadVehicleNotice(1) { Tick = tick });
+        before.Run(2);
+        using var after = new SimWorld(save: before.Save());
+
+        Assert.Equal(2, before.Vehicles.NoticeRead);
+        Assert.Equal(2, after.Vehicles.NoticeRead);
+        Assert.Equal(before.Hash(), after.Hash());
+    }
 }
