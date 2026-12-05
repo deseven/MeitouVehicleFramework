@@ -1,6 +1,8 @@
 # VehicleFramework
 A code mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (an open reimplementation of Kenshi's engine) that adds vehicle framework to the game. It has no vehicles of its own: it is the base other mods build theirs on. A vehicle mod declares `VehicleFramework` as a dependency, describes each vehicle as a `VehicleDefinition` (body, wheels or hull or rotor, seats, engine, options) and registers it; the framework does the rest.
 
+![Meitou Vehicle Framework](workshop/preview.png)
+
 ```csharp
 public void Initialize(ModContext context) =>
     context.Dependency<VehicleFrameworkMod>(VehicleFrameworkMod.Id).AddVehicle(definition);

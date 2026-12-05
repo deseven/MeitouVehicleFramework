@@ -3,7 +3,7 @@
 
 **This is a code mod for Meitou, the open reimplementation of Kenshi's engine. It does nothing in the original game.**
 
-The framework has no vehicles of its own: it is the base that vehicle mods are built on. To get something to drive, subscribe to a vehicle mod such as Mad Beep.
+The framework has no vehicles of its own: it is the base that vehicle mods are built on. To get something to drive, subscribe to a vehicle mod such as [Mad Beep](https://steamcommunity.com/sharedfiles/filedetails/?id=3851326964).
 
 ## What it does
 - Ground, water and air vehicles, each with its own physics

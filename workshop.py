@@ -6,10 +6,11 @@
     ./workshop.py create          Create a new, empty Workshop item and write its id into workshop/workshop.json.
     ./workshop.py upload [note]   Build the release (the tests run first) and upload it with its title, description, tags and
                                   preview; "note" is the change note shown on the item's page.
+    ./workshop.py page            Update the item's page only (title, description, tags, visibility, preview), not its content.
 
 workshop/workshop.json: {"id": 0, "title": "...", "tags": ["Gameplay"], "visibility": 2}
     visibility: 0 public, 1 friends only, 2 hidden, 3 unlisted.
-workshop/description.md: the item's page, in Markdown. workshop/preview.png: its picture (at most 1 MiB).
+workshop/description.md: the item's page, in Markdown. workshop/preview.png: its picture (at most 1 MiB; without it the picture is left alone).
 
 Needs the Steam client running under an account that owns Kenshi, and SteamUploader (https://github.com/SirDoggyJvla/SteamUploader),
 its binary named by STEAM_UPLOADER.
@@ -174,24 +175,26 @@ def create():
     print(f"==> created https://steamcommunity.com/sharedfiles/filedetails/?id={cfg['id']} (hidden), id saved")
 
 
-def upload(note):
+def upload(note, content_too=True):
     cfg = config()
     if not cfg.get("id"):
         fail("no item yet: run ./workshop.py create first")
-    if not os.path.isfile(PREVIEW):
-        fail("workshop/preview.png is missing")
-    if os.path.getsize(PREVIEW) > PREVIEW_LIMIT:
+    picture = os.path.isfile(PREVIEW)
+    if not picture:
+        print("warning: no workshop/preview.png: the item's picture is left as it is")
+    elif os.path.getsize(PREVIEW) > PREVIEW_LIMIT:
         fail("workshop/preview.png is over 1 MiB")
     text = description()
-    content = stage(cfg)
+    content = stage(cfg) if content_too else None
     with tempfile.TemporaryDirectory() as temp:
         description_file, note_file = os.path.join(temp, "description.txt"), os.path.join(temp, "note.txt")
         with open(description_file, "w", encoding="utf-8") as f:
             f.write(text)
         with open(note_file, "w", encoding="utf-8") as f:
             f.write(note or f"Version {manifest().get('version', '')}")
-        uploader(["-w", str(cfg["id"]), "-t", cfg["title"], "-d", description_file, "-p", PREVIEW, "-c", content,
-                  "-T", ",".join(cfg.get("tags", [])), "-v", str(cfg.get("visibility", 2)), "-P", note_file])
+        uploader(["-w", str(cfg["id"]), "-t", cfg["title"], "-d", description_file,
+                  "-T", ",".join(cfg.get("tags", [])), "-v", str(cfg.get("visibility", 2))]
+                 + (["-c", content, "-P", note_file] if content else []) + (["-p", PREVIEW] if picture else []))
     print(f"==> uploaded https://steamcommunity.com/sharedfiles/filedetails/?id={cfg['id']}")
 
 
@@ -205,6 +208,8 @@ if __name__ == "__main__":
         create()
     elif mode == "upload":
         upload(" ".join(sys.argv[2:]))
+    elif mode == "page":
+        upload("", content_too=False)
     else:
         print(__doc__)
         raise SystemExit(2)
