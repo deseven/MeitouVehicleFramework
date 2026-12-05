@@ -57,25 +57,26 @@ sealed class VehicleDisplay(ModContext mod)
         TyreTracks.Install(mod);
         HullWakes.Install(mod);
         JobLabels.Install(mod, () => Shown);
-        mod.AddKeyAction("test-break", "Break vehicle (test)", context => Test(context, destroy: false), Meitou.Game.Host.Input.Key.Z);
-        mod.AddKeyAction("test-destroy", "Destroy vehicle (test)", context => Test(context, destroy: true), Meitou.Game.Host.Input.Key.X);
+        mod.AddKeyAction("test-break", "Break vehicle (test, with Shift; Ctrl+Shift: in 5 s)", context => Test(context, destroy: false), Meitou.Game.Host.Input.Key.Z);
+        mod.AddKeyAction("test-destroy", "Destroy vehicle (test, with Shift; Ctrl+Shift: in 5 s)", context => Test(context, destroy: true), Meitou.Game.Host.Input.Key.X);
     }
 
     /// <summary>
-    /// The test keys (Z and X by default): the selected vehicle, else each vehicle a selected character rides
-    /// or stands on the deck of, is broken (damaged down to <see cref="VehicleDefinition.BrokenAt"/>; nothing for one broken already) or
-    /// destroyed; with Shift, 5 s of game time later. Nothing while <see cref="VehicleDebug"/> is off.
+    /// The test keys (Z and X by default), which act only with Shift held so that nobody presses them by accident: the selected
+    /// vehicle, else each vehicle a selected character rides or stands on the deck of, is broken (damaged down to
+    /// <see cref="VehicleDefinition.BrokenAt"/>; nothing for one broken already) or destroyed; with Ctrl held too, 5 s of game time
+    /// later. Nothing while <see cref="VehicleDebug"/> is off.
     /// </summary>
     void Test(Meitou.Game.Host.Input.ModKeyContext context, bool destroy)
     {
-        if (!VehicleDebug.On) return;
+        if (!VehicleDebug.On || !context.Shift) return;
 
         foreach (var v in context.Snapshot.Vehicles)
         {
             bool picked = Selected is { } id ? v.Id == id : context.Selected.Any(c => v.Riders.Contains(c) || v.Aboard.Contains(c));
             if (!picked || v.Destroyed) continue;
 
-            if (context.Shift) _fuses[v.Id] = (FuseSeconds, destroy);
+            if (context.Ctrl) _fuses[v.Id] = (FuseSeconds, destroy);
             else if (Hit(v, destroy, context.Tick) is { } hit) context.Enqueue(hit);
         }
     }
@@ -90,7 +91,7 @@ sealed class VehicleDisplay(ModContext mod)
     }
 
     /// <summary>
-    /// The vehicles a test key lit with Shift: the game seconds each has left and what happens then.
+    /// The vehicles a test key lit with Ctrl and Shift: the game seconds each has left and what happens then.
     /// </summary>
     const float FuseSeconds = 5;
 
