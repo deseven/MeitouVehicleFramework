@@ -1,8 +1,11 @@
+using System.Numerics;
+
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A vehicle's choice in an option slot changed: it takes its definition with the new choice
-/// (<see cref="VehicleDefinition.With(string, string)"/>), its body the new mass and its wheels the new travel. Serial phases.
+/// (<see cref="VehicleDefinition.With(string, string)"/>), its body the new mass and its wheels the new travel, and stands as much higher as
+/// bigger or lower wheels have it. Serial phases.
 /// </summary>
 internal static class VehicleOptions
 {
@@ -15,8 +18,30 @@ internal static class VehicleOptions
         if (v.Definition.Bare.Options.FirstOrDefault(o => o.Id == slot) is not { } known || known.Choices.All(c => c.Id != choice)) return;
         if (v.Definition.Chosen.TryGetValue(slot, out var made) && made == choice) return;
 
+        float stood = Stance(v.Definition);
         v.Redefine(v.Definition.With(slot, choice));
+        if (v.Wheels.Any(w => w.Grounded) && v.Carrier is null) Raise(physics, v, Stance(v.Definition) - stood);
         Settle(physics, v);
+    }
+
+    /// <summary>
+    /// How high a definition's origin stands over level ground at rest (units): its wheels' radius and rest drop under their mounts, the
+    /// lowest wheel's.
+    /// </summary>
+    internal static float Stance(VehicleDefinition d) =>
+        d.Wheels.Count == 0 ? 0 : d.Wheels.Max(w => w.Radius + w.Travel * (1 - w.Rest) - w.Mount.Y);
+
+    /// <summary>
+    /// Lifts the body by <paramref name="rise"/> along its own up when its new wheels reach further down (bigger ones, a lift): left where it
+    /// stood, they started inside the ground and their bump stops threw the vehicle. One that now stands lower drops onto its springs by itself.
+    /// </summary>
+    static void Raise(VehiclePhysics physics, Vehicle v, float rise)
+    {
+        if (!(rise > 0)) return;
+
+        var up = Vector3.Transform(Vector3.UnitY, v.Rotation) * rise;
+        v.Position += up;
+        physics.Simulation.Bodies[v.Body].Pose.Position += up;
     }
 
     /// <summary>

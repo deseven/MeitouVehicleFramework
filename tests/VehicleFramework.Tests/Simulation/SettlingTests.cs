@@ -89,4 +89,31 @@ public class SettlingTests
         Assert.True(Up(v) > 0.99f, $"tilted: up {Up(v)}");
         Assert.InRange(v.Position.Y, RideHeight() - HeightTolerance, RideHeight() + HeightTolerance);
     }
+
+    /// <summary>
+    /// Wheels twice as big, picked on a car at rest, lift it by their radius' gain and leave it standing: it is not thrown by wheels that
+    /// start inside the ground.
+    /// </summary>
+    [Fact]
+    public void ACarGivenBiggerWheelsStandsThatMuchHigherWithoutBeingThrown()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.Car);
+        sim.RunSeconds(4);
+        float rise = TestVehicles.WheelRadius, highest = 0;
+
+        sim.Send(tick => new ConfigureVehicle(id, TestVehicles.WheelSlot, TestVehicles.BigWheels) { Tick = tick });
+        for (int i = 0; i < 100; i++)
+        {
+            sim.Run(1);
+            highest = MathF.Max(highest, sim.Get(id).Position.Y);
+        }
+
+        var v = sim.Get(id);
+        Assert.Equal(TestVehicles.BigWheelX, MathF.Abs(v.Definition.Wheels[0].Mount.X));
+        Assert.InRange(v.Position.Y, RideHeight() + rise - HeightTolerance, RideHeight() + rise + HeightTolerance);
+        Assert.True(highest < RideHeight() + rise + 2 * HeightTolerance, $"thrown up to {highest - RideHeight() - rise} over its new ride height");
+        Assert.True(Up(v) > 0.999f, $"tilted: up {Up(v)}");
+        Assert.All(v.Wheels, w => Assert.True(w.Grounded));
+    }
 }

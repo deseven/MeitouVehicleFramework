@@ -4,8 +4,8 @@ using Meitou.Data.Ui;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The Vehicle info window's layout: rows of a name and a value, and under them a label and a dropdown for each option
-/// slot (with a text in its place for a slot of one choice) and for the attachment (<see cref="VehicleInfoWindow"/>). The rows are bound; a
+/// The Vehicle info window's layout: rows of a name and a value, and under them lines of a label and a dropdown (with a text in the
+/// dropdown's place), one for each option slot and attachment point the vehicle has (<see cref="VehicleInfoWindow"/>). The rows are bound; a
 /// line the vehicle has no use for is hidden.
 /// </summary>
 static class VehicleInfoLayout
@@ -14,29 +14,31 @@ static class VehicleInfoLayout
 
     internal const string Root = "Root";
 
-    internal const string AttachLabel = "AttachLabel", AttachCombo = "AttachCombo";
+    /// <summary>
+    /// The lines under the rows: the vehicle's option slots, then its attachment points, the rest hidden.
+    /// </summary>
+    internal const int Lines = Vehicles.VehicleDefinition.MaxOptionSlots + Vehicles.VehicleDefinition.MaxPoints;
+
+    internal static string LineLabel(int line) => "LineLabel" + line.ToString(CultureInfo.InvariantCulture);
+
+    internal static string LineCombo(int line) => "LineCombo" + line.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// The first point (0) keeps the plain <see cref="AttachLabel"/> and <see cref="AttachCombo"/> names.
+    /// The text shown in place of line <paramref name="line"/>'s dropdown for an option slot with a single choice.
     /// </summary>
-    internal static string PointLabel(int point) => point == 0 ? AttachLabel : AttachLabel + point.ToString(CultureInfo.InvariantCulture);
-    internal static string PointCombo(int point) => point == 0 ? AttachCombo : AttachCombo + point.ToString(CultureInfo.InvariantCulture);
-
-    internal static string SlotLabel(int slot) => "SlotLabel" + slot.ToString(CultureInfo.InvariantCulture);
-
-    internal static string SlotCombo(int slot) => "SlotCombo" + slot.ToString(CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// The text shown in place of option slot <paramref name="slot"/>'s dropdown when it has a single choice.
-    /// </summary>
-    internal static string SlotValue(int slot) => "SlotValue" + slot.ToString(CultureInfo.InvariantCulture);
+    internal static string LineValue(int line) => "LineValue" + line.ToString(CultureInfo.InvariantCulture);
 
     internal const int Rows = 8;
 
     /// <summary>
-    /// The window's size in layout pixels (at a 1080 line screen).
+    /// The window's size in layout pixels (at a 1080 line screen) with every line used.
     /// </summary>
-    internal const float WindowWidth = 460, WindowHeight = 668;
+    internal const float WindowWidth = 460, WindowHeight = 753;
+
+    /// <summary>
+    /// The window's height with <paramref name="lines"/> of its lines used, in layout pixels.
+    /// </summary>
+    internal static float HeightFor(int lines) => WindowHeight - (Lines - Math.Clamp(lines, 0, Lines)) * DropHeight;
 
     const string LightInk = "0.894737 0.860072 0.811019";
 
@@ -57,17 +59,14 @@ static class VehicleInfoLayout
     internal static MyGuiLayout Build()
     {
         var rows = string.Join('\n', Enumerable.Range(0, Rows).Select(Row));
-        var slots = string.Join('\n', Enumerable.Range(0, Vehicles.VehicleDefinition.MaxOptionSlots).Select(s => Drop(SlotLabel(s), SlotCombo(s), s) + "\n"
-            + Label(SlotValue(s), "0.46 " + F((DropTop + s * DropHeight) / WindowHeight) + " 0.5 " + F(LabelHeight / WindowHeight), "Left VCenter")));
-        string attach = string.Join('\n', Enumerable.Range(0, Vehicles.VehicleDefinition.MaxPoints)
-            .Select(p => Drop(PointLabel(p), PointCombo(p), Vehicles.VehicleDefinition.MaxOptionSlots + p)));
+        var lines = string.Join('\n', Enumerable.Range(0, Lines).Select(l => Drop(LineLabel(l), LineCombo(l), l) + "\n"
+            + Label(LineValue(l), "0.46 " + F((DropTop + l * DropHeight) / WindowHeight) + " 0.5 " + F(LabelHeight / WindowHeight), "Left VCenter")));
         return MyGuiReader.ParseLayout($"""
             <MyGUI type="Layout">
               <Widget type="Window" skin="Kenshi_WindowCX" position_real="0 0 0.24 0.35" layer="Window" name="{Root}">
                 <Property key="Caption" value="VEHICLE"/>
                 {rows}
-                {slots}
-                {attach}
+                {lines}
               </Widget>
             </MyGUI>
             """);

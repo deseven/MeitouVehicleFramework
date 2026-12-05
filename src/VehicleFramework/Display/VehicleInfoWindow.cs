@@ -9,7 +9,7 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The Vehicle info window: opened from a vehicle's context menu, it shows what its definition gives and
-/// how it is now (condition, mass, power, speeds, seats, inventory), a dropdown per option slot that makes another choice
+/// how it is now (condition, mass, power, speeds, seats, inventory), a line per option slot whose dropdown makes another choice
 /// (<see cref="ConfigureVehicle"/>; a slot of one choice shows it as text), and for a vehicle with attachments a dropdown that fits another (<see cref="AttachVehicle"/>). It closes when the vehicle is gone.
 /// </summary>
 sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRevs revs)
@@ -48,10 +48,14 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
 
         var b = bind.Bindings;
         float scale = bind.UiScale;
-        var size = new Vector2(VehicleInfoLayout.WindowWidth, VehicleInfoLayout.WindowHeight) * scale;
+        // Made at its full height, so its rows and lines stay where the layout has them, and cut to the lines this vehicle uses.
+        var full = new Vector2(VehicleInfoLayout.WindowWidth, VehicleInfoLayout.WindowHeight) * scale;
+        int lines = v.Definition.Bare.Options.Count + Math.Min(v.Definition.Bare.AttachmentPoints.Count, VehicleDefinition.MaxPoints);
+        var size = full with { Y = VehicleInfoLayout.HeightFor(lines) * scale };
         b.TemplateScale = scale;
         b.WindowPosition = new((bind.ScreenSize.X - size.X) / 2, (bind.ScreenSize.Y - size.Y) / 3);
         b.Positions[VehicleInfoLayout.Root] = new(0, 0, size.X, size.Y);
+        b.MadeSizes[VehicleInfoLayout.Root] = (full.X, full.Y);
         b.Text[VehicleInfoLayout.Root] = v.Definition.Text(v.Definition.Name).ToUpperInvariant();
 
         var rows = Rows(v, revs, bind);
@@ -71,25 +75,23 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         if (e.Action != "select" || Snapshot() is not { } v) return;
 
         var slots = v.Definition.Bare.Options;
-        for (int s = 0; s < slots.Count; s++)
-        {
-            if (e.Widget != VehicleInfoLayout.SlotCombo(s)) continue;
-
-            if (!v.Definition.Chosen.TryGetValue(slots[s].Id, out var made) || made != e.Text)
-                mod.Enqueue(new ConfigureVehicle(v.Id, slots[s].Id, e.Text) { Tick = mod.Tick });
-            return;
-        }
-
         var points = v.Definition.Bare.AttachmentPoints;
-        for (int p = 0; p < points.Count && p < VehicleDefinition.MaxPoints; p++)
-        {
-            if (e.Widget != VehicleInfoLayout.PointCombo(p)) continue;
+        int line = Enumerable.Range(0, VehicleInfoLayout.Lines).FirstOrDefault(l => e.Widget == VehicleInfoLayout.LineCombo(l), -1);
+        if (line < 0) return;
 
-            string? picked = e.Text == NoneId ? null : e.Text;
-            if (picked != v.Definition.Fitted.GetValueOrDefault(points[p].Id)?.Id)
-                mod.Enqueue(new AttachVehicle(v.Id, picked) { Point = points[p].Id, Tick = mod.Tick });
+        if (line < slots.Count)
+        {
+            if (!v.Definition.Chosen.TryGetValue(slots[line].Id, out var made) || made != e.Text)
+                mod.Enqueue(new ConfigureVehicle(v.Id, slots[line].Id, e.Text) { Tick = mod.Tick });
             return;
         }
+
+        int p = line - slots.Count;
+        if (p >= points.Count) return;
+
+        string? picked = e.Text == NoneId ? null : e.Text;
+        if (picked != v.Definition.Fitted.GetValueOrDefault(points[p].Id)?.Id)
+            mod.Enqueue(new AttachVehicle(v.Id, picked) { Point = points[p].Id, Tick = mod.Tick });
     }
 
     static List<(string Name, string Value)> Rows(VehicleSnapshot v, EngineRevs revs, UiWindowBind bind)
@@ -136,67 +138,62 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
     }
 
     /// <summary>
-    /// A dropdown per option slot: its name, its choices by name, the one made picked; a slot of a single choice shows its name as text instead;
-    /// the lines past the definition's slots hidden.
+    /// A line per option slot (its name and a dropdown of its choices by name, the one made picked; a slot of a single choice shows its name
+    /// as text instead), then a line per attachment point (<see cref="BindAttachments"/>); the lines left over hidden.
     /// </summary>
     static void BindSlots(UiBindings b, VehicleSnapshot v)
     {
         var slots = v.Definition.Bare.Options;
-        for (int s = 0; s < VehicleDefinition.MaxOptionSlots; s++)
+        int used = slots.Count + Math.Min(v.Definition.Bare.AttachmentPoints.Count, VehicleDefinition.MaxPoints);
+        for (int l = used; l < VehicleInfoLayout.Lines; l++)
         {
-            if (s >= slots.Count)
-            {
-                b.Hidden.Add(VehicleInfoLayout.SlotLabel(s));
-                b.Hidden.Add(VehicleInfoLayout.SlotCombo(s));
-                b.Hidden.Add(VehicleInfoLayout.SlotValue(s));
-                continue;
-            }
+            b.Hidden.Add(VehicleInfoLayout.LineLabel(l));
+            b.Hidden.Add(VehicleInfoLayout.LineCombo(l));
+            b.Hidden.Add(VehicleInfoLayout.LineValue(l));
+        }
 
+        for (int s = 0; s < slots.Count; s++)
+        {
             var slot = slots[s];
-            b.Text[VehicleInfoLayout.SlotLabel(s)] = slot.Name.Length > 0 ? v.Definition.Text(slot.Name) : slot.Id;
+            b.Text[VehicleInfoLayout.LineLabel(s)] = slot.Name.Length > 0 ? v.Definition.Text(slot.Name) : slot.Id;
             if (slot.Choices.Count == 1)
             {
                 var only = slot.Choices[0];
-                b.Text[VehicleInfoLayout.SlotValue(s)] = only.Name.Length > 0 ? v.Definition.Text(only.Name) : only.Id;
-                b.Hidden.Add(VehicleInfoLayout.SlotCombo(s));
+                b.Text[VehicleInfoLayout.LineValue(s)] = only.Name.Length > 0 ? v.Definition.Text(only.Name) : only.Id;
+                b.Hidden.Add(VehicleInfoLayout.LineCombo(s));
                 continue;
             }
 
-            b.Hidden.Add(VehicleInfoLayout.SlotValue(s));
-            b.Lists[VehicleInfoLayout.SlotCombo(s)] = [.. slot.Choices.Select(c => new UiListItem(c.Id, c.Name.Length > 0 ? v.Definition.Text(c.Name) : c.Id))];
+            b.Hidden.Add(VehicleInfoLayout.LineValue(s));
+            b.Lists[VehicleInfoLayout.LineCombo(s)] = [.. slot.Choices.Select(c => new UiListItem(c.Id, c.Name.Length > 0 ? v.Definition.Text(c.Name) : c.Id))];
             var made = v.Definition.Chosen.GetValueOrDefault(slot.Id);
-            b.SelectedItems[VehicleInfoLayout.SlotCombo(s)] = Math.Max(0, slot.Choices.ToList().FindIndex(c => c.Id == made));
+            b.SelectedItems[VehicleInfoLayout.LineCombo(s)] = Math.Max(0, slot.Choices.ToList().FindIndex(c => c.Id == made));
         }
     }
 
     /// <summary>
-    /// A dropdown for each attachment point: None, then the point's attachments by name, the fitted one picked; a point the vehicle does not
-    /// have is hidden.
+    /// A dropdown for each attachment point, on the lines after the option slots': None, then the point's attachments by name, the fitted one
+    /// picked.
     /// </summary>
     static void BindAttachments(UiBindings b, VehicleSnapshot v)
     {
         var points = v.Definition.Bare.AttachmentPoints;
-        for (int p = 0; p < VehicleDefinition.MaxPoints; p++)
+        int first = v.Definition.Bare.Options.Count;
+        for (int p = 0; p < points.Count && p < VehicleDefinition.MaxPoints; p++)
         {
-            string label = VehicleInfoLayout.PointLabel(p), combo = VehicleInfoLayout.PointCombo(p);
-            if (p >= points.Count)
-            {
-                b.Hidden.Add(label);
-                b.Hidden.Add(combo);
-                continue;
-            }
-
+            string label = VehicleInfoLayout.LineLabel(first + p), combo = VehicleInfoLayout.LineCombo(first + p);
+            b.Hidden.Add(VehicleInfoLayout.LineValue(first + p));
             var attachments = points[p].Attachments;
             b.Text[label] = points[p].Name.Length > 0 ? v.Definition.Text(points[p].Name) : Texts.Tr("Attachment");
             // No None row for a point that is never empty.
-            int first = points[p].Required ? 0 : 1;
+            int none = points[p].Required ? 0 : 1;
             b.Lists[combo] =
             [
-                .. first == 1 ? [new UiListItem(NoneId, Texts.Tr("None"))] : Array.Empty<UiListItem>(),
+                .. none == 1 ? [new UiListItem(NoneId, Texts.Tr("None"))] : Array.Empty<UiListItem>(),
                 .. attachments.Select(a => new UiListItem(a.Id, a.Name.Length > 0 ? v.Definition.Text(a.Name) : a.Id)),
             ];
             b.SelectedItems[combo] = v.Definition.Fitted.GetValueOrDefault(points[p].Id) is { } on
-                ? attachments.ToList().FindIndex(a => a.Id == on.Id) + first
+                ? attachments.ToList().FindIndex(a => a.Id == on.Id) + none
                 : 0;
         }
     }

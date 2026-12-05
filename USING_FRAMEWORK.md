@@ -117,7 +117,8 @@ All of it is set on `VehicleDefinition` and the records it holds; their doc comm
 | Hand power | `VehiclePower.Manual` | Driven by the rider's strength: a kayak, a cart |
 | Cargo | `Inventory`, `DesignLoad` | Load changes how it drives and how deep a hull floats |
 | Attachments | `Attachments`, `Points` | Swappable bodies on one or several points: seats, cargo, turrets, with their own meshes and mass |
-| Parts to pick | `Options` | Slots with choices (engines, tyres, suspensions); a choice is a function from the definition to a changed one |
+| Parts to pick | `Options` | Up to six slots with choices (engines, tyres, suspensions, a cabin); a choice is a function from the definition to a changed one: other wheels (their size and place too), a seat held in instead of open, more meshes |
+| Tracks | `WheelDefinition.Track` | A track unit drawn in a wheel's place: a frame that steers but does not roll, a belt of links running round its wheels. On the ground it is still a wheel |
 | Decks and ramps | `Deck`, `Ramp`, `Mounts` | People, vehicles and buildings carried on a vehicle |
 | Damage | `Health`, `BreaksUnder`, `Crashes`, `Impacts`, `Blast` | When it breaks, what a crash does to it and its riders, what it does to those it hits, how it blows up |
 | Lights and smoke | `Lights`, `Exhausts`, `Smoke`, `WreckFire` | Lamps lit at night with the driver in; smoke by the engine's kind |
@@ -133,6 +134,7 @@ Besides definitions:
 - Units are the game's: 10 to a metre, so speeds are in units per second (km/h divided by 0.36). Vehicle space is x across, y up, z forward, with the origin at the middle of the physics box. Seats are given by where the rider's feet go.
 - Ids of vehicles and names of meshes, materials and textures share one namespace with the game and every other mod. Give yours a prefix of your own.
 - A wheel's mesh is centred on its axle, which runs along x; `Mirrored` turns it for the other side.
+- A vehicle given bigger wheels by an option is lifted by what they add, so it does not start inside the ground. Its physics box stays as it was: wheels set wider than the box stand outside what the planners keep clear.
 - Saves keep vehicles by their definition's id, and the ids of the attachment and options fitted. A vehicle whose mod is gone is dropped from the save when it loads; renaming an id loses the vehicles that had it.
 - A vehicle's physics boxes are made when it is spawned or loaded: an option that changes them takes effect after a load.
 - Balance against what exists: MadBeep's vehicles are a reference for masses, powers and health.

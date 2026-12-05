@@ -21,6 +21,12 @@ static class TestVehicles
     /// </summary>
     public const string Rack = "rack", EngineSlot = "engine", WeakEngine = "weak", StrongEngine = "strong";
 
+    /// <summary>
+    /// The car's slot of wheels: its own, or ones twice as big set further out.
+    /// </summary>
+    public const string WheelSlot = "wheels", SmallWheels = "small", BigWheels = "big";
+    public const float BigWheelX = 10;
+
     public static readonly AttachmentDefinition RackAttachment = new(Rack) { Name = "Rack", Mass = 50 };
 
     public static WheelDefinition[] Wheels() =>
@@ -53,6 +59,20 @@ static class TestVehicles
                 [
                     new VehicleOption(WeakEngine) { Apply = d => d with { Power = VehiclePower.Engine(20000) } },
                     new VehicleOption(StrongEngine) { Apply = d => d with { Power = VehiclePower.Engine(60000) } },
+                ],
+            },
+            new OptionSlot(WheelSlot)
+            {
+                Choices =
+                [
+                    new VehicleOption(SmallWheels),
+                    new VehicleOption(BigWheels)
+                    {
+                        Apply = d => d with
+                        {
+                            Wheels = [.. d.Wheels.Select(w => w with { Radius = 2 * WheelRadius, Mount = w.Mount with { X = MathF.Sign(w.Mount.X) * BigWheelX } })],
+                        },
+                    },
                 ],
             },
         ],

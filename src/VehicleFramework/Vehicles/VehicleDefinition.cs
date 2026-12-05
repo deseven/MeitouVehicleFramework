@@ -211,6 +211,54 @@ public sealed record WheelDefinition(Vector3 Mount, float Radius)
     /// Whether the mesh is mirrored across its x (a wheel on the left side of a mesh made for the right).
     /// </summary>
     public bool Mirrored { get; init; }
+    /// <summary>
+    /// A track unit drawn in the wheel's place (null: a wheel): <see cref="Mesh"/> is then its frame, which steers and follows the suspension but
+    /// does not roll. Drawn only: on the ground it is still a wheel of <see cref="Radius"/>, the height of its hub over its belt's sole.
+    /// </summary>
+    public TrackDefinition? Track { get; init; }
+}
+
+/// <summary>
+/// A track unit: a belt of <see cref="Links"/> links running round its <see cref="Wheels"/> as far as the wheel it stands for rolls. Drawn
+/// in that wheel's space (its hub the origin, its axle along x); a mirrored wheel's unit is turned half round with its frame.
+/// </summary>
+/// <param name="Link">One link's mesh: its origin on the belt's line, its outer face toward its y, its length along its z.</param>
+public sealed record TrackDefinition(string Link)
+{
+    /// <summary>
+    /// The wheels the belt runs round, in order round the unit (either way), each on the outside of the loop: a sprocket, the idlers.
+    /// </summary>
+    public IReadOnlyList<TrackWheel> Wheels { get; init; } = [];
+    /// <summary>
+    /// How many links the belt has, spread evenly over its length.
+    /// </summary>
+    public int Links { get; init; } = 24;
+    /// <summary>
+    /// How far outside the wheels' rims the links' origins run (units).
+    /// </summary>
+    public float Lift { get; init; }
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    internal string? Problem()
+    {
+        if (string.IsNullOrWhiteSpace(Link) || Links < 1) return "A track needs its link's mesh and at least one link.";
+        if (Wheels.Count < 2 || Wheels.Any(w => !(w.Radius > 0)) || !(Lift >= 0)) return "A track runs round at least two wheels of a positive radius.";
+
+        return null;
+    }
+}
+
+/// <summary>
+/// One of the wheels a track's belt runs round: its centre in the unit's side view (X forward, Y up from the hub) and its radius.
+/// </summary>
+public sealed record TrackWheel(Vector2 Centre, float Radius)
+{
+    /// <summary>
+    /// Its mesh (its axle along the mesh's x, its origin on it), turned with the belt; null: none drawn (a part of the frame).
+    /// </summary>
+    public string? Mesh { get; init; }
 }
 
 /// <summary>
@@ -714,8 +762,8 @@ public sealed record OptionSlot(string Id)
 
 /// <summary>
 /// One choice of an <see cref="OptionSlot"/>: what it does to the vehicle's definition, applied after its attachment, the slots in their order (the
-/// mass, power, top speed, engine sound, wheels, ground response and so on, as the mod sees fit; it must keep the seats, the size and the wheels'
-/// count).
+/// mass, power, top speed, engine sound, wheels, ground response and so on, as the mod sees fit: the wheels' size and place too, and what a seat
+/// is like, a held one for an open one; it must keep the seats' and the wheels' count and the size).
 /// </summary>
 /// <param name="Id">The choice's id (saved with the vehicle).</param>
 public sealed record VehicleOption(string Id)
@@ -1219,7 +1267,7 @@ public sealed record VehicleDefinition(string Id)
     /// <summary>
     /// The most option slots a definition may have (the info window's lines).
     /// </summary>
-    public const int MaxOptionSlots = 4;
+    public const int MaxOptionSlots = 6;
     /// <summary>
     /// The parts the player picks in the info window (none: no choices).
     /// </summary>
@@ -1395,6 +1443,7 @@ public sealed record VehicleDefinition(string Id)
         if (AttachmentProblem() is { } attachmentProblem) return attachmentProblem;
         if (OptionProblem() is { } optionProblem) return optionProblem;
         if (Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))) return "Every body box needs a positive size.";
+        if (Wheels.Select(w => w.Track?.Problem()).FirstOrDefault(p => p is not null) is { } trackProblem) return trackProblem;
         if (!(Health > 0)) return "The health must be positive.";
         if (Lights.Any(l => l.Problem() is not null)) return Lights.Select(l => l.Problem()).First(p => p is not null);
         if (!(Crashes.MinG > 0 && Crashes.RiderFullG > Crashes.RiderMinG && Crashes.BreakSpeed > 0 && Crashes.RiderBlunt >= 0

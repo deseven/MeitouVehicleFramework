@@ -158,7 +158,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         {
             var view = before is null || before.Wheels.Length <= w ? now.Wheels[w] : Mix(before.Wheels[w], now.Wheels[w], alpha);
             var (centre, turn) = WheelPose(definition.Wheels[w], view);
-            if (definition.Wheels[w].Mesh is { } mesh) _pieces.Add(new Piece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)));
+            if (definition.Wheels[w].Track is { } track) Track(now.Id, w, definition.Wheels[w], track, view, position, rotation);
+            else if (definition.Wheels[w].Mesh is { } mesh) _pieces.Add(new Piece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)));
             if (drivetrain is not null) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
         }
 
@@ -180,6 +181,35 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         }
 
         return (position, rotation);
+    }
+
+    /// <summary>
+    /// How far each track unit's belt has run (units) and its wheel's roll when it was last drawn, by vehicle and wheel.
+    /// </summary>
+    readonly Dictionary<(int Vehicle, int Wheel), (double Travel, float Spin)> _belts = [];
+    /// <summary>
+    /// A track unit's pieces in its wheel's space, reused.
+    /// </summary>
+    readonly List<(string Mesh, Quaternion Turn, Vector3 At)> _unit = [];
+
+    /// <summary>
+    /// A track unit in its wheel's place: its frame steered and dropped as the wheel but not rolled, its belt and its wheels run on by
+    /// what the wheel rolled since the last frame (the roll is an angle within a turn: its steps are summed here).
+    /// </summary>
+    void Track(VehicleId id, int w, WheelDefinition wheel, TrackDefinition track, WheelView view, Vector3 position, Quaternion rotation)
+    {
+        var key = (id.Value, w);
+        double travel = 0;
+        if (_belts.TryGetValue(key, out var belt)) travel = belt.Travel + Interp.LerpAngle(0, view.Spin - belt.Spin, 1) * wheel.Radius;
+        _belts[key] = (travel, view.Spin);
+
+        var (centre, turn) = WheelPose(wheel, view with { Spin = 0 });
+        var hub = position + Vector3.Transform(centre, rotation);
+        var facing = rotation * turn;
+        if (wheel.Mesh is { } frame) _pieces.Add(new Piece(frame, 1, facing, hub));
+        _unit.Clear();
+        TrackBelt.Pieces(track, travel, wheel.Mirrored, _unit);
+        foreach (var (mesh, own, at) in _unit) _pieces.Add(new Piece(mesh, 1, facing * own, hub + Vector3.Transform(at, facing)));
     }
 
     /// <summary>
@@ -430,6 +460,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         foreach (var key in _kicks.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _kicks.Remove(key);
         _glowing.RemoveWhere(k => !now.Any(v => v.Id.Value == k.Vehicle));
         foreach (var key in _accumulated.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _accumulated.Remove(key);
+        foreach (var key in _belts.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _belts.Remove(key);
         foreach (var key in _turned.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _turned.Remove(key);
         foreach (var id in _washed.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _washed.Remove(id);
     }

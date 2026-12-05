@@ -27,9 +27,9 @@ static class VehicleConsole
 
     const string Usage = "vehicle board <vehicle> [seat] | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
         + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
-        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle option <vehicle> <slot> <choice>";
+        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle option <vehicle> <slot> <choice> | vehicle info <vehicle>";
 
-    internal static void Register(ModContext mod)
+    internal static void Register(ModContext mod, VehicleInfoWindow info)
     {
         mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
             + "wheels on the ground of all and how many spin, its riders, how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch), "
@@ -40,7 +40,7 @@ static class VehicleConsole
             + "takes that damage; break (a test): it takes the damage that breaks it; attach: fits its attachment of that id, or none, as its info window does; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
             + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; wheels "
             + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; option: makes a choice in an option slot, as its info "
-            + "window does", Order);
+            + "window does; info: opens its info window, as its menu row does", c => Order(c, info));
     }
 
     static string List(ConsoleCommandContext c)
@@ -81,10 +81,16 @@ static class VehicleConsole
     /// <summary>
     /// A usage error throws (shown as the console's error line).
     /// </summary>
-    static string Order(ConsoleCommandContext c)
+    static string Order(ConsoleCommandContext c, VehicleInfoWindow info)
     {
         var a = c.Arguments;
         string sub = a.Count > 0 ? a[0] : "";
+        if (sub == "info" && a.Count == 2)
+        {
+            info.Open((Find(c, a) ?? throw new ArgumentException("no such vehicle")).Id);
+            return "info opened";
+        }
+
         if (sub == "far" && a.Count is 2 or 3) return Find(c, a) is { } seen ? Far(seen, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultFarCells) : DefaultFarCells) : throw new ArgumentException("no such vehicle");
         if (sub == "sea" && a.Count is 2 or 3) return Find(c, a) is { } afloat ? Sea(afloat, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultSeaCells) : DefaultSeaCells) : throw new ArgumentException("no such vehicle");
         if (sub == "ground" && a.Count is 2 or 3) return Find(c, a) is { } on ? Ground(on, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultGroundCells) : DefaultGroundCells) : throw new ArgumentException("no such vehicle");

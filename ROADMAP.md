@@ -9,7 +9,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Vehicle jobs for the characters: a seat held as a job, repairs through the Engineer job
 - Carrier decks and ramps: characters, other vehicles and buildable objects carried on a vehicle
 - Cargo: inventories, and weight that changes how a vehicle drives, floats and flies
-- Attachments and upgrades: swappable bodies on attachment points, and parts picked per vehicle (engines, drives, suspensions, tyres, propellers, rotors, frames)
+- Attachments and upgrades: swappable bodies on attachment points, and parts picked per vehicle (engines, drives, suspensions, tyres and tracks, cabins, propellers, rotors, frames)
 - Damage: crashes, running characters over, fights round and against a vehicle, broken and destroyed states, repairs, explosions and wrecks
 - Sound and effects: synthesized engines, rotors, horns, breakdowns and explosions; lights, exhaust smoke, wakes, tyre tracks
 - Interface: a vehicle's menu and info window, translated into nine languages
@@ -30,6 +30,6 @@ Where the framework is and where it is going. The phases are an order of work, n
 - General polishing
 
 ## Later, not planned yet
-- More kinds of vehicles: amphibious, tracked, fixed-wing. Each needs clean transitions between media or a physics model of its own.
+- More kinds of vehicles: amphibious, tracked (track units are drawn already, on a wheel's physics), fixed-wing. Each needs clean transitions between media or a physics model of its own.
 - Poses of a mod's own for those who walk with a vehicle (hands on a cart's bar): needs support from the engine.
 - Particle effects of a mod's own for exhaust, wakes and explosions.

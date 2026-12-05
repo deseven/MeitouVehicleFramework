@@ -52,7 +52,7 @@ sealed class VehicleDisplay(ModContext mod)
         mod.AddUi(new RouteMap(mod));
         Info.Register();
         mod.AddPlacementRule(new PlacementRule { Refuse = Refuse });
-        VehicleConsole.Register(mod);
+        VehicleConsole.Register(mod, Info);
         VehicleIntro.Register(mod);
         VehicleLamps.Install(mod);
         TyreTracks.Install(mod);
