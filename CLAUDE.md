@@ -15,6 +15,7 @@ This file is a map plus what is easy to break. Everything else is in the code an
 | `PATCHES.md` | Every Harmony patch on the engine. |
 | `ROADMAP.md` | The phases of the framework's development: what is done, in progress and planned. Move an item when its state changes. |
 | `USING_FRAMEWORK.md` | The quick start for mod authors and the overview of what a vehicle can have. Keep it in step when the public API changes. |
+| `workshop.py`, `workshop/` | Publishing to the Steam Workshop: the script (shared with the other published mods as an identical copy) and this mod's page (`description.md`), settings (`workshop.json`: item id, title, tags, visibility) and `preview.png`. `./workshop.py stage` lays the item out in `dist/workshop/` without uploading; `create` and `upload` publish and are the owner's to run. |
 | `build.sh`, `Directory.Build.props`, `global.json`, `.gitignore` | Shared with the other Meitou mods as identical copies: a change goes to all of them. |
 
 Main types by area, in `Vehicles/` unless noted:

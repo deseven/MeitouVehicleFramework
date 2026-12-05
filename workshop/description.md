@@ -1,0 +1,25 @@
+# Meitou Vehicle Framework
+**Tech preview.** Vehicles for Kenshi: cars, boats and helicopters that drive, float and fly, carry crews and cargo, break down and blow up.
+
+**This is a code mod for Meitou, the open reimplementation of Kenshi's engine. It does nothing in the original game.**
+
+The framework has no vehicles of its own: it is the base that vehicle mods are built on. To get something to drive, subscribe to a vehicle mod such as Mad Beep.
+
+## What it does
+- Ground, water and air vehicles, each with its own physics
+- Move orders with pathfinding and convoys, or direct control with a held right button
+- Seats for drivers, passengers and turret gunners; seats can be given as jobs
+- Decks and ramps that carry characters, other vehicles and buildings
+- Cargo, attachments and upgrades
+- Crashes, damage, repairs through the Engineer job, explosions and wrecks
+- Synthesized engine sounds, lights, smoke, wakes and tyre tracks
+
+## Limitations of the preview
+- Vehicles are not part of the world yet: they come from the console (`vehicle-spawn`) or the debug menu (F10)
+- There is no fuel: every vehicle runs forever
+- NPCs can't use vehicles and have no good weapons against them
+
+## Feedback
+Feedback is very welcome: in the comments here, in the repository's issues or on the MeitouClient Discord.
+
+Source and documentation for mod authors: https://github.com/deseven/MeitouVehicleFramework
