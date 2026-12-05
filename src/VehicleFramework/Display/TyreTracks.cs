@@ -20,7 +20,7 @@ sealed class TyreTracks
     /// <summary>
     /// The host type, its trail update (patched), its world GPU field and that one's trail renderer field.
     /// </summary>
-    const string HostType = "Meitou.Game.GameHost", UpdateMethod = "UpdateTrails", GpuField = "Gpu", TrailsField = "Trails";
+    const string HostType = "Meitou.Game.GameHost", OwnerType = "Meitou.Game.Effects.GroundTrails", UpdateMethod = "UpdateTrails", GpuField = "Gpu", TrailsField = "Trails";
     /// <summary>
     /// How far a contact may move between two snapshots and still be pressed as one furrow (units; farther: put there, a new track starts),
     /// and how much each furrow reaches past its ends (so the next joins it).
@@ -52,7 +52,7 @@ sealed class TyreTracks
     /// <summary>
     /// The host's world GPU and its trail renderer fields; null until <see cref="Install"/> succeeds and after a fault.
     /// </summary>
-    static volatile FieldInfo? _gpu, _trails;
+    static volatile FieldInfo? _gpu, _trails, _hostOf;
     static ModContext? _log;
     static bool _ran;
 
@@ -75,17 +75,16 @@ sealed class TyreTracks
             const BindingFlags Own = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
             if (typeof(ModContext).Assembly.GetType(HostType) is not { } host) return Refuse($"the engine has no {HostType}");
 
-            var updates = host.GetMethods(Own).Where(m => m.Name == UpdateMethod && m.GetParameters().Length == 0).ToArray();
-            if (updates.Length != 1) return Refuse($"{HostType} has {updates.Length} {UpdateMethod}() methods");
+            if (EngineHost.Update(host, OwnerType, UpdateMethod, out var update, out var hostOf) is { } problem) return Refuse(problem);
             if (host.GetField(GpuField, Own) is not { } gpu) return Refuse($"{HostType}.{GpuField} is gone");
             if (gpu.FieldType.GetField(TrailsField, Own) is not { } trails || trails.FieldType != typeof(TerrainTrailRenderer))
                 return Refuse($"{gpu.FieldType.Name}.{TrailsField} is not the trail renderer");
 
             var postfix = new HarmonyMethod(typeof(TyreTracks), nameof(AfterUpdate));
-            mod.Harmony.Patch(updates[0], postfix: postfix);
-            if (Harmony.GetPatchInfo(updates[0])?.Postfixes.Any(p => p.owner == mod.Id) != true) return Refuse("the patch was not applied");
+            mod.Harmony.Patch(update!, postfix: postfix);
+            if (Harmony.GetPatchInfo(update!)?.Postfixes.Any(p => p.owner == mod.Id) != true) return Refuse("the patch was not applied");
 
-            (_gpu, _trails) = (gpu, trails);
+            (_hostOf, _gpu, _trails) = (hostOf, gpu, trails);
             return true;
         }
         catch (Exception e)
@@ -188,7 +187,7 @@ sealed class TyreTracks
             {
                 if (Pending.Count == 0) return;
 
-                if (gpu.GetValue(__instance) is { } world && field.GetValue(world) is TerrainTrailRenderer trails)
+                if (EngineHost.Of(__instance, _hostOf) is { } host && gpu.GetValue(host) is { } world && field.GetValue(world) is TerrainTrailRenderer trails)
                     foreach (var stamp in Pending) trails.Stamp(stamp);
 
                 Pending.Clear();

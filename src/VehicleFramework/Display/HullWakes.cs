@@ -16,7 +16,7 @@ namespace VehicleFramework.Display;
 /// </summary>
 static class HullWakes
 {
-    const string HostType = "Meitou.Game.GameHost", UpdateMethod = "UpdateWakes", GpuField = "Gpu", WaterField = "Water";
+    const string HostType = "Meitou.Game.GameHost", OwnerType = "Meitou.Game.Effects.WaterWakes", UpdateMethod = "UpdateWakes", GpuField = "Gpu", WaterField = "Water";
     /// <summary>
     /// The widest a row of capsules is (its radius, units), the most rows across a hull and the longest a capsule is (the field drops one
     /// four times its largest radius long).
@@ -37,7 +37,7 @@ static class HullWakes
     /// </summary>
     static readonly List<WaterBody[]> Pending = [];
     static readonly List<WaterBody> Parts = [];
-    static volatile FieldInfo? _gpu, _water;
+    static volatile FieldInfo? _gpu, _water, _hostOf;
     static ModContext? _log;
     static bool _ran;
 
@@ -52,17 +52,16 @@ static class HullWakes
             const BindingFlags Own = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
             if (typeof(ModContext).Assembly.GetType(HostType) is not { } host) return Refuse($"the engine has no {HostType}");
 
-            var updates = host.GetMethods(Own).Where(m => m.Name == UpdateMethod && m.GetParameters().Length == 0).ToArray();
-            if (updates.Length != 1) return Refuse($"{HostType} has {updates.Length} {UpdateMethod}() methods");
+            if (EngineHost.Update(host, OwnerType, UpdateMethod, out var update, out var hostOf) is { } problem) return Refuse(problem);
             if (host.GetField(GpuField, Own) is not { } gpu) return Refuse($"{HostType}.{GpuField} is gone");
             if (gpu.FieldType.GetField(WaterField, Own) is not { } water || water.FieldType != typeof(WaterRenderer))
                 return Refuse($"{gpu.FieldType.Name}.{WaterField} is not the water renderer");
 
             var postfix = new HarmonyMethod(typeof(HullWakes), nameof(AfterUpdate));
-            mod.Harmony.Patch(updates[0], postfix: postfix);
-            if (Harmony.GetPatchInfo(updates[0])?.Postfixes.Any(p => p.owner == mod.Id) != true) return Refuse("the patch was not applied");
+            mod.Harmony.Patch(update!, postfix: postfix);
+            if (Harmony.GetPatchInfo(update!)?.Postfixes.Any(p => p.owner == mod.Id) != true) return Refuse("the patch was not applied");
 
-            (_gpu, _water) = (gpu, water);
+            (_hostOf, _gpu, _water) = (hostOf, gpu, water);
             return true;
         }
         catch (Exception e)
@@ -132,7 +131,7 @@ static class HullWakes
             {
                 if (Pending.Count == 0 || !WaterContact.Enabled) return;
 
-                if (gpu.GetValue(__instance) is { } world && field.GetValue(world) is WaterRenderer { Ripples: { } ripples })
+                if (EngineHost.Of(__instance, _hostOf) is { } host && gpu.GetValue(host) is { } world && field.GetValue(world) is WaterRenderer { Ripples: { } ripples })
                     foreach (var hull in Pending) ripples.AddBody(hull);
 
                 Pending.Clear();
