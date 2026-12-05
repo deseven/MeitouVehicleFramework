@@ -25,6 +25,9 @@ static class VehiclePicks
         float bestT = float.MaxValue;
         foreach (var v in vehicles)
         {
+            // A wreck is scenery: nothing to select, board or open.
+            if (v.Destroyed) continue;
+
             var t = context.Purpose == UiPickPurpose.Select ? BodyT(ray, v) : BoxT(ray, v);
             if (t is not { } hit || hit >= bestT || context.Obscured(hit)) continue;
 

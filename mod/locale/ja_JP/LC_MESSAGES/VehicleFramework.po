@@ -174,3 +174,33 @@ msgstr "{1}は着陸場所が見つからず、空中にとどまる。"
 
 msgid "Let go"
 msgstr "手を離す"
+
+msgid "{1} (on {2})"
+msgstr "{1}（{2}）"
+
+msgid "{1} is destroyed and can't be repaired."
+msgstr "{1}は大破し、修理できない。"
+
+msgid "The vehicle is destroyed and can't be repaired."
+msgstr "この乗り物は大破しており、修理できない。"
+
+msgid "Destroyed"
+msgstr "大破"
+
+msgid "The convoy stopped: {1} was thrown from {2}."
+msgstr "車列が停止した：{1}が{2}から投げ出された。"
+
+msgid "{1} was thrown from {2}: it stopped."
+msgstr "{1}が{2}から投げ出された：乗り物は停止した。"
+
+msgid "Job: {1}"
+msgstr "仕事：{1}"
+
+msgid "{1}: {2}, {3}"
+msgstr "{1}：{2}、{3}"
+
+msgid "Vehicle seat"
+msgstr "乗り物の座席"
+
+msgid "Repairing vehicle"
+msgstr "乗り物を修理中"

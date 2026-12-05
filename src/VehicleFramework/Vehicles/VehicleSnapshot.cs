@@ -132,6 +132,24 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public bool Broken { get; init; }
     /// <summary>
+    /// Whether its engine runs or is starting (README.md "Engine sound", starting and stopping), and the seconds of game time since its
+    /// last start began (under <see cref="VehicleEngines.StartSeconds"/>: it is starting and does not drive yet).
+    /// </summary>
+    public bool EngineOn { get; init; }
+    public float EngineAge { get; init; }
+    /// <summary>
+    /// Whether it is a hull lying on the ground, standing (README.md "Recover"): its menu offers Recover.
+    /// </summary>
+    public bool Stranded { get; init; }
+    /// <summary>
+    /// Whether it is destroyed: a wreck that cannot be repaired (README.md "Health").
+    /// </summary>
+    public bool Destroyed { get; init; }
+    /// <summary>
+    /// Whether its wreck burns (README.md "Wrecks"): broken, or destroyed not long ago.
+    /// </summary>
+    public bool Burning { get; init; }
+    /// <summary>
     /// What its driver asks of the throttle this tick (-1 full reverse .. 1 full ahead; 0 without a driver or held).
     /// </summary>
     public float Throttle { get; init; }
@@ -156,6 +174,22 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// The tick its driver last sounded the horn (README.md "Hitting characters", Dodging; negative: never).
     /// </summary>
     public long HornTick { get; init; } = -1;
+    /// <summary>
+    /// The ticks it last broke and blew up at (-1: not since the load), and where it blew up: what the sounds and the blast's effects start on.
+    /// </summary>
+    public long BrokeTick { get; init; } = -1;
+    public long BlastTick { get; init; } = -1;
+    /// <summary>
+    /// The tick of its first blast (-1: not since the load): a big vehicle has several.
+    /// </summary>
+    public long WreckedTick { get; init; } = -1;
+    public Vector3 BlastPoint { get; init; }
+    /// <summary>
+    /// The ground round its first blast (null: none since the load) and the deck buildings destroyed with it, as they stood: what
+    /// the debris falls on and what flies off the deck (README.md "Explosion", debris).
+    /// </summary>
+    public BlastFloor? BlastFloor { get; init; }
+    public IReadOnlyList<BlownSite> Blown { get; init; } = [];
 
     /// <summary>
     /// An air vehicle's flight (README.md "Flight"; null for the others).
@@ -252,6 +286,10 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public Items.Inventory? Inventory { get; init; }
     /// <summary>
+    /// Who holds each seat as a job, by seat (README.md "Seat jobs"; null: nobody).
+    /// </summary>
+    public LastingId[]? SeatJobs { get; init; }
+    /// <summary>
     /// Its lights are switched off.
     /// </summary>
     public bool LightsOff { get; init; }
@@ -260,4 +298,48 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public FlightMode FlightMode { get; init; }
     public bool Flying { get; init; }
+}
+
+/// <summary>
+/// A deck building destroyed with its vehicle: its BUILDING record and where it stood.
+/// </summary>
+public readonly record struct BlownSite(string Record, Vector3 Position, Quaternion Rotation);
+
+/// <summary>
+/// The terrain's heights round a blast (the bed under water), sampled once on a square grid: the display has no ground to ask, and
+/// the debris must land on it.
+/// </summary>
+public sealed class BlastFloor
+{
+    /// <summary>
+    /// The grid's cell (units) and its cells each way from the middle: 384 units, further than any piece flies.
+    /// </summary>
+    const float Cell = 32;
+    const int Half = 12, Side = 2 * Half + 1;
+
+    readonly float _x, _z;
+    readonly float[] _heights = new float[Side * Side];
+
+    /// <summary>
+    /// The heights round (<paramref name="x"/>, <paramref name="z"/>) as <paramref name="height"/> gives them.
+    /// </summary>
+    public BlastFloor(float x, float z, Func<float, float, float> height)
+    {
+        (_x, _z) = (x - Half * Cell, z - Half * Cell);
+        for (int j = 0; j < Side; j++)
+            for (int i = 0; i < Side; i++) _heights[j * Side + i] = height(_x + i * Cell, _z + j * Cell);
+    }
+
+    /// <summary>
+    /// The ground's height at a point (the grid's edge beyond it).
+    /// </summary>
+    public float At(float x, float z)
+    {
+        float u = Math.Clamp((x - _x) / Cell, 0, Side - 1.001f), w = Math.Clamp((z - _z) / Cell, 0, Side - 1.001f);
+        int i = (int)u, j = (int)w;
+        float a = u - i, b = w - j;
+        float near = float.Lerp(_heights[j * Side + i], _heights[j * Side + i + 1], a);
+        float far = float.Lerp(_heights[(j + 1) * Side + i], _heights[(j + 1) * Side + i + 1], a);
+        return float.Lerp(near, far, b);
+    }
 }

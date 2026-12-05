@@ -35,12 +35,32 @@ internal sealed class FlightFalls
     /// </summary>
     public void Add(World world, CharacterId character, Vector3 at, float rise)
     {
-        float height = MathF.Max(0, at.Y - world.Walkability.GroundHeight(at.X, at.Z, at.Y)) / 10, up = rise / 10;
-        float landing = MathF.Sqrt(up * up + 2 * G * height);
-        float seconds = (up + landing) / G;
+        var (seconds, landing) = Drop(world, at, rise);
         float blunt = BluntPerSpeed * MathF.Max(0, landing - Harmless);
         if (blunt > 0) _falls.Add(new Fall(character, world.Tick + (long)(seconds / world.TickSeconds), blunt));
     }
+
+    /// <summary>
+    /// A free fall from <paramref name="at"/>, rising at <paramref name="rise"/> (units per second), to the ground under it: how
+    /// long it takes (seconds) and the speed it lands at (m/s).
+    /// </summary>
+    static (float Seconds, float Landing) Drop(World world, Vector3 at, float rise)
+    {
+        float height = MathF.Max(0, at.Y - world.Walkability.GroundHeight(at.X, at.Z, at.Y)) / 10, up = rise / 10;
+        float landing = MathF.Sqrt(up * up + 2 * G * height);
+        return ((up + landing) / G, landing);
+    }
+
+    /// <summary>
+    /// How long one thrown from <paramref name="at"/> is down: <paramref name="least"/> seconds, and until <see cref="Lie"/> after its
+    /// fall has ended (one whose knockout ran out in the air froze there, stood up and fell on).
+    /// </summary>
+    public static float Down(World world, Vector3 at, float rise, float least) => MathF.Max(least, Drop(world, at, rise).Seconds + Lie);
+
+    /// <summary>
+    /// The seconds one lies after a fall before it may get up.
+    /// </summary>
+    const float Lie = 3;
 
     /// <summary>
     /// Each one whose fall has ended is hurt.

@@ -118,9 +118,10 @@ sealed class ExhaustEffects(ModContext mod, EngineRevs revs)
         {
             var at = position + Vector3.Transform(pipes[p].Position, rotation);
             var turn = Facing(Vector3.Transform(pipes[p].Direction, rotation));
-            Keep(v.Id, kept, Thin, p, at, turn, size, style.Tint, true);
-            Keep(v.Id, kept, Thick, p, at, turn, size, style.Tint, thick);
-            Keep(v.Id, kept, Puff, p, at, turn, style.FullSize * (0.8f + 0.4f * MathF.Min(1, surge)), style.Tint, puff);
+            float scale = MathF.Max(0.1f, pipes[p].Scale);
+            Keep(v.Id, kept, Thin, p, at, turn, size * scale, style.Tint, true);
+            Keep(v.Id, kept, Thick, p, at, turn, size * scale, style.Tint, thick);
+            Keep(v.Id, kept, Puff, p, at, turn, style.FullSize * scale * (0.8f + 0.4f * MathF.Min(1, surge)), style.Tint, puff);
         }
     }
 

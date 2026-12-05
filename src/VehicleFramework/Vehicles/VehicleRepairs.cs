@@ -7,8 +7,10 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// Characters repairing a vehicle (README.md "Health"), as a door is repaired (no materials): a <see cref="RepairVehicleOrder"/> sends each
 /// to the body's side (one on its deck or beside it already stays), and there it works (the medic clip, <see cref="CharacterCold.ModClip"/>)
-/// with its Engineering, taking damage off until the vehicle is whole, which mends a broken one. A walker that stops elsewhere, gets another
-/// order or sits down gives up. Not saved. Serial phases.
+/// with its Engineering, taking damage off until the vehicle is whole; a broken one works again from <see cref="VehicleDefinition.BrokenAt"/>. A walker that stops elsewhere, gets another
+/// order or sits down gives up. A character with the game's Engineer job does the same by itself when the job finds no building work
+/// (<see cref="Wanted"/>, <see cref="StartJob"/>; <see cref="EngineerRepairs"/> asks them for the engine's job): the nearest standing,
+/// damaged vehicle in the job's range, as the job's task. Not saved. Serial phases.
 /// </summary>
 internal sealed class VehicleRepairs(VehicleSystem vehicles)
 {
@@ -21,15 +23,40 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
     /// </summary>
     const float Reach = 16, WalkGap = 6;
     /// <summary>
-    /// The share of the vehicle's health a repairer mends a second at Engineering 0 and 100 (engine choice: the door's repair rate is 0.3 to 2
-    /// for its target, about 1 to 6 minutes for a whole vehicle).
+    /// The share of the vehicle's health a repairer mends a second per point of Engineering, and the least (engine choice: 2.3% a second
+    /// at 100, 1.15% at 50, 0.02% unskilled: under a minute, a minute and a half, over an hour for a whole vehicle).
     /// </summary>
-    const float SlowShare = 0.003f, FastShare = 0.02f;
+    const float SharePerSkill = 0.00023f, LeastShare = 0.0002f;
+
+    /// <summary>
+    /// The share of a vehicle's health one of Engineering <paramref name="skill"/> (0 to 100) mends a second.
+    /// </summary>
+    internal static float Rate(float skill) => MathF.Max(LeastShare, SharePerSkill * Math.Clamp(skill, 0, 100));
 
     /// <summary>
     /// A character repairing a vehicle, or on its way to.
     /// </summary>
-    readonly record struct Job(CharacterId Character, VehicleId Vehicle);
+    readonly record struct Job(CharacterId Character, VehicleId Vehicle, bool Listed = false);
+
+    /// <summary>
+    /// The row of a repair done for the Engineer job (a task type number of the framework's own) and its name on the HUD's Goal line.
+    /// </summary>
+    public const TaskType Row = (TaskType)7302;
+    public const string RowName = "Repairing vehicle";
+    /// <summary>
+    /// The Engineer job's repairs: how far a vehicle is looked for (units, the game's job range), the least damage worth the walk, and
+    /// how long a character whose walk failed waits (seconds).
+    /// </summary>
+    const float JobRange = 6500, LeastDamage = 1, RetrySeconds = 5;
+
+    /// <summary>
+    /// The tick before which a character whose walk to a repair failed takes none up by its job.
+    /// </summary>
+    readonly Dictionary<CharacterId, long> _retry = [];
+    /// <summary>
+    /// The character (its slot) the Engineer job was last answered for with a repair, and the tick: its start is the framework's then.
+    /// </summary>
+    (int Slot, long Tick) _answered = (-1, -1);
 
     /// <summary>
     /// The repairers, in order of their orders.
@@ -46,7 +73,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
     /// </summary>
     public void Order(World world, IReadOnlyList<CharacterId> who, VehicleId vehicle)
     {
-        if (vehicles.Find(vehicle) is not { Damage: > 0 } v) return;
+        if (vehicles.Find(vehicle) is not { Damage: > 0, Destroyed: false } v || Submerged(v)) return;
 
         var table = world.Characters;
         foreach (var id in who)
@@ -79,20 +106,132 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
         {
             var job = _jobs[k];
             if (!table.TryResolveNext(job.Character, out int slot) || table.Cold(slot) is not { Riding: null } cold || !table.Next[slot].Alive
-                || cold.Medical is { Incapacitated: true } || vehicles.Find(job.Vehicle) is not { Damage: > 0 } v)
+                || cold.Medical is { Incapacitated: true } || vehicles.Find(job.Vehicle) is not { Damage: > 0, Destroyed: false } v
+                || Submerged(v))
             {
                 _jobs.RemoveAt(k);
                 continue;
             }
 
-            if (Near(v, table.Next[slot].Position, cold)) Work(world, v, slot, cold);
+            bool near = Near(v, table.Next[slot].Position, cold);
+            if (job.Listed)
+            {
+                // The job's task (its walk, then its stand at the work): replaced by anything else, or the vehicle driven off, it ends.
+                bool own = cold.Running is { Source: Ai.TaskSource.Job, Row: Row } && !cold.InCombat && Standing(v);
+                if (own && near) Work(world, v, slot, cold);
+                else if (!own || (Movement.CharacterTask)table.Next[slot].Task != Movement.CharacterTask.GoTo) Drop(world, k, failed: own && !near);
+            }
+            else if (near) Work(world, v, slot, cold);
             else if (cold.Running is not { Row: TaskType.MoveCusOrdered }) _jobs.RemoveAt(k);
         }
     }
 
     /// <summary>
-    /// One tick's work: the clip, the skill in use, facing the body, and its Engineering's share of the health mended; whole, a broken vehicle is
-    /// mended.
+    /// Ends repair <paramref name="k"/> of the Engineer job; one whose walk <paramref name="failed"/> waits before the next.
+    /// </summary>
+    void Drop(World world, int k, bool failed)
+    {
+        if (failed) _retry[_jobs[k].Character] = world.Tick + (long)(RetrySeconds / world.TickSeconds);
+        _jobs.RemoveAt(k);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="v"/> stands to be repaired by the job: damaged but not destroyed, on no closed deck, still and going nowhere, not under water (<see cref="Submerged"/>).
+    /// </summary>
+    static bool Standing(Vehicle v) =>
+        v is { Destroyed: false, Carrier: null, Airborne: false, Route.Goal: null } && v.GroundSpeed <= VehicleExits.ExitSpeed && !Submerged(v);
+
+    /// <summary>
+    /// Whether the water stands over half the height of <paramref name="v"/>'s tallest box (the user's rule): nobody repairs it
+    /// there, by order or by job.
+    /// </summary>
+    internal static bool Submerged(Vehicle v)
+    {
+        float tall = v.Definition.Size.Y, low = -tall / 2;
+        foreach (var box in v.Definition.Boxes)
+        {
+            if (!box.Carries || box.Size.Y <= tall) continue;
+
+            (tall, low) = (box.Size.Y, box.Centre.Y - box.Size.Y / 2);
+        }
+
+        return v.Position.Y + Vector3.Transform(new Vector3(0, low + tall / 2, 0), v.Rotation).Y < Meitou.Data.World.WorldWater.Height;
+    }
+
+    /// <summary>
+    /// The vehicle the Engineer job of the character in <paramref name="slot"/> repairs: the nearest that stands damaged
+    /// (<see cref="Standing"/>, <see cref="LeastDamage"/>) within <see cref="JobRange"/>; on a closed deck, only that deck's vehicle. Null: none.
+    /// </summary>
+    Vehicle? Pick(World world, int slot, CharacterCold cold)
+    {
+        if (cold.Deck is { } place) return vehicles.Find(place.Vehicle) is { Damage: >= LeastDamage } own && Standing(own) ? own : null;
+
+        var at = world.Characters.Next[slot].Position;
+        Vehicle? best = null;
+        float nearest = JobRange * JobRange;
+        foreach (var v in vehicles.All)
+        {
+            float d = Vector3.DistanceSquared(at, v.Position);
+            if (v.Damage < LeastDamage || !Standing(v) || d >= nearest) continue;
+
+            (best, nearest) = (v, d);
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Whether the Engineer job of the character in <paramref name="slot"/> has a vehicle to repair now (a pure read): its jobs on, on its
+    /// feet (or in a seat it may leave), not waiting after a failed walk, and a vehicle picked (<see cref="Pick"/>). Noted for
+    /// <see cref="StartJob"/>.
+    /// </summary>
+    public bool Wanted(World world, int slot, CharacterCold cold)
+    {
+        var table = world.Characters;
+        if ((cold.Orders & Player.CharacterOrders.Jobs) == 0 || !table.Next[slot].Alive || cold.Medical is { Incapacitated: true }) return false;
+        if (!cold.CarriedBy.IsNone || !cold.Carrying.IsNone || cold.IsImprisoned || cold.InSomething != Locks.HeldState.None) return false;
+        if (_retry.TryGetValue(table.IdOf(slot), out long until) && world.Tick < until) return false;
+        if (cold.Riding is { } seat && (vehicles.Find(seat.Vehicle) is not { } ridden || !VehicleExits.MayLeave(world, ridden, seat.Seat, ordered: false)))
+            return false;
+        if (Pick(world, slot, cold) is null) return false;
+
+        _answered = (slot, world.Tick);
+        return true;
+    }
+
+    /// <summary>
+    /// Starts the Engineer job <paramref name="k"/> of the character in <paramref name="slot"/> as a repair, when <see cref="Wanted"/>
+    /// answered for it this tick: out of its seat, it walks to the vehicle's side as the job's task, or stands to its work there. False:
+    /// not the framework's start (the engine's own goes on).
+    /// </summary>
+    public bool StartJob(World world, int slot, int k)
+    {
+        if (_answered != (slot, world.Tick)) return false;
+
+        var table = world.Characters;
+        var cold = table.Cold(slot)!;
+        var id = table.IdOf(slot);
+        if (Pick(world, slot, cold) is not { } v) return true;
+        if (_jobs.Exists(j => j.Character == id && j.Vehicle == v.Id && j.Listed) && cold.Running is { Source: Ai.TaskSource.Job, Row: Row }) return true;
+
+        Forget(id);
+        if (cold.Riding is { } seat && vehicles.Find(seat.Vehicle) is { } ridden) VehicleRiders.Leave(world, ridden, seat.Seat, slot);
+
+        var at = table.Next[slot].Position;
+        bool near = Near(v, at, cold);
+        var to = WalkPoint(v, at);
+        var request = near
+            ? new Ai.TaskRequest(Movement.CharacterTask.Idle, Row, Ai.TaskSource.Job) { Job = k }
+            : new Ai.TaskRequest(Movement.CharacterTask.GoTo, Row, Ai.TaskSource.Job) { Job = k, Goal = new Vector2(to.X, to.Z) };
+        if (Ai.TaskStart.Start(world, slot, request) == Ai.StartResult.Started) _jobs.Add(new Job(id, v.Id, Listed: true));
+        else _retry[id] = world.Tick + (long)(RetrySeconds / world.TickSeconds);
+
+        return true;
+    }
+
+    /// <summary>
+    /// One tick's work: the clip, the skill in use, facing the body, and its Engineering's share of the health mended; past
+    /// <see cref="VehicleDefinition.BrokenAt"/> a broken vehicle works again.
     /// </summary>
     static void Work(World world, Vehicle v, int slot, CharacterCold cold)
     {
@@ -102,9 +241,9 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
         var face = new Vector2(v.Position.X - hot.Position.X, v.Position.Z - hot.Position.Z);
         if (cold.Deck is null && face.LengthSquared() > 1e-4f) hot.Yaw = MathF.Atan2(face.X, face.Y);
 
-        float skill = Math.Clamp(cold.Stats?[StatsEnumerated.Engineering] ?? 0, 0, 100) / 100;
-        v.Damage = MathF.Max(0, v.Damage - (SlowShare + (FastShare - SlowShare) * skill) * v.Definition.Health * world.TickSeconds);
-        if (v.Damage <= 0) v.Broken = false;
+        float rate = Rate(cold.Stats?[StatsEnumerated.Engineering] ?? 0);
+        v.Damage = MathF.Max(0, v.Damage - rate * v.Definition.Health * world.TickSeconds);
+        if (v.Damage < v.Definition.BrokenAt * v.Definition.Health) v.Broken = false;
     }
 
     /// <summary>

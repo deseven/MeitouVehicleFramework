@@ -10,6 +10,9 @@
     <Compile Include="../../src/VehicleFramework/Audio/Engine*.cs" Link="Synth/%(Filename)%(Extension)" />
     <Compile Include="../../src/VehicleFramework/Vehicles/EngineKind.cs" Link="Synth/EngineKind.cs" />
     <Compile Include="../../src/VehicleFramework/Audio/HornSynth.cs" Link="Synth/HornSynth.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/SoundParts.cs" Link="Synth/SoundParts.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/BreakSynth.cs" Link="Synth/BreakSynth.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/ExplosionSynth.cs" Link="Synth/ExplosionSynth.cs" />
   </ItemGroup>
 
 </Project>

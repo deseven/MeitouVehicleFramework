@@ -41,7 +41,8 @@ sealed class VehicleRotorAudio(ModContext mod)
         _wanted.Clear();
         foreach (var v in frame.Snapshot.Vehicles)
         {
-            if (v.Flight is not { Rotor: > Heard } || v.Definition.Flight?.Sound is not { } sound) continue;
+            // A wreck's rotors are off it: nothing beats, though the simulation still runs its rotor down.
+            if (v.Destroyed || v.Flight is not { Rotor: > Heard } || v.Definition.Flight?.Sound is not { } sound) continue;
 
             float d2 = mod.Streams.HeardDistanceSquared(v.Position), radius = sound.Reach * RadiusMargin;
             if (d2 <= radius * radius) _wanted.Add((v, d2 / (radius * radius)));
@@ -63,7 +64,7 @@ sealed class VehicleRotorAudio(ModContext mod)
             var sound = v.Definition.Flight!.Sound!;
             if (!_running.TryGetValue(v.Id, out var r))
             {
-                var synth = new RotorSynth(Rate, sound.Blades, sound.Rpm);
+                var synth = new RotorSynth(Rate, sound.Blades, sound.Rpm, sound.Tone);
                 if (mod.Streams.Play(new SynthStream(synth), Rate, v.Position, sound.VolumeDb, sound.Reach) is not { } stream) continue;
 
                 _running[v.Id] = r = (stream, synth);

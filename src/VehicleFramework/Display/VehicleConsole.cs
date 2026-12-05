@@ -14,8 +14,8 @@ static class VehicleConsole
     /// <summary>
     /// The <c>vehicle</c> command's usage.
     /// </summary>
-    const string Usage = "vehicle board <vehicle> [seat] | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
-        + "damage <vehicle> <amount> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
+    const string Usage = "vehicle board <vehicle> [seat] | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
+        + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
         + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle option <vehicle> <slot> <choice>";
 
     /// <summary>
@@ -29,7 +29,7 @@ static class VehicleConsole
         mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
             + "first to seat [seat] (from 0) when given, as a right click on it does; leave: the selected characters get out; ramp: the ramp goes "
             + "down or up, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; damage (a test): it "
-            + "takes that damage; attach: fits its attachment of that id, or none, as its info window does; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
+            + "takes that damage; break (a test): it takes the damage that breaks it; attach: fits its attachment of that id, or none, as its info window does; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
             + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; wheels "
             + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; option: makes a choice in an option slot, as its info "
             + "window does", Order);
@@ -56,7 +56,9 @@ static class VehicleConsole
         int grounded = v.Wheels.Count(w => w.Grounded);
         int spinning = v.Wheels.Count(w => w.Spinning);
         string ramp = v.Definition.Ramp is null ? "" : $" ramp {(v.RampDown ? "down" : "up")} {v.RampLowered:0.00} x{v.RampFit:0.00}";
-        string health = $" health {v.Health:0.00}{(v.Broken ? " broken" : "")}{(v.Recoverable ? " flipped" : "")}";
+        string health = $" health {v.Health:0.00}{(v.Destroyed ? " destroyed" : v.Broken ? " broken" : "")}{(v.Recoverable ? " flipped" : "")}";
+        if (v.Stranded) health += " stranded";
+        if (v.Definition.EngineSound is not null) health += " engine " + (!v.EngineOn ? "off" : v.EngineAge < VehicleEngines.StartSeconds ? "starting" : "on");
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
         health += $" up {up.X:0.00},{up.Y:0.00},{up.Z:0.00}";
         health += $" mass {v.Definition.Mass + v.Load:0} load {v.Load:0}";
@@ -92,9 +94,14 @@ static class VehicleConsole
             "leave" when a.Count == 1 => (new LeaveVehicleOrder([]) { Tick = c.Tick }, "leave issued"),
             "ramp" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "up" or "down" =>
                 (new RampOrder(v, a[2] == "down") { Tick = c.Tick }, "ramp " + a[2] + " issued"),
+            "job" when a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is >= 0 and var seat =>
+                (new SeatJobOrder([], v, (int)seat) { Tick = c.Tick }, "seat job issued"),
+            "engineer" when VehicleDebug.Allowed() && a.Count == 1 => (new EngineerJobTest([]) { Tick = c.Tick }, "engineer job issued"),
             "repair" when a.Count == 2 && Id(a, 1) is { } v => (new RepairVehicleOrder([], v) { Tick = c.Tick }, "repair issued"),
-            "damage" when a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is > 0 and var amount =>
+            "damage" when VehicleDebug.Allowed() && a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is > 0 and var amount =>
                 (new DamageVehicle(v, amount) { Tick = c.Tick }, "damage issued"),
+            "break" when VehicleDebug.Allowed() && a.Count == 2 && Find(c, a) is { } v && VehicleDisplay.Hit(v, destroy: false, c.Tick) is { } hit =>
+                (hit, "break issued"),
             "lights" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "auto" or "off" =>
                 (new VehicleLightsOrder(v, a[2] == "off") { Tick = c.Tick }, "lights " + a[2] + " issued"),
             "mode" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "land" or "hover" =>
@@ -104,8 +111,8 @@ static class VehicleConsole
                 (new AttachVehicle(v, a[3] == "none" ? null : a[3]) { Point = a[2], Tick = c.Tick }, "attach issued"),
             "option" when a.Count == 4 && Id(a, 1) is { } v => (new ConfigureVehicle(v, a[2], a[3]) { Tick = c.Tick }, "option issued"),
             "recover" when a.Count == 2 && Id(a, 1) is { } v => (new RecoverVehicle(v) { Tick = c.Tick }, "recover issued"),
-            "tip" when a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? 180 : 180, c.Tick), "tip issued"),
-            "launch" when Launch(c, a) is { } tilt => (tilt, "launch issued"),
+            "tip" when VehicleDebug.Allowed() && a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? 180 : 180, c.Tick), "tip issued"),
+            "launch" when VehicleDebug.Allowed() && Launch(c, a) is { } tilt => (tilt, "launch issued"),
             _ => ((SimCommand?)null, ""),
         };
 

@@ -1,0 +1,197 @@
+// A destroyed vehicle's explosion (README.md "Explosion"): a fireball that swells and dies within a second, one burst of dark smoke
+// that billows out and rises, and one of sparks thrown up and falling back. Units of 10 cm; the framework sizes them by the vehicle.
+// Materials: the base game's kenshi_smoke2_add, kenshi_smoke1 and kenshi_dustparticle2.
+
+system meitou_blast_smoke
+{
+    category                                    meitou_vehicles
+    technique
+    {
+        material                                kenshi_smoke1
+        default_particle_width                  1
+        default_particle_height                 1
+        default_particle_depth                  1
+        renderer                                Billboard
+        {
+            billboard_rotation_type             vertex
+        }
+        emitter                                 SphereSurface Burst
+        {
+            emission_rate                       450
+            duration                            0.15
+            repeat_delay                        30
+            angle                               70
+            time_to_live                        dyn_random
+            {
+                min                             3
+                max                             6.5
+            }
+            velocity                            dyn_random
+            {
+                min                             4
+                max                             15
+            }
+            all_particle_dimensions             dyn_random
+            {
+                min                             5
+                max                             10
+            }
+            start_colour_range                  0.09 0.085 0.08 0.65
+            end_colour_range                    0.3 0.28 0.26 0.5
+            radius                              4
+        }
+        affector                                LinearForce Rise
+        {
+            force_vector                        0 4 0
+        }
+        affector                                Colour Fade
+        {
+            time_colour                         0    1 1 1 0
+            time_colour                         0.12 1 1 1 1
+            time_colour                         0.55 1 1 1 0.7
+            time_colour                         1    1 1 1 0
+            colour_operation                    multiply
+        }
+        affector                                Scale Spread
+        {
+            xyz_scale                           dyn_curved_linear
+            {
+                control_point                   0 9
+                control_point                   0.25 3
+                control_point                   1 1.5
+            }
+        }
+        affector                                TextureRotator Turn
+        {
+            rotation                            dyn_random
+            {
+                min                             0
+                max                             360
+            }
+            rotation_speed                      dyn_random
+            {
+                min                             -20
+                max                             20
+            }
+        }
+    }
+}
+
+system meitou_blast_sparks
+{
+    category                                    meitou_vehicles
+    technique
+    {
+        material                                kenshi_dustparticle2
+        default_particle_width                  1
+        default_particle_height                 1
+        default_particle_depth                  1
+        renderer                                Billboard
+        {
+        }
+        emitter                                 Point Burst
+        {
+            emission_rate                       900
+            duration                            0.1
+            repeat_delay                        30
+            angle                               75
+            time_to_live                        dyn_random
+            {
+                min                             0.5
+                max                             1.6
+            }
+            velocity                            dyn_random
+            {
+                min                             25
+                max                             90
+            }
+            all_particle_dimensions             dyn_random
+            {
+                min                             0.25
+                max                             0.6
+            }
+            colour                              1 0.6 0.2 1
+        }
+        affector                                LinearForce Fall
+        {
+            force_vector                        0 -60 0
+        }
+        affector                                Colour Cool
+        {
+            time_colour                         0    1 1 1 1
+            time_colour                         0.6  1 0.6 0.4 1
+            time_colour                         1    0 0 0 1
+            colour_operation                    multiply
+        }
+    }
+}
+
+system meitou_blast_fire
+{
+    category                                    meitou_vehicles
+    technique
+    {
+        material                                kenshi_smoke2_add
+        default_particle_width                  1
+        default_particle_height                 1
+        default_particle_depth                  1
+        renderer                                Billboard
+        {
+            billboard_rotation_type             vertex
+        }
+        emitter                                 SphereSurface Burst
+        {
+            emission_rate                       700
+            duration                            0.1
+            repeat_delay                        30
+            angle                               80
+            time_to_live                        dyn_random
+            {
+                min                             0.3
+                max                             1
+            }
+            velocity                            dyn_random
+            {
+                min                             4
+                max                             26
+            }
+            all_particle_dimensions             dyn_random
+            {
+                min                             4
+                max                             9
+            }
+            colour                              1 1 1 1
+            radius                              3
+        }
+        affector                                Colour Burn
+        {
+            time_colour                         0    1 0.85 0.55 1
+            time_colour                         0.15 1 0.55 0.15 1
+            time_colour                         0.5  0.8 0.25 0.04 1
+            time_colour                         1    0 0 0 1
+            colour_operation                    multiply
+        }
+        affector                                Scale Swell
+        {
+            xyz_scale                           dyn_curved_linear
+            {
+                control_point                   0 30
+                control_point                   0.3 6
+                control_point                   1 -6
+            }
+        }
+        affector                                LinearForce Rise
+        {
+            force_vector                        0 12 0
+        }
+        affector                                TextureRotator Turn
+        {
+            rotation                            dyn_random
+            {
+                min                             0
+                max                             360
+            }
+            rotation_speed                      0
+        }
+    }
+}

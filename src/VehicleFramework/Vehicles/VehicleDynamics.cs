@@ -24,11 +24,6 @@ internal static class VehicleDynamics
     /// </summary>
     const float BumpStiffness = 8;
     /// <summary>
-    /// A wheel's tread width as a share of its radius (the definition has none; a sweep as wide as the wheel is tall caught a deck's fence beside
-    /// it and rolled the vehicle over).
-    /// </summary>
-    const float WidthShare = 0.7f;
-    /// <summary>
     /// The quarter turn that lays a cylinder's axis (its Y) along the vehicle's x, a wheel's axle.
     /// </summary>
     static readonly Quaternion AxleTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
@@ -79,7 +74,11 @@ internal static class VehicleDynamics
         var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip };
 
         v.Under = 0;
-        for (int i = 0; i < v.Wheels.Length; i++)
+        // A wreck has lost its wheels (README.md "Explosion"): it lies on its body.
+        for (int i = 0; v.Destroyed && i < v.Wheels.Length; i++)
+            (v.Wheels[i].Compression, v.Wheels[i].Grounded, v.Wheels[i].Spinning, v.Wheels[i].SpinRate, v.Wheels[i].Forces) = (0, false, false, 0, default);
+
+        for (int i = 0; !v.Destroyed && i < v.Wheels.Length; i++)
         {
             ref var state = ref v.Wheels[i];
             Steer(ref state, definition.Wheels[i], definition.MaxSteer, input.Steer, dt);
@@ -185,7 +184,8 @@ internal static class VehicleDynamics
         var mount = frame.World(wheel.Mount);
         float lift = wheel.Radius;
         var axle = frame.Pose.Orientation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, state.Steer) * AxleTurn;
-        float width = wheel.Radius * WidthShare;
+        // As wide as its tread, not as it is tall: a sweep that wide caught a deck's fence beside it and rolled the vehicle over.
+        float width = wheel.TreadWidth;
         if (physics.Sweep(mount + frame.Up * lift, axle, -frame.Up, lift + wheel.Travel, wheel.Radius, width, v.Id.Value) is not { } hit)
         {
             (state.Compression, state.Grounded, state.Spinning, state.Forces) = (0, false, false, default);

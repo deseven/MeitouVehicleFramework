@@ -60,6 +60,18 @@ public sealed record BoardOrder(IReadOnlyList<CharacterId> Characters, VehicleId
 public sealed record RampOrder(VehicleId Vehicle, bool Lower) : SimCommand;
 
 /// <summary>
+/// A seat given as a job (README.md "Seat jobs"; the vehicle menu's rows with Shift held): the first of the characters (the selection when
+/// none named) that is the player's holds <see cref="Seat"/> of the vehicle as a job of its list, as any job.
+/// </summary>
+public sealed record SeatJobOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int Seat) : OrderCommand;
+
+/// <summary>
+/// A test aid (the agent's <c>vehicle engineer</c>): each character (the selection when none named) takes the game's Engineer job, as
+/// Shift with a build order gives it, to try the job's vehicle repairs (README.md "Health", repair).
+/// </summary>
+public sealed record EngineerJobTest(IReadOnlyList<CharacterId> Characters) : OrderCommand;
+
+/// <summary>
 /// Exit vehicle (README.md "Getting out"): each character (the selection when none named) in a seat gets out beside its vehicle.
 /// </summary>
 public sealed record LeaveVehicleOrder(IReadOnlyList<CharacterId> Characters) : OrderCommand;

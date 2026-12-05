@@ -32,6 +32,10 @@ static class VehicleSave
         /// </summary>
         public int FlightMode { get; init; }
         public bool Flying { get; init; }
+        /// <summary>
+        /// Who holds each seat as a job, by seat, as <see cref="Riders"/> are written (README.md "Seat jobs"; null: nobody).
+        /// </summary>
+        public string[]? SeatJobs { get; init; }
     }
 
     /// <summary>
@@ -49,6 +53,7 @@ static class VehicleSave
             Attachments = v.Attachments is { Count: > 0 } fitted ? [with(fitted)] : null,
             FlightMode = (int)v.FlightMode,
             Flying = v.Flying,
+            SeatJobs = v.SeatJobs is { } jobs && jobs.Any(j => !j.IsNone) ? [.. jobs.Select(j => j.ToString())] : null,
         }).ToList();
         JsonSerializer.Serialize(stream, entries);
     }
@@ -73,6 +78,7 @@ static class VehicleSave
                 LightsOff = e.LightsOff,
                 FlightMode = e.FlightMode == (int)FlightMode.Hover ? FlightMode.Hover : FlightMode.Land,
                 Flying = e.Flying,
+                SeatJobs = e.SeatJobs?.Select(Rider).ToArray(),
             }, e.Items);
         }
     }

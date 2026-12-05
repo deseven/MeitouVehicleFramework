@@ -6,8 +6,10 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The running engines' speed and load (README.md "Engine sound", "Exhaust"), what the sound and the exhaust both follow: an engine runs while its
-/// vehicle has an engine sound, a driver and is not broken. Its speed heads for <see cref="TargetRpm"/> at its kind's pace; its load is the
-/// throttle; its surge is how far the load is above its recent average (a throttle just opened). Display only, by the frame.
+/// vehicle has an engine sound and the simulation has it on (<see cref="VehicleSnapshot.EngineOn"/>). A start turns it over slowly and then catches up to idle
+/// (<see cref="Start"/>; no starter's noise). Its speed heads for <see cref="TargetRpm"/> at its kind's pace, a ground
+/// vehicle's through a gearbox heard only (<see cref="Shift"/>); its load is the throttle; its surge is how far the load is above its
+/// recent average (a throttle just opened). Display only, by the frame.
 /// </summary>
 sealed class EngineRevs
 {
@@ -23,12 +25,34 @@ sealed class EngineRevs
     const float RotorShare = 0.85f, FlightLoadSeconds = 1.2f;
 
     /// <summary>
+    /// A start (README.md "Engine sound", starting and stopping): the share of <see cref="VehicleEngines.StartSeconds"/> the engine is
+    /// cranked for, the share of the idle speed it turns at then, and the load and the surge (a puff of smoke) as it catches.
+    /// </summary>
+    const float CrankShare = 0.55f, CrankRpm = 0.3f, CatchLoad = 0.35f, CatchSurge = 0.5f;
+
+    /// <summary>
+    /// The heard gearbox (README.md "Engine sound", gears; engine choice): each gear's top as a share of the vehicle's top speed;
+    /// the share of a gear's span it shifts up at with the throttle shut and how much later at full; the share of the lower gear's span it
+    /// shifts down under, the same way; how long a shift takes (the load off, the speed falling <see cref="ShiftFall"/> times as fast),
+    /// the least time between two, how long the throttle is averaged over for them, and how far the clutch's slip lets a pulling
+    /// engine rev in first gear.
+    /// </summary>
+    static readonly float[] GearTops = [0.28f, 0.5f, 0.75f, 1];
+    const float UpAt = 0.55f, UpThrottle = 0.4f, DownAt = 0.3f, DownThrottle = 0.4f;
+    const float ShiftSeconds = 0.25f, ShiftFall = 4, ShiftGap = 0.7f, DemandSeconds = 2, Slip = 0.35f;
+
+    /// <summary>
     /// A running engine: the sound it runs as, its speed (rpm), load (0 to 1), average load and surge (0 to 1).
     /// </summary>
     internal sealed class Engine(EngineSoundDefinition sound)
     {
         public EngineSoundDefinition Sound = sound;
         public float Rpm = sound.IdleRpm, Load, AverageLoad, Surge;
+        /// <summary>
+        /// The gear it is in, the seconds left of its shift and since its last one, and the throttle averaged for its shifts.
+        /// </summary>
+        public float Shifting, SinceShift = float.MaxValue, Demand;
+        public int Gear;
 
         /// <summary>
         /// Its speed as a share of its span, idle 0 to flat out 1.
@@ -73,7 +97,7 @@ sealed class EngineRevs
         _seen.Clear();
         foreach (var v in frame.Snapshot.Vehicles)
         {
-            if (v.Definition.EngineSound is not { } sound || v.Broken || !HasDriver(v)) continue;
+            if (v.Definition.EngineSound is not { } sound || !v.EngineOn) continue;
 
             if (!_engines.TryGetValue(v.Id, out var e) || !SameEngine(e.Sound, sound)) _engines[v.Id] = e = new Engine(sound);
             e.Sound = sound;
@@ -99,14 +123,21 @@ sealed class EngineRevs
         var sound = e.Sound;
         if (!_pace.TryGetValue(sound.Kind, out var pace)) _pace[sound.Kind] = pace = EngineTone.For(sound.Kind).RevSeconds;
 
+        if (v.Flight is null && v.EngineAge < VehicleEngines.StartSeconds)
+        {
+            Start(e, v.EngineAge / VehicleEngines.StartSeconds);
+            return;
+        }
+
         float span = sound.MaxRpm - sound.IdleRpm;
-        float target = TargetRpm(v, sound);
-        float step = span * seconds / (target > e.Rpm ? pace.Up : pace.Down);
+        float target = TargetRpm(e, v, sound, seconds);
+        e.Shifting = MathF.Max(0, e.Shifting - seconds);
+        float step = span * seconds / (target > e.Rpm ? pace.Up : pace.Down / (e.Shifting > 0 ? ShiftFall : 1));
         e.Rpm = target > e.Rpm ? MathF.Min(target, e.Rpm + step) : MathF.Max(target, e.Rpm - step);
 
         // A pilot moves the lift lever smoothly, and the engine's load follows it: heard as it was asked, tick by tick, the engine
-        // dropped and picked up in jumps.
-        float load = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
+        // dropped and picked up in jumps. The throttle is shut for a shift.
+        float load = e.Shifting > 0 ? 0 : Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
         e.Load = v.Flight is null ? load : e.Load + (load - e.Load) * MathF.Min(1, seconds / FlightLoadSeconds);
         e.AverageLoad += (e.Load - e.AverageLoad) * MathF.Min(1, seconds / SurgeSeconds);
         e.Surge = MathF.Max(0, e.Load - e.AverageLoad);
@@ -114,9 +145,9 @@ sealed class EngineRevs
 
     /// <summary>
     /// The speed an engine heads for: its idle, plus its span times the larger of the vehicle's share of its top speed and 0.4 of the throttle,
-    /// and 0.1 of the throttle on top (it revs above the road speed while pulling).
+    /// and 0.1 of the throttle on top (it revs above the road speed while pulling); a ground vehicle's by its gear instead (<see cref="Shift"/>).
     /// </summary>
-    static float TargetRpm(VehicleSnapshot v, EngineSoundDefinition engine)
+    static float TargetRpm(Engine e, VehicleSnapshot v, EngineSoundDefinition engine, float seconds)
     {
         // An air vehicle's engine is governed to its rotor: its speed is the rotor's, whatever the lift asked of it.
         if (v.Flight is { } flight) return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * Math.Clamp(RotorShare * flight.Rotor, 0, 1);
@@ -124,11 +155,47 @@ sealed class EngineRevs
         float throttle = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
         float speed = v.Definition.TopSpeed > 0 ? Math.Clamp(MathF.Abs(v.Speed) / v.Definition.TopSpeed, 0, 1) : 0;
         float share = Math.Clamp(MathF.Max(speed, 0.4f * throttle) + 0.1f * throttle, 0, 1);
+        if (v.Definition.Medium == VehicleMedium.Ground)
+        {
+            // Through the gears: the speed's share of the gear's span, and in first the clutch's slip while it pulls away.
+            Shift(e, speed, throttle, seconds);
+            share = Math.Clamp(MathF.Max(speed / GearTops[e.Gear], e.Gear == 0 ? Slip * throttle : 0), 0, 1);
+        }
+
         return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * share;
     }
 
     /// <summary>
-    /// Whether someone sits in the vehicle's driver's seat.
+    /// A start at <paramref name="progress"/> (0 to 1) of its time: the engine turns over at a share of its idle speed, then catches
+    /// and runs up to idle with a puff of smoke.
     /// </summary>
-    static bool HasDriver(VehicleSnapshot v) => v.HasDriver;
+    static void Start(Engine e, float progress)
+    {
+        bool cranking = progress < CrankShare;
+        float caught = cranking ? 0 : (progress - CrankShare) / (1 - CrankShare);
+        e.Rpm = e.Sound.IdleRpm * (CrankRpm + (1 - CrankRpm) * caught);
+        e.Load = cranking ? 0 : CatchLoad * (1 - caught);
+        e.AverageLoad = 0;
+        e.Surge = cranking ? 0 : CatchSurge * (1 - caught);
+        (e.Gear, e.Shifting, e.Demand) = (0, 0, 0);
+    }
+
+    /// <summary>
+    /// The gear for <paramref name="speed"/> (its share of the top speed) and the throttle, averaged so that a driver dabbing at it does
+    /// not shift back and forth: up once the speed is past the gear's shift point (later the more throttle), down once it would be under
+    /// the lower gear's (a kick-down at full throttle). A shift takes <see cref="ShiftSeconds"/>.
+    /// </summary>
+    static void Shift(Engine e, float speed, float throttle, float seconds)
+    {
+        e.Demand += (throttle - e.Demand) * MathF.Min(1, seconds / DemandSeconds);
+        e.SinceShift = MathF.Min(e.SinceShift + seconds, float.MaxValue / 2);
+        if (e.SinceShift < ShiftGap) return;
+
+        int gear = e.Gear;
+        if (gear < GearTops.Length - 1 && speed / GearTops[gear] >= UpAt + UpThrottle * e.Demand) gear++;
+        else if (gear > 0 && speed / GearTops[gear - 1] <= DownAt + DownThrottle * e.Demand) gear--;
+        if (gear == e.Gear) return;
+
+        (e.Gear, e.Shifting, e.SinceShift) = (gear, ShiftSeconds, 0);
+    }
 }

@@ -146,7 +146,7 @@ internal sealed class FlightWedges
     /// stopped, not able to take off, removed) stops the others where they are, as a column's does: returned with the text for the
     /// player. All of them stopped at once is the player's stop, and no loss.
     /// </summary>
-    public List<string> Step(IReadOnlyList<Vehicle> vehicles, float dt)
+    public List<string> Step(IReadOnlyList<Vehicle> vehicles, float dt, Func<Vehicle, string> who)
     {
         var told = new List<string>();
         foreach (var v in vehicles)
@@ -168,8 +168,8 @@ internal sealed class FlightWedges
                 _wedges.Remove(convoy);
                 told.Add(lost.Broken ? Texts.Tr("The flight stopped: {1} is broken.", lost.Definition.Name)
                     : lost.Driver.IsNone ? Texts.Tr("The flight stopped: {1} lost its pilot.", lost.Definition.Name)
-                    : lost.Flight is { Stuck: true } ? Texts.Tr("The flight stopped: {1} got stuck.", lost.Definition.Name)
-                    : Texts.Tr("The flight stopped: {1} dropped out.", lost.Definition.Name));
+                    : lost.Flight is { Stuck: true } ? Texts.Tr("The flight stopped: {1} got stuck.", who(lost))
+                    : Texts.Tr("The flight stopped: {1} dropped out.", who(lost)));
                 continue;
             }
 

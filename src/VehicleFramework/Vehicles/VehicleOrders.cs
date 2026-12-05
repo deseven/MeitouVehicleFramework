@@ -74,6 +74,22 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
             return null;
         }
 
+        if (command is SeatJobOrder job)
+        {
+            changed = true;
+            vehicles.SeatJobs.Give(world, Recipients(world, job.Characters), job.Vehicle, job.Seat);
+            return null;
+        }
+
+        if (command is EngineerJobTest engineer)
+        {
+            changed = true;
+            foreach (var id in Recipients(world, engineer.Characters))
+                if (world.Characters.TryResolveNext(id, out int slot) && world.Characters.Cold(slot) is { } cold)
+                    Production.PermaJobs.Give(cold, TaskType.JobBuilder, Production.PermaJob.Untargeted(TaskType.JobBuilder));
+            return null;
+        }
+
         if (command is RepairVehicleOrder repair)
         {
             changed = true;

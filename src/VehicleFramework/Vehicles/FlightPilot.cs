@@ -158,7 +158,11 @@ internal static class FlightPilot
         (f.Velocity, f.Rise) = (Vector2.Zero, 0);
         f.Above = v.Position.Y + FlightSpots.Bottom(v.Definition) - FlightSpots.Surface(world, physics, v, v.Position.X, v.Position.Z);
 
-        bool crewed = !v.Driver.IsNone && !v.Broken;
+        // Broken in the air its engine fails by the second; its pilot keeps the controls while enough of it is left.
+        if (!v.Broken) f.Power = 1;
+        else if (f.Airborne) f.Power = MathF.Max(0, f.Power - PowerLoss * dt);
+        bool failing = v.Broken && f.Power >= PowerLeast && f.Phase is not (FlightPhase.Parked or FlightPhase.Spool or FlightPhase.Falling);
+        bool crewed = !v.Driver.IsNone && (!v.Broken || failing);
         bool turning = crewed && f.Phase is not (FlightPhase.Parked or FlightPhase.Falling);
         // Falling, the air keeps it turning longer.
         float down = f.Phase == FlightPhase.Falling ? FallSpool : 2;
@@ -169,6 +173,13 @@ internal static class FlightPilot
             Fall(world, v, f);
             if (RouteTrace.On && f.Airborne && world.Tick % 10 == 0) Trace(world, v, f);
             return DriveInput.Hold;
+        }
+
+        if (failing)
+        {
+            Emergency(world, v, f);
+            if (RouteTrace.On && world.Tick % 10 == 0) Trace(world, v, f);
+            return new DriveInput(f.Lift, 0, 0);
         }
 
         Legs(v, f, route);
@@ -229,6 +240,13 @@ internal static class FlightPilot
             return;
         }
 
+        // Let go on its wheels after an emergency landing (its riders thrown out by it): it stands, no lurch.
+        if (f.Phase == FlightPhase.Emergency && v.Wheels.Any(w => w.Grounded))
+        {
+            f.Phase = FlightPhase.Parked;
+            return;
+        }
+
         if (f.Phase != FlightPhase.Falling)
         {
             (f.Phase, f.Landing, f.Spot, f.LandAsked, f.Target, f.Still) = (FlightPhase.Falling, false, null, false, null, 0);
@@ -240,7 +258,8 @@ internal static class FlightPilot
         }
 
         bool down = v.Touching || v.Wheels.Any(w => w.Grounded);
-        f.Still = down && v.Velocity.Length() < RestSpeed ? f.Still + 1 : 0;
+        // Not while its body is held for a scene not built: stopped in the air, it would count as lying still.
+        f.Still = down && !v.Held && v.Velocity.Length() < RestSpeed ? f.Still + 1 : 0;
         if (f.Still >= RestTicks) f.Phase = FlightPhase.Parked;
     }
 
@@ -568,7 +587,7 @@ internal static class FlightPilot
         if (f.Phase == FlightPhase.Cruise || ++f.SpotTries < SpotTold) return;
 
         (f.Mode, f.Landing, f.SpotTries) = (FlightMode.Hover, false, 0);
-        Tell(world, v, Texts.Tr("{1} finds no place to land within {2} m: it stays in the air, set to fly and hover.", v.Definition.Name,
+        Tell(world, v, Texts.Tr("{1} finds no place to land within {2} m: it stays in the air, set to fly and hover.", VehicleSystem.Who(world, v),
             (int)(SpotReach / 10)));
     }
 
@@ -605,6 +624,51 @@ internal static class FlightPilot
 
         (f.Phase, f.Landing, f.Spot, f.LandAsked, f.Target) = (FlightPhase.Parked, false, null, false, null);
         if (v.Route.Goal is not null) v.Route.Arrive();
+    }
+
+    /// <summary>
+    /// The share of its engine's power a broken one loses a second in the air, the share under which its pilot loses it (it falls),
+    /// how far ahead its pilot counts on the power (seconds), and the fastest it comes down on purpose (times its descent rate).
+    /// </summary>
+    internal const float PowerLoss = 0.1f, PowerLeast = 0.3f;
+    const float PowerAhead = 2, EmergencySink = 3;
+
+    /// <summary>
+    /// An emergency landing (README.md "Flight", emergency; the user's rule): broken in the air, the pilot heads for where its way
+    /// over the ground can be stopped, whatever lies there, and comes down at once: fast while the lift it will still have near the
+    /// ground can brake that, else with all the lift there is. On its wheels the flight has ended.
+    /// </summary>
+    static void Emergency(World world, Vehicle v, FlightState f)
+    {
+        var flight = v.Definition.Flight!;
+        if (f.Phase != FlightPhase.Emergency)
+        {
+            var flat = Flat(v.Velocity);
+            float brake = 0.5f * VehiclePhysics.Gravity * MathF.Tan(flight.MaxTilt);
+            var stop = flat * (flat.Length() / (2 * brake));
+            (f.Phase, f.Landing, f.Spot, f.LandAsked, f.Target, f.Down) = (FlightPhase.Emergency, false, null, false, null, 0);
+            f.Station = v.Position + new Vector3(stop.X, 0, stop.Y);
+        }
+
+        Hold(v, f, f.Station, Vector3.Zero);
+        float spare = flight.Thrust(v.Definition.Power.Watts * MathF.Max(0, f.Power - PowerLoss * PowerAhead)) / v.Mass - VehiclePhysics.Gravity;
+        float sink;
+        if (spare > 0) sink = flight.TouchRate + MathF.Sqrt(2 * BrakeShare * spare * MathF.Max(0, f.Above - TouchHeight));
+        else
+        {
+            // Too little lift to hold it by then: it will sink at the rate at which the air through its rotor makes up the rest
+            // (FlightDynamics), faster by the second. So down at that rate now: the sooner it is down, the slower it lands.
+            // (Diving faster than that while high was tried: it hit before the air had slowed it.)
+            float settles = FlightDynamics.FallSink * MathF.Sqrt(-spare / VehiclePhysics.Gravity);
+            sink = MathF.Max(flight.TouchRate, settles);
+        }
+
+        f.Rise = -MathF.Min(sink, EmergencySink * MathF.Max(flight.SinkRate, flight.DescentRate));
+
+        int standing = v.Wheels.Count(w => w.Grounded);
+        f.Down = standing > 0 ? f.Down + 1 : 0;
+        if (standing > 0) (f.Velocity, f.Rise) = (Vector2.Zero, -flight.SinkRate);
+        if (f.Down >= DownTicks) f.Phase = FlightPhase.Parked;
     }
 
     /// <summary>
@@ -823,7 +887,7 @@ internal static class FlightPilot
         f.Stuck = true;
         v.Route.Set(null);
         (f.Target, f.Landing, f.Spot, f.Phase, f.Station, f.Yaw) = (null, false, null, FlightPhase.Hover, v.Position, v.Yaw);
-        if (alone) Tell(world, v, Texts.Tr("{1} got stuck and stopped.", v.Definition.Name));
+        if (alone) Tell(world, v, Texts.Tr("{1} got stuck and stopped.", VehicleSystem.Who(world, v)));
     }
 
     /// <summary>

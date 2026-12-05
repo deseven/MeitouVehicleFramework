@@ -125,10 +125,11 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         // An air vehicle flies straight there (FlightPilot): no search.
         if (route.Goal is not { } goal || v.Driver.IsNone || v.Definition.Medium == VehicleMedium.Air) return;
 
+        // Under direct control it goes straight at the goal (README.md "Driving"): no search for a goal that moves every tick.
+        if (route.Steering && route.Chase is null && !route.Trailing && route.Forced == 0) return;
+
         if (v.Definition.Medium == VehicleMedium.Water)
         {
-            // Steered by hand it goes straight at the goal (README.md "Water", helm): no search for a goal that moves every tick.
-            if (route.Steering && route.Chase is null) return;
             if (route.Trailing || route.Request != 0 || route.Path.Count > 0 && !(route.Stale && route.SinceAsk >= AskGap)) return;
 
             (route.Asked, route.SinceAsk) = (goal, 0);

@@ -174,3 +174,33 @@ msgstr "{1} non trova dove atterrare e resta in aria."
 
 msgid "Let go"
 msgstr "Lascia"
+
+msgid "{1} (on {2})"
+msgstr "{1} (su {2})"
+
+msgid "{1} is destroyed and can't be repaired."
+msgstr "{1} è distrutto e non può essere riparato."
+
+msgid "The vehicle is destroyed and can't be repaired."
+msgstr "Il veicolo è distrutto e non può essere riparato."
+
+msgid "Destroyed"
+msgstr "Distrutto"
+
+msgid "The convoy stopped: {1} was thrown from {2}."
+msgstr "Il convoglio si è fermato: {1} è stato sbalzato da {2}."
+
+msgid "{1} was thrown from {2}: it stopped."
+msgstr "{1} è stato sbalzato da {2}: il veicolo si è fermato."
+
+msgid "Job: {1}"
+msgstr "Lavoro: {1}"
+
+msgid "{1}: {2}, {3}"
+msgstr "{1}: {2}, {3}"
+
+msgid "Vehicle seat"
+msgstr "Posto sul veicolo"
+
+msgid "Repairing vehicle"
+msgstr "Ripara un veicolo"

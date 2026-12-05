@@ -76,7 +76,7 @@ internal static class VehicleDecks
     /// </summary>
     public static void Gather(World world, Vehicle v)
     {
-        if (v.Definition is not { Deck: { } deck, Ramp: not null }) return;
+        if (v.Definition is not { Deck: { } deck, Ramp: not null } || Awash(v)) return;
 
         if (v.RampDown && v.RampLowered >= 1) LetGo(world, v);
         else TakeAboard(world, v, deck);
@@ -190,6 +190,13 @@ internal static class VehicleDecks
     #region Carrying
 
     /// <summary>
+    /// Whether <paramref name="v"/> is a wreck whose deck is under the water (README.md "Explosion"): it takes nobody aboard, and
+    /// those on it are thrown off as by a tilt, to swim.
+    /// </summary>
+    internal static bool Awash(Vehicle v) =>
+        v.Destroyed && v.Definition.Deck is { } deck && v.Position.Y + deck.Height < Meitou.Data.World.WorldWater.Height;
+
+    /// <summary>
     /// After the step (serial): past the tilt limit everyone aboard is thrown; else each passenger takes its walk's step on the deck and is put
     /// where that is now. <paramref name="motion"/> is the body's motion (its point's speed throws), <paramref name="dt"/> the tick.
     /// </summary>
@@ -197,7 +204,7 @@ internal static class VehicleDecks
     {
         if (v.Aboard.Count == 0 || v.Definition.Deck is not { } deck) return;
 
-        bool tipped = Vector3.Transform(Vector3.UnitY, v.Rotation).Y < MathF.Cos(deck.TiltLimit);
+        bool tipped = Vector3.Transform(Vector3.UnitY, v.Rotation).Y < MathF.Cos(deck.TiltLimit) || Awash(v);
         var table = world.Characters;
         for (int k = v.Aboard.Count - 1; k >= 0; k--)
         {
@@ -326,6 +333,7 @@ internal static class VehicleDecks
     static void Throw(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, BepuPhysics.BodyVelocity motion, Vector3 pivot,
         DeckDefinition deck)
     {
+        if (cold.Medical is not { Incapacitated: true }) world.SystemOf<VehicleSystem>()?.Lost(world, v, slot);
         var events = new List<MedicalEvent>();
         cold.Medical?.KnockOut(deck.KnockOutSeconds, events);
         Ai.TaskStart.Stand(world.Characters, slot);
@@ -368,6 +376,7 @@ internal static class VehicleDecks
     {
         if (cold.Deck is not { } place || v.Definition.Deck is not { } deck || place.Thrown) return;
 
+        if (cold.Medical is not { Incapacitated: true }) world.SystemOf<VehicleSystem>()?.Lost(world, v, slot);
         var events = new List<MedicalEvent>();
         cold.Medical?.KnockOut(deck.KnockOutSeconds, events);
         Ai.TaskStart.Stand(world.Characters, slot);

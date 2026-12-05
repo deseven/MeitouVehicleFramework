@@ -174,3 +174,33 @@ msgstr "{1}: негде сесть, остаётся в воздухе."
 
 msgid "Let go"
 msgstr "Отпустить"
+
+msgid "{1} (on {2})"
+msgstr "{1} ({2})"
+
+msgid "{1} is destroyed and can't be repaired."
+msgstr "{1} уничтожен и не подлежит ремонту."
+
+msgid "The vehicle is destroyed and can't be repaired."
+msgstr "Транспорт уничтожен и не подлежит ремонту."
+
+msgid "Destroyed"
+msgstr "Уничтожен"
+
+msgid "The convoy stopped: {1} was thrown from {2}."
+msgstr "Конвой остановился: {1} выбросило из {2}."
+
+msgid "{1} was thrown from {2}: it stopped."
+msgstr "{1} выбросило из {2}: транспорт остановился."
+
+msgid "Job: {1}"
+msgstr "Работа: {1}"
+
+msgid "{1}: {2}, {3}"
+msgstr "{1}: {2}, {3}"
+
+msgid "Vehicle seat"
+msgstr "Место в транспорте"
+
+msgid "Repairing vehicle"
+msgstr "Ремонт транспорта"

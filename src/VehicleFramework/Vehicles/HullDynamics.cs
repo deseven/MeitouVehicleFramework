@@ -30,6 +30,10 @@ internal static class HullDynamics
     /// </summary>
     const float PivotShare = 0.25f, WashThrottle = 0.04f, AsternWash = 0.35f;
     /// <summary>
+    /// How many times the buoyancy's damping a filling hull meets.
+    /// </summary>
+    const float SinkDamping = 3;
+    /// <summary>
     /// The points of the bottom, in half sizes of the body (x, z).
     /// </summary>
     static readonly Vector2[] Bottom =
@@ -38,16 +42,17 @@ internal static class HullDynamics
     ];
 
     /// <summary>
-    /// One step of <paramref name="dt"/> seconds: buoyancy at each point; then, with any point under the water, the drive, the drag and the turn.
+    /// One step of <paramref name="dt"/> seconds: buoyancy at each point (<paramref name="afloat"/> of it: a wreck's hull fills,
+    /// README.md "Explosion"); then, with any point under the water, the drive, the drag and the turn.
     /// </summary>
-    public static void Step(Vehicle v, VehiclePhysics physics, DriveInput input, float watts, float dt)
+    public static void Step(Vehicle v, VehiclePhysics physics, DriveInput input, float watts, float dt, float afloat = 1)
     {
         var d = v.Definition;
         var hull = d.Hull ?? new WaterHull();
         var body = physics.Simulation.Bodies[v.Body];
         var pose = body.Pose;
         var origin = pose.Position - Vector3.Transform(d.CentreOfMass, pose.Orientation);
-        if (Float(body, d, v.Mass, hull, origin, dt) == 0) return;
+        if (Float(body, d, v.Mass, hull, origin, dt, afloat) == 0) return;
 
         var forward = Vector3.Transform(Vector3.UnitZ, pose.Orientation);
         var across = Vector3.Transform(Vector3.UnitX, pose.Orientation);
@@ -73,14 +78,15 @@ internal static class HullDynamics
     /// <summary>
     /// Each bottom point's buoyancy and damping; the number of points under the water. The buoyancy floats the design mass at the draft
     /// (<see cref="VehicleDefinition.DesignMass"/>): a heavier load sits the hull deeper, a lighter one higher; its damping is the vehicle's
-    /// <paramref name="mass"/> now.
+    /// <paramref name="mass"/> now. A hull that fills (<paramref name="afloat"/> under 1) keeps that share of its buoyancy and
+    /// meets <see cref="SinkDamping"/> times the damping, the water's hold on a sinking body: it goes down at about 1 m/s, not as a stone falls.
     /// </summary>
-    static int Float(BepuPhysics.BodyReference body, VehicleDefinition d, float mass, WaterHull hull, Vector3 origin, float dt)
+    static int Float(BepuPhysics.BodyReference body, VehicleDefinition d, float mass, WaterHull hull, Vector3 origin, float dt, float afloat)
     {
         var pose = body.Pose;
         float stiffness = d.DesignMass * VehiclePhysics.Gravity / (Bottom.Length * hull.Draft);
         float omega = MathF.Sqrt(stiffness * Bottom.Length / mass);
-        float damping = 2 * Damping * omega * mass / Bottom.Length;
+        float damping = 2 * Damping * omega * mass / Bottom.Length * (afloat < 1 ? SinkDamping : 1);
         int wet = 0;
         foreach (var b in Bottom)
         {
@@ -92,7 +98,7 @@ internal static class HullDynamics
             wet++;
             var offset = point - pose.Position;
             float rising = body.Velocity.Linear.Y + Vector3.Cross(body.Velocity.Angular, offset).Y;
-            float force = MathF.Max(0, stiffness * depth - damping * rising);
+            float force = MathF.Max(0, stiffness * afloat * depth - damping * rising);
             body.ApplyImpulse(new Vector3(0, force * dt, 0), offset);
         }
 

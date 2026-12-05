@@ -87,6 +87,14 @@ internal static class VehicleWeights
     {
         if (id.IsNone || !world.Characters.TryResolveNext(id, out int slot) || world.Characters.Cold(slot) is not { } cold) return 0;
 
+        return Person(cold);
+    }
+
+    /// <summary>
+    /// A character's weight: its body and everything in its inventory.
+    /// </summary>
+    internal static float Person(CharacterCold cold)
+    {
         float body = cold.Appearance?.Female == true ? FemaleBody : MaleBody;
         return body + (cold.Inventory?.ContentWeight(skipDeath: cold.Medical is not { Dead: true }) ?? 0);
     }

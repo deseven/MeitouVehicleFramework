@@ -50,20 +50,21 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     }
 
     /// <summary>
-    /// A selected vehicle's panel, null once it is gone.
+    /// A selected vehicle's panel, null once it is gone or a wreck.
     /// </summary>
     internal UiObjectPanel? Panel(string id)
     {
-        if (Find(display.Shown, id) is not { } v) return null;
+        if (Find(display.Shown, id) is not { Destroyed: false } v) return null;
 
         display.PanelAsked(v.Id);
         string value = ((int)MathF.Ceiling(v.Health * v.Definition.Health)).ToString(CultureInfo.InvariantCulture);
-        string tip = v.Broken ? Texts.Tr("The vehicle is broken and needs repair.")
+        string tip = v.Destroyed ? Texts.Tr("The vehicle is destroyed and can't be repaired.")
+            : v.Broken ? Texts.Tr("The vehicle is broken and needs repair.")
             : v.Health >= 1 ? Texts.Tr("The vehicle is in good condition.") : Texts.Tr("The vehicle is damaged.");
         return new UiObjectPanel(v.Definition.Name)
         {
             Lines = PanelLines(v),
-            Status = v.Broken ? "Broken" : "Normal",
+            Status = v.Destroyed ? "Destroyed" : v.Broken ? "Broken" : "Normal",
             Bad = v.Broken,
             Condition = new UiConditionRow(Texts.Tr("Condition"), Math.Clamp(v.Health, 0, 1), value, tip),
         };
@@ -92,7 +93,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     {
         if (context.Target is not { Kind: UiMenuTargetKind.ModObject, Record: VehicleFrameworkMod.Id, Id: { } id }) return [];
 
-        return Find(display.Shown, id) is { } v ? Verbs(v, context.Selected, context.Tick, context.Enqueue) : [];
+        return Find(display.Shown, id) is { Destroyed: false } v ? Verbs(v, context.Selected, context.Tick, context.Enqueue, context.Shift) : [];
     }
 
     /// <summary>
@@ -103,18 +104,25 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         var target = context.Target.Id;
         if (display.Shown?.Vehicles.FirstOrDefault(v => v.Riders.Contains(target)) is not { } vehicle) return [];
 
-        return Verbs(vehicle, context.Selected, context.Tick, context.Enqueue);
+        return Verbs(vehicle, context.Selected, context.Tick, context.Enqueue, context.Shift);
     }
 
     /// <summary>
-    /// The vehicle's rows for <paramref name="selected"/>.
+    /// The vehicle's rows for <paramref name="selected"/>; with <paramref name="shift"/> held, its seats as jobs instead.
     /// </summary>
-    List<UiMenuVerb> Verbs(VehicleSnapshot vehicle, IReadOnlyList<CharacterId> selected, long tick, Action<SimCommand> enqueue)
+    List<UiMenuVerb> Verbs(VehicleSnapshot vehicle, IReadOnlyList<CharacterId> selected, long tick, Action<SimCommand> enqueue, bool shift)
     {
         var verbs = new List<UiMenuVerb>();
         var shown = display.Shown;
         var characters = shown?.Characters.Where(c => selected.Contains(c.Id)).ToList() ?? [];
         if ((characters.FirstOrDefault(c => c.FirstSelected) ?? characters.FirstOrDefault()) is not { } lead) return verbs;
+
+        // With Shift held the menu gives jobs, as the game's does (README.md "Seat jobs"): a row per seat, and nothing else.
+        if (shift)
+        {
+            SeatJobs(verbs, vehicle, lead.Id, tick, enqueue);
+            return verbs;
+        }
 
         Seats(verbs, vehicle, lead.Id, tick, enqueue);
         if (RampVerb(vehicle, selected, tick, enqueue) is { } ramp) verbs.Add(ramp);
@@ -136,10 +144,10 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         }
 
         // Repair (README.md "Health"): the selected characters not seated walk to it and mend it.
-        if (vehicle.Health < 1) verbs.Add(new(Texts.Tr("Repair"), () => enqueue(new RepairVehicleOrder([.. selected], vehicle.Id) { Tick = tick })));
+        if (vehicle.Health < 1 && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Repair"), () => enqueue(new RepairVehicleOrder([.. selected], vehicle.Id) { Tick = tick })));
 
-        // Recover (README.md "Recover"): a flipped vehicle without a deck is set back on its wheels nearby.
-        if (vehicle.Recoverable) verbs.Add(new(Texts.Tr("Recover"), () => enqueue(new RecoverVehicle(vehicle.Id) { Tick = tick })));
+        // Recover (README.md "Recover"): a flipped vehicle without a deck is set back on its wheels nearby, a stranded hull on the water.
+        if ((vehicle.Recoverable || vehicle.Stranded) && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Recover"), () => enqueue(new RecoverVehicle(vehicle.Id) { Tick = tick })));
 
         var riders = characters.Where(c => vehicle.Riders.Contains(c.Id)).Select(c => c.Id).ToArray();
         bool walking = riders.Length > 0 && riders.All(id => Array.IndexOf(vehicle.Riders, id) is >= 0 and var s && vehicle.Definition.Seats[s].Walks);
@@ -148,7 +156,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
 
         // Its own storage (README.md "Inventory"), opened as a container is, and its info window (README.md "Vehicle info").
         string storage = VehicleInventories.Key(vehicle.Id);
-        if (vehicle.Definition.Inventory is not null) verbs.Add(new(Texts.Tr("Inventory"), () => mod.Interface.OpenContainer(storage)));
+        if (vehicle.Definition.Inventory is not null && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Inventory"), () => mod.Interface.OpenContainer(storage)));
         verbs.Add(new(Texts.Tr("Vehicle info"), () => display.Info.Open(vehicle.Id)));
         return verbs;
     }
@@ -165,6 +173,19 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
             int seat = s;
             void Sit() => enqueue(new BoardOrder([lead], vehicle.Id) { Seat = seat, Tick = tick });
             verbs.Add(new UiMenuVerb(vehicle.Definition.Seats[s].Walks ? vehicle.Definition.SeatName(s) : Texts.Tr("Sit: {1}", vehicle.Definition.SeatName(s)), Sit));
+        }
+    }
+
+    /// <summary>
+    /// One row per seat, taken or not (none for a destroyed vehicle): the lead holds that seat as a job from then on.
+    /// </summary>
+    static void SeatJobs(List<UiMenuVerb> verbs, VehicleSnapshot vehicle, CharacterId lead, long tick, Action<SimCommand> enqueue)
+    {
+        for (int s = 0; s < vehicle.Riders.Length && !vehicle.Destroyed; s++)
+        {
+            int seat = s;
+            void Give() => enqueue(new SeatJobOrder([lead], vehicle.Id, seat) { Tick = tick });
+            verbs.Add(new UiMenuVerb(Texts.Tr("Job: {1}", vehicle.Definition.SeatName(s)), Give));
         }
     }
 

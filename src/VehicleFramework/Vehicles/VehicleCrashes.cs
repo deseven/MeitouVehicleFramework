@@ -94,7 +94,8 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
             float excess = (peak - crash.MinG) * G * window / 10;   // metres per second
             float share = excess / crash.BreakSpeed;
             // The energy grows with the mass: a vehicle laden past its design load takes more, a light one less.
-            system.Hurt(world, v, v.Definition.Health * share * share * v.Mass / v.Definition.DesignMass);
+            // At the break speed it breaks: the damage that leaves it broken.
+            system.Hurt(world, v, v.Definition.BrokenAt * v.Definition.Health * share * share * v.Mass / v.Definition.DesignMass);
         }
 
         if (peak >= crash.RiderMinG) Jolt(world, v, (peak - crash.RiderMinG) / (crash.RiderFullG - crash.RiderMinG), before);
@@ -152,7 +153,8 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
         var over = v.Flight is null ? place.Position + new Vector3(0, v.Definition.Size.Y, 0)
             : place.Position with { X = (place.Side == 0 ? -1 : place.Side) * (v.Definition.Size.X / 2 + 3) };
         var at = v.Position + Vector3.Transform(over, v.Rotation);
-        VehicleRiders.Throw(world, v, seat, slot, cold, at, before, v.Definition.Crashes.ThrownSeconds);
+        world.SystemOf<VehicleSystem>()?.Lost(world, v, slot);
+        VehicleRiders.Throw(world, v, seat, slot, cold, at, before, FlightFalls.Down(world, at, before.Y, v.Definition.Crashes.ThrownSeconds));
     }
 
     /// <summary>

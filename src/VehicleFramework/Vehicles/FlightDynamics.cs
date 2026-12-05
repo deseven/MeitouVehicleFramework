@@ -43,7 +43,7 @@ internal static class FlightDynamics
         var up = Vector3.Transform(Vector3.UnitY, body.Pose.Orientation);
         f.Lift = 0;
         float mass = v.Mass, weight = mass * VehiclePhysics.Gravity;
-        float most = flight.Thrust(v.Definition.Power.Watts) * f.Rotor * f.Rotor;
+        float most = flight.Thrust(v.Definition.Power.Watts * f.Power) * f.Rotor * f.Rotor;
         if (!f.Flown)
         {
             if (f.Phase == FlightPhase.Falling) Fall(body, up, weight, most, f.Rotor, dt);
@@ -68,20 +68,25 @@ internal static class FlightDynamics
         if (push.Length() > reach) push *= reach / push.Length();
 
         float rise = Math.Clamp((f.Rise - velocity.Y) * RiseGain, -RiseShare * VehiclePhysics.Gravity, RiseShare * VehiclePhysics.Gravity);
+        // In an emergency the air it sinks through helps its rotor, as it does a falling one's.
+        if (f.Phase == FlightPhase.Emergency) most += weight * MathF.Pow(MathF.Max(0, -velocity.Y) / FallSink, 2);
         float lift = Math.Clamp(mass * (VehiclePhysics.Gravity + rise) / MathF.Max(up.Y, 0.5f), 0, most);
         body.ApplyImpulse(up * (lift * dt), Vector3.Zero);
         f.Lift = most > 0 ? lift / flight.Thrust(v.Definition.Power.Watts) : 0;
 
-        Gust(v, body, flight, time, dt);
+        // A broken one is all loose (the user's rule): thrown about by the air in full, its attitude followed slackly.
+        float steady = v.Broken ? 0 : Math.Clamp(flight.Steadiness, 0, 1);
+        Gust(v, body, flight, steady, time, dt);
         float authority = Math.Clamp((lift / weight - AuthorityFrom) / AuthoritySpan, 0, 1);
-        if (authority > 0) Turn(body, flight, new Vector3(push.X, VehiclePhysics.Gravity, push.Y), f.Yaw, authority, dt);
+        if (authority > 0) Turn(body, flight, new Vector3(push.X, VehiclePhysics.Gravity, push.Y), f.Yaw, authority, steady, dt);
     }
 
     /// <summary>
     /// A falling one's rotor: the share of its weight it still carries at most while it runs down, the sink (units per second) at
     /// which the air through a rotor standing still would carry its whole weight, and the share of that a standing rotor does carry.
     /// </summary>
-    const float FallLift = 0.8f, FallSink = 150, FallStill = 0.35f;
+    const float FallLift = 0.8f, FallStill = 0.35f;
+    internal const float FallSink = 150;
     /// <summary>
     /// The lurch of one whose controls are let go: the speed it is shoved off at (units per second) and the tumble over that side
     /// (radians per second).
@@ -111,9 +116,9 @@ internal static class FlightDynamics
     /// its own (waves of periods that never line up, by its id), as a force of the definition's <see cref="FlightDefinition.Gusts"/>
     /// on its design mass, so a lighter load is thrown about more, and tipping the body with it.
     /// </summary>
-    static void Gust(Vehicle v, BepuPhysics.BodyReference body, FlightDefinition flight, float time, float dt)
+    static void Gust(Vehicle v, BepuPhysics.BodyReference body, FlightDefinition flight, float steady, float time, float dt)
     {
-        float loose = 1 - Math.Clamp(flight.Steadiness, 0, 1);
+        float loose = 1 - steady;
         if (flight.Gusts * loose <= 0) return;
 
         float phase = v.Id.Value * 2.399f;
@@ -133,7 +138,7 @@ internal static class FlightDynamics
     /// spin follows the one that closes the angle, the turn about up no faster than the definition's, the lean no faster than
     /// <see cref="LeanRate"/>.
     /// </summary>
-    static void Turn(BepuPhysics.BodyReference body, FlightDefinition flight, Vector3 lean, float yaw, float authority, float dt)
+    static void Turn(BepuPhysics.BodyReference body, FlightDefinition flight, Vector3 lean, float yaw, float authority, float steady, float dt)
     {
         // The lean and the turn about up are closed apart: as one rotation, the lean's part came out turned by half the heading's
         // error, and a machine swinging its nose round leaned across the way it meant to go.
@@ -150,7 +155,7 @@ internal static class FlightDynamics
         float about = Math.Clamp(off * AttitudeGain, -flight.TurnRate, flight.TurnRate);
 
         var now = body.Velocity.Angular;
-        float response = SpinResponse * (1 + 3 * Math.Clamp(flight.Steadiness, 0, 1));
+        float response = SpinResponse * (1 + 3 * steady);
         body.Velocity.Angular = now + (over + new Vector3(0, about, 0) - now) * (MathF.Min(1, response * dt) * authority);
     }
 }

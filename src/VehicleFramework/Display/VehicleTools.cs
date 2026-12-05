@@ -26,22 +26,32 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
     /// </summary>
     internal void Register(ModContext mod)
     {
+        mod.AddConsoleCommand("vehicle-debug", "vehicle-debug [on|off]", "the vehicles' test tools (the test keys, vehicle-spawn, "
+            + "vehicle-recover, the cheats, the vehicle command's damage, tip, launch and engineer) allowed or refused (off also ends the cheats); on at every start; "
+            + "without on or off it tells", c =>
+            {
+                string told = VehicleDebug.Set(Word(c, "vehicle-debug [on|off]"));
+                if (!VehicleDebug.On)
+                    foreach (var (cheat, _, _, _) in Cheats) c.Enqueue(new SetVehicleCheat(cheat, false) { Tick = c.Tick });
+
+                return told;
+            });
         mod.AddConsoleCommand("vehicle-spawn", "vehicle-spawn [vehicle]", "put an empty vehicle at the middle of the camera's view, with its "
             + "stock parts (a boat on the nearest water; a ground vehicle not in water deeper than 1 m), by its id or name; without one, "
-            + "lists them", c => Spawn(Word(c, "vehicle-spawn [vehicle]"), c.Target, c.Tick, c.Enqueue));
+            + "lists them", c => VehicleDebug.Allowed() ? Spawn(Word(c, "vehicle-spawn [vehicle]"), c.Target, c.Tick, c.Enqueue) : "");
         mod.AddConsoleCommand("vehicle-recover", "vehicle-recover [vehicle]", "move the selected vehicle (or vehicle [vehicle], its number in "
             + "vehicles) upright to the nearest level spot round the middle of the camera's view (a boat to the nearest water); its riders stay "
-            + "seated", c => Recover(Word(c, "vehicle-recover [vehicle]"), c.Target, c.Tick, c.Enqueue));
+            + "seated", c => VehicleDebug.Allowed() ? Recover(Word(c, "vehicle-recover [vehicle]"), c.Target, c.Tick, c.Enqueue) : "");
         foreach (var (cheat, command, _, help) in Cheats)
         {
             string usage = command + " [on|off]";
             mod.AddConsoleCommand(command, usage, "cheat: " + help + "; without on or off it switches",
-                c => Switch(cheat, Word(c, usage), c.Tick, c.Enqueue));
+                c => VehicleDebug.Allowed() ? Switch(cheat, Word(c, usage), c.Tick, c.Enqueue) : "");
         }
 
-        mod.AddDebugCommand("Vehicles: spawn (id or name)", c => Spawn(c.Field.Trim(), c.Target, c.Tick, c.Enqueue), hasField: true);
-        mod.AddDebugCommand("Vehicles: recover selected (or number)", c => Recover(c.Field.Trim(), c.Target, c.Tick, c.Enqueue), hasField: true);
-        foreach (var (cheat, _, label, _) in Cheats) mod.AddDebugCommand(label, c => Switch(cheat, c.Field.Trim(), c.Tick, c.Enqueue));
+        mod.AddDebugCommand("Vehicles: spawn (id or name)", c => VehicleDebug.Allowed() ? Spawn(c.Field.Trim(), c.Target, c.Tick, c.Enqueue) : "", hasField: true);
+        mod.AddDebugCommand("Vehicles: recover selected (or number)", c => VehicleDebug.Allowed() ? Recover(c.Field.Trim(), c.Target, c.Tick, c.Enqueue) : "", hasField: true);
+        foreach (var (cheat, _, label, _) in Cheats) mod.AddDebugCommand(label, c => VehicleDebug.Allowed() ? Switch(cheat, c.Field.Trim(), c.Tick, c.Enqueue) : "");
     }
 
     /// <summary>

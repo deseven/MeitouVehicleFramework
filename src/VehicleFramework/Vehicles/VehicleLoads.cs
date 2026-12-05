@@ -73,12 +73,12 @@ internal static class VehicleLoads
     }
 
     /// <summary>
-    /// Whether <paramref name="carrier"/> holds what stands on its deck: it has a deck and a ramp, the deck is closed and it is not tilted past the
-    /// deck's limit.
+    /// Whether <paramref name="carrier"/> holds what stands on its deck: it has a deck and a ramp, the deck is closed, it is not tilted past the
+    /// deck's limit and it is not destroyed (a wreck lets them go).
     /// </summary>
     static bool Keeps(Vehicle? carrier)
     {
-        if (carrier is not { Definition: { Deck: not null, Ramp: not null } }) return false;
+        if (carrier is not { Destroyed: false, Definition: { Deck: not null, Ramp: not null } }) return false;
 
         bool open = carrier.RampDown && carrier.RampLowered >= 1;
         return !open && Upright(carrier);
@@ -118,6 +118,18 @@ internal static class VehicleLoads
     {
         float above = Vector3.Transform(v.Position - carrier.Position, Quaternion.Conjugate(carrier.Rotation)).Y - carrier.Definition.Deck!.Height;
         return above >= -Reach && above <= v.Definition.Size.Y + Reach;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="v"/> is on <paramref name="carrier"/>'s deck, however it leans: at the height of something standing
+    /// there, its middle over the deck.
+    /// </summary>
+    internal static bool OnDeck(Vehicle v, Vehicle carrier)
+    {
+        if (carrier.Definition.Deck is not { } deck || !Over(v, carrier)) return false;
+
+        var local = Vector3.Transform(v.Position - carrier.Position, Quaternion.Conjugate(carrier.Rotation));
+        return deck.Holds(local with { Y = deck.Height });
     }
 
     /// <summary>

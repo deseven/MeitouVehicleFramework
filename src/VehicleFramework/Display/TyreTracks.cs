@@ -22,10 +22,6 @@ sealed class TyreTracks
     /// </summary>
     const string HostType = "Meitou.Game.GameHost", UpdateMethod = "UpdateTrails", GpuField = "Gpu", TrailsField = "Trails";
     /// <summary>
-    /// A tyre's width as a share of its radius (the wheel's shape, README.md "Physics").
-    /// </summary>
-    const float WidthShare = 0.7f;
-    /// <summary>
     /// How far a contact may move between two snapshots and still be pressed as one furrow (units; farther: put there, a new track starts),
     /// and how much each furrow reaches past its ends (so the next joins it).
     /// </summary>
@@ -154,7 +150,7 @@ sealed class TyreTracks
 
         float depth = Math.Clamp((v.Definition.Mass + v.Load) / FullMass, LeastDepth, MostDepth) * soft;
         var centre = new Vector2(contact.X + last.X, contact.Z + last.Z) / 2;
-        float width = wheel.Radius * WidthShare;
+        float width = wheel.TreadWidth;
         Pending.Add(new TrailStamp(centre, step / length, length + 2 * Overlap, width, depth, TrailKind.Drag));
     }
 

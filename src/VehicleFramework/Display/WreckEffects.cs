@@ -1,14 +1,15 @@
 using System.Globalization;
 using System.Numerics;
+using Meitou.Data.World;
 using Meitou.Modding;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// A broken vehicle's engine burns (README.md "Wrecks"): the game's small fire on top of it (<see cref="VehicleDefinition.WreckFire"/>; none
-/// without one) and mild dark smoke rising from it (the exhaust's thick smoke, tinted and sized down), kept on points that move with the vehicle
-/// (<see cref="EffectAnchor.Tracked"/>), put out once it is repaired or gone. The vehicle itself is drawn as it is. Display only.
+/// A broken vehicle's engine burns, and a destroyed one's for a while (<see cref="VehicleSnapshot.Burning"/>; README.md "Wrecks"): the game's small fire on top of it, a tenth wider than the engine (<see cref="VehicleDefinition.WreckFire"/>, <see cref="VehicleDefinition.WreckFireSize"/>; none
+/// without one) and dark smoke rising from it (the exhaust's thick smoke, tinted, sized with the fire), kept on points that move with the vehicle
+/// (<see cref="EffectAnchor.Tracked"/>), put out once it is repaired or gone, or while the fire's point is under the water. The vehicle itself is drawn as it is. Display only.
 /// </summary>
 sealed class WreckEffects(ModContext mod)
 {
@@ -21,9 +22,10 @@ sealed class WreckEffects(ModContext mod)
     /// </summary>
     const float Renewal = 1;
     /// <summary>
-    /// How far over the fire the smoke starts (units), the fire's and the smoke's size, and the smoke's colour (a dark grey, mild).
+    /// How wide the game's small fire is at size 1 (units: its emitter's sphere and its largest flames), how much wider than the engine
+    /// the fire is made, and the smoke's rise over the fire (units) and size for a fire of size 1 (both grow with it).
     /// </summary>
-    const float SmokeRise = 2, FireSize = 1, SmokeSize = 0.8f;
+    const float FireWidth = 6, Over = 1.1f, SmokeRise = 2, SmokeSize = 0.8f;
     static readonly Vector3 SmokeTint = new(0.32f, 0.3f, 0.28f);
 
     /// <summary>
@@ -36,16 +38,25 @@ sealed class WreckEffects(ModContext mod)
     /// </summary>
     internal void Burn(VehicleSnapshot v, Vector3 position, Quaternion rotation)
     {
-        if (!v.Broken || v.Definition.WreckFire is not { } engine)
+        if (!v.Burning || v.Definition.WreckFire is not { } engine)
         {
             PutOut(v.Id);
             return;
         }
 
         var at = position + Vector3.Transform(engine, rotation);
-        mod.KeepEffect(FireSystem, Anchor(v.Id, "fire", at).Sized(FireSize).Lit(), Renewal);
+        // Under water nothing burns; it lights again when the point comes up while the vehicle still burns.
+        if (at.Y < WorldWater.Height)
+        {
+            PutOut(v.Id);
+            return;
+        }
+
+        // The whole engine burns: the fire a tenth wider than it.
+        float size = Math.Clamp(Over * v.Definition.WreckFireSize / FireWidth, 0.5f, 100);
+        mod.KeepEffect(FireSystem, Anchor(v.Id, "fire", at).Sized(size).Lit(), Renewal);
         // The exhaust's smoke leaves along its anchor's +y: straight up here, whatever the vehicle's turn.
-        mod.KeepEffect(SmokeSystem, Anchor(v.Id, "smoke", at + Vector3.UnitY * SmokeRise).Sized(SmokeSize).Lit(), Renewal, SmokeTint);
+        mod.KeepEffect(SmokeSystem, Anchor(v.Id, "smoke", at + Vector3.UnitY * (SmokeRise * size)).Sized(SmokeSize * size).Lit(), Renewal, SmokeTint);
         _burning.Add(v.Id);
     }
 

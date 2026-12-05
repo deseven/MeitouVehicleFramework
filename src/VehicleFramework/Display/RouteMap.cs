@@ -10,7 +10,7 @@ namespace VehicleFramework.Display;
 /// The route plan on screen (README.md "Planning"): while a vehicle's way is worked out, the game's map picture in the middle of the
 /// screen over everything, the game's interface hidden, and each candidate drawn on it as it is driven ahead: grey while in the works,
 /// yellow once it reaches the goal, red when it fails; at the end the one taken in bright green and thicker, and the map fades out
-/// over a second (the vehicle is on its way by then). The map shows the part of the world the candidates cross. Host thread; it reads
+/// over a second (the vehicle is on its way by then). The game is held paused while the map shows a plan in the works. The map shows the part of the world the candidates cross. Host thread; it reads
 /// <see cref="PlanProgress"/> only.
 /// </summary>
 sealed class RouteMap(ModContext mod) : IUiExtension
@@ -40,6 +40,10 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     Vector2 _low, _high;
     PlanProgress? _shown;
     bool? _interfaceWas;
+    /// <summary>
+    /// The game held paused while the map shows a plan in the works: the world does not go on round the waiting vehicle.
+    /// </summary>
+    ModPauseHold? _pause;
 
     /// <summary>
     /// The extension's id.
@@ -75,6 +79,12 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         long now = Environment.TickCount64;
         float fade = plan is { Done: true } ? 1 - (now - plan.DoneAt) / (FadeSeconds * 1000) : 1;
         bool show = plan is { Cancelled: false } && fade > 0 && (ReferenceEquals(plan, _shown) || !plan.Done && now - plan.StartedAt > ShowAfter * 1000);
+        if (!show || plan is null || plan.Done)
+        {
+            _pause?.Release();
+            _pause = null;
+        }
+
         if (!show || plan is null)
         {
             if (_shown is not null && _interfaceWas is { } was) UiPatches.Hide(was);
@@ -84,6 +94,7 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         }
 
         if (!ReferenceEquals(plan, _shown)) (_shown, _interfaceWas, _low, _high) = (plan, UiPatches.Hide(true), plan.From, plan.From);
+        if (!plan.Done) _pause ??= mod.Interface.HoldPause();
 
         float side = context.Viewport.Height * MapShare;
         var candidates = plan.Candidates();

@@ -90,6 +90,50 @@ internal static class VehicleCargo
     }
 
     /// <summary>
+    /// <paramref name="v"/> is destroyed: every building on its deck (its cargo and what stands on an open deck), with what is
+    /// mounted on it, is gone for good, its contents with it (the engine would drop a removed storage's items where it stood).
+    /// Returns them as they stood, for the debris.
+    /// </summary>
+    public static IReadOnlyList<BlownSite> Wreck(World world, Vehicle v)
+    {
+        if (v.Definition is { Deck: { } deck, Ramp: not null }) Load(world, v, deck);
+        if (v.Cargo.Count == 0) return [];
+
+        var reg = world.Buildings;
+        var gone = new List<Construction.BuildSite>();
+        foreach (var id in v.Cargo)
+        {
+            if (reg.Find(id) is not { } site) continue;
+
+            gone.Add(site);
+            gone.AddRange(reg.All.Where(o => o.Container == id || o.Parent == id));
+        }
+
+        var blown = new List<BlownSite>();
+        foreach (var site in gone.Distinct())
+        {
+            if (world.Machines.Find(site.Id) is { } machine)
+            {
+                if (machine.Storage is { } storage)
+                    foreach (var item in storage.Items.ToArray()) storage.Remove(item);
+                if (machine.Craft is { } craft) craft.Done.Clear();
+            }
+
+            foreach (var fixture in world.Fixtures.OfBuilding(site.Id))
+                if (fixture.Contents is { } box)
+                    foreach (var item in box.Items.ToArray()) box.Remove(item);
+
+            if (!reg.Remove(site)) continue;
+
+            blown.Add(new BlownSite(site.Record, site.Position, site.Rotation));
+            if (reg.FindTown(site.Town) is { } town) Construction.ConstructionSystem.ReassessTown(world, town);
+        }
+
+        v.Cargo.Clear();
+        return blown;
+    }
+
+    /// <summary>
     /// Lets the cargo go where it stands (the vehicle is removed).
     /// </summary>
     public static void Unload(World world, Vehicle v)

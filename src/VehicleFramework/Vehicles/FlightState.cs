@@ -57,6 +57,11 @@ public enum FlightPhase : byte
     /// In the air without lift: broken, or nobody at its controls.
     /// </summary>
     Falling,
+
+    /// <summary>
+    /// Broken in the air, its pilot still at the controls: coming down where it can stop, as softly as its failing engine lets it.
+    /// </summary>
+    Emergency,
 }
 
 /// <summary>
@@ -227,6 +232,11 @@ internal sealed class FlightState
     /// </summary>
     public float? Lurch;
     /// <summary>
+    /// The share of its engine's power it has (README.md "Flight", emergency): 1, falling by <see cref="FlightPilot.PowerLoss"/> a
+    /// second while it is broken off the ground, 1 again once repaired. Not saved.
+    /// </summary>
+    public float Power = 1;
+    /// <summary>
     /// Ticks in a row most of its wheels stood on something, and ticks it lay still while falling.
     /// </summary>
     public int Down, Still;
@@ -239,5 +249,5 @@ internal sealed class FlightState
     /// <summary>
     /// Whether its pilot flies it (its rotor lifts and its attitude is held).
     /// </summary>
-    public bool Flown => Phase is FlightPhase.Climb or FlightPhase.Cruise or FlightPhase.Hover or FlightPhase.Descend;
+    public bool Flown => Phase is FlightPhase.Climb or FlightPhase.Cruise or FlightPhase.Hover or FlightPhase.Descend or FlightPhase.Emergency;
 }

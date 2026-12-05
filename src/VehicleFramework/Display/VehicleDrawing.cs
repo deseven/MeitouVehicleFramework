@@ -139,6 +139,9 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             _cargo.Draw(frame.Snapshot, v, position, rotation);
             _turrets.Draw(v, position, rotation);
             _wrecks.Burn(v, position, rotation);
+            // A wreck only burns: no exhaust, wake, foam or lamps (a sinking hull's foam rows showed through the water).
+            if (v.Destroyed) continue;
+
             _exhaust.Offer(v, position, rotation, frame.CameraEye);
             _wakes.Offer(v, position, rotation, frame.CameraEye);
             HullWakes.Offer(v, position, rotation, frame.CameraTarget);
@@ -161,13 +164,15 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         var position = before is null ? now.Position : Interp.Lerp(before.Position, now.Position, alpha);
         var rotation = before is null ? now.Rotation : Quaternion.Slerp(before.Rotation, now.Rotation, alpha);
         var definition = now.Definition;
+        // A wreck is bare: its attachments, rotors and wheels are gone (BlastDebris throws them).
+        var gone = now.Destroyed ? definition.Fitted.Values.SelectMany(a => a.Parts).ToHashSet() : null;
         foreach (var part in definition.Parts)
-            _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * part.Rotation, position + Vector3.Transform(part.Offset, rotation)));
+            if (gone?.Contains(part) != true) _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * part.Rotation, position + Vector3.Transform(part.Offset, rotation)));
 
-        Rotors(now, before, alpha, position, rotation);
+        if (!now.Destroyed) Rotors(now, before, alpha, position, rotation);
         var drivetrain = definition.Drivetrain;
         float axleY = drivetrain?.Height ?? -definition.Size.Y / 2;
-        for (int w = 0; w < definition.Wheels.Count; w++)
+        for (int w = 0; w < definition.Wheels.Count && !now.Destroyed; w++)
         {
             var view = before is null || before.Wheels.Length <= w ? now.Wheels[w] : Mix(before.Wheels[w], now.Wheels[w], alpha);
             var (centre, turn) = WheelPose(definition.Wheels[w], view);
@@ -309,6 +314,14 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         mod.KeepEffect(GlowSystem, anchor.Sized(GlowSize), GlowRenewal, l.Colour);
     }
 
+    /// <summary>
+    /// The tint a destroyed vehicle is drawn with: soot.
+    /// </summary>
+    internal static readonly Vector3 BurntTint = new(0.22f, 0.2f, 0.19f);
+
+    /// <summary>
+    /// The frame's pieces drawn under the vehicle's key.
+    /// </summary>
     void Meshes(VehicleSnapshot v)
     {
         _meshes.Clear();
@@ -318,7 +331,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             _meshes.Add(new ModMesh(p.Mesh, scale * Matrix4x4.CreateFromQuaternion(p.Turn) * Matrix4x4.CreateTranslation(p.Origin)));
         }
 
-        mod.Meshes.Draw(Key(v.Id), _meshes);
+        // A destroyed one is burnt: drawn dark (README.md "Wrecks").
+        mod.Meshes.Draw(Key(v.Id), _meshes, v.Destroyed ? BurntTint : null);
     }
 
     /// <summary>
@@ -401,7 +415,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// <summary>
     /// A wheel's centre and turn in the vehicle's space: dropped by its suspension, steered, rolled (a mirrored one turned to face out).
     /// </summary>
-    static (Vector3 Centre, Quaternion Turn) WheelPose(WheelDefinition wheel, WheelView view)
+    internal static (Vector3 Centre, Quaternion Turn) WheelPose(WheelDefinition wheel, WheelView view)
     {
         var steer = Quaternion.CreateFromAxisAngle(Vector3.UnitY, view.Steer);
         var roll = Quaternion.CreateFromAxisAngle(Vector3.UnitX, view.Spin);

@@ -6,20 +6,24 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A vehicle's body meeting characters (README.md "Hitting characters"), for a definition with <see cref="VehicleDefinition.Impacts"/>,
-/// once a tick after the physics step (serial). A character standing (not down, not in a seat) whose footprint circle overlaps the body box and that
-/// the body closes on: below the definition's least speed a vehicle no heavier than its heavy mass stops against it (the closing part of its motion
-/// taken out); faster, or heavier (run over, as at the least speed at least), the character takes the damage the hit's momentum gives (the mass
-/// counted up to the heavy mass), is knocked out and its ragdoll starts from the body's motion where it met each of its parts
-/// (<see cref="Ragdolls.RagdollStrike"/>, thrown with the impacts' bounce and lift), the vehicle loses the momentum it gives (a hit of the two
-/// masses as springy as <see cref="CharacterImpacts.Bounce"/>) and its driver is taken for the attacker. The same character is not hit again by the same vehicle for a second.
+/// once a tick after the physics step (serial). A character standing (not down, not in a seat) whose footprint circle overlaps the body
+/// box is met at the speed the body itself drives into it (<see cref="Push"/>): its own motion at the contact along the contact's
+/// normal, less what the character moves away at. A character that walks or runs into a body is not met, whatever its speed: the
+/// body applies no force to it. Below the definition's least speed a vehicle no heavier than its heavy mass stops against the
+/// character (that part of its motion taken out); faster, or heavier (run over, as at the least speed at least), the character takes
+/// the damage the hit's momentum gives (the mass counted up to the heavy mass), is knocked out and its ragdoll starts from the body's
+/// motion where it met each of its parts (<see cref="Ragdolls.RagdollStrike"/>, thrown with the impacts' bounce and lift), the vehicle
+/// loses the momentum it gives (a hit of the two masses as springy as <see cref="CharacterImpacts.Bounce"/>: a car is slowed by each
+/// one it hits and stopped by a crowd, a 40 t body hardly) and its driver is taken for the attacker. The same character is not hit
+/// again by the same vehicle for a second.
 /// </summary>
 internal sealed class VehicleCollisions(PopulationData? data)
 {
     /// <summary>
-    /// A character's mass in kilograms (Kenshi's characters have none: engine choice) and the share of the body's sliding speed across the contact
-    /// a struck body takes.
+    /// The share of the body's sliding speed across the contact a struck body takes, and the least speed a heavy body drives into a
+    /// character at to run it over (units per second: one that only drifts does not).
     /// </summary>
-    const float CharacterMass = 80, Grip = 0.3f;
+    const float Grip = 0.3f, Creep = 3;
     /// <summary>
     /// A character's height for the overlap (units) and how far below the body's bottom a character still meets it.
     /// </summary>
@@ -86,37 +90,48 @@ internal sealed class VehicleCollisions(PopulationData? data)
     }
 
     /// <summary>
-    /// The body meets the character in <paramref name="slot"/> along <paramref name="normal"/>: nothing when they part, a stop below the least speed,
-    /// else a hit.
+    /// The body meets the character in <paramref name="slot"/> along <paramref name="normal"/>: nothing unless the body drives into it, a
+    /// stop below the least speed, else a hit.
     /// </summary>
     void Meet(World world, Vehicle v, BepuPhysics.BodyReference body, CharacterImpacts impacts, int slot, CharacterCold cold, Vector3 normal)
     {
         var table = world.Characters;
         var at = table.Next[slot].Position;
         var velocity = body.Velocity.Linear + Vector3.Cross(body.Velocity.Angular, at - body.Pose.Position);
-        float closing = Vector3.Dot(velocity - table.Previous[slot].Velocity, normal);
-        if (closing <= 0) return;
+        float push = Push(velocity, table.Previous[slot].Velocity, normal);
+        if (push <= 0) return;
 
         var key = (v.Id.Value, table.IdOf(slot));
         if (_hits.TryGetValue(key, out long last) && world.Tick - last < Cooldown) return;
 
-        float mass = v.Mass;
+        float mass = v.Mass, person = MathF.Max(VehicleWeights.Person(cold), 1);
         bool heavy = mass > impacts.HeavyMass;
-        if (closing < impacts.MinSpeed && !heavy)
+        if (push < impacts.MinSpeed && !heavy)
         {
-            body.ApplyImpulse(-normal * closing * mass, Vector3.Zero);
+            body.ApplyImpulse(-normal * push * mass, Vector3.Zero);
             return;
         }
+
+        if (push < Creep) return;
 
         _hits[key] = world.Tick;
         v.StruckTick = world.Tick;
         cold.Strike = StrikeOf(v, body, impacts);
-        float exchange = (1 + impacts.Bounce) * closing * mass * CharacterMass / (mass + CharacterMass);
+        float exchange = (1 + impacts.Bounce) * push * mass * person / (mass + person);
         body.ApplyImpulse(-normal * exchange, Vector3.Zero);
-        float momentum = MathF.Min(mass, impacts.HeavyMass) * MathF.Max(closing, impacts.MinSpeed);
+        float momentum = MathF.Min(mass, impacts.HeavyMass) * MathF.Max(push, impacts.MinSpeed);
         bool death = Hurt(world, slot, cold, momentum / CharacterImpacts.ReferenceMomentum, impacts);
         Blame(world, v, slot, death);
     }
+
+    /// <summary>
+    /// The speed a body drives into a character at (units per second; 0 or less: it does not): the body's own motion at the contact
+    /// (<paramref name="body"/>) along <paramref name="normal"/> (from the body toward the character), less the character's own
+    /// (<paramref name="character"/>) while that takes it away. The character's motion toward the body never adds: one that bumps
+    /// into a body that does not come at it meets no force from it.
+    /// </summary>
+    internal static float Push(Vector3 body, Vector3 character, Vector3 normal) =>
+        Vector3.Dot(body, normal) - MathF.Max(0, Vector3.Dot(character, normal));
 
     /// <summary>
     /// The body as it strikes (before it loses the hit's momentum), for the character's ragdoll.

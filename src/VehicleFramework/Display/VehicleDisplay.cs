@@ -46,6 +46,10 @@ sealed class VehicleDisplay(ModContext mod)
     /// </summary>
     VehicleHornAudio Horns => field ??= new VehicleHornAudio(mod);
     /// <summary>
+    /// The breaks and explosions.
+    /// </summary>
+    BlastEffects Blasts => field ??= new BlastEffects(mod);
+    /// <summary>
     /// The tyre tracks.
     /// </summary>
     TyreTracks Tracks { get; } = new();
@@ -83,6 +87,62 @@ sealed class VehicleDisplay(ModContext mod)
         VehicleLamps.Install(mod);
         TyreTracks.Install(mod);
         HullWakes.Install(mod);
+        JobLabels.Install(mod, () => Shown);
+        mod.AddKeyAction("test-break", "Break vehicle (test)", context => Test(context, destroy: false), Meitou.Game.Host.Input.Key.Z);
+        mod.AddKeyAction("test-destroy", "Destroy vehicle (test)", context => Test(context, destroy: true), Meitou.Game.Host.Input.Key.X);
+    }
+
+    /// <summary>
+    /// The test keys (Z and X by default; README.md "Explosion"): the selected vehicle, else each vehicle a selected character rides
+    /// or stands on the deck of, is broken (damaged down to <see cref="VehicleDefinition.BrokenAt"/>; nothing for one broken already) or
+    /// destroyed; with Shift, 5 s of game time later. Nothing while <see cref="VehicleDebug"/> is off.
+    /// </summary>
+    void Test(Meitou.Game.Host.Input.ModKeyContext context, bool destroy)
+    {
+        if (!VehicleDebug.On) return;
+
+        foreach (var v in context.Snapshot.Vehicles)
+        {
+            bool picked = Selected is { } id ? v.Id == id : context.Selected.Any(c => v.Riders.Contains(c) || v.Aboard.Contains(c));
+            if (!picked || v.Destroyed) continue;
+
+            if (context.Shift) _fuses[v.Id] = (FuseSeconds, destroy);
+            else if (Hit(v, destroy, context.Tick) is { } hit) context.Enqueue(hit);
+        }
+    }
+
+    /// <summary>
+    /// The damage that breaks or destroys <paramref name="v"/>; null for none to deal; for <paramref name="tick"/>.
+    /// </summary>
+    internal static DamageVehicle? Hit(VehicleSnapshot v, bool destroy, long tick)
+    {
+        float health = v.Definition.Health, damage = destroy ? health : (v.Health - (1 - v.Definition.BrokenAt)) * health + 0.01f * health;
+        return v.Destroyed || !destroy && v.Broken || damage <= 0 ? null : new DamageVehicle(v.Id, damage) { Tick = tick };
+    }
+
+    /// <summary>
+    /// The vehicles a test key lit with Shift: the game seconds each has left and what happens then.
+    /// </summary>
+    const float FuseSeconds = 5;
+    readonly Dictionary<VehicleId, (float Left, bool Destroy)> _fuses = [];
+
+    /// <summary>
+    /// The lit vehicles whose time is up break or blow up.
+    /// </summary>
+    void Fuses(ModFrame frame)
+    {
+        foreach (var (id, (left, destroy)) in _fuses.ToArray())
+        {
+            float now = left - (float)(frame.Seconds * frame.Speed);
+            if (now > 0)
+            {
+                _fuses[id] = (now, destroy);
+                continue;
+            }
+
+            _fuses.Remove(id);
+            if (frame.Snapshot.Vehicles.FirstOrDefault(v => v.Id == id) is { } v && Hit(v, destroy, mod.Tick) is { } hit) mod.Enqueue(hit);
+        }
     }
 
     /// <summary>
@@ -97,6 +157,8 @@ sealed class VehicleDisplay(ModContext mod)
         Engines.Update(frame);
         Rotors.Update(frame);
         Horns.Update(frame);
+        if (_fuses.Count > 0) Fuses(frame);
+        Blasts.Update(frame);
         Tracks.Update(frame);
         _nav.Update(frame.Snapshot);
         Info.Sync();

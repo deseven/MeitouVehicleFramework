@@ -114,7 +114,7 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
         int taken = v.Riders.Count(r => !r.IsNone);
         return
         [
-            (Texts.Tr("Condition"), v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
+            (Texts.Tr("Condition"), v.Destroyed ? Texts.Tr("Destroyed") : v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
             (Texts.Tr("Mass"), Texts.Tr("{1} kg (base {2}, load {3})", N(d.Mass + v.Load), N(d.Mass), N(v.Load))),
             (Texts.Tr("Power"), d.Power.Source == PowerSource.Engine ? Power(d.Power.Watts) : d.Seats.Any(s => s.Walks) ? Power(v.Watts) : Texts.Tr("Pedalled")),
             (Texts.Tr("Top speed"), d.DriverSeat >= 0 && d.Seats[d.DriverSeat].Walks ? "-" : bind.SpeedText(d.TopSpeed)),
@@ -151,7 +151,7 @@ sealed class VehicleInfoWindow(ModContext mod, VehicleDisplay display, EngineRev
     /// </summary>
     static string Storage(VehicleSnapshot v)
     {
-        if (v.Definition.Inventory is not { } grid) return Texts.Tr("None");
+        if (v.Definition.Inventory is not { } grid || v.Destroyed) return Texts.Tr("None");
 
         return Texts.Tr("{1} x {2}, {3} items", grid.Width, grid.Height, v.Items);
     }

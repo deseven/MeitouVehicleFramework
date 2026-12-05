@@ -71,14 +71,14 @@ internal sealed class VehicleObstacles
     }
 
     /// <summary>
-    /// The boxes of <paramref name="d"/> the ragdolls meet: its main box, its other boxes, its deck's fence and pocket floors (as its physics body
+    /// The boxes of <paramref name="d"/> the ragdolls meet: its main box, its other boxes (those that carry, <see cref="BodyBox.Carries"/>), its deck's fence and pocket floors (as its physics body
     /// has them).
     /// </summary>
     MovingObstacles.Part[] PartsOf(VehicleDefinition d)
     {
         if (_parts.TryGetValue(d, out var known)) return known;
 
-        var boxes = d.Boxes.Prepend(new BodyBox(Vector3.Zero, d.Size)).Concat(VehicleDeckNav.Fence(d)).Concat(VehicleDeckNav.PocketFloors(d));
+        var boxes = d.Boxes.Where(b => b.Carries).Prepend(new BodyBox(Vector3.Zero, d.Size)).Concat(VehicleDeckNav.Fence(d)).Concat(VehicleDeckNav.PocketFloors(d));
         return _parts[d] = [.. boxes.Select(b => new MovingObstacles.Part(b.Centre, b.Size))];
     }
 }

@@ -121,14 +121,57 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     internal float BodyMass { get; set; }
     /// <summary>
-    /// The damage it has taken (README.md "Health"): it is broken from its definition's <see cref="VehicleDefinition.Health"/> on until it is
-    /// repaired whole.
+    /// The damage it has taken (README.md "Health"), up to its definition's <see cref="VehicleDefinition.Health"/>: it is broken from
+    /// <see cref="VehicleDefinition.BrokenAt"/> of that on (less than 30% left), until it is repaired to under it, and destroyed at all of it.
     /// </summary>
     public float Damage { get; set; }
     /// <summary>
-    /// Whether it is broken: it stops, its ramp is down and it neither drives nor raises the ramp until it is repaired whole.
+    /// Whether it is broken: it stops, its ramp is down and it neither drives nor raises the ramp until it is repaired past
+    /// <see cref="VehicleDefinition.BrokenAt"/>; one that burns loses health on by itself (<see cref="BurnShare"/>).
     /// </summary>
     public bool Broken { get; set; }
+    /// <summary>
+    /// Whether it is destroyed (README.md "Health"): its damage reached its health. A wreck for good: it is broken, cannot be
+    /// repaired and has lost its inventory.
+    /// </summary>
+    public bool Destroyed { get; set; }
+    /// <summary>
+    /// The share of its health a broken one that burns loses a second (from 30% left it is destroyed in 300 s).
+    /// </summary>
+    public const float BurnShare = 0.001f;
+    /// <summary>
+    /// The ticks it broke and last blew up at (-1: not since the load), for the sounds and the effects, where that blast was, and
+    /// the tick of its first blast, when it became a wreck. Not saved.
+    /// </summary>
+    public long BrokeTick = -1, BlastTick = -1, WreckedTick = -1;
+    public Vector3 BlastPoint;
+    /// <summary>
+    /// The ground round where it blew up and the deck buildings lost with it, for the debris (<see cref="VehicleSnapshot.BlastFloor"/>,
+    /// <see cref="VehicleSnapshot.Blown"/>). Not saved.
+    /// </summary>
+    public BlastFloor? BlastFloor;
+    public IReadOnlyList<BlownSite> Blown = [];
+    /// <summary>
+    /// The blasts a big vehicle still has to come (<see cref="VehicleBlasts"/>) and the tick of the next. Not saved.
+    /// </summary>
+    public int BlastsLeft;
+    public long NextBlast;
+    /// <summary>
+    /// The tick until which a blast's motion is its own: not held as parked or as a building, not stopped as a broken one. Not saved.
+    /// </summary>
+    public long ThrownUntil;
+    /// <summary>
+    /// The tick a destroyed vehicle's fire burns until. Not saved: a loaded wreck is burnt out.
+    /// </summary>
+    public long BurnUntil { get; set; }
+    /// <summary>
+    /// Whether its engine runs or is starting (<see cref="VehicleEngines"/>), the tick its last start began, the ticks it has idled with
+    /// nothing to do, and the driver it last had (a new one starts it). Not saved.
+    /// </summary>
+    public bool EngineOn { get; set; }
+    public long EngineStarted { get; set; }
+    public int EngineIdle { get; set; }
+    public CharacterId EngineDriver { get; set; } = CharacterId.None;
     /// <summary>
     /// The ids of the buildings it carries on its deck (<see cref="VehicleCargo"/>).
     /// </summary>
@@ -289,6 +332,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// A restored vehicle's riders by lasting id, seated at its first step (null: none waiting).
     /// </summary>
     public LastingId[]? Waiting;
+    /// <summary>
+    /// A restored vehicle's seat job holders by seat, their jobs named its seats again at its first step (null: none waiting).
+    /// </summary>
+    public LastingId[]? JobsWaiting;
     /// <summary>
     /// Ticks the vehicle has stood still with nobody taking it anywhere (it parks after <see cref="VehicleSystem.ParkTicks"/>).
     /// </summary>
@@ -558,13 +605,15 @@ internal sealed class VehicleRoute
 
     /// <summary>
     /// After a move order set a plain new goal: the old path is driven on as <see cref="Stale"/> and a search in flight goes on, so the driver does
-    /// not brake for the new search; an order within <see cref="SteerGap"/> of one that set a goal makes it steer.
+    /// not brake for the new search; an order within <see cref="SteerGap"/> of the one before makes it steer.
     /// </summary>
     public void Resume(Kept kept)
     {
         (Path, Next, Request, Asked, Partial, Beyond, Costs) = (kept.Path, kept.Next, kept.Request, kept.Asked, kept.Partial, kept.Beyond, kept.Costs);
         Stale = Path.Count > 0;
-        Steering = kept.Driving && kept.SinceOrder < SteerGap;
+        // Whether the order before still stands or not: one that ended at once (a point beside the body) broke the chain, and a
+        // near point was never driven to.
+        Steering = kept.SinceOrder < SteerGap;
         Steered = Steering ? kept.Steered : 0;
         SinceOrder = 0;
     }

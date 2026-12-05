@@ -174,3 +174,33 @@ msgstr "{1}找不到降落的地方，停在空中。"
 
 msgid "Let go"
 msgstr "放手"
+
+msgid "{1} (on {2})"
+msgstr "{1}（{2}）"
+
+msgid "{1} is destroyed and can't be repaired."
+msgstr "{1}已被摧毁，无法修理。"
+
+msgid "The vehicle is destroyed and can't be repaired."
+msgstr "载具已被摧毁，无法修理。"
+
+msgid "Destroyed"
+msgstr "已摧毁"
+
+msgid "The convoy stopped: {1} was thrown from {2}."
+msgstr "车队已停下：{1}从{2}上被甩了出去。"
+
+msgid "{1} was thrown from {2}: it stopped."
+msgstr "{1}从{2}上被甩了出去：载具已停下。"
+
+msgid "Job: {1}"
+msgstr "工作：{1}"
+
+msgid "{1}: {2}, {3}"
+msgstr "{1}：{2}，{3}"
+
+msgid "Vehicle seat"
+msgstr "载具座位"
+
+msgid "Repairing vehicle"
+msgstr "修理载具"
