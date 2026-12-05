@@ -28,9 +28,18 @@ internal sealed class FullTerrain : IDisposable
     /// <summary>
     /// Opens the heightmap of the game install (<see cref="GameInstall.Locate"/>); a failure is logged and the walkability's terrain used.
     /// </summary>
-    public FullTerrain(IWalkability walk)
+    public FullTerrain(IWalkability walk) : this(walk, true)
+    {
+    }
+
+    /// <summary>
+    /// Without <paramref name="open"/> the heightmap is not looked for: the walkability's terrain is used throughout.
+    /// </summary>
+    internal FullTerrain(IWalkability walk, bool open)
     {
         _walk = walk;
+        if (!open) return;
+
         try
         {
             if (GameInstall.Locate() is { } install) _map = TerrainHeightmap.Open(install);

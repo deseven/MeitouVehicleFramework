@@ -281,6 +281,15 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public LastingId[]? SeatJobs { get; init; }
     /// <summary>
+    /// How it stood or moved when it was saved, so it goes on from there instead of settling anew: each wheel's spring compression
+    /// (null in an older save: at rest length), its body's linear and angular velocity (six numbers; null: at rest), how long it had
+    /// stood still (ticks) and whether it was held.
+    /// </summary>
+    public float[]? Wheels { get; init; }
+    public float[]? Motion { get; init; }
+    public int Still { get; init; }
+    public bool Held { get; init; }
+    /// <summary>
     /// Its lights are switched off.
     /// </summary>
     public bool LightsOff { get; init; }

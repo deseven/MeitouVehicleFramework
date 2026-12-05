@@ -58,7 +58,7 @@ internal sealed class SeaChart
     /// </summary>
     internal static SeaChart? Latest;
 
-    SeaChart(int size, byte[] least, byte[] most, byte[] offing) => (Size, _least, _most, _offing) = (size, least, most, offing);
+    internal SeaChart(int size, byte[] least, byte[] most, byte[] offing) => (Size, _least, _most, _offing) = (size, least, most, offing);
 
     public static SeaChart Read(TerrainHeightmap map)
     {
@@ -108,7 +108,7 @@ internal sealed class SeaChart
     /// <summary>
     /// Each cell's chamfer distance from the nearest shore cell (two sweeps).
     /// </summary>
-    static byte[] Offings(byte[] least, int size)
+    internal static byte[] Offings(byte[] least, int size)
     {
         var far = new byte[least.Length];
         for (int i = 0; i < far.Length; i++) far[i] = least[i] < Shore * PerUnit ? (byte)0 : (byte)255;

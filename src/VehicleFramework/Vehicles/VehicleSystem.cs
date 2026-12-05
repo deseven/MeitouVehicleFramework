@@ -1199,8 +1199,24 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 FlightMode = v.Flight?.Mode ?? FlightMode.Land,
                 Flying = v.Flight is { Flown: true },
                 SeatJobs = v.JobsWaiting ?? (_world is { } w ? SeatJobs.Holders(w, v) : null),
+                Wheels = [.. v.Wheels.Select(wheel => wheel.Compression)],
+                Motion = Motion(v),
+                Still = v.StillTicks,
+                Held = v.Held,
             };
         }
+    }
+
+    /// <summary>
+    /// A body's velocity to save, linear then angular (null: at rest or held).
+    /// </summary>
+    float[]? Motion(Vehicle v)
+    {
+        if (v.Held || _physics is null) return null;
+
+        var velocity = _physics.Simulation.Bodies[v.Body].Velocity;
+        var (linear, angular) = (velocity.Linear, velocity.Angular);
+        return linear == Vector3.Zero && angular == Vector3.Zero ? null : [linear.X, linear.Y, linear.Z, angular.X, angular.Y, angular.Z];
     }
 
     /// <summary>
@@ -1249,8 +1265,25 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             if (saved.Flying) (flight.Phase, flight.Rotor, flight.Station, flight.Yaw) = (FlightPhase.Hover, 1, saved.Position, v.Yaw);
         }
 
+        Resume(v, saved);
         _vehicles.Add(v);
         return v.Inventory;
+    }
+
+    /// <summary>
+    /// A loaded vehicle goes on as it was saved: its springs as compressed, its body as fast, and a held one held from the start, so
+    /// a parked vehicle stays exactly where it stood. A save without these lets it settle anew.
+    /// </summary>
+    void Resume(Vehicle v, in SavedVehicle saved)
+    {
+        if (saved.Wheels is { } wheels && wheels.Length == v.Wheels.Length)
+            for (int w = 0; w < wheels.Length; w++)
+                if (float.IsFinite(wheels[w])) v.Wheels[w].Compression = wheels[w];
+
+        v.StillTicks = Math.Max(0, saved.Still);
+        if (saved.Held) Hold(v, true);
+        else if (saved.Motion is { Length: 6 } m && m.All(float.IsFinite) && !v.Destroyed)
+            _physics!.Simulation.Bodies[v.Body].Velocity = new BepuPhysics.BodyVelocity(new Vector3(m[0], m[1], m[2]), new Vector3(m[3], m[4], m[5]));
     }
 
     void SeatWaiting(World world, Vehicle v)

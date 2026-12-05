@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Build settings and engine references: ../../Directory.Build.props. The engine's assemblies are not copied: GameAssemblies loads
+       them from the game's folder, as the game itself would supply them. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.1.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/VehicleFramework/VehicleFramework.csproj" />
+    <Using Include="Xunit" />
+    <AssemblyMetadata Include="MeitouGameDir" Value="$(MeitouGameDir)" />
+    <AssemblyMetadata Include="RepoRoot" Value="$(MSBuildThisFileDirectory)../../" />
+  </ItemGroup>
+
+</Project>

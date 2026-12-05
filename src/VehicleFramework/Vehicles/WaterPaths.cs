@@ -314,7 +314,7 @@ internal static class WaterPaths
     /// line to which is <paramref name="free"/> at no more than the way it replaces costs (its length, each part times
     /// <paramref name="coast"/> there: a line that cuts a corner nearer the shore than the search went is not taken).
     /// </summary>
-    static List<Vector3> Pull(List<Vector3> points, Func<Vector3, Vector3, float, bool> free, Func<Vector3, float>? coast = null)
+    internal static List<Vector3> Pull(List<Vector3> points, Func<Vector3, Vector3, float, bool> free, Func<Vector3, float>? coast = null)
     {
         var spent = new float[points.Count];
         for (int k = 1; k < points.Count; k++)
@@ -346,7 +346,7 @@ internal static class WaterPaths
     /// tighter corner and runs wide of it) before and after it, where the line between them is <paramref name="free"/>; where it is
     /// not, half and a quarter of that are tried.
     /// </summary>
-    static List<Vector3> Round(List<Vector3> points, Func<Vector3, Vector3, bool> free, float turn)
+    internal static List<Vector3> Round(List<Vector3> points, Func<Vector3, Vector3, bool> free, float turn)
     {
         for (int pass = 0; pass < 2; pass++)
         {

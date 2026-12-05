@@ -49,7 +49,8 @@ You'll need the [.NET 11 SDK](https://dotnet.microsoft.com/download), a checkout
 
 - `./build.sh` - builds the mod, installs it into `$KENSHI_PATH/mods/VehicleFramework/` and enables it in `data/mods.cfg`.
 - `./build.sh build` - builds only.
-- `./build.sh release` - builds and writes a distributable zip to `dist/`.
+- `./build.sh test` - builds and runs the tests.
+- `./build.sh release` - builds, runs the tests and writes a distributable zip to `dist/`.
 
 Environment variables with their defaults are listed at the top of `build.sh` (`KENSHI_PATH`, `MEITOU_REPO`, `MEITOU_GAME_DIR`). Build the engine again after it changes: the mod compiles against its assemblies.
 

@@ -172,9 +172,6 @@ msgstr "{1,num} m"
 msgid "{1} is too heavy to take off."
 msgstr "{1}은(는) 너무 무거워 이륙할 수 없다."
 
-msgid "{1} finds no place to land and stays in the air."
-msgstr "{1}은(는) 착륙할 곳을 찾지 못해 공중에 머문다."
-
 msgid "Let go"
 msgstr "놓기"
 
@@ -207,3 +204,24 @@ msgstr "차량 좌석"
 
 msgid "Repairing vehicle"
 msgstr "차량 수리 중"
+
+msgid "{1} finds no place to land within {2} m: it stays in the air, set to fly and hover."
+msgstr "{1}은(는) {2} m 안에서 착륙할 곳을 찾지 못했습니다: 공중에 머물며 제자리 비행으로 설정됩니다."
+
+msgid "{1} ran aground and stopped."
+msgstr "{1}이(가) 좌초되어 멈췄습니다."
+
+msgid "The convoy stopped: {1} ran aground."
+msgstr "호송대가 멈췄습니다: {1}이(가) 좌초되었습니다."
+
+msgid "The flight stopped: {1} dropped out."
+msgstr "편대가 멈췄습니다: {1}이(가) 이탈했습니다."
+
+msgid "The flight stopped: {1} got stuck."
+msgstr "편대가 멈췄습니다: {1}이(가) 갇혔습니다."
+
+msgid "The flight stopped: {1} is broken."
+msgstr "편대가 멈췄습니다: {1}이(가) 고장 났습니다."
+
+msgid "The flight stopped: {1} lost its pilot."
+msgstr "편대가 멈췄습니다: {1}의 조종사가 사라졌습니다."

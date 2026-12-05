@@ -16,4 +16,4 @@ The framework is a base that other people's mods stand on, so every change is we
 - **Docs:** no forced line breaks, one paragraph or list item per line. Keep them short: what can be read from the code doesn't need to be repeated.
 - **Code:** clean and readable. Avoid magic numbers where possible (a named constant with its unit), keep one responsibility per type, follow the naming and layout of the code around.
 - **Comments:** minimal, for what is difficult or a quirk. No environment-specific notes (your local saves, files, paths or machine).
-- **Tests:** cover code with unit tests where applicable. Nothing too crazy, just the important things: logic that can be checked without the game (planning, physics maths, save format, sound generators).
+- **Tests:** cover code with unit tests where applicable. Nothing too crazy, just the important things: logic that can be checked without the game (planning, physics maths, save format, sound generators, the simulation on a flat test world). `./build.sh test` runs them and must pass; a release is not built with a failing test.

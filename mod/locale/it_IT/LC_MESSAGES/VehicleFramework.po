@@ -172,9 +172,6 @@ msgstr "{1,num} m"
 msgid "{1} is too heavy to take off."
 msgstr "{1} è troppo pesante per decollare."
 
-msgid "{1} finds no place to land and stays in the air."
-msgstr "{1} non trova dove atterrare e resta in aria."
-
 msgid "Let go"
 msgstr "Lascia"
 
@@ -207,3 +204,24 @@ msgstr "Posto sul veicolo"
 
 msgid "Repairing vehicle"
 msgstr "Ripara un veicolo"
+
+msgid "{1} finds no place to land within {2} m: it stays in the air, set to fly and hover."
+msgstr "{1} non trova dove atterrare entro {2} m: resta in aria, impostato sul volo stazionario."
+
+msgid "{1} ran aground and stopped."
+msgstr "{1} si è arenato e si è fermato."
+
+msgid "The convoy stopped: {1} ran aground."
+msgstr "Il convoglio si è fermato: {1} si è arenato."
+
+msgid "The flight stopped: {1} dropped out."
+msgstr "Il volo si è fermato: {1} è rimasto indietro."
+
+msgid "The flight stopped: {1} got stuck."
+msgstr "Il volo si è fermato: {1} è rimasto bloccato."
+
+msgid "The flight stopped: {1} is broken."
+msgstr "Il volo si è fermato: {1} è guasto."
+
+msgid "The flight stopped: {1} lost its pilot."
+msgstr "Il volo si è fermato: {1} ha perso il suo pilota."

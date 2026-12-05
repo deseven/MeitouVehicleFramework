@@ -172,9 +172,6 @@ msgstr "{1,num} 米"
 msgid "{1} is too heavy to take off."
 msgstr "{1}太重，无法起飞。"
 
-msgid "{1} finds no place to land and stays in the air."
-msgstr "{1}找不到降落的地方，停在空中。"
-
 msgid "Let go"
 msgstr "放手"
 
@@ -207,3 +204,24 @@ msgstr "载具座位"
 
 msgid "Repairing vehicle"
 msgstr "修理载具"
+
+msgid "{1} finds no place to land within {2} m: it stays in the air, set to fly and hover."
+msgstr "{1}在{2}米内找不到降落的地方：停在空中，已设为悬停。"
+
+msgid "{1} ran aground and stopped."
+msgstr "{1}搁浅并停下了。"
+
+msgid "The convoy stopped: {1} ran aground."
+msgstr "车队已停下：{1}搁浅了。"
+
+msgid "The flight stopped: {1} dropped out."
+msgstr "编队已停下：{1}掉队了。"
+
+msgid "The flight stopped: {1} got stuck."
+msgstr "编队已停下：{1}被卡住了。"
+
+msgid "The flight stopped: {1} is broken."
+msgstr "编队已停下：{1}已损坏。"
+
+msgid "The flight stopped: {1} lost its pilot."
+msgstr "编队已停下：{1}失去了驾驶员。"

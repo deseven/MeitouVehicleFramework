@@ -69,9 +69,20 @@ Beyond describing a vehicle, a mod has these extension points. Keep them general
 
 ## Building and testing
 - `./build.sh build` compiles against the engine's built Release assemblies (`MEITOU_GAME_DIR`): build the engine first and again after it changes. Plain `./build.sh` also installs the mod into the game.
-- There is no test project yet. When adding one, keep it to logic that runs without the game.
+- `./build.sh test` builds and runs the tests; `./build.sh release` runs them too and stops when one fails.
 - In the game: the console's `vehicles` lists every vehicle with its state, `vehicle ...` gives orders and prints the planners' maps, `vehicle-spawn` and the other dev tools sit behind `vehicle-debug on|off`. Their help texts are in `VehicleConsole` and `VehicleTools`.
 - Diagnostics are off unless the game is started with `VEHICLE_ROUTE_TRACE=<file>` (`RouteTrace`): plans, what limits a driver's speed, stuck events, water searches, hulls and flights are logged. `tools/hullplot.py` and `tools/flightplot.py` draw the log: look at the pictures before reasoning from numbers.
+
+## Tests
+`tests/VehicleFramework.Tests` (xunit v3; it sees the framework's internals and loads the engine's assemblies from the game's folder, `GameAssemblies`). No game, save or install is needed: only the engine's built assemblies.
+- `Definitions/`: what a mod registers (validation, attachments and options, texts), the save format, and the balance maths as properties.
+- `Audio/`: every built-in sound for every setting is finite, bounded and not silent; recorded sounds; a mod's failing voice.
+- `Paths/`: the searches on synthetic maps (`SyntheticWorld`, `SyntheticSea`): found or walled off, out of closed cells and shallow water, deterministic.
+- `Display/`, `Texts/`: the moving parts' maths; every text passed to `Texts.Tr` is in all nine catalogues, with its placeholders.
+- `Simulation/`: a real `VehicleSystem` stepped in the engine's `World` on flat ground (`SimWorld`): settling, determinism by state hash, save and load, the health rules, events, riders, a boat and a helicopter. Whatever acts on characters must run inside a tick (`SerialSteps`).
+- Test what would hurt if it broke silently (a rule, an invariant, a format, a safety net), as properties and not as copies of the formulas. A change to such behaviour comes with its test; a new text comes with its nine catalogue entries, or `TranslationTests` fails.
+- A save keeps how a vehicle stood or moved (wheel compression, body velocity, still ticks, held), so a world loaded from a save stays in step by hash with the one it was saved from while its vehicles are parked or coasting (`SaveTests`). A driver's route is not saved: a vehicle under way coasts to a stop after a load.
+- Not covered: drawing, the interface, sound output, seat jobs and the Engineer patch (they need a mod context), inventories and injuries (they need the game's data), planning on the real terrain.
 
 ## Rules
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md).

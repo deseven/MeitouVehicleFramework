@@ -1,0 +1,128 @@
+using System.Numerics;
+using VehicleFramework.Vehicles;
+
+namespace VehicleFramework.Tests.Simulation;
+
+/// <summary>
+/// The test definitions, without meshes: a small four-wheeled car (on the lines of a scout car), the same as a helicopter's undercarriage with a
+/// rotor, and a boat.
+/// </summary>
+static class TestVehicles
+{
+    public const string Car = "test-car", Cart = "test-cart", Heli = "test-heli", WeakHeli = "test-weak-heli", Boat = "test-boat";
+
+    /// <summary>
+    /// The car's wheels: radius 3 at (+-6.3, -3, +-7.6), the rear ones driven, the front ones steering.
+    /// </summary>
+    public const float WheelRadius = 3, WheelX = 6.3f, WheelY = -3, WheelZ = 7.6f;
+
+    /// <summary>
+    /// The car's roof rack (its one attachment point) and its option slot of engines.
+    /// </summary>
+    public const string Rack = "rack", EngineSlot = "engine", WeakEngine = "weak", StrongEngine = "strong";
+
+    public static readonly AttachmentDefinition RackAttachment = new(Rack) { Name = "Rack", Mass = 50 };
+
+    public static WheelDefinition[] Wheels() =>
+    [
+        new(new Vector3(WheelX, WheelY, WheelZ), WheelRadius) { Steers = true },
+        new(new Vector3(-WheelX, WheelY, WheelZ), WheelRadius) { Steers = true },
+        new(new Vector3(WheelX, WheelY, -WheelZ), WheelRadius) { Driven = true },
+        new(new Vector3(-WheelX, WheelY, -WheelZ), WheelRadius) { Driven = true },
+    ];
+
+    public static VehicleDefinition CarDefinition { get; } = new(Car)
+    {
+        Name = "Car",
+        Size = new Vector3(15, 6, 24),
+        Mass = 600,
+        Health = 400,
+        Power = VehiclePower.Engine(37300),
+        Wheels = Wheels(),
+        Seats =
+        [
+            new SeatDefinition(new Vector3(-3, -4.5f, -4.5f)) { Name = "Driver", Driver = true, MovingClip = "driving" },
+            new SeatDefinition(new Vector3(3, -4.5f, -4.5f)) { Name = "Passenger", Yaw = MathF.PI / 2 },
+        ],
+        Attachments = [RackAttachment],
+        Options =
+        [
+            new OptionSlot(EngineSlot)
+            {
+                Choices =
+                [
+                    new VehicleOption(WeakEngine) { Apply = d => d with { Power = VehiclePower.Engine(20000) } },
+                    new VehicleOption(StrongEngine) { Apply = d => d with { Power = VehiclePower.Engine(60000) } },
+                ],
+            },
+        ],
+    };
+
+    /// <summary>
+    /// The car pushed by hand: no engine, so nothing to burn or blow up.
+    /// </summary>
+    public static VehicleDefinition CartDefinition { get; } = CarDefinition with
+    {
+        Id = Cart, Name = "Cart", Power = VehiclePower.Manual(), Attachments = [], Options = [],
+    };
+
+    /// <summary>
+    /// A small helicopter on four short legs: its engine lifts it with a pilot and some to spare.
+    /// </summary>
+    public static VehicleDefinition HeliDefinition { get; } = new(Heli)
+    {
+        Name = "Heli",
+        Medium = VehicleMedium.Air,
+        Size = new Vector3(14, 10, 30),
+        Mass = 1000,
+        Health = 300,
+        Power = VehiclePower.Engine(300000),
+        Wheels =
+        [
+            new(new Vector3(5, -5, 8), 1) { Travel = 1 }, new(new Vector3(-5, -5, 8), 1) { Travel = 1 },
+            new(new Vector3(5, -5, -8), 1) { Travel = 1 }, new(new Vector3(-5, -5, -8), 1) { Travel = 1 },
+        ],
+        Flight = new FlightDefinition(),
+        Seats = [new SeatDefinition(new Vector3(0, -4, 4)) { Name = "Pilot", Driver = true }],
+    };
+
+    /// <summary>
+    /// The helicopter with an engine far too weak to lift it.
+    /// </summary>
+    public static VehicleDefinition WeakHeliDefinition { get; } = HeliDefinition with { Id = WeakHeli, Power = VehiclePower.Engine(20000) };
+
+    /// <summary>
+    /// An open boat of 300 kg for one at the helm and three more.
+    /// </summary>
+    public static VehicleDefinition BoatDefinition { get; } = new(Boat)
+    {
+        Name = "Boat",
+        Medium = VehicleMedium.Water,
+        Size = new Vector3(12, 6, 36),
+        Mass = 300,
+        Health = 300,
+        Power = VehiclePower.Engine(20000),
+        Hull = new WaterHull { Draft = BoatDraft },
+        Seats =
+        [
+            new SeatDefinition(new Vector3(0, -1, -12)) { Driver = true },
+            new SeatDefinition(new Vector3(-3, -1, -4)), new SeatDefinition(new Vector3(3, -1, -4)), new SeatDefinition(new Vector3(0, -1, 4)),
+        ],
+    };
+
+    public const float BoatDraft = 1.5f;
+
+    public static IReadOnlyDictionary<string, VehicleDefinition> All { get; } = new Dictionary<string, VehicleDefinition>
+    {
+        [Car] = CarDefinition,
+        [Cart] = CartDefinition,
+        [Heli] = HeliDefinition,
+        [WeakHeli] = WeakHeliDefinition,
+        [Boat] = BoatDefinition,
+    };
+
+    /// <summary>
+    /// <see cref="All"/> without <paramref name="id"/> (a mod that is no longer there).
+    /// </summary>
+    public static IReadOnlyDictionary<string, VehicleDefinition> Without(string id) => All.Where(p => p.Key != id).ToDictionary();
+}

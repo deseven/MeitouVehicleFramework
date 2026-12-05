@@ -172,9 +172,6 @@ msgstr "{1,num} м"
 msgid "{1} is too heavy to take off."
 msgstr "{1}: слишком тяжело для взлёта."
 
-msgid "{1} finds no place to land and stays in the air."
-msgstr "{1}: негде сесть, остаётся в воздухе."
-
 msgid "Let go"
 msgstr "Отпустить"
 
@@ -207,3 +204,24 @@ msgstr "Место в транспорте"
 
 msgid "Repairing vehicle"
 msgstr "Ремонт транспорта"
+
+msgid "{1} finds no place to land within {2} m: it stays in the air, set to fly and hover."
+msgstr "{1}: негде сесть в пределах {2} м, остаётся в воздухе, режим переключён на висение."
+
+msgid "{1} ran aground and stopped."
+msgstr "{1}: сел на мель и остановился."
+
+msgid "The convoy stopped: {1} ran aground."
+msgstr "Колонна остановилась: {1} сел на мель."
+
+msgid "The flight stopped: {1} dropped out."
+msgstr "Полёт прерван: {1} выбыл."
+
+msgid "The flight stopped: {1} got stuck."
+msgstr "Полёт прерван: {1} застрял."
+
+msgid "The flight stopped: {1} is broken."
+msgstr "Полёт прерван: {1} сломан."
+
+msgid "The flight stopped: {1} lost its pilot."
+msgstr "Полёт прерван: {1} остался без пилота."

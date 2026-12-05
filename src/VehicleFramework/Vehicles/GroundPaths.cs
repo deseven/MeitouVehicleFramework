@@ -134,7 +134,12 @@ internal static class GroundPaths
 
         if (!worth || cells.Count < 2) return Found.None with { Reached = reached, Whole = whole };
 
-        var end = final && s.Near[CellAt(s, Flat(ask.Target))] >= s.Need ? ask.Target : (Vector3?)null;
+        int target = CellAt(s, Flat(ask.Target));
+        var end = final && s.Near[target] >= s.Need ? ask.Target : (Vector3?)null;
+        // A search that ended near the goal without reaching its cell: the goal is the way's last point only when the straight
+        // leg to it is open (a goal with room behind a wall is not).
+        if (end is not null && cells[^1] != target && !Clear(s, Point(s, cells[^1]), Flat(ask.Target), MathF.Max(s.Cost[cells[^1]], s.Cost[target])))
+            end = null;
         return Smooth(map, s, cells, ask.From, end, final) with { Reached = reached, Whole = whole };
     }
 

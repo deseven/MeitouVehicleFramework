@@ -172,9 +172,6 @@ msgstr "{1,num} m"
 msgid "{1} is too heavy to take off."
 msgstr "{1}は重すぎて離陸できない。"
 
-msgid "{1} finds no place to land and stays in the air."
-msgstr "{1}は着陸場所が見つからず、空中にとどまる。"
-
 msgid "Let go"
 msgstr "手を離す"
 
@@ -207,3 +204,24 @@ msgstr "乗り物の座席"
 
 msgid "Repairing vehicle"
 msgstr "乗り物を修理中"
+
+msgid "{1} finds no place to land within {2} m: it stays in the air, set to fly and hover."
+msgstr "{1}は{2} m以内に着陸場所が見つからない：空中にとどまり、ホバリングに設定された。"
+
+msgid "{1} ran aground and stopped."
+msgstr "{1}は座礁して停止した。"
+
+msgid "The convoy stopped: {1} ran aground."
+msgstr "車列が停止した：{1}が座礁した。"
+
+msgid "The flight stopped: {1} dropped out."
+msgstr "編隊が停止した：{1}が脱落した。"
+
+msgid "The flight stopped: {1} got stuck."
+msgstr "編隊が停止した：{1}が立ち往生した。"
+
+msgid "The flight stopped: {1} is broken."
+msgstr "編隊が停止した：{1}が故障した。"
+
+msgid "The flight stopped: {1} lost its pilot."
+msgstr "編隊が停止した：{1}の操縦士がいなくなった。"

@@ -2,8 +2,9 @@
 # Builds this mod. Identical in every mod: the name comes from mod/<Name>.mod, version and dependencies from mod/meitou.json.
 #
 #   ./build.sh [dev]      Build and install into the game's mods folder, enabled in data/mods.cfg (dependencies too).
-#   ./build.sh release    Build and write a distributable zip into dist/.
+#   ./build.sh release    Build, run the tests and write a distributable zip into dist/. Failing tests stop it.
 #   ./build.sh build      Build only.
+#   ./build.sh test       Build and run the tests (tests/<Name>.Tests, when the mod has them).
 #
 # Environment:
 #   KENSHI_PATH     Kenshi install (default: $HOME/Games/Kenshi)
@@ -16,8 +17,8 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 MODE=${1:-dev}
 case "$MODE" in
-    dev|release|build) ;;
-    *) echo "usage: $0 [dev|release|build]" >&2; exit 2 ;;
+    dev|release|build|test) ;;
+    *) echo "usage: $0 [dev|release|build|test]" >&2; exit 2 ;;
 esac
 
 set -- "$ROOT"/mod/*.mod
@@ -70,6 +71,17 @@ if [ ! -f "$OUT/$MOD_NAME.dll" ]; then
     exit 1
 fi
 
+# Runs the mod's tests, when it has them. A failing test fails the script.
+run_tests() {
+    tests="tests/$MOD_NAME.Tests/$MOD_NAME.Tests.csproj"
+    if [ ! -f "$ROOT/$tests" ]; then
+        echo "==> no tests ($tests)"
+        return 0
+    fi
+    echo "==> testing $MOD_NAME"
+    (cd "$ROOT" && dotnet test "$tests" -c Release --nologo -v q)
+}
+
 # Copies the mod's data files and the built assembly into <dest>.
 stage() {
     dest=$1
@@ -101,7 +113,11 @@ dev)
     fi
     echo "==> done"
     ;;
+test)
+    run_tests
+    ;;
 release)
+    run_tests
     DIST="$ROOT/dist"
     ARTIFACT="$DIST/$MOD_NAME-$MOD_VERSION.zip"
     mkdir -p "$DIST"

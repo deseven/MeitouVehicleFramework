@@ -255,7 +255,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// A moving part's turn and origin in the vehicle's space: its own pose turned about the motion's axis through its pivot by
     /// <paramref name="value"/> times the turn and shifted by the slide.
     /// </summary>
-    static (Quaternion Turn, Vector3 Origin) Moved(VehiclePart part, PartMotion motion, float value)
+    internal static (Quaternion Turn, Vector3 Origin) Moved(VehiclePart part, PartMotion motion, float value)
     {
         var swing = motion.Turn == 0 || motion.Axis == Vector3.Zero
             ? Quaternion.Identity

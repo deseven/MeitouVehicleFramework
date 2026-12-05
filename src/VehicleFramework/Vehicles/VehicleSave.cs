@@ -7,7 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The vehicles in a save: the framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its
 /// <c>IModSaveData</c>), a JSON list with each vehicle's definition, pose, riders (by lasting id, seated again at the first step once they are in
-/// the world), ramp, damage, attachment, option choices and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
+/// the world), ramp, damage, attachment, option choices, how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
 /// they are taken aboard again where they stand.
 /// </summary>
 static class VehicleSave
@@ -33,6 +33,14 @@ static class VehicleSave
         /// Who holds each seat as a job, by seat, as <see cref="Riders"/> are written (null: nobody).
         /// </summary>
         public string[]? SeatJobs { get; init; }
+        /// <summary>
+        /// Its wheels' compressions, its body's velocity (linear, then angular), the ticks it had stood still and whether it was held
+        /// (absent in a save from before them: it settles anew).
+        /// </summary>
+        public float[]? Wheels { get; init; }
+        public float[]? Motion { get; init; }
+        public int Still { get; init; }
+        public bool Held { get; init; }
     }
 
     public static void Write(Stream stream, IEnumerable<SavedVehicle> vehicles)
@@ -48,6 +56,10 @@ static class VehicleSave
             FlightMode = (int)v.FlightMode,
             Flying = v.Flying,
             SeatJobs = v.SeatJobs is { } jobs && jobs.Any(j => !j.IsNone) ? [.. jobs.Select(j => j.ToString())] : null,
+            Wheels = v.Wheels,
+            Motion = v.Motion,
+            Still = v.Still,
+            Held = v.Held,
         }).ToList();
         JsonSerializer.Serialize(stream, entries);
     }
@@ -60,7 +72,7 @@ static class VehicleSave
         var entries = JsonSerializer.Deserialize<List<Entry>>(stream) ?? [];
         foreach (var e in entries)
         {
-            if (e.Pose is not { Length: 7 } p) continue;
+            if (e.Pose is not { Length: 7 } p || e.Definition is null || e.Riders is null) continue;
 
             var rotation = Quaternion.Normalize(new Quaternion(p[3], p[4], p[5], p[6]));
             var riders = e.Riders.Select(Rider).ToArray();
@@ -73,6 +85,10 @@ static class VehicleSave
                 FlightMode = e.FlightMode == (int)FlightMode.Hover ? FlightMode.Hover : FlightMode.Land,
                 Flying = e.Flying,
                 SeatJobs = e.SeatJobs?.Select(Rider).ToArray(),
+                Wheels = e.Wheels,
+                Motion = e.Motion,
+                Still = e.Still,
+                Held = e.Held,
             }, e.Items);
         }
     }
