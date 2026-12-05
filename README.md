@@ -57,5 +57,8 @@ Environment variables with their defaults are listed at the top of `build.sh` (`
 ## Making a vehicle mod
 See [USING_FRAMEWORK.md](USING_FRAMEWORK.md): a quick start with the smallest mod that adds a car, and an overview of what a vehicle can have.
 
+## Roadmap
+See [ROADMAP.md](ROADMAP.md) for what is done and what comes next.
+
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md). The engine sound generator is a port of [enginesound](https://github.com/DasEtwas/enginesound) (MIT, [notices](mod/THIRD_PARTY_NOTICES.md)).
