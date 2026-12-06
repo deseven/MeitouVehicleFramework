@@ -23,7 +23,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - More engine types and energy sources beyond combustion and muscle
 - Combat AI: crews that use their vehicle in a fight on their own (keeping range, bringing turrets to bear, pulling out when it breaks)
 - Vehicle-specific weapons beyond the game's mounted turrets
-- Decks of several levels: holds and upper decks joined by stairs, cut away as the game's buildings are. Walking between levels on a closed deck and on an open one (the levels and stairs in the navmesh), and sending a character to a lower level with a click, are done, on the ground, at sea and on airships; building on the other levels and hiding the characters on a hidden level are still to come
+- Decks of several levels: holds and upper decks joined by stairs, cut away as the game's buildings are. Walking between levels on a closed deck and on an open one (the levels and stairs in the navmesh), sending a character to a lower level with a click, building furniture and turrets on every level, and cutting away the characters, furniture, turrets and items on a hidden level are done, on the ground, at sea and on airships. The cutaway of characters, items and the build ghost rests on an engine change not yet in MeitouClient (a mod's hidden carriers)
 
 ## Phase III: a place in the world
 - Integration with the game world: vehicles as a part of it, not only something spawned from the console
