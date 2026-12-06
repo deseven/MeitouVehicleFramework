@@ -102,6 +102,12 @@ public sealed record VehiclePart(string Mesh)
     /// How the part moves with the vehicle (null: fixed to the body): a steering wheel, a tiller, a propeller, a pedal.
     /// </summary>
     public PartMotion? Motion { get; init; }
+    /// <summary>
+    /// The deck level the part belongs to (<see cref="DeckLevel.Number"/>; 0 the main deck; null: none, always drawn). While the character the
+    /// player looks at stands on a lower level of the vehicle's deck, the parts of the levels above it are not drawn (a cutaway, as the game's
+    /// buildings hide their upper floors): tag a level's floor, walls and ceiling with the level they stand on.
+    /// </summary>
+    public int? Level { get; init; }
 }
 
 /// <summary>
@@ -1073,8 +1079,7 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
     {
         if (MathF.Abs(local.Y - Height) > reach) return false;
 
-        var flat = new Vector2(local.X, local.Z);
-        return new DeckArea(Min, Max).Holds(flat) || Pockets.Any(p => p.Holds(flat));
+        return HoldsFlat(0, new Vector2(local.X, local.Z));
     }
 
     /// <summary>
@@ -1082,19 +1087,345 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
     /// </summary>
     public int SideOf(DeckArea pocket) =>
         MathF.Abs(pocket.Max.X - Min.X) < 0.5f ? -1 : MathF.Abs(pocket.Min.X - Max.X) < 0.5f ? 1 : 0;
+
+    /// <summary>
+    /// The clear height kept over every level of a deck of several levels (units): the navmesh's agent height (18), and one more for the rounding of
+    /// its height cells.
+    /// </summary>
+    public const float Headroom = 19;
+    /// <summary>
+    /// The width of one of the navmesh's cells across its diagonal (units: its 2-unit cell turned any way with the vehicle). The navmesh takes a
+    /// cell's surface at its highest point, so over a slope a cell stands as high as the slope rises across it: stairs keep that much more
+    /// headroom than <see cref="Headroom"/> (<see cref="StairsShape.SlopeHeadroom"/>), or the slope under a stairwell's edge comes out too low to
+    /// walk and the stairs lose their foot.
+    /// </summary>
+    public const float NavCellDiagonal = 2.83f;
+    /// <summary>
+    /// The thickness of a level's floor and of stairs (units): their slabs in the navmesh.
+    /// </summary>
+    public const float FloorThickness = 2;
+    /// <summary>
+    /// The least height between two levels (units): the headroom over the lower one under the upper one's floor.
+    /// </summary>
+    public const float LevelGap = Headroom + FloorThickness;
+    /// <summary>
+    /// The greatest level number either way from the main deck's 0.
+    /// </summary>
+    public const int MaxLevel = 31;
+    /// <summary>
+    /// The steepest stairs may rise, per unit of their run: 1, 45 degrees, as the stairs of the game's buildings (the navmesh walks building
+    /// slopes up to 60).
+    /// </summary>
+    public const float MaxStairsRise = 1;
+    /// <summary>
+    /// The narrowest stairs (units: the navmesh's least passage).
+    /// </summary>
+    public const float MinStairsWidth = 9;
+    /// <summary>
+    /// How deep the clear landing before each end of stairs is on its level (units: twice a person's footprint radius).
+    /// </summary>
+    public const float StairsLanding = 8;
+    /// <summary>
+    /// The thickness of the rails along stairs and of the fences round a level and round a stairwell (units).
+    /// </summary>
+    public const float RailThickness = 1.5f;
+
+    /// <summary>
+    /// More levels besides this one, the main deck (level 0): holds below it, decks above it (empty: the main deck alone). Each is closed or
+    /// open with the main deck, carries those on it as the main deck does, and is reached only by <see cref="Stairs"/>; everyone comes aboard
+    /// on the main deck (by its ramp), and the vehicle's mounts and cargo stand on the main deck only. While the deck is open every level is in
+    /// the navmesh, a floor slab each, fenced round, with a stairwell over each stairs.
+    /// </summary>
+    public IReadOnlyList<DeckLevel> Levels { get; init; } = [];
+    /// <summary>
+    /// The stairs joining the levels: a character sent to another level walks to the nearest way there over them.
+    /// </summary>
+    public IReadOnlyList<DeckStairs> Stairs { get; init; } = [];
+
+    /// <summary>
+    /// The height of level <paramref name="level"/> (0: this deck's), or null when there is no such level.
+    /// </summary>
+    public float? HeightOf(int level) => level == 0 ? Height : Find(level)?.Height;
+
+    /// <summary>
+    /// Whether the point (x, z) lies over level <paramref name="level"/>: this deck's rectangle or a pocket for 0, else one of its areas.
+    /// </summary>
+    public bool HoldsFlat(int level, Vector2 flat) =>
+        level == 0 ? DeckArea.Holds(Min, Max, flat) || DeckArea.AnyHolds(Pockets, flat) : Find(level)?.Holds(flat) == true;
+
+    /// <summary>
+    /// Whether the point (x, z) lies over any level.
+    /// </summary>
+    public bool HoldsAnyFlat(Vector2 flat) => HoldsFlat(0, flat) || Levels.Any(l => l.Holds(flat));
+
+    /// <summary>
+    /// The level the point <paramref name="local"/> of the vehicle's space stands on, over its areas and within <paramref name="reach"/> of its
+    /// height (the main deck first), or null.
+    /// </summary>
+    public int? LevelAt(Vector3 local, float reach = 6)
+    {
+        if (Holds(local, reach)) return 0;
+
+        var flat = new Vector2(local.X, local.Z);
+        for (int i = 0; i < Levels.Count; i++)
+        {
+            var l = Levels[i];
+            if (MathF.Abs(local.Y - l.Height) <= reach && l.Holds(flat)) return l.Number;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The level nearest in height to <paramref name="local"/> among those it lies over within <paramref name="reach"/> of their heights, or null.
+    /// </summary>
+    public int? NearestLevel(Vector3 local, float reach)
+    {
+        var flat = new Vector2(local.X, local.Z);
+        int? best = Holds(local, reach) ? 0 : null;
+        float nearest = best is null ? float.MaxValue : MathF.Abs(local.Y - Height);
+        foreach (var l in Levels)
+        {
+            float off = MathF.Abs(local.Y - l.Height);
+            if (off <= reach && off < nearest && l.Holds(flat)) (best, nearest) = (l.Number, off);
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// The areas of level <paramref name="level"/>: this deck's rectangle and its pockets for 0, else the level's own (empty: no such level).
+    /// </summary>
+    internal IReadOnlyList<DeckArea> AreasOf(int level) => level == 0 ? [new DeckArea(Min, Max), .. Pockets] : Find(level)?.Areas ?? [];
+
+    /// <summary>
+    /// The ends of stairs <paramref name="stairs"/> in the vehicle's space: where it starts on its lower level and on its upper one.
+    /// </summary>
+    public (Vector3 Bottom, Vector3 Top) Ends(DeckStairs stairs) =>
+        (new Vector3(stairs.Bottom.X, HeightOf(stairs.Lower) ?? Height, stairs.Bottom.Y), new Vector3(stairs.Top.X, HeightOf(stairs.Upper) ?? Height, stairs.Top.Y));
+
+    /// <summary>
+    /// The stairs (their index) the point <paramref name="local"/> stands on: within their width and run, and within <paramref name="reach"/> of
+    /// their slope's height there; with the share of their run from the bottom. Null for none.
+    /// </summary>
+    public (int Stairs, float Along)? StairsAt(Vector3 local, float reach)
+    {
+        for (int s = 0; s < Stairs.Count; s++)
+        {
+            if (StairsShape.Of(this, Stairs[s]) is not { } shape) continue;
+
+            var (along, side) = shape.Measure(new Vector2(local.X, local.Z));
+            if (along < 0 || along > shape.Run || MathF.Abs(side) > shape.Half) continue;
+            if (MathF.Abs(local.Y - shape.SurfaceAt(along)) <= reach) return (s, along / shape.Run);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The first stairs (their index) on the fewest-stairs way from level <paramref name="from"/> to level <paramref name="to"/>, the stairs taken
+    /// in their order; null when they are the same level or no way joins them. Allocates nothing (a passenger asks every tick).
+    /// </summary>
+    public int? NextStairs(int from, int to)
+    {
+        const int Span = 2 * MaxLevel + 1, Unreached = int.MinValue;
+        if (from == to || Math.Abs(from) > MaxLevel || Math.Abs(to) > MaxLevel) return null;
+
+        // Breadth first over the levels: each level reached keeps the stairs its way began with (-1 for the level it starts from).
+        Span<int> first = stackalloc int[Span];
+        Span<int> queue = stackalloc int[Span];
+        first.Fill(Unreached);
+        first[from + MaxLevel] = -1;
+        int head = 0, tail = 0;
+        queue[tail++] = from;
+        while (head < tail)
+        {
+            int level = queue[head++];
+            for (int s = 0; s < Stairs.Count; s++)
+            {
+                var stairs = Stairs[s];
+                int other = stairs.Lower == level ? stairs.Upper : stairs.Upper == level ? stairs.Lower : Unreached;
+                if (other == Unreached || Math.Abs(other) > MaxLevel || first[other + MaxLevel] != Unreached) continue;
+
+                int began = first[level + MaxLevel] < 0 ? s : first[level + MaxLevel];
+                first[other + MaxLevel] = began;
+                if (other == to) return began;
+
+                queue[tail++] = other;
+            }
+        }
+
+        return null;
+    }
+
+    DeckLevel? Find(int level)
+    {
+        for (int i = 0; i < Levels.Count; i++)
+            if (Levels[i].Number == level) return Levels[i];
+
+        return null;
+    }
+
+    /// <summary>
+    /// What is wrong with the levels and the stairs, or null.
+    /// </summary>
+    internal string? LevelProblem()
+    {
+        if (Levels.Count == 0 && Stairs.Count == 0) return null;
+        if (Levels.Any(l => l.Number == 0 || Math.Abs(l.Number) > MaxLevel) || Levels.DistinctBy(l => l.Number).Count() != Levels.Count)
+            return $"Every deck level needs a number of its own from -{MaxLevel} to {MaxLevel} other than 0 (the main deck).";
+        if (Levels.Any(l => !float.IsFinite(l.Height) || l.Areas.Count == 0 || l.Areas.Any(a => !(a.Max.X > a.Min.X && a.Max.Y > a.Min.Y))))
+            return "Every deck level needs a height and one or more areas of positive size.";
+        if (Levels.Any(l => !DeckArea.Joined(l.Areas))) return "A deck level's areas must touch or overlap to make one floor.";
+
+        var ordered = Levels.Select(l => (l.Number, l.Height)).Append((Number: 0, Height)).OrderBy(l => l.Number).ToList();
+        for (int i = 1; i < ordered.Count; i++)
+            if (!(ordered[i].Height - ordered[i - 1].Height >= LevelGap))
+                return $"Deck levels must rise with their numbers, each at least {LevelGap} units above the one numbered below it (headroom and floor).";
+
+        foreach (var s in Stairs)
+            if (StairsProblem(s) is { } problem) return problem;
+        if (StairwellProblem() is { } stairwell) return stairwell;
+        if (Levels.Any(l => NextStairs(0, l.Number) is null)) return "Every deck level needs stairs leading to it from the main deck.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// What is wrong with stairs <paramref name="s"/> alone, or null.
+    /// </summary>
+    string? StairsProblem(DeckStairs s)
+    {
+        if (HeightOf(s.Lower) is null || HeightOf(s.Upper) is null || s.Lower >= s.Upper) return "Stairs must join two of the deck's levels, the lower one first.";
+        if (Levels.Any(l => l.Number > s.Lower && l.Number < s.Upper)) return "Stairs must join two levels with no level between them.";
+        if (!HoldsFlat(s.Lower, s.Bottom) || !HoldsFlat(s.Upper, s.Top)) return "Each end of a stairs must stand on its level.";
+        if (StairsShape.Of(this, s) is not { } shape) return "Stairs must run straight along the vehicle or across it, their ends apart (no ladders).";
+        if (!(s.Width >= MinStairsWidth && float.IsFinite(s.Width))) return $"Stairs must be at least {MinStairsWidth} units wide.";
+        if (!(shape.Rise <= shape.Run * MaxStairsRise)) return $"Stairs may rise at most {MaxStairsRise} unit for each unit they run (45 degrees).";
+        if (!shape.Footprint.CoveredBy(AreasOf(s.Lower))) return "Stairs and their rails must stand on their lower level.";
+        if (!shape.LowerLanding.CoveredBy(AreasOf(s.Lower)) || !shape.UpperLanding.CoveredBy(AreasOf(s.Upper)))
+            return $"Each end of a stairs needs a landing {StairsLanding} units deep on its level.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// What is wrong with the stairwells and the room under the stairs together, or null: on each level, none may overlap another or a landing, and
+    /// the level must stay one floor round them.
+    /// </summary>
+    string? StairwellProblem()
+    {
+        foreach (int level in Levels.Select(l => l.Number).Append(0))
+        {
+            var cuts = DeckCut.On(this, level);
+            for (int i = 0; i < cuts.Count; i++)
+                for (int j = i + 1; j < cuts.Count; j++)
+                    if (cuts[i].Box.Overlaps(cuts[j].Box)) return "Stairs must not overlap other stairs or their stairwells.";
+
+            foreach (var landing in DeckCut.Landings(this, level))
+                if (cuts.Any(c => c.Box.Overlaps(landing))) return "Stairs must not overlap the landing of other stairs.";
+
+            // For a walker of the ordinary width, as the walk aboard has it: a strip narrower than that past a stairwell parts the level.
+            if (!DeckWalkMap.Of(this, level, [], Combat.CombatSteering.Radius(null)).Joined()) return "A level must stay one floor around its stairwells.";
+        }
+
+        return null;
+    }
 }
 
 /// <summary>
-/// A rectangle of a vehicle's space in x and z (<see cref="DeckDefinition.Pockets"/>).
+/// A level of a vehicle's deck besides its main one (<see cref="DeckDefinition.Levels"/>): a hold under the main deck, a deck over a cabin.
+/// Characters walk on its areas (fenced round, kept clear of the body boxes standing on it, as on the main deck).
+/// </summary>
+/// <param name="Number">Its number: negative below the main deck (0), positive above it; higher numbers stand higher. Parts name it
+/// (<see cref="VehiclePart.Level"/>).</param>
+/// <param name="Height">Its height in the vehicle's space (where feet go).</param>
+public sealed record DeckLevel(int Number, float Height)
+{
+    /// <summary>
+    /// Its floor: rectangles of x and z that touch or overlap one another.
+    /// </summary>
+    public IReadOnlyList<DeckArea> Areas { get; init; } = [];
+
+    /// <summary>
+    /// Whether the point (x, z) lies over one of its areas.
+    /// </summary>
+    public bool Holds(Vector2 flat) => DeckArea.AnyHolds(Areas, flat);
+}
+
+/// <summary>
+/// Stairs between two levels of a vehicle's deck next to each other (<see cref="DeckDefinition.Stairs"/>), as the game's buildings have (there
+/// are no ladders): a straight slope along the vehicle or across it, from the middle of its foot at <paramref name="Bottom"/> on level
+/// <paramref name="Lower"/> to the middle of its head at <paramref name="Top"/> on level <paramref name="Upper"/>, rising at most
+/// <see cref="DeckDefinition.MaxStairsRise"/> per unit of its run. Characters walk it at their own speed, as on the game's stairs. It has a rail
+/// either side, the upper level a fenced stairwell over it, and each end a clear landing (<see cref="DeckDefinition.StairsLanding"/>).
+/// </summary>
+/// <param name="Lower">The lower level's number (0: the main deck).</param>
+/// <param name="Bottom">The middle of its foot on the lower level (x, z of the vehicle's space).</param>
+/// <param name="Upper">The upper level's number.</param>
+/// <param name="Top">The middle of its head on the upper level (x, z): the same x as <paramref name="Bottom"/> or the same z.</param>
+public sealed record DeckStairs(int Lower, Vector2 Bottom, int Upper, Vector2 Top)
+{
+    /// <summary>
+    /// Its width (units), rails not counted: at least <see cref="DeckDefinition.MinStairsWidth"/>.
+    /// </summary>
+    public float Width { get; init; } = 10;
+}
+
+/// <summary>
+/// A rectangle of a vehicle's space in x and z (<see cref="DeckDefinition.Pockets"/>, <see cref="DeckLevel.Areas"/>).
 /// </summary>
 /// <param name="Min">Its least x and z (units).</param>
 /// <param name="Max">Its greatest x and z (units).</param>
 public sealed record DeckArea(Vector2 Min, Vector2 Max)
 {
     /// <summary>
+    /// How far apart two areas may be and still touch (units).
+    /// </summary>
+    internal const float Touch = 0.5f;
+
+    /// <summary>
     /// Whether the point (x, z) lies in it.
     /// </summary>
-    public bool Holds(Vector2 at) => at.X >= Min.X && at.X <= Max.X && at.Y >= Min.Y && at.Y <= Max.Y;
+    public bool Holds(Vector2 at) => Holds(Min, Max, at);
+
+    /// <summary>
+    /// Whether the point (x, z) lies in the rectangle from <paramref name="min"/> to <paramref name="max"/>.
+    /// </summary>
+    internal static bool Holds(Vector2 min, Vector2 max, Vector2 at) => at.X >= min.X && at.X <= max.X && at.Y >= min.Y && at.Y <= max.Y;
+
+    /// <summary>
+    /// Whether the point (x, z) lies in one of <paramref name="areas"/>. Allocates nothing (asked per lying item per tick).
+    /// </summary>
+    internal static bool AnyHolds(IReadOnlyList<DeckArea> areas, Vector2 at)
+    {
+        for (int i = 0; i < areas.Count; i++)
+            if (areas[i].Holds(at)) return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether it and <paramref name="other"/> touch or overlap.
+    /// </summary>
+    public bool Meets(DeckArea other) =>
+        Min.X <= other.Max.X + Touch && other.Min.X <= Max.X + Touch && Min.Y <= other.Max.Y + Touch && other.Min.Y <= Max.Y + Touch;
+
+    /// <summary>
+    /// Whether <paramref name="areas"/> make one piece, each joined to the first through areas that meet.
+    /// </summary>
+    internal static bool Joined(IReadOnlyList<DeckArea> areas)
+    {
+        if (areas.Count == 0) return true;
+
+        var reached = new HashSet<int> { 0 };
+        var queue = new Queue<int>([0]);
+        while (queue.TryDequeue(out int a))
+            for (int b = 0; b < areas.Count; b++)
+                if (!reached.Contains(b) && areas[a].Meets(areas[b]) && reached.Add(b)) queue.Enqueue(b);
+
+        return reached.Count == areas.Count;
+    }
 }
 
 /// <summary>
@@ -1586,6 +1917,23 @@ public sealed record VehicleDefinition(string Id)
     }
 
     /// <summary>
+    /// Why its ramp cannot reach level ground from where it stands on its wheels, or null when it can (or it has no ramp, no wheels, or floats):
+    /// the plate's free edge at its longest stretch (a sliding plate at its steepest angle) is over the wheels' bottom, the body sunk by its kneel.
+    /// A ramp that hangs short leaves its deck closed (<see cref="VehicleRamps.DeckOpen(Vehicle)"/>). A warning, not a <see cref="Problem"/>.
+    /// </summary>
+    public string? RampWarning()
+    {
+        if (Ramp is not { } ramp || Medium == VehicleMedium.Water || Wheels.Count == 0) return null;
+
+        float ground = Wheels.Min(w => w.Mount.Y - w.Radius) + ramp.Kneel;
+        float edge = ramp.Edge(1, ramp.Slides ? ramp.Lowered : VehicleRamps.MaxStretch).Y;
+        if (edge <= ground) return null;
+
+        return $"its ramp at its longest ends {edge - ground:0.#} units over level ground: nobody can walk aboard. Lengthen the ramp or lower it "
+            + $"more (a plate that only tilts stretches to {VehicleRamps.MaxStretch} times its length).";
+    }
+
+    /// <summary>
     /// What is wrong with an air vehicle's flight and landing gear, or null.
     /// </summary>
     string? AirProblem()
@@ -1613,13 +1961,15 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     string? DeckProblem()
     {
+        var parts = Parts.Concat(AttachmentPoints.SelectMany(p => p.Attachments).SelectMany(a => a.Parts));
+        if (parts.Any(p => p.Level is { } level && Deck?.HeightOf(level) is null)) return "A part's level must be one of its deck's levels.";
         if (Deck is not { } deck) return Mounts.Count > 0 ? "Mount nodes need a deck." : null;
         if (!(deck.TiltLimit > 0 && deck.KnockOutSeconds >= 0)) return "A deck needs a positive tilt limit.";
         if (deck.Pockets.Any(p => deck.SideOf(p) == 0 || !(p.Max.X > p.Min.X && p.Max.Y > p.Min.Y)))
             return "A deck pocket needs a positive size and must touch the deck's left or right side.";
         if (Mounts.Any(m => !deck.Holds(m.Position))) return "Every mount node must stand on the deck or one of its pockets.";
 
-        return null;
+        return deck.LevelProblem();
     }
 
     /// <summary>

@@ -1258,9 +1258,9 @@ internal static class FlightPilot
         0.6f * MathF.Sin(MathF.Tau * t / 6.1f + 1.3f * phase) + 0.4f * MathF.Sin(MathF.Tau * t / 9.7f + 0.7f * phase));
 
     /// <summary>
-    /// Tells the player, when its pilot is the player's.
+    /// Tells the player, when its driver (a pilot, a helmsman) is the player's.
     /// </summary>
-    static void Tell(World world, Vehicle v, string text)
+    internal static void Tell(World world, Vehicle v, string text)
     {
         if (world.Characters.TryResolveNext(v.Driver, out int slot) && world.Characters.Cold(slot) is { IsPlayer: true }) world.Post(text);
     }

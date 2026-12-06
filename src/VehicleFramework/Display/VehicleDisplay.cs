@@ -139,16 +139,92 @@ sealed class VehicleDisplay(ModContext mod)
     internal void PanelAsked(VehicleId id) => (_panelVehicle, _panelFrame) = (id, _frames);
 
     /// <summary>
-    /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only,
-    /// what the framework moves with a deck); null for anything else.
+    /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only, on any of its levels, off its
+    /// stairs: what the framework moves with a deck); null for anything else.
     /// </summary>
-    static string? Refuse(PlacementAsk ask)
+    string? Refuse(PlacementAsk ask)
     {
-        if (ask.Carrier is not { } carrier || VehicleState.Vehicle(carrier) is null) return null;
+        if (ask.Carrier is not { } carrier || VehicleState.Vehicle(carrier) is not { } id) return null;
+        if (Shown?.Vehicles.FirstOrDefault(v => v.Id == id) is { } vehicle && OnStairs(vehicle, ask.Position, VehicleState.Level(carrier), ask.Hull))
+            return Texts.Tr("Nothing can be built on stairs or in a stairwell.");
 
         var b = ask.Building;
         if (b.IsInteriorFurniture || b.IsExteriorFurniture || b.HasGunTurret) return null;
 
         return Texts.Tr("Only furniture and turrets can be built on a vehicle.");
+    }
+
+    /// <summary>
+    /// Whether a building at <paramref name="at"/> (the world) with the footprint <paramref name="hull"/> (the world's x and z; null: its centre
+    /// alone) takes any place on deck level <paramref name="level"/> of <paramref name="v"/> where stairs take its floor or its way: in a stairwell
+    /// coming up to it or under stairs going up from it where they are too low to walk under (<see cref="DeckCut"/>), or on the landing at the
+    /// stairs' end on it.
+    /// </summary>
+    internal static bool OnStairs(VehicleSnapshot v, System.Numerics.Vector3 at, int level, IReadOnlyList<System.Numerics.Vector2>? hull = null)
+    {
+        if (v.Definition.Deck is not { Levels.Count: > 0 } deck) return false;
+
+        var back = System.Numerics.Quaternion.Conjugate(v.Rotation);
+        var local = System.Numerics.Vector3.Transform(at - v.Position, back);
+        var outline = hull is { Count: >= 3 } ? Outline(v, hull, back) : null;
+        foreach (var taken in DeckCut.On(deck, level).Select(c => c.Box).Concat(DeckCut.Landings(deck, level)))
+            if (taken.Inside(local.X, local.Z) || outline is not null && Meets(taken, outline)) return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// <paramref name="hull"/> (the world's x and z) in the vehicle's space (x and z).
+    /// </summary>
+    static System.Numerics.Vector2[] Outline(VehicleSnapshot v, IReadOnlyList<System.Numerics.Vector2> hull, System.Numerics.Quaternion back)
+    {
+        var outline = new System.Numerics.Vector2[hull.Count];
+        for (int i = 0; i < hull.Count; i++)
+        {
+            var p = System.Numerics.Vector3.Transform(new System.Numerics.Vector3(hull[i].X, v.Position.Y, hull[i].Y) - v.Position, back);
+            outline[i] = new(p.X, p.Z);
+        }
+
+        return outline;
+    }
+
+    /// <summary>
+    /// Whether the convex outline <paramref name="outline"/> overlaps <paramref name="rect"/> (more than touching it): no axis of the rectangle or
+    /// of an edge of the outline parts them.
+    /// </summary>
+    static bool Meets(Rect rect, System.Numerics.Vector2[] outline)
+    {
+        System.Numerics.Vector2[] corners = [new(rect.X0, rect.Z0), new(rect.X1, rect.Z0), new(rect.X1, rect.Z1), new(rect.X0, rect.Z1)];
+        if (Parted(System.Numerics.Vector2.UnitX, corners, outline) || Parted(System.Numerics.Vector2.UnitY, corners, outline)) return false;
+
+        for (int i = 0; i < outline.Length; i++)
+        {
+            var edge = outline[(i + 1) % outline.Length] - outline[i];
+            if (edge != System.Numerics.Vector2.Zero && Parted(new(-edge.Y, edge.X), corners, outline)) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the two point sets' spans along <paramref name="axis"/> meet at most at an end.
+    /// </summary>
+    static bool Parted(System.Numerics.Vector2 axis, System.Numerics.Vector2[] a, System.Numerics.Vector2[] b)
+    {
+        var (a0, a1) = Span(axis, a);
+        var (b0, b1) = Span(axis, b);
+        return a1 <= b0 || b1 <= a0;
+    }
+
+    static (float Min, float Max) Span(System.Numerics.Vector2 axis, System.Numerics.Vector2[] points)
+    {
+        float min = float.MaxValue, max = float.MinValue;
+        foreach (var p in points)
+        {
+            float d = System.Numerics.Vector2.Dot(axis, p);
+            (min, max) = (MathF.Min(min, d), MathF.Max(max, d));
+        }
+
+        return (min, max);
     }
 }

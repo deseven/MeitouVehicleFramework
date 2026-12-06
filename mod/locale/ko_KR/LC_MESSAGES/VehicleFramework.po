@@ -82,6 +82,9 @@ msgstr "보관함"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "경사판은 차량이 멈춰 있을 때만 내릴 수 있다."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "여기서는 경사판이 땅에 닿지 않아 아무도 탈 수 없다."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "차량을 수리하기 전에는 경사판을 올릴 수 없다."
 
@@ -105,6 +108,9 @@ msgstr "차량 정보"
 
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "탈것 위에는 가구와 포탑만 지을 수 있다."
+
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "계단이나 계단 통로에는 아무것도 지을 수 없다."
 
 msgid "Turn lights off"
 msgstr "라이트 끄기"

@@ -170,6 +170,12 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public List<string> Cargo { get; } = [];
     /// <summary>
+    /// The items lying on its closed deck before this tick's step, where they lie in its space, and its pose then (<see cref="VehicleCargo"/>
+    /// carries them after the step); reused.
+    /// </summary>
+    internal List<(int Id, Vector3 Local, Quaternion Turn)> LyingItems { get; } = [];
+    internal (Vector3 Position, Quaternion Rotation) LyingFrom { get; set; }
+    /// <summary>
     /// Whether its deck was closed (its ramp not fully down) at the last look of <see cref="VehicleCargo.Gather"/>.
     /// </summary>
     public bool DeckClosed { get; set; }
@@ -232,6 +238,11 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// Whether <see cref="RampFit"/> was fitted to the ground where the vehicle stands now (cleared when the ramp is ordered down).
     /// </summary>
     public bool RampFitted;
+    /// <summary>
+    /// Its lowered ramp hangs short of the ground where it was fitted (deeper ground than the plate reaches): its deck stays closed
+    /// (<see cref="VehicleRamps.DeckOpen(Vehicle)"/>), nobody boards and those aboard keep walking on it.
+    /// </summary>
+    public bool RampShort;
     /// <summary>
     /// Its lights are switched off (false: on auto).
     /// </summary>

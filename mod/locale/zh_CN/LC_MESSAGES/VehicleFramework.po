@@ -82,6 +82,9 @@ msgstr "储物"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "只有载具停稳时才能放下坡道。"
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "坡道在这里够不到地面，所以无人能登上。"
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "车辆修好之前无法收起坡道。"
 
@@ -105,6 +108,9 @@ msgstr "载具信息"
 
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "车辆上只能建造家具和炮塔。"
+
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "楼梯上和楼梯井里不能建造任何东西。"
 
 msgid "Turn lights off"
 msgstr "关闭车灯"

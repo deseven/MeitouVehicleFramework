@@ -82,6 +82,9 @@ msgstr "Deposito"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "La rampa si può abbassare solo a veicolo fermo."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Qui la rampa non arriva a terra, quindi nessuno può salire a bordo."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Non si può alzare la rampa finché il veicolo non è riparato."
 
@@ -105,6 +108,9 @@ msgstr "Info veicolo"
 
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "Su un veicolo si possono costruire solo mobili e torrette."
+
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "Non si può costruire sulle scale né nel vano scale."
 
 msgid "Turn lights off"
 msgstr "Spegni le luci"

@@ -19,6 +19,14 @@ sealed class FlatGround(float terrain, float? lakeBed = null) : IWalkability
 
     public float GroundHeight(float x, float z) => MathF.Max(Terrain(x, z), WorldWater.Height);
 
+    /// <summary>
+    /// Surfaces stacked over the ground, as the navmesh has an open deck's levels (null: the ground alone): given x, z and the height asked near,
+    /// the height of the surface there nearest it, or null for none.
+    /// </summary>
+    public Func<float, float, float, float?>? Stacked { get; set; }
+
+    public float GroundHeight(float x, float z, float nearY) => Stacked?.Invoke(x, z, nearY) ?? GroundHeight(x, z);
+
     public float TerrainHeight(float x, float z) => Terrain(x, z);
 
     public bool IsWalkable(float x, float z) => Terrain(x, z) > WorldWater.Height;

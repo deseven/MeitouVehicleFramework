@@ -143,9 +143,9 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
     }
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s deck is open (its ramp fully down): it is walked onto, not besieged.
+    /// Whether <paramref name="v"/>'s deck is open (<see cref="VehicleRamps.DeckOpen(Vehicle)"/>): it is walked onto, not besieged.
     /// </summary>
-    static bool Open(Vehicle v) => v.RampDown && v.RampLowered >= 1;
+    static bool Open(Vehicle v) => VehicleRamps.DeckOpen(v);
 
     /// <summary>
     /// One besieger's update: it stops when the vehicle is gone, broken or open, it is down or no longer attacking, or its target left the vehicle;

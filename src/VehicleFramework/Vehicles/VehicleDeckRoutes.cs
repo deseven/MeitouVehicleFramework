@@ -190,9 +190,9 @@ internal static class VehicleDeckRoutes
     }
 
     /// <summary>
-    /// Whether <paramref name="c"/> has a deck and a ramp and its ramp is fully down.
+    /// Whether <paramref name="c"/>'s deck is open (<see cref="VehicleRamps.DeckOpen(Vehicle)"/>).
     /// </summary>
-    static bool Open(Vehicle c) => c.Definition is { Deck: not null, Ramp: not null } && c.RampDown && c.RampLowered >= 1;
+    static bool Open(Vehicle c) => VehicleRamps.DeckOpen(c);
 
     /// <summary>
     /// The lane place nearest <paramref name="goal"/> with room for <paramref name="v"/>: the lanes no other vehicle is going into first, each

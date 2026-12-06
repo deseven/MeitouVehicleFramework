@@ -75,6 +75,7 @@ public sealed class VehicleFrameworkMod : IMod
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (definition.Problem() is { } problem) throw new ArgumentException($"Vehicle '{definition.Id}': {problem}", nameof(definition));
+        if (definition.RampWarning() is { } warning) Texts.Mod?.Log($"Vehicle '{definition.Id}': {warning}");
         if (!_definitions.TryAdd(definition.Id, definition))
             throw new InvalidOperationException($"The vehicle '{definition.Id}' is registered already.");
     }

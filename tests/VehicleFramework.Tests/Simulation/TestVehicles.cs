@@ -5,7 +5,7 @@ namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
 /// The test definitions, without meshes: a small four-wheeled car (on the lines of a scout car), the same as a helicopter's undercarriage with a
-/// rotor, and a boat.
+/// rotor, a boat, and a truck with a closed deck, with and without a hold under it.
 /// </summary>
 static class TestVehicles
 {
@@ -243,6 +243,79 @@ static class TestVehicles
 
     public const float BoatDraft = 1.5f;
 
+    public const string DeckTruck = "test-deck-truck", HoldTruck = "test-hold-truck", HoldAirship = "test-hold-airship";
+
+    /// <summary>
+    /// The deck truck's main deck height (its body's top).
+    /// </summary>
+    public const float DeckHeight = 7.5f;
+    /// <summary>
+    /// The hold truck's main deck height (its body's top), its hold's (level -1, a floor's thickness over its body's bottom: the least gap and
+    /// one), and the hold's stairs: along z at x 5, 9 wide, from (5, -11) in the hold up to (5, 11) on the deck (45 degrees).
+    /// </summary>
+    public const float UpperDeck = 12, HoldHeight = -10;
+    public const int Hold = -1;
+    public static readonly Vector2 StairsBottom = new(5, -11), StairsTop = new(5, 11);
+
+    /// <summary>
+    /// A small truck with a closed deck on its top and a ramp at its back, on the car's wheels (a deck of one level, as decks were before levels).
+    /// </summary>
+    public static VehicleDefinition DeckTruckDefinition { get; } = new(DeckTruck)
+    {
+        Name = "Deck truck",
+        Size = new Vector3(15, 15, 30),
+        Mass = 5000,
+        Health = 1000,
+        Power = VehiclePower.Engine(250000),
+        TopSpeed = 30 / 0.36f,
+        Wheels = [.. Wheels().Select(w => w with { Mount = w.Mount with { Y = -DeckHeight } })],
+        Seats = [new SeatDefinition(new Vector3(-3, DeckHeight, 13.5f)) { Name = "Driver", Driver = true }],
+        Ramp = new RampDefinition(new Vector3(0, DeckHeight, -15), 10, 20),
+        Deck = new DeckDefinition(new Vector2(-6, -14), new Vector2(6, 12), DeckHeight),
+        Parts = [new VehiclePart("test_truck_body.mesh")],
+    };
+
+    /// <summary>
+    /// A bigger deck truck (its body 24 by 24 by 40) with a hold under its deck (level -1, the body's length and width less a unit each side) and
+    /// stairs between them, on the car's wheels set out near the corners of its body's bottom (a body this tall on the car's
+    /// short wheelbase rears onto its back wheels pulling away).
+    /// </summary>
+    public static VehicleDefinition HoldTruckDefinition { get; } = DeckTruckDefinition with
+    {
+        Id = HoldTruck,
+        Name = "Hold truck",
+        Size = new Vector3(24, 24, 40),
+        Wheels = [.. Wheels().Select(w => w with { Mount = new Vector3(MathF.Sign(w.Mount.X) * 9, -UpperDeck, MathF.Sign(w.Mount.Z) * 15) })],
+        Seats = [new SeatDefinition(new Vector3(-3, UpperDeck, 18)) { Name = "Driver", Driver = true }],
+        Ramp = new RampDefinition(new Vector3(0, UpperDeck, -20), 10, 30),
+        Deck = new DeckDefinition(new Vector2(-11, -19), new Vector2(11, 19), UpperDeck)
+        {
+            Levels = [new DeckLevel(Hold, HoldHeight) { Areas = [new DeckArea(new Vector2(-11, -19), new Vector2(11, 19))] }],
+            Stairs = [new DeckStairs(Hold, StairsBottom, 0, StairsTop) { Width = 9 }],
+        },
+        Parts =
+        [
+            new VehiclePart("test_truck_body.mesh"), new VehiclePart("test_truck_deck.mesh") { Level = 0 },
+            new VehiclePart("test_truck_hold.mesh") { Level = Hold },
+        ],
+    };
+
+    /// <summary>
+    /// The airship with the hold truck's deck: its platform as tall as the truck's body (24), the deck on its top, the hold and stairs under it,
+    /// the ramp at its back.
+    /// </summary>
+    public static VehicleDefinition HoldAirshipDefinition { get; } = AirshipDefinition with
+    {
+        Id = HoldAirship,
+        Name = "Hold airship",
+        Size = new Vector3(40, 24, 100),
+        Wheels = [.. AirshipDefinition.Wheels.Select(w => w with { Mount = w.Mount with { Y = -UpperDeck } })],
+        Deck = HoldTruckDefinition.Deck,
+        Ramp = HoldTruckDefinition.Ramp! with { Seconds = 1 },
+        Seats = [new SeatDefinition(new Vector3(0, UpperDeck, 18)) { Name = "Pilot", Driver = true }],
+        Parts = HoldTruckDefinition.Parts,
+    };
+
     public static IReadOnlyDictionary<string, VehicleDefinition> All { get; } = new Dictionary<string, VehicleDefinition>
     {
         [Car] = CarDefinition,
@@ -254,6 +327,9 @@ static class TestVehicles
         [Boat] = BoatDefinition,
         [Airship] = AirshipDefinition,
         [HeavyAirship] = HeavyAirshipDefinition,
+        [DeckTruck] = DeckTruckDefinition,
+        [HoldTruck] = HoldTruckDefinition,
+        [HoldAirship] = HoldAirshipDefinition,
     };
 
     /// <summary>

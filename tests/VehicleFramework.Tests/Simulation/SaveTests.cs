@@ -87,6 +87,45 @@ public class SaveTests
     }
 
     [Fact]
+    public void APassengerInTheHoldIsAboardThereAgainAfterALoadAndTheWorldsStayInStep()
+    {
+        var onDeck = DeckLevelTests.OnDeck;
+        var inHold = DeckLevelTests.InHold;
+        using var before = new SimWorld();
+        var id = before.Spawn(TestVehicles.HoldTruck, x: 30, z: -20, yaw: 0.8f);
+        before.RunSeconds(2);
+        var who = DeckLevelTests.Aboard(before, id, onDeck);
+        DeckLevelTests.Order(before, who, id, inHold);
+        before.RunSeconds(30);
+        var place = DeckLevelTests.Cold(before, who).Deck!;
+        Assert.Equal(TestVehicles.Hold, place.Level);
+        var at = DeckLevelTests.Position(before, who);
+
+        // The engine brings its characters back from its own save: the passenger stands where it stood, and is taken aboard there.
+        using var after = new SimWorld(save: before.Save());
+        var again = after.AddCharacter(at.X, at.Z);
+        Assert.Equal(who, again);
+        after.InTick(world =>
+        {
+            Assert.True(world.Characters.TryResolveNext(again, out int slot));
+            world.Characters.Next[slot].Position = at;
+        });
+        before.Run(1);
+
+        var loaded = DeckLevelTests.Cold(after, again).Deck;
+        Assert.NotNull(loaded);
+        Assert.Equal(TestVehicles.Hold, loaded.Level);
+        Assert.Equal(id.LevelCarrier(TestVehicles.Hold), loaded.Carrier);
+        Assert.True(Vector3.Distance(place.Local, loaded.Local) < 0.01f, $"in the hold at {loaded.Local}, saved at {place.Local}");
+        for (int tick = 0; tick < 100; tick++)
+        {
+            before.Run(1);
+            after.Run(1);
+            Assert.True(before.Hash() == after.Hash(), $"the loaded world parted at tick {tick}");
+        }
+    }
+
+    [Fact]
     public void AWreckIsLoadedAsAWreck()
     {
         using var before = new SimWorld();

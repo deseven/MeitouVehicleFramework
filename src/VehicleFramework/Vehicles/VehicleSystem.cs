@@ -588,7 +588,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         // A kneeling ramp on the move keeps the body free: held, it would not sink or rise on its springs.
         bool kneeling = v.Definition.Ramp is { Kneel: > 0 } && v.RampLowered is > 0 and < 1;
         v.StillTicks = going || kneeling || MathF.Abs(v.Speed) > MovingSpeed ? 0 : v.StillTicks + 1;
-        bool open = v.RampDown && v.RampLowered >= 1;   // a building while its ramp is down: it does not drift off its navmesh
+        // Held while its ramp is down: an open deck is a building in the navmesh and must not drift off it, and a ramp hanging short holds it
+        // too (the ramp's state, not VehicleRamps.DeckOpen).
+        bool rampDown = v.RampDown && v.RampLowered >= 1;
         bool parked = v.StillTicks > ParkTicks && UnderParked(v);
         if (v.Tilt is { Done: true }) v.Tilt = null;
         bool moved = v.Tilt is not null || v.Carrier is not null;   // put where a test or a carrier has it
@@ -602,15 +604,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         bool uncovered = !high && !_physics.Tiles.Covered(v.Position, reach), away = DriverAway(world, v);
         // A blast's push is the body's own for a while: a parked one, a deck open as a building.
         // So is a wreck's hull until it lies on the bed: afloat with its ramp down it would hang there as a building.
-        bool hold = moved || uncovered || world.Tick >= v.ThrownUntil && !Sinking(world, v) && (parked || open || away);
+        bool hold = moved || uncovered || world.Tick >= v.ThrownUntil && !Sinking(world, v) && (parked || rampDown || away);
         if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > TraceHoldSpeed || v.Destroyed))
         {
             RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"hold {v.Definition.Id}#{v.Id.Value} {(hold ? "held" : "let go")} at tick {world.Tick} at=({v.Position.X:0},{v.Position.Z:0}) speed={v.Speed:0} why: moved={moved} tiles-not-ready={uncovered} parked={parked} ramp-open={open} driver-asleep={away} collision-generation={_environment!.Generation}"));
+                $"hold {v.Definition.Id}#{v.Id.Value} {(hold ? "held" : "let go")} at tick {world.Tick} at=({v.Position.X:0},{v.Position.Z:0}) speed={v.Speed:0} why: moved={moved} tiles-not-ready={uncovered} parked={parked} ramp-down={rampDown} driver-asleep={away} collision-generation={_environment!.Generation}"));
         }
 
         // Held only for ground not ready while it drives: a pause, its motion kept for when the ground is there.
-        bool pause = hold && !v.Held && uncovered && !moved && !parked && !open && !away && v.GroundSpeed > VehicleExits.ExitSpeed;
+        bool pause = hold && !v.Held && uncovered && !moved && !parked && !rampDown && !away && v.GroundSpeed > VehicleExits.ExitSpeed;
         if (v.Paused && world.Tick - v.KeptAt > KeepTicks) v.Kept = null;
 
         Hold(v, hold, pause, world.Tick);
@@ -1212,8 +1214,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             RampLowered = v.RampLowered,
             RampDown = v.RampDown,
             RampFit = v.RampFit,
+            RampShort = v.RampShort,
             LightsOff = v.LightsOff,
             Aboard = [.. v.Aboard],
+            AboardLevels = world is { } aboard ? VehicleDecks.Levels(aboard, v) : [],
             Health = Math.Clamp(1 - v.Damage / v.Definition.Health, 0, 1),
             Broken = v.Broken,
             Destroyed = v.Destroyed,
@@ -1300,6 +1304,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 Still = v.StillTicks,
                 Held = v.Held,
                 Down = v.Down,
+                RampShort = v.RampShort,
             };
         }
     }
@@ -1350,6 +1355,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var v = new Vehicle(id, d, _physics.AddBody(d, saved.Position, saved.Rotation, id.Value)) { Position = saved.Position, Rotation = saved.Rotation };
         v.Waiting = saved.Riders.Length == v.Riders.Length ? saved.Riders : null;
         (v.RampDown, v.RampLowered) = d.Ramp is null ? (false, 0) : (saved.RampDown, saved.RampDown ? 1 : 0);
+        v.RampShort = v.RampDown && saved.RampShort;
         (v.Damage, v.Broken) = (Math.Clamp(saved.Damage, 0, d.Health), saved.Damage >= d.BrokenAt * d.Health);
         v.Destroyed = saved.Damage >= d.Health;
         if (v.Destroyed) v.Inventory = null;
@@ -1420,10 +1426,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Held);
             hasher.Add(v.RampLowered);
             hasher.Add(v.RampDown);
+            hasher.Add(v.RampShort);
             hasher.Add(v.LightsOff);
             foreach (var w in v.Wheels) hasher.Add(w.Compression);
             foreach (var r in v.Riders) hasher.Add(r);
             foreach (var a in v.Aboard) hasher.Add(a);
+            if (_world is { } world) VehicleDecks.Hash(world, v, ref hasher);
             hasher.Add(v.Damage);
             hasher.Add(v.Load);
             hasher.Add(v.Cargo.Count);

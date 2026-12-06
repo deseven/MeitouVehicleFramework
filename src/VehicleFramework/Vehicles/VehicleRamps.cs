@@ -19,7 +19,7 @@ internal static class VehicleRamps
     /// The plate's stretch at least (ground nearer than that under both corners is dug into) and at most (ground deeper than that under a corner
     /// leaves it short).
     /// </summary>
-    const float MinStretch = 0.5f, MaxStretch = 3;
+    internal const float MinStretch = 0.5f, MaxStretch = 3;
     /// <summary>
     /// The halvings of the search along a corner's slope for the ground.
     /// </summary>
@@ -45,6 +45,18 @@ internal static class VehicleRamps
     /// Whether the vehicle may drive: it has no ramp, or its ramp is fully raised and not going down.
     /// </summary>
     public static bool Up(Vehicle v) => v.Definition.Ramp is null || v.RampLowered <= 0 && !v.RampDown;
+
+    /// <summary>
+    /// Whether <paramref name="v"/>'s deck is open: it has a deck and a ramp, the ramp is fully down and it reaches the ground. Open, the deck is
+    /// a building in the navmesh that anyone walks onto; else it is closed, carrying those aboard in its own space.
+    /// </summary>
+    public static bool DeckOpen(Vehicle v) => v.Definition is { Deck: not null, Ramp: not null } && DeckOpen(v.RampDown, v.RampLowered, v.RampShort);
+
+    /// <summary>
+    /// <see cref="DeckOpen(Vehicle)"/> from the ramp's state (a vehicle or its snapshot with a deck and a ramp): fully down, not hanging short. A
+    /// plate short of the ground leaves the deck an island nobody reaches, which the navmesh drops, those on it with it.
+    /// </summary>
+    public static bool DeckOpen(bool down, float lowered, bool hangsShort) => down && lowered >= 1 && !hangsShort;
 
     /// <summary>
     /// The ramp's plate as a box where it is drawn now: its size (the ramp's width, <see cref="VehicleDeckNav.PlateThickness"/> under its surface,
@@ -130,8 +142,13 @@ internal static class VehicleRamps
 
         if (v.Broken && v.Flight is { Airborne: false }) Fall(v);
 
-        // A sliding plate is fitted once it is out and the body has knelt, just before it tilts.
-        if (v.RampDown && !v.RampFitted && (!ramp.Slides || v.RampLowered >= ramp.TiltStart)) Fit(world, v, ramp);
+        // A sliding plate is fitted once it is out and the body has knelt, just before it tilts. The driver hears of a short one as it comes down,
+        // not when a ramp already down is fitted again (after a load).
+        if (v.RampDown && !v.RampFitted && (!ramp.Slides || v.RampLowered >= ramp.TiltStart))
+        {
+            Fit(world, v, ramp);
+            if (v.RampShort && v.RampLowered < 1) FlightPilot.Tell(world, v, Texts.Tr("The ramp doesn't reach the ground here, so nobody can walk aboard."));
+        }
 
         float step = dt / ramp.Seconds * (v.Broken && v.RampDown ? FallSpeed : 1);
         v.RampLowered = Math.Clamp(v.RampLowered + (v.RampDown ? step : -step), 0, 1);
@@ -140,7 +157,8 @@ internal static class VehicleRamps
     /// <summary>
     /// Makes the lowered plate long enough for both free corners to reach the ground: along its slope from each end of the hinge, the run to where
     /// it meets the ground; the longer of the two (within <see cref="MinStretch"/>..<see cref="MaxStretch"/> times the definition's length), so the
-    /// corner over the deeper ground lands on it and the other ends a little into it.
+    /// corner over the deeper ground lands on it and the other ends a little into it. A corner that meets no ground within the longest stretch
+    /// leaves the ramp short (<see cref="Vehicle.RampShort"/>).
     /// </summary>
     static void Fit(World world, Vehicle v, RampDefinition ramp)
     {
@@ -151,22 +169,28 @@ internal static class VehicleRamps
         }
 
         float run = 0;
+        bool met = true;
         foreach (float side in (ReadOnlySpan<float>)[-0.5f, 0.5f])
-            run = MathF.Max(run, RunToGround(world, v, ramp, ramp.Hinge with { X = ramp.Hinge.X + side * ramp.Width }));
+        {
+            var (along, reached) = RunToGround(world, v, ramp, ramp.Hinge with { X = ramp.Hinge.X + side * ramp.Width });
+            run = MathF.Max(run, along);
+            met &= reached;
+        }
 
         v.RampFit = Math.Clamp(run / ramp.Length, MinStretch, MaxStretch);
+        v.RampShort = !met;
         v.RampFitted = true;
     }
 
     /// <summary>
-    /// How far down the lowered plate's slope from <paramref name="corner"/> (a hinge end, vehicle space) the ground is met, by halving; the
-    /// longest stretch's run when it is not met before.
+    /// How far down the lowered plate's slope from <paramref name="corner"/> (a hinge end, vehicle space) the ground is met, by halving, and
+    /// whether it is; the longest stretch's run when it is not met before.
     /// </summary>
-    static float RunToGround(World world, Vehicle v, RampDefinition ramp, Vector3 corner)
+    static (float Run, bool Met) RunToGround(World world, Vehicle v, RampDefinition ramp, Vector3 corner)
     {
         var slope = Vector3.Transform(new Vector3(0, 0, -1), ramp.Plate(1, 1).Turn);
         float low = 0, high = ramp.Length * MaxStretch;
-        if (!Under(world, v, corner + slope * high)) return high;
+        if (!Under(world, v, corner + slope * high)) return (high, false);
 
         for (int i = 0; i < SearchSteps; i++)
         {
@@ -175,17 +199,18 @@ internal static class VehicleRamps
             else low = mid;
         }
 
-        return high;
+        return (high, true);
     }
 
     /// <summary>
     /// A sliding plate's angle: the least that sets both free corners on the ground (the steeper of the two, so the corner over the deeper ground
     /// lands and the other ends a little in it), by halving between flat and <see cref="RampDefinition.Lowered"/>; that steepest when the ground
-    /// lies deeper (the plate hangs short), flat when it lies higher.
+    /// lies deeper (the plate hangs short, <see cref="Vehicle.RampShort"/>), flat when it lies higher.
     /// </summary>
     static void FitAngle(World world, Vehicle v, RampDefinition ramp)
     {
         float angle = 0;
+        bool met = true;
         foreach (float side in (ReadOnlySpan<float>)[-0.5f, 0.5f])
         {
             var corner = new Vector3(side * ramp.Width, 0, 0);
@@ -193,6 +218,7 @@ internal static class VehicleRamps
             if (!Under(world, v, ramp.Edge(1, high) + corner))
             {
                 angle = high;
+                met = false;
                 continue;
             }
 
@@ -207,6 +233,7 @@ internal static class VehicleRamps
         }
 
         v.RampFit = angle;
+        v.RampShort = !met;
         v.RampFitted = true;
     }
 
@@ -226,7 +253,7 @@ internal static class VehicleRamps
     }
 
     /// <summary>
-    /// Whether a character not of the player's stands on the deck (riders in seats aside).
+    /// Whether a character not of the player's stands on the deck, on any of its levels (riders in seats aside).
     /// </summary>
     static bool StrangerAboard(World world, Vehicle v)
     {
@@ -236,7 +263,7 @@ internal static class VehicleRamps
         for (int s = 0; s < table.HighWater; s++)
         {
             if (!table.Next[s].Alive || table.Cold(s) is not { IsPlayer: false, Riding: null }) continue;
-            if (deck.Holds(Local(v, table.Next[s].Position))) return true;
+            if (deck.LevelAt(Local(v, table.Next[s].Position)) is not null) return true;
         }
 
         return false;

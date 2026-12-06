@@ -93,6 +93,10 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float RampFit { get; init; } = 1;
     /// <summary>
+    /// Its lowered ramp hangs short of the ground: its deck stays closed (<see cref="VehicleRamps.DeckOpen(bool, float, bool)"/>).
+    /// </summary>
+    public bool RampShort { get; init; }
+    /// <summary>
     /// Its lights are switched off (false: on auto).
     /// </summary>
     public bool LightsOff { get; init; }
@@ -125,6 +129,20 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// The characters it carries on its closed deck.
     /// </summary>
     public CharacterId[] Aboard { get; init; } = [];
+    /// <summary>
+    /// The deck level each of <see cref="Aboard"/> stands on, in its order (<see cref="DeckLevel.Number"/>; on stairs, the end it is nearer);
+    /// empty for a deck of one level, where all stand on the main deck (0).
+    /// </summary>
+    public int[] AboardLevels { get; init; } = [];
+
+    /// <summary>
+    /// The deck level <paramref name="character"/> stands on aboard, or null when it is not aboard.
+    /// </summary>
+    public int? LevelOf(CharacterId character)
+    {
+        int index = Array.IndexOf(Aboard, character);
+        return index < 0 ? null : index < AboardLevels.Length ? AboardLevels[index] : 0;
+    }
     /// <summary>
     /// Its health left, 0 to 1.
     /// </summary>
@@ -318,6 +336,11 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// Whether a balanced vehicle lay fallen (<see cref="Vehicle.Down"/>).
     /// </summary>
     public bool Down { get; init; }
+
+    /// <summary>
+    /// Whether its lowered ramp hung short of the ground (<see cref="Vehicle.RampShort"/>): its deck stays closed from the first tick after a load.
+    /// </summary>
+    public bool RampShort { get; init; }
     /// <summary>
     /// Its lights are switched off.
     /// </summary>

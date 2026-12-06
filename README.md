@@ -21,7 +21,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - Move orders as for any character: the vehicle plans its way round terrain, buildings and water and follows it
 - Direct control with a held button
 - Convoys: columns on the ground and at sea, wedges in the air
-- Decks and ramps: vehicles and characters carried on other vehicles, buildings on a deck
+- Decks and ramps: vehicles and characters carried on other vehicles, buildings on a deck; decks of several levels (a hold under the main deck) joined by stairs, furniture built on any of them, the levels above cut away while you look at someone below
 
 ### Crew and cargo
 - Seats for drivers, passengers and gunners, turret seats, seats held as jobs

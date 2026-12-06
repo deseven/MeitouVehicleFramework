@@ -82,6 +82,9 @@ msgstr "Almacén"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "La rampa solo se puede bajar con el vehículo detenido."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Aquí la rampa no llega al suelo, así que nadie puede subir a bordo."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "No se puede subir la rampa hasta reparar el vehículo."
 
@@ -105,6 +108,9 @@ msgstr "Información del vehículo"
 
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "En un vehículo solo se pueden construir muebles y torretas."
+
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "No se puede construir en escaleras ni en el hueco de una escalera."
 
 msgid "Turn lights off"
 msgstr "Apagar las luces"

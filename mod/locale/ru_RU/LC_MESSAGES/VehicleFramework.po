@@ -82,6 +82,9 @@ msgstr "Багаж"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "Трап можно опустить, только когда машина стоит."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Здесь трап не достаёт до земли, поэтому подняться на борт нельзя."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Нельзя поднять трап, пока машина не отремонтирована."
 
@@ -105,6 +108,9 @@ msgstr "Сведения о машине"
 
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "На машине можно строить только мебель и турели."
+
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "На лестнице и в лестничном проёме строить нельзя."
 
 msgid "Turn lights off"
 msgstr "Выключить фары"

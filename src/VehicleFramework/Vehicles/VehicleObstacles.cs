@@ -74,13 +74,21 @@ internal sealed class VehicleObstacles
 
     /// <summary>
     /// The boxes of <paramref name="d"/> the ragdolls meet: its main box, its other boxes (those that carry, <see cref="BodyBox.Carries"/>), its deck's fence and pocket floors (as its physics body
-    /// has them).
+    /// has them). A deck of several levels has people standing inside the main box, so in its place it has what its open deck's navmesh has
+    /// (<see cref="VehicleDeckNav"/>): the hull under the lowest level, a floor slab per level, the levels' fences and the stairs' rails. Its stairs
+    /// are left out (an obstacle's boxes cannot turn): a body on them falls to the floor below.
     /// </summary>
     MovingObstacles.Part[] PartsOf(VehicleDefinition d)
     {
         if (_parts.TryGetValue(d, out var known)) return known;
 
-        var boxes = d.Boxes.Where(b => b.Carries).Prepend(new BodyBox(Vector3.Zero, d.Size)).Concat(VehicleDeckNav.Fence(d)).Concat(VehicleDeckNav.PocketFloors(d));
+        var others = d.Boxes.Where(b => b.Carries).Concat(VehicleDeckNav.Fence(d));
+        var boxes = d.Deck is { Levels.Count: > 0 } deck
+            ? others.Concat(VehicleDeckNav.Keel(d))
+                .Concat(VehicleDeckNav.Floors(d).Where(f => f.Turn is null).Select(f => f.Box))
+                .Concat(VehicleDeckNav.LevelFences(deck))
+                .Concat(VehicleDeckNav.Rails(deck))
+            : others.Prepend(new BodyBox(Vector3.Zero, d.Size)).Concat(VehicleDeckNav.PocketFloors(d));
         return _parts[d] = [.. boxes.Select(b => new MovingObstacles.Part(b.Centre, b.Size))];
     }
 }
