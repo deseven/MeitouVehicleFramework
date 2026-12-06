@@ -243,7 +243,7 @@ static class TestVehicles
 
     public const float BoatDraft = 1.5f;
 
-    public const string DeckTruck = "test-deck-truck", HoldTruck = "test-hold-truck";
+    public const string DeckTruck = "test-deck-truck", HoldTruck = "test-hold-truck", HoldAirship = "test-hold-airship";
 
     /// <summary>
     /// The deck truck's main deck height (its body's top).
@@ -277,14 +277,15 @@ static class TestVehicles
 
     /// <summary>
     /// A bigger deck truck (its body 24 by 24 by 40) with a hold under its deck (level -1, the body's length and width less a unit each side) and
-    /// stairs between them, on the car's wheels at its body's bottom.
+    /// stairs between them, on the car's wheels set out near the corners of its body's bottom (a body this tall on the car's
+    /// short wheelbase rears onto its back wheels pulling away).
     /// </summary>
     public static VehicleDefinition HoldTruckDefinition { get; } = DeckTruckDefinition with
     {
         Id = HoldTruck,
         Name = "Hold truck",
         Size = new Vector3(24, 24, 40),
-        Wheels = [.. Wheels().Select(w => w with { Mount = w.Mount with { Y = -UpperDeck } })],
+        Wheels = [.. Wheels().Select(w => w with { Mount = new Vector3(MathF.Sign(w.Mount.X) * 9, -UpperDeck, MathF.Sign(w.Mount.Z) * 15) })],
         Seats = [new SeatDefinition(new Vector3(-3, UpperDeck, 18)) { Name = "Driver", Driver = true }],
         Ramp = new RampDefinition(new Vector3(0, UpperDeck, -20), 10, 30),
         Deck = new DeckDefinition(new Vector2(-11, -19), new Vector2(11, 19), UpperDeck)
@@ -297,6 +298,22 @@ static class TestVehicles
             new VehiclePart("test_truck_body.mesh"), new VehiclePart("test_truck_deck.mesh") { Level = 0 },
             new VehiclePart("test_truck_hold.mesh") { Level = Hold },
         ],
+    };
+
+    /// <summary>
+    /// The airship with the hold truck's deck: its platform as tall as the truck's body (24), the deck on its top, the hold and stairs under it,
+    /// the ramp at its back.
+    /// </summary>
+    public static VehicleDefinition HoldAirshipDefinition { get; } = AirshipDefinition with
+    {
+        Id = HoldAirship,
+        Name = "Hold airship",
+        Size = new Vector3(40, 24, 100),
+        Wheels = [.. AirshipDefinition.Wheels.Select(w => w with { Mount = w.Mount with { Y = -UpperDeck } })],
+        Deck = HoldTruckDefinition.Deck,
+        Ramp = HoldTruckDefinition.Ramp! with { Seconds = 1 },
+        Seats = [new SeatDefinition(new Vector3(0, UpperDeck, 18)) { Name = "Pilot", Driver = true }],
+        Parts = HoldTruckDefinition.Parts,
     };
 
     public static IReadOnlyDictionary<string, VehicleDefinition> All { get; } = new Dictionary<string, VehicleDefinition>
@@ -312,6 +329,7 @@ static class TestVehicles
         [HeavyAirship] = HeavyAirshipDefinition,
         [DeckTruck] = DeckTruckDefinition,
         [HoldTruck] = HoldTruckDefinition,
+        [HoldAirship] = HoldAirshipDefinition,
     };
 
     /// <summary>

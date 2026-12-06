@@ -166,6 +166,40 @@ public class DeckLevelTests
     }
 
     [Fact]
+    public void APassengerWalksDownToTheHoldOfAFlyingAirshipStaysThereThroughItsLandingAndWalksBackUp()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.HoldAirship);
+        var pilot = sim.AddCharacter(-40, 0);
+        Assert.True(sim.Seat(id, pilot));
+        sim.Send(tick => new RampOrder(id, false) { Tick = tick });
+        sim.RunSeconds(2);
+        var who = Aboard(sim, id, OnDeck);
+        var ship = sim.Get(id);
+        sim.Vehicles.DriveTo(id, new Vector3(0, SimWorld.Ground, 3000));
+        sim.RunSeconds(20);
+        Assert.True(ship.Flight!.Flown, $"not in the air: {ship.Flight.Phase}");
+
+        Order(sim, who, id, InHold);
+        Assert.True(WalkTo(sim, who, TestVehicles.Hold, 30, out bool down), "never got to the hold");
+        Assert.True(down, "got to the hold without going along the stairs");
+        Assert.True(ship.Flight.Flown, "landed on the way");
+        At(sim, who, id, TestVehicles.Hold, InHold);
+
+        // Down to the ground: it stays in the hold where it stood, and the deck stays closed with the ramp up.
+        sim.Vehicles.DriveTo(id, ship.Position with { Y = SimWorld.Ground } + Vector3.Transform(new Vector3(0, 0, 400), ship.Rotation));
+        for (int second = 0; second < 180 && ship.Flight.Phase != FlightPhase.Parked; second++) sim.RunSeconds(1);
+        Assert.Equal(FlightPhase.Parked, ship.Flight.Phase);
+        Assert.True(VehicleRamps.Up(ship));
+        At(sim, who, id, TestVehicles.Hold, InHold);
+
+        Order(sim, who, id, PastStairs);
+        Assert.True(WalkTo(sim, who, 0, 30, out bool up), "never got back to the deck");
+        Assert.True(up, "got to the deck without going along the stairs");
+        At(sim, who, id, 0, PastStairs);
+    }
+
+    [Fact]
     public void APassengerGoesRoundTheStairwellAndTheRoomUnderTheStairsAndNeverOverThem()
     {
         using var sim = new SimWorld();

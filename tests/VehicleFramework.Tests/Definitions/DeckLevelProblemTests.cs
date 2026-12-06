@@ -98,9 +98,9 @@ public class DeckLevelProblemTests
     }
 
     [Fact]
-    public void AnAirVehicleTakesNoDeckOfLevels()
+    public void AnAirshipTakesADeckOfLevels()
     {
-        Assert.False(string.IsNullOrWhiteSpace((TestVehicles.Helicopter() with { Deck = Ship }).Problem()));
+        Assert.Null(Simulation.TestVehicles.HoldAirshipDefinition.Problem());
     }
 
     [Fact]
