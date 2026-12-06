@@ -27,11 +27,14 @@ MOD_NAME=$(basename "$1" .mod)
 
 # meitou.json without its comment lines, on one line.
 manifest() { sed 's|^[[:space:]]*//.*||' "$1" | tr '\n' ' '; }
-field() { manifest "$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"; }
+# A top-level text field: the lists are left out (a dependency's object has an id and a version of its own).
+field() { manifest "$1" | sed 's/\[[^]]*\]//g' | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"; }
 
 MOD_VERSION=$(field "$ROOT/mod/meitou.json" version)
 MOD_VERSION=${MOD_VERSION:-0.0.0}
-DEPENDENCIES=$(manifest "$ROOT/mod/meitou.json" | sed -n 's/.*"dependencies"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' ' ')
+# A dependency is an id, or an object naming one ({ "id": "...", "version": "..." }).
+DEPENDENCIES=$(manifest "$ROOT/mod/meitou.json" | sed -n 's/.*"dependencies"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
+    | sed 's/{[^}]*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)"[^}]*}/"\1"/g' | tr -d '"' | tr ',' ' ')
 
 KENSHI_PATH=${KENSHI_PATH:-$HOME/Games/Kenshi}
 MEITOU_REPO=${MEITOU_REPO:-$ROOT/../MeitouClient}
