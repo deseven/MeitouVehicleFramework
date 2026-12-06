@@ -95,3 +95,4 @@ Beyond describing a vehicle, a mod has these extension points. Keep them general
 ## Rules
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md).
 - `CLAUDE.md` and `AGENTS.md` are identical: update both together. Add only what is high level, can't be quickly understood from the structure and the code's comments, and is useful to an agent in general (a quirk of the framework, an invariant, a decision made on purpose). No details of single features, no environment-specific notes.
+- A new or changed feature comes with its docs: what a mod author uses in `USING_FRAMEWORK.md`, a patch in `PATCHES.md`, what a player sees in `README.md` and `workshop/description.md`, the progress in `ROADMAP.md`, and what an agent should know here.
