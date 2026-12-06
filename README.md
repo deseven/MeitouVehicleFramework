@@ -14,7 +14,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Vehicles
 - Ground vehicles: wheels with suspension and tyre grip on their own physics, ground types, slopes, tyre tracks
 - Water vehicles: hulls with draft, drag and load, wakes, a world-wide depth chart to find the way
-- Air vehicles: helicopters with rotors, lift against weight, landing and hovering, emergency landings
+- Air vehicles: helicopters with rotors and airships on gas, lift against weight, landing and hovering, emergency landings
 - Hand-pushed and pulled ones (carts, rickshaws) through walking seats
 
 ### Driving

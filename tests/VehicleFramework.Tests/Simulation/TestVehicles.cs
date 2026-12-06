@@ -9,7 +9,8 @@ namespace VehicleFramework.Tests.Simulation;
 /// </summary>
 static class TestVehicles
 {
-    public const string Car = "test-car", Cart = "test-cart", Heli = "test-heli", WeakHeli = "test-weak-heli", Boat = "test-boat";
+    public const string Car = "test-car", Cart = "test-cart", Heli = "test-heli", WeakHeli = "test-weak-heli", Boat = "test-boat",
+        Airship = "test-airship", HeavyAirship = "test-heavy-airship";
 
     /// <summary>
     /// The car's wheels: radius 3 at (+-6.3, -3, +-7.6), the rear ones driven, the front ones steering.
@@ -112,6 +113,43 @@ static class TestVehicles
     public static VehicleDefinition WeakHeliDefinition { get; } = HeliDefinition with { Id = WeakHeli, Power = VehiclePower.Engine(20000) };
 
     /// <summary>
+    /// A small airship: a decked platform with a ramp on four legs under a gas bag that lifts it with a ton to spare, pushed at 10 m/s.
+    /// </summary>
+    public static VehicleDefinition AirshipDefinition { get; } = new(Airship)
+    {
+        Name = "Airship",
+        Medium = VehicleMedium.Air,
+        Size = new Vector3(40, 6, 100),
+        Mass = 3000,
+        Health = 600,
+        Power = VehiclePower.Engine(60000),
+        TopSpeed = 100,
+        Drag = 2,
+        Wheels =
+        [
+            new(new Vector3(15, -3, 40), 1) { Travel = 1 }, new(new Vector3(-15, -3, 40), 1) { Travel = 1 },
+            new(new Vector3(15, -3, -40), 1) { Travel = 1 }, new(new Vector3(-15, -3, -40), 1) { Travel = 1 },
+        ],
+        Boxes = [new BodyBox(new Vector3(0, 70, 0), new Vector3(60, 60, 300))],
+        Deck = new DeckDefinition(new Vector2(-18, -48), new Vector2(18, 48), 3),
+        Ramp = new RampDefinition(new Vector3(0, 3, -50), 20, 20) { Seconds = 1 },
+        Flight = new FlightDefinition
+        {
+            Gas = new GasLift(AirshipLift) { Radius = 150 },
+            Hub = new Vector3(0, 40, 0),
+            MaxClimb = 10, SinkRate = 30, DescentRate = 30, TurnRate = 0.4f, Gusts = 0, Wander = 0,
+        },
+        Seats = [new SeatDefinition(new Vector3(0, 3, 40)) { Name = "Pilot", Driver = true }],
+    };
+
+    public const float AirshipLift = 4500;
+
+    /// <summary>
+    /// The airship weighing more than its gas lifts.
+    /// </summary>
+    public static VehicleDefinition HeavyAirshipDefinition { get; } = AirshipDefinition with { Id = HeavyAirship, Mass = AirshipLift + 200 };
+
+    /// <summary>
     /// An open boat of 300 kg for one at the helm and three more.
     /// </summary>
     public static VehicleDefinition BoatDefinition { get; } = new(Boat)
@@ -139,6 +177,8 @@ static class TestVehicles
         [Heli] = HeliDefinition,
         [WeakHeli] = WeakHeliDefinition,
         [Boat] = BoatDefinition,
+        [Airship] = AirshipDefinition,
+        [HeavyAirship] = HeavyAirshipDefinition,
     };
 
     /// <summary>

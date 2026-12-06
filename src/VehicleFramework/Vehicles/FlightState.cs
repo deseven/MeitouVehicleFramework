@@ -62,6 +62,11 @@ public enum FlightPhase : byte
     /// Broken in the air, its pilot still at the controls: coming down where it can stop, as softly as its failing engine lets it.
     /// </summary>
     Emergency,
+
+    /// <summary>
+    /// In the air on its gas with nobody at its controls (<see cref="GasLift"/>): it hangs where it is, or sinks if it is broken.
+    /// </summary>
+    Adrift,
 }
 
 /// <summary>
@@ -214,6 +219,11 @@ internal sealed class FlightState
     /// </summary>
     public float Lift;
     /// <summary>
+    /// An airship's propellers at the last step, each -1 to 1 of its most: the push along its nose (negative: back) and the turn
+    /// of its nose.
+    /// </summary>
+    public float Thrust, Turn;
+    /// <summary>
     /// Its height over what lies under it at the last tick (units; the ground, the water, a roof, a deck).
     /// </summary>
     public float Above;
@@ -238,7 +248,8 @@ internal sealed class FlightState
     public bool Airborne => Phase != FlightPhase.Parked;
 
     /// <summary>
-    /// Whether its pilot flies it (its rotor lifts and its attitude is held).
+    /// Whether it is held in the air (it is lifted and its attitude is held): its pilot flies it, or its gas carries it adrift.
     /// </summary>
-    public bool Flown => Phase is FlightPhase.Climb or FlightPhase.Cruise or FlightPhase.Hover or FlightPhase.Descend or FlightPhase.Emergency;
+    public bool Flown => Phase is FlightPhase.Climb or FlightPhase.Cruise or FlightPhase.Hover or FlightPhase.Descend or FlightPhase.Emergency
+        or FlightPhase.Adrift;
 }

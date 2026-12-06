@@ -106,7 +106,7 @@ internal sealed class FlightWedges
                 wedge.Members.AddRange(byFront.Skip(taken).Take(row + 1).OrderBy(v => Vector2.Dot(Flat(v.Position), right)).ThenBy(v => v.Id.Value));
         }
 
-        float widest = air.Max(v => v.Definition.Flight!.RotorRadius), gap = GapRadii * widest, behind = RowRadii * widest;
+        float widest = air.Max(v => v.Definition.Flight!.Sweep), gap = GapRadii * widest, behind = RowRadii * widest;
         for (int row = 0, taken = 0; taken < wedge.Members.Count; taken += row + 1, row++)
         {
             int count = Math.Min(row + 1, wedge.Members.Count - taken);
@@ -262,7 +262,7 @@ internal sealed class FlightWedges
                 if (now.Length() < off.Length()) off = now;
 
                 // From one that stands, rotor by rotor and a little: it comes down beside it.
-                float room = fa.Flown && fb.Flown ? Room(a, b) : a.Definition.Flight!.RotorRadius + b.Definition.Flight!.RotorRadius + ApartStanding;
+                float room = fa.Flown && fb.Flown ? Room(a, b) : a.Definition.Flight!.Sweep + b.Definition.Flight!.Sweep + ApartStanding;
                 float far = off.Length();
                 if (far >= room) continue;
 
@@ -289,7 +289,7 @@ internal sealed class FlightWedges
     /// The room two air vehicles keep between their middles in the air (units).
     /// </summary>
     internal static float Room(Vehicle a, Vehicle b) =>
-        (a.Definition.Flight!.RotorRadius + b.Definition.Flight!.RotorRadius) * ApartShare + ApartMargin;
+        (a.Definition.Flight!.Sweep + b.Definition.Flight!.Sweep) * ApartShare + ApartMargin;
 
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 }

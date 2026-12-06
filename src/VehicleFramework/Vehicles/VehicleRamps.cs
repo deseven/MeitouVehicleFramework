@@ -114,7 +114,8 @@ internal static class VehicleRamps
     /// </summary>
     public static void Fall(Vehicle v)
     {
-        if (v.Definition.Ramp is null || v.RampDown) return;
+        // Not in the air: there it falls once the vehicle is down (Move).
+        if (v.Definition.Ramp is null || v.RampDown || v.Airborne) return;
 
         v.RampDown = true;
         v.RampFitted = false;
@@ -126,6 +127,8 @@ internal static class VehicleRamps
     public static void Move(World world, Vehicle v, float dt)
     {
         if (v.Definition.Ramp is not { } ramp) return;
+
+        if (v.Broken && v.Flight is { Airborne: false }) Fall(v);
 
         // A sliding plate is fitted once it is out and the body has knelt, just before it tilts.
         if (v.RampDown && !v.RampFitted && (!ramp.Slides || v.RampLowered >= ramp.TiltStart)) Fit(world, v, ramp);

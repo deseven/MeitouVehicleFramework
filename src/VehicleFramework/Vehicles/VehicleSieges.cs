@@ -108,7 +108,8 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
 
     /// <summary>
     /// The vehicle the attacker in <paramref name="s"/> has to break to get at its target (<paramref name="target"/>), or null: the one
-    /// on whose closed deck the target stands, or in whose seat (not a walking one) it sits, unless that one is in the air or afloat.
+    /// on whose closed deck the target stands (unless it is in the air), or in whose seat (not a walking one) it sits, unless that one is in
+    /// the air or afloat.
     /// Not a broken one.
     /// </summary>
     Vehicle? Sieged(World world, CombatSystem combat, int s, out CharacterId target)
@@ -121,7 +122,7 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
 
         target = table.IdOf(t);
         var cold = table.Cold(t);
-        if (cold?.Deck is { } place) return vehicles.Find(place.Vehicle) is { Broken: false } carrier && !Open(carrier) ? carrier : null;
+        if (cold?.Deck is { } place) return vehicles.Find(place.Vehicle) is { Broken: false, Aloft: false } carrier && !Open(carrier) ? carrier : null;
         if (cold?.Riding is not { } seat || vehicles.Find(seat.Vehicle) is not { Broken: false, Aloft: false } v) return null;
         var sits = v.Definition.Seats[seat.Seat];
         if (sits.Walks || v.Definition.Medium == VehicleMedium.Water && !v.Aground) return null;

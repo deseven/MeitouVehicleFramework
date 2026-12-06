@@ -56,6 +56,27 @@ public class VehiclePhysicsLimitsTests
     }
 
     [Fact]
+    public void AnAirshipClimbsByItsSpareLiftWhateverItsPower()
+    {
+        var flight = new FlightDefinition { Gas = new GasLift(5000) { Spare = 1000 }, MaxClimb = 10 };
+
+        Assert.Equal(flight.MaxClimb, flight.Climb(1000, 3000));
+        Assert.Equal(flight.MaxClimb / 2, flight.Climb(1000, 4500), 0.01f);
+        Assert.True(flight.Climb(1e9f, 5200) < 0);
+        Assert.Equal(flight.Lifts(1000), flight.Lifts(1e6f));
+    }
+
+    [Fact]
+    public void AnAirshipsPropellerPushesHarderWithPowerAndLessAtSpeed()
+    {
+        var flight = new FlightDefinition { Gas = new GasLift(5000) };
+
+        Assert.True(flight.Push(120000, 0) > flight.Push(60000, 0));
+        Assert.True(flight.Push(60000, 300) < flight.Push(60000, 0));
+        Assert.Equal(0, new FlightDefinition().Push(60000, 0));
+    }
+
+    [Fact]
     public void ThePowerToHoverIsExactlyWhatLiftsThatWeight()
     {
         var flight = new FlightDefinition();

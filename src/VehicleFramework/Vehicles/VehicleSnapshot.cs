@@ -210,7 +210,14 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
 /// An air vehicle's flight as published: its mode, its phase, its rotor's speed (0 to 1), the share of its most lift it gives and
 /// its height over what lies under it (units).
 /// </summary>
-public sealed record FlightView(FlightMode Mode, FlightPhase Phase, float Rotor, float Lift, float Above);
+public sealed record FlightView(FlightMode Mode, FlightPhase Phase, float Rotor, float Lift, float Above)
+{
+    /// <summary>
+    /// An airship's propellers, each -1 to 1 of its most: the push along its nose (negative: back) and the turn of its nose.
+    /// </summary>
+    public float Thrust { get; init; }
+    public float Turn { get; init; }
+}
 
 /// <summary>
 /// A character's place in a vehicle (the framework's state of the character, <see cref="CharacterCold.Mod{T}"/>): the vehicle and the seat's

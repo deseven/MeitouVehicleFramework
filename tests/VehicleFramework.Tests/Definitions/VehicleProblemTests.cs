@@ -82,7 +82,9 @@ public class VehicleProblemTests
     {
         { "no flight definition", d => d with { Flight = null } },
         { "two wheels", d => d with { Wheels = [.. d.Wheels.Take(2)] } },
-        { "a ramp", d => d with { Ramp = new RampDefinition(Vector3.Zero, 10, 20) } },
+        { "a drivetrain", d => d with { Drivetrain = new DrivetrainDefinition("rod.mesh") } },
+        { "gas that lifts nothing", d => d with { Flight = new FlightDefinition { Gas = new GasLift(0) } } },
+        { "gas with no spare lift to climb by", d => d with { Flight = new FlightDefinition { Gas = new GasLift(3000) { Spare = 0 } } } },
         { "a pedalled drive", d => d with { Power = VehiclePower.Manual() } },
         { "no rotor radius", d => d with { Flight = new FlightDefinition { RotorRadius = 0 } } },
         { "efficiency over one", d => d with { Flight = new FlightDefinition { Efficiency = 1.1f } } },

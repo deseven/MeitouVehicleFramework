@@ -133,7 +133,8 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         var v = riding is { } r ? vehicles.Find(r.Vehicle) : null;
 
         // Out of one in the air at once, as told: the rider falls (and with nobody at its controls, so does the vehicle).
-        if (v is { Aloft: true })
+        // Not off a deck: its rider waits for the landing, as for any other order.
+        if (v is { Aloft: true, Definition.Deck: null })
         {
             vehicles.Drop(world, v, riding!.Seat, slot, table.Cold(slot)!);
             return;

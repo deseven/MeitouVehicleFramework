@@ -19,7 +19,7 @@ This file is a map plus what is easy to break. Everything else is in the code an
 | `build.sh`, `Directory.Build.props`, `global.json`, `.gitignore` | Shared with the other Meitou mods as identical copies: a change goes to all of them. |
 
 Main types by area, in `Vehicles/` unless noted:
-- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `HullDynamics` (water), `FlightDynamics` (air).
+- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `HullDynamics` (water), `FlightDynamics` (air: a rotor's lift or gas).
 - Finding the way: `RoutePlanner`, `GroundPaths`, `GroundMap` (ground), `SeaChart`, `WaterPaths` (water), `FlightPilot`, `FlightSurvey`, `FlightSpots` (air), `VehicleDriver` (following it, direct control).
 - Groups: `VehicleConvoys`, `VehicleColumns`, `FlightWedges`.
 - Crew and cargo: `VehicleRiders`, `VehicleSeatJobs`, `VehicleDecks`, `VehicleRamps`, `VehicleInventories`, `VehicleLoads`, `VehicleOptions`, `VehicleAttachments`.
@@ -53,6 +53,8 @@ Main types by area, in `Vehicles/` unless noted:
 - Protection from attackers is a feature of a cabin or a closed deck; the rider of an open seat can be struck over the side.
 - Helicopters are risky and a bit unstable: gusts, loose controls, a fragile frame, a pilot who falls when leaving in the air. That is their price. They land straight down over their spot and fly their legs in a slight curve; a curved landing approach was tried and looked erratic.
 - A helicopter broken in the air loses 10% of its engine power a second: its pilot makes an emergency landing wherever it can stop while 30% or more is left, then it falls (`FlightPilot.Emergency`). From a big height that is meant to end in an explosion.
+- An airship (`FlightDefinition.Gas`) is the safe, slow counterpart: its gas lifts it whatever its engine does, it stays level (its deck's passengers stand through a flight), makes way along its nose only (the air holds it across, `GasLift.Keel`), hangs adrift with nobody at its controls, sinks when broken and falls only when destroyed. Its price is its speed, its climb and the room it needs (`FlightDefinition.Sweep`, half its bag's length all round, to fly and to land).
+- An air vehicle's ramp stays up in the air and falls only once a broken one is down; a rider ordered out of one with a deck waits for the landing instead of jumping.
 - A broken vehicle with an engine loses health until it is repaired or blows up; a wreck is bare, can't be selected or used, and a hull's wreck sinks.
 - A hand-pushed vehicle is an ordinary driving vehicle whose driver's seat is a walking one, not an object that follows a character.
 - Sounds are synthesized and tuned by ear: render them with `tools/EngineSound` and listen before and after a change. Settled by ear, don't redo without being asked: the default rotor sound (attempts at a heavier, punchier beat were all rejected), and the break and explosion sounds (nothing that rings; the break is one soft thud and a hiss).

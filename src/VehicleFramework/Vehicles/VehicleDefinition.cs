@@ -1467,12 +1467,14 @@ public sealed record VehicleDefinition(string Id)
         if (Flight is not { } flight) return "An air vehicle needs its flight definition.";
         if (Wheels.Count < 3) return "An air vehicle needs at least three wheels to stand on.";
         if (Wheels.Any(w => !(w.Radius > 0) || !(w.Travel > 0) || !(w.Frequency > 0))) return "A wheel's radius, travel and frequency must be positive.";
-        if (Drivetrain is not null || Deck is not null || Ramp is not null) return "An air vehicle has no drivetrain, deck or ramp.";
+        if (Drivetrain is not null) return "An air vehicle has no drivetrain.";
         if (Power.Source != PowerSource.Engine) return "An air vehicle needs an engine.";
         if (!(flight.RotorRadius > 0 && flight.Efficiency is > 0 and <= 1 && flight.CruiseHeight > 0 && flight.Clearance > 0
               && flight.MaxTilt is > 0 and < 1.2f && flight.TurnRate > 0 && flight.MaxClimb > 0 && flight.SinkRate > 0 && flight.TouchRate > 0
-              && flight.SpoolSeconds > 0))
-            return "A flight definition needs a positive rotor radius, efficiency (at most 1), heights, tilt (under 1.2 rad), turn rate, climb, sink and touch rates and spool time.";
+              && flight.SpoolSeconds > 0 && flight.SpotSlope > 0))
+            return "A flight definition needs a positive rotor radius, efficiency (at most 1), heights, tilt (under 1.2 rad), turn rate, climb, sink and touch rates, spool time and spot slope.";
+        if (flight.Gas is { } gas && !(gas.Lift > 0 && gas.Spare > 0 && gas.Radius > 0 && gas.PropellerRadius > 0 && gas.LeakSink > 0 && gas.Keel > 0))
+            return "A gas lift needs a positive lift, spare lift, radius, propeller radius, leak sink and keel.";
         if (flight.Rotors.Any(r => string.IsNullOrWhiteSpace(r.Mesh) || !(r.Axis.LengthSquared() > 0) || !(r.Rpm > 0)))
             return "A drawn rotor needs a mesh, an axis and a positive speed.";
         if (flight.Sound is { } sound && !(sound.Blades >= 1 && sound.Rpm > 0 && sound.Reach > 0)) return "A rotor sound needs blades, a speed and a reach.";
@@ -1574,9 +1576,10 @@ public sealed record VehicleDefinition(string Id)
 }
 
 /// <summary>
-/// How an air vehicle flies: a helicopter's rotor. What it lifts and how fast it climbs come from its engine's power
-/// (<see cref="VehicleDefinition.Power"/>), the rotor's size and its mass with its load, by the momentum theory of a hovering rotor; the
-/// rest is how its pilot flies it.
+/// How an air vehicle flies. What lifts it is a rotor, unless it has <see cref="Gas"/>. A rotor's lift and climb come from its
+/// engine's power (<see cref="VehicleDefinition.Power"/>), the rotor's size and its mass with its load, by the momentum theory of a
+/// hovering rotor, and it leans to move; a gas bag's come from its gas, it stays level and its engine only pushes it
+/// (<see cref="GasLift"/>). The rest is how its pilot flies it, the same for both.
 /// </summary>
 public sealed record FlightDefinition
 {
@@ -1586,9 +1589,18 @@ public sealed record FlightDefinition
     const float Air = 1.2f, G = 9.81f, Metre = 10;
 
     /// <summary>
+    /// Gas that lifts it in place of a rotor (null: a rotor): an airship.
+    /// </summary>
+    public GasLift? Gas { get; init; }
+    /// <summary>
     /// The lifting rotor's radius (units): a larger disc lifts more with the same power.
     /// </summary>
     public float RotorRadius { get; init; } = 42;
+    /// <summary>
+    /// The radius round its <see cref="Hub"/> it keeps clear of everything as it flies, turns and lands (units): its rotor's, or its
+    /// gas bag's.
+    /// </summary>
+    public float Sweep => Gas?.Radius ?? RotorRadius;
     /// <summary>
     /// The share of the engine's power that becomes lift (the rotor's figure of merit, the tail rotor's and the gears' losses taken out).
     /// </summary>
@@ -1620,6 +1632,11 @@ public sealed record FlightDefinition
     /// dry ground is rare. Water does an air vehicle no harm.
     /// </summary>
     public float Wade { get; init; }
+    /// <summary>
+    /// How far the ground it lands on may differ in height under it, as a share of its footprint's diagonal (its wheels and its
+    /// body's corners): less for a long deck that should stand level.
+    /// </summary>
+    public float SpotSlope { get; init; } = 0.15f;
     public float TouchRate { get; init; } = 6;
     /// <summary>
     /// The seconds its rotor takes to come up to speed before it lifts off, and to run down.
@@ -1645,7 +1662,8 @@ public sealed record FlightDefinition
     /// </summary>
     public IReadOnlyList<RotorDefinition> Rotors { get; init; } = [];
     /// <summary>
-    /// The lifting rotor's hub in the vehicle's space: where the lift acts and the height its blades sweep at.
+    /// The lifting rotor's hub in the vehicle's space: where the lift acts and the height its blades sweep at. A gas bag's: the
+    /// middle of its underside (what stands lower may stand under it where it lands).
     /// </summary>
     public Vector3 Hub { get; init; } = new(0, 10, 0);
     /// <summary>
@@ -1674,10 +1692,85 @@ public sealed record FlightDefinition
 
     /// <summary>
     /// How fast it climbs with <paramref name="mass"/> kilograms on <paramref name="watts"/> (units per second): the power left over
-    /// from hovering lifts its weight, no faster than <see cref="MaxClimb"/>; 0 or less when it cannot hover.
+    /// from hovering lifts its weight, no faster than <see cref="MaxClimb"/>; 0 or less when it cannot hover. With gas: by the lift
+    /// it has to spare (<see cref="GasLift.Spare"/>).
     /// </summary>
-    public float Climb(float watts, float mass) =>
-        MathF.Min(MaxClimb, Efficiency * (watts - HoverPower(mass)) / (mass * G) * Metre);
+    public float Climb(float watts, float mass) => Gas is { } gas
+        ? MaxClimb * MathF.Min(1, (gas.Lift - mass) / gas.Spare)
+        : MathF.Min(MaxClimb, Efficiency * (watts - HoverPower(mass)) / (mass * G) * Metre);
+
+    /// <summary>
+    /// The most that lifts it on <paramref name="watts"/> of engine power, as a force in world units (kg units/s²): its rotor's
+    /// <see cref="Thrust"/>, or what its gas carries whatever the power.
+    /// </summary>
+    public float Lifts(float watts) => Gas is { } gas ? gas.Lift * G * Metre : Thrust(watts);
+
+    /// <summary>
+    /// The most an airship's propeller pushes it at <paramref name="speed"/> (units per second) on <paramref name="watts"/>, as a
+    /// force in world units: a standing propeller's (as <see cref="Thrust"/>, of its own disc), and no more than its power gives at
+    /// that speed. 0 without gas.
+    /// </summary>
+    public float Push(float watts, float speed)
+    {
+        if (Gas is not { } gas) return 0;
+
+        float radius = gas.PropellerRadius / Metre, power = Efficiency * watts;
+        float standing = MathF.Cbrt(2 * Air * MathF.PI * radius * radius * power * power) * Metre;
+        return speed > 0 ? MathF.Min(standing, power * Metre * Metre / speed) : standing;
+    }
+}
+
+/// <summary>
+/// Gas that lifts an air vehicle in place of a rotor: an airship. It carries <see cref="Lift"/> whatever its engine does, stays
+/// level, is pushed along its nose by a propeller (forward and back) and turned by another, and makes no way sideways: its nose
+/// leads wherever it goes. With nobody at its controls it hangs where it is; broken, its gas leaks and it sinks; only a destroyed
+/// one falls.
+/// </summary>
+/// <param name="Lift">What the gas carries at most (kg): the vehicle with everything aboard.</param>
+public sealed record GasLift(float Lift)
+{
+    /// <summary>
+    /// The lift left over its mass (kg) with which it climbs at <see cref="FlightDefinition.MaxClimb"/>; with less, slower in proportion.
+    /// </summary>
+    public float Spare { get; init; } = 1000;
+    /// <summary>
+    /// Half the gas bag's length (units): the circle it sweeps as it turns (<see cref="FlightDefinition.Sweep"/>).
+    /// </summary>
+    public float Radius { get; init; } = 150;
+    /// <summary>
+    /// The radius of the propeller that pushes it (units): a larger one pushes harder from rest with the same power.
+    /// </summary>
+    public float PropellerRadius { get; init; } = 12;
+    /// <summary>
+    /// How fast a broken one comes down as its gas leaks (units per second), all the way to the ground.
+    /// </summary>
+    public float LeakSink { get; init; } = 40;
+    /// <summary>
+    /// How fast the air takes its drift across its length (per second): its long side holds it as a keel does a hull, so it goes
+    /// where its nose points and slips out only a little in a turn.
+    /// </summary>
+    public float Keel { get; init; } = 1;
+}
+
+/// <summary>
+/// What turns a drawn rotor (<see cref="RotorDefinition.Drive"/>).
+/// </summary>
+public enum RotorDrive : byte
+{
+    /// <summary>
+    /// The lifting rotor's speed: turning whenever the machine runs.
+    /// </summary>
+    Lift,
+
+    /// <summary>
+    /// An airship's push along its nose: turning only while it pushes, the other way round to push back.
+    /// </summary>
+    Thrust,
+
+    /// <summary>
+    /// An airship's turn about its height: turning only while it turns its nose, one way or the other.
+    /// </summary>
+    Turn,
 }
 
 /// <summary>
@@ -1698,6 +1791,10 @@ public sealed record RotorDefinition(string Mesh, Vector3 Position, Vector3 Axis
     /// standing or turning backwards).
     /// </summary>
     public int Blades { get; init; } = 3;
+    /// <summary>
+    /// What turns it.
+    /// </summary>
+    public RotorDrive Drive { get; init; }
 }
 
 /// <summary>

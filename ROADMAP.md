@@ -2,7 +2,7 @@
 Where the framework is and where it is going. The phases are an order of work, not dates.
 
 ## Phase I: the vehicles themselves (completed)
-- Three physics models: ground vehicles on wheels, water vehicles on hulls, air vehicles on rotors
+- Three physics models: ground vehicles on wheels, water vehicles on hulls, air vehicles on rotors or gas
 - Direct control, move orders with global pathfinding, formations (columns on the ground and at sea, wedges in the air) and obstacle avoidance
 - Two means of propulsion: combustion engines and muscle power (paddled, pushed and pulled vehicles, driven by their crew's strength)
 - Seats and crew: drivers, passengers, gunners at mounted turrets, walking seats for those who push or pull

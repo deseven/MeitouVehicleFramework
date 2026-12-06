@@ -23,6 +23,10 @@ sealed class EngineRevs
     /// lift over.
     /// </summary>
     const float RotorShare = 0.85f, FlightLoadSeconds = 1.2f;
+    /// <summary>
+    /// How much of an airship's engine its small turning propeller takes at its most, as a share of what the pushing one does.
+    /// </summary>
+    const float TurnShare = 0.35f;
 
     /// <summary>
     /// A start: the share of <see cref="VehicleEngines.StartSeconds"/> the engine is
@@ -141,6 +145,9 @@ sealed class EngineRevs
     static float TargetRpm(Engine e, VehicleSnapshot v, EngineSoundDefinition engine, float seconds)
     {
         // An air vehicle's engine is governed to its rotor: its speed is the rotor's, whatever the lift asked of it.
+        // An airship's works only as hard as its propellers are asked to.
+        if (v.Flight is { } floats && v.Definition.Flight is { Gas: not null })
+            return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * Math.Clamp(MathF.Max(MathF.Abs(floats.Thrust), TurnShare * MathF.Abs(floats.Turn)), 0, 1) * floats.Rotor;
         if (v.Flight is { } flight) return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * Math.Clamp(RotorShare * flight.Rotor, 0, 1);
 
         float throttle = Math.Clamp(MathF.Abs(v.Throttle), 0, 1);

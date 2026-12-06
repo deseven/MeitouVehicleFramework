@@ -7,7 +7,8 @@ namespace VehicleFramework.Vehicles;
 /// vehicle's do, brakes on. While its pilot flies it, the rotor lifts along the body's up: as much as holds its weight and gives the rise
 /// the pilot asks, within what its engine's power lifts with that rotor (<see cref="FlightDefinition.Thrust"/>); the body leans toward
 /// the way it is to speed up (the lift's flat part is all that moves it over the ground, against the air's drag) and turns its nose to
-/// its heading. Without lift (broken, nobody at the controls) it falls, turning about its mast while the rotor runs down.
+/// its heading. Without lift (broken, nobody at the controls) it falls, turning about its mast while the rotor runs down. One lifted
+/// by gas (<see cref="GasLift"/>) is flown by <see cref="Float"/> instead.
 /// </summary>
 internal static class FlightDynamics
 {
@@ -51,6 +52,13 @@ internal static class FlightDynamics
         var up = Vector3.Transform(Vector3.UnitY, body.Pose.Orientation);
         f.Lift = 0;
         float mass = v.Mass, weight = mass * VehiclePhysics.Gravity;
+        (f.Thrust, f.Turn) = (0, 0);
+        if (flight.Gas is { } gas)
+        {
+            Float(v, body, f, flight, gas, dt, time);
+            return;
+        }
+
         float most = flight.Thrust(v.Definition.Power.Watts * f.Power) * f.Rotor * f.Rotor;
         if (!f.Flown)
         {
@@ -87,6 +95,65 @@ internal static class FlightDynamics
         Gust(v, body, flight, steady, time, dt);
         float authority = Math.Clamp((lift / weight - AuthorityFrom) / AuthoritySpan, 0, 1);
         if (authority > 0) Turn(body, flight, new Vector3(push.X, VehiclePhysics.Gravity, push.Y), f.Yaw, authority, steady, dt);
+    }
+
+    /// <summary>
+    /// The share of its propeller's push an airship has backwards.
+    /// </summary>
+    internal const float Astern = 0.7f;
+
+    /// <summary>
+    /// One lifted by gas: the gas carries its weight and gives the rise asked, within what it lifts; the body is held level and its
+    /// nose turned to its heading; a propeller pushes it along its nose toward the speed asked that way, forward or back, and the
+    /// air stops what it drifts across. Adrift (nobody at its controls) the propellers stand. A falling one (destroyed) only has
+    /// the air it sinks through.
+    /// </summary>
+    static void Float(Vehicle v, BepuPhysics.BodyReference body, FlightState f, FlightDefinition flight, GasLift gas, float dt, float time)
+    {
+        float mass = v.Mass, weight = mass * VehiclePhysics.Gravity;
+        var velocity = body.Velocity.Linear;
+        if (!f.Flown)
+        {
+            if (f.Phase == FlightPhase.Falling)
+            {
+                float sink = MathF.Max(0, -velocity.Y) / FallSink;
+                body.ApplyImpulse(Vector3.UnitY * (MathF.Min(weight * sink * sink, FallLiftMost * weight) * dt), Vector3.Zero);
+            }
+
+            return;
+        }
+
+        float most = flight.Lifts(v.Definition.Power.Watts);
+        float rise = Math.Clamp((f.Rise - velocity.Y) * RiseGain, -RiseShare * VehiclePhysics.Gravity, RiseShare * VehiclePhysics.Gravity);
+        float lift = Math.Clamp(mass * (VehiclePhysics.Gravity + rise), 0, most);
+        body.ApplyImpulse(Vector3.UnitY * (lift * dt), Vector3.Zero);
+        f.Lift = lift / most;
+
+        var nose = Vector3.Transform(Vector3.UnitZ, body.Pose.Orientation) with { Y = 0 };
+        nose = nose.LengthSquared() > 1e-6f ? Vector3.Normalize(nose) : Vector3.UnitZ;
+        float along = Vector3.Dot(velocity, nose);
+        bool manned = f.Phase != FlightPhase.Adrift;
+        if (manned)
+        {
+            // Toward the speed asked along its nose, and against the drag that holds it back at the speed it has.
+            float wanted = Vector2.Dot(f.Velocity, new Vector2(nose.X, nose.Z));
+            float push = flight.Push(v.Definition.Power.Watts, MathF.Abs(along));
+            float force = Math.Clamp(mass * (wanted - along) * VelocityGain + v.Definition.Drag * MathF.Abs(along) * along, -Astern * push, push);
+            body.ApplyImpulse(nose * (force * dt), Vector3.Zero);
+            f.Thrust = force / push;
+        }
+
+        // Across its length the air holds it.
+        var across = (velocity - nose * along) with { Y = 0 };
+        body.ApplyImpulse(across * (-mass * (1 - MathF.Exp(-gas.Keel * dt))), Vector3.Zero);
+
+        float steady = v.Broken ? 0 : Math.Clamp(flight.Steadiness, 0, 1);
+        Gust(v, body, flight, steady, time, dt);
+        float authority = Math.Clamp((lift / weight - AuthorityFrom) / AuthoritySpan, 0, 1);
+        if (authority <= 0) return;
+
+        float heading = manned ? f.Yaw : MathF.Atan2(nose.X, nose.Z);
+        f.Turn = Turn(body, flight, Vector3.UnitY, heading, authority, steady, dt) / flight.TurnRate;
     }
 
     /// <summary>
@@ -156,9 +223,9 @@ internal static class FlightDynamics
     /// <summary>
     /// Turns the body toward the attitude whose up is along <paramref name="lean"/> and whose nose heads <paramref name="yaw"/>: its
     /// spin follows the one that closes the angle, the turn about up no faster than the definition's, the lean no faster than
-    /// <see cref="LeanRate"/>.
+    /// <see cref="LeanRate"/>. Returns the turn about up it asked for (radians per second).
     /// </summary>
-    static void Turn(BepuPhysics.BodyReference body, FlightDefinition flight, Vector3 lean, float yaw, float authority, float steady, float dt)
+    static float Turn(BepuPhysics.BodyReference body, FlightDefinition flight, Vector3 lean, float yaw, float authority, float steady, float dt)
     {
         // The lean and the turn about up are closed apart: as one rotation, the lean's part came out turned by half the heading's
         // error, and a machine swinging its nose round leaned across the way it meant to go.
@@ -177,5 +244,6 @@ internal static class FlightDynamics
         var now = body.Velocity.Angular;
         float response = SpinResponse * (1 + SteadyResponseGain * steady);
         body.Velocity.Angular = now + (over + new Vector3(0, about, 0) - now) * (MathF.Min(1, response * dt) * authority);
+        return about;
     }
 }

@@ -25,10 +25,25 @@ internal static class FlightSpots
     /// </summary>
     const float RingApart = 100;
     /// <summary>
-    /// How far the ground under the wheels may differ in height, as a share of the wheels' spread, and how far it may rise under the
-    /// body over what the middle stands on (units).
+    /// How far the ground may rise under the body over what the middle stands on (units), and how far apart at most the points of
+    /// the body's footprint are whose heights are compared with the wheels' (units; <see cref="Footprint"/>).
     /// </summary>
-    const float LevelShare = 0.15f, BodyRise = 6;
+    const float BodyRise = 6, FootprintStep = 40;
+
+    /// <summary>
+    /// The points of the vehicle's space (y 0) whose ground must be level for it to land: under each wheel, and over its body's
+    /// footprint a grid no wider than <see cref="FootprintStep"/> (its corners at least), so a long body is not set down across a
+    /// rise or a dip its wheels happen to miss.
+    /// </summary>
+    static IEnumerable<Vector3> Footprint(VehicleDefinition d)
+    {
+        foreach (var w in d.Wheels) yield return w.Mount with { Y = 0 };
+
+        int across = Math.Max(1, (int)MathF.Ceiling(d.Size.X / FootprintStep)), along = Math.Max(1, (int)MathF.Ceiling(d.Size.Z / FootprintStep));
+        for (int i = 0; i <= across; i++)
+            for (int k = 0; k <= along; k++)
+                yield return new Vector3(d.Size.X * ((float)i / across - 0.5f), 0, d.Size.Z * ((float)k / along - 0.5f));
+    }
     /// <summary>
     /// How far past the rotor's tips the sweep is kept clear (units), how far under the blades (units), and the points looked at round
     /// it.
@@ -126,7 +141,7 @@ internal static class FlightSpots
     {
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, v.Yaw);
         var taken = Taken(system, v);
-        float room = v.Definition.Flight!.RotorRadius + TipGap + v.Definition.Radius;
+        float room = v.Definition.Flight!.Sweep + TipGap + v.Definition.Radius;
         int likely = 0;
         waits = false;
         (s_taken, s_unlikely, s_refused, s_round) = (0, 0, 0, round);
@@ -215,22 +230,22 @@ internal static class FlightSpots
 
         float low = middle, high = middle;
         Vector2 min = new(float.MaxValue), max = new(float.MinValue);
-        foreach (var w in d.Wheels)
+        foreach (var point in Footprint(d))
         {
-            var at = p + Vector3.Transform(w.Mount with { Y = 0 }, turn);
+            var at = p + Vector3.Transform(point, turn);
             float under = walk.TerrainHeight(at.X, at.Z);
             (low, high) = (MathF.Min(low, under), MathF.Max(high, under));
-            (min, max) = (Vector2.Min(min, new Vector2(w.Mount.X, w.Mount.Z)), Vector2.Max(max, new Vector2(w.Mount.X, w.Mount.Z)));
+            (min, max) = (Vector2.Min(min, new Vector2(point.X, point.Z)), Vector2.Max(max, new Vector2(point.X, point.Z)));
         }
 
-        if (high - low > LevelShare * (max - min).Length())
+        if (high - low > d.Flight!.SpotSlope * (max - min).Length())
         {
             Note(2, p);
             return false;
         }
 
         var hub = p + Vector3.Transform(d.Flight!.Hub with { Y = 0 }, turn);
-        foreach (var post in FoliagePosts.Near(hub.X, hub.Z, d.Flight.RotorRadius + TipGap + PostRoom))
+        foreach (var post in FoliagePosts.Near(hub.X, hub.Z, d.Flight.Sweep + TipGap + PostRoom))
         {
             if (post.W <= middle + BodyRise) continue;
 
@@ -297,7 +312,7 @@ internal static class FlightSpots
             {
                 // Beside one that stands, rotor by rotor; from one still in the air, the room two keep there.
                 bool stands = f.Phase is FlightPhase.Parked or FlightPhase.Spool;
-                float room = stands ? v.Definition.Flight!.RotorRadius + other.Definition.Flight!.RotorRadius : FlightWedges.Room(v, other);
+                float room = stands ? v.Definition.Flight!.Sweep + other.Definition.Flight!.Sweep : FlightWedges.Room(v, other);
                 taken.Add((new Vector2(p.X, p.Z), room + SpotGap));
             }
         }
@@ -339,7 +354,16 @@ internal static class FlightSpots
             (min, max) = (Vector2.Min(min, new Vector2(w.Mount.X, w.Mount.Z)), Vector2.Max(max, new Vector2(w.Mount.X, w.Mount.Z)));
         }
 
-        if (high - low > LevelShare * (max - min).Length()) return No(2);
+        // The ground under the rest of its footprint, as level (the bare ground's or a roof's: what stands there is the next look's).
+        foreach (var point in Footprint(d).Skip(d.Wheels.Count))
+        {
+            var at = p + Vector3.Transform(point, turn);
+            float under = Under(world, system, physics, v, at.X, at.Z);
+            (low, high) = (MathF.Min(low, under), MathF.Max(high, under));
+            (min, max) = (Vector2.Min(min, new Vector2(point.X, point.Z)), Vector2.Max(max, new Vector2(point.X, point.Z)));
+        }
+
+        if (high - low > flight.SpotSlope * (max - min).Length()) return No(2);
 
         // Under the body's ends and sides nothing rises; round the rotor's sweep nothing reaches up to the blades.
         var half = d.Size / 2;
@@ -353,11 +377,11 @@ internal static class FlightSpots
         var hub = p + Vector3.Transform(flight.Hub with { Y = 0 }, turn);
 
         // No tree's trunk within its sweep: a trunk is too thin for the looks down below to find.
-        foreach (var post in FoliagePosts.Near(hub.X, hub.Z, flight.RotorRadius + TipGap + PostRoom))
+        foreach (var post in FoliagePosts.Near(hub.X, hub.Z, flight.Sweep + TipGap + PostRoom))
             if (post.W > middle.Y + BodyRise) return No(4);
         foreach (float share in (ReadOnlySpan<float>)[1, InnerSweepShare])
         {
-            float radius = (flight.RotorRadius + TipGap) * share;
+            float radius = (flight.Sweep + TipGap) * share;
             for (int k = 0; k < SweepPoints; k++)
             {
                 float angle = MathF.Tau * (k + 0.5f * share) / SweepPoints;

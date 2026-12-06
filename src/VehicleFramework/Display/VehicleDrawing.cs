@@ -233,16 +233,35 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     {
         if (now.Definition.Flight is not { Rotors.Count: > 0 } flight || now.Flight is not { } state) return;
 
-        float speed = before?.Flight is { } was ? float.Lerp(was.Rotor, state.Rotor, alpha) : state.Rotor;
+        float Mixed(Func<FlightView, float> of) => before?.Flight is { } was ? float.Lerp(of(was), of(state), alpha) : of(state);
         for (int r = 0; r < flight.Rotors.Count; r++)
         {
             var rotor = flight.Rotors[r];
-            float step = MathF.Min(rotor.Rpm / 60 * MathF.Tau * speed * _seconds, RotorStep * MathF.Tau / Math.Max(1, rotor.Blades));
+            float speed = rotor.Drive == RotorDrive.Lift ? Mixed(f => f.Rotor) : Propeller(now.Id.Value, r, Mixed(f => rotor.Drive == RotorDrive.Thrust ? f.Thrust : f.Turn));
+            float most = RotorStep * MathF.Tau / Math.Max(1, rotor.Blades);
+            float step = Math.Clamp(rotor.Rpm / 60 * MathF.Tau * speed * _seconds, -most, most);
             float angle = (_turned.GetValueOrDefault((now.Id.Value, r)) + step) % MathF.Tau;
             _turned[(now.Id.Value, r)] = angle;
             var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(rotor.Axis), angle);
             _pieces.Add(new Piece(rotor.Mesh, 1, rotation * turn, position + Vector3.Transform(rotor.Position, rotation)));
         }
+    }
+
+    /// <summary>
+    /// A propeller's speed by what is asked of it (<see cref="RotorDrive.Thrust"/>, <see cref="RotorDrive.Turn"/>): it stands
+    /// while less than <see cref="PropellerFrom"/> of its most is asked, turns at <see cref="PropellerLeast"/> of its speed at
+    /// least once it runs, and takes <see cref="PropellerSeconds"/> to run up, down or over to the other way.
+    /// </summary>
+    const float PropellerFrom = 0.08f, PropellerLeast = 0.35f, PropellerSeconds = 1.2f;
+    readonly Dictionary<(int Vehicle, int Rotor), float> _propellers = [];
+
+    float Propeller(int vehicle, int rotor, float asked)
+    {
+        float size = MathF.Abs(asked);
+        float target = size < PropellerFrom ? 0 : MathF.Sign(asked) * (PropellerLeast + (1 - PropellerLeast) * MathF.Min(1, size));
+        float has = _propellers.GetValueOrDefault((vehicle, rotor));
+        has += Math.Clamp(target - has, -_seconds / PropellerSeconds, _seconds / PropellerSeconds);
+        return _propellers[(vehicle, rotor)] = has;
     }
 
     /// <summary>
@@ -307,7 +326,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// </summary>
     void Wash(ModFrame frame, VehicleSnapshot v, Vector3 position, double clock)
     {
-        if (v.Flight is not { Rotor: >= WashSpeed, Above: < WashHeight } state || v.Definition.Flight is not { } flight) return;
+        if (v.Flight is not { Rotor: >= WashSpeed, Above: < WashHeight } state || v.Definition.Flight is not { Gas: null } flight) return;
         if (_washed.TryGetValue(v.Id, out double next) && clock < next) return;
 
         _washed[v.Id] = clock + WashEvery;
@@ -462,6 +481,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         foreach (var key in _accumulated.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _accumulated.Remove(key);
         foreach (var key in _belts.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _belts.Remove(key);
         foreach (var key in _turned.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _turned.Remove(key);
+        foreach (var key in _propellers.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _propellers.Remove(key);
         foreach (var id in _washed.Keys.Where(id => !now.Any(v => v.Id == id)).ToArray()) _washed.Remove(id);
     }
 

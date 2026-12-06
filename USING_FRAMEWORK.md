@@ -1,5 +1,5 @@
 # Using VehicleFramework
-A quick start for mod authors: the smallest mod that adds one simple car, then an overview of what else a vehicle can have. For a complete example with fifteen vehicles of every kind, see [MadBeep](https://github.com/deseven/MeitouMadBeep).
+A quick start for mod authors: the smallest mod that adds one simple car, then an overview of what else a vehicle can have. For a complete example with sixteen vehicles of every kind, see [MadBeep](https://github.com/deseven/MeitouMadBeep).
 
 Several mods can use the framework at the same time. Each registers its own vehicles; the only thing they share is the namespace of ids and file names, so prefix yours (see [Good to know](#good-to-know)).
 
@@ -110,7 +110,7 @@ All of it is set on `VehicleDefinition` and the records it holds; their doc comm
 
 | What | Where | Notes |
 |---|---|---|
-| Kind of vehicle | `Medium` | `Ground` on `Wheels`, `Water` on a `Hull` (`WaterHull`), `Air` with a `Flight` definition (rotors) |
+| Kind of vehicle | `Medium` | `Ground` on `Wheels`, `Water` on a `Hull` (`WaterHull`), `Air` with a `Flight` definition: a helicopter's rotor, or `Flight.Gas` for an airship (level, pushed and turned by propellers, `RotorDrive`) |
 | Handling | `Power`, `TopSpeed`, `Braking`, `Drag`, `MaxSteer`, `CentreOfMass`, `Ground` | `Ground` is the tyres' grip and rolling on each kind of ground |
 | Body | `Size`, `Boxes`, `Parts` | `Boxes` are more solid boxes (a cabin); `Parts` are the meshes, and a part can move (`Motion`: steering wheel, propeller, fan) |
 | Seats | `Seats` | Order of boarding, one driver; held in or open (`Secured`), pose (`Clip`, `MovingClip`), facing (`Yaw`), a turret (`Turret`), a walking seat for carts (`Walks`) |
@@ -119,7 +119,7 @@ All of it is set on `VehicleDefinition` and the records it holds; their doc comm
 | Attachments | `Attachments`, `Points` | Swappable bodies on one or several points: seats, cargo, turrets, with their own meshes and mass |
 | Parts to pick | `Options` | Up to six slots with choices (engines, tyres, suspensions, a cabin); a choice is a function from the definition to a changed one: other wheels (their size and place too), a seat held in instead of open, more meshes |
 | Tracks | `WheelDefinition.Track` | A track unit drawn in a wheel's place: a frame that steers but does not roll, a belt of links running round its wheels. On the ground it is still a wheel |
-| Decks and ramps | `Deck`, `Ramp`, `Mounts` | People, vehicles and buildings carried on a vehicle |
+| Decks and ramps | `Deck`, `Ramp`, `Mounts` | People, vehicles and buildings carried on a vehicle; in the air the ramp stays up and the deck closed |
 | Damage | `Health`, `BreaksUnder`, `Crashes`, `Impacts`, `Blast` | When it breaks, what a crash does to it and its riders, what it does to those it hits, how it blows up |
 | Lights and smoke | `Lights`, `Exhausts`, `Smoke`, `WreckFire` | Lamps lit at night with the driver in; smoke by the engine's kind |
 | Sound | `EngineSound`, `Horn`, `Flight.Sound`, `BreakVoice`, `Blast.Voice` | An engine kind, your own tuning of the synthesizer (`Tone`), or your own sound, generated or recorded (`Voice`; `Samples`, `SampledEngine`) |

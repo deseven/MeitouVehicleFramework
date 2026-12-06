@@ -542,9 +542,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             if (flying && v.Definition.Flight is { } rotor && v.Flight!.Slot is null)
             {
                 var way = Vector3.Normalize(heading);
-                float far = FlightPilot.SightFor(rotor, v.Definition.TopSpeed);
+                float far = FlightPilot.SightFor(v, v.Definition.TopSpeed);
                 for (float ahead = heading.Length() * TileLeadSeconds + TileLead; ahead <= far; ahead += TileLead)
-                    _physics.Tiles.Cover(v.Position + way * ahead, rotor.RotorRadius + v.Flight!.FlockHalf + TileLead / 2, _environment!, world.Tick, ref budget);
+                    _physics.Tiles.Cover(v.Position + way * ahead, rotor.Sweep + v.Flight!.FlockHalf + TileLead / 2, _environment!, world.Tick, ref budget);
             }
         }
         VehicleRamps.Move(world, v, world.TickSeconds);
@@ -1178,7 +1178,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             BlastPoint = v.BlastPoint,
             BlastFloor = v.BlastFloor,
             Blown = v.Blown,
-            Flight = v.Flight is { } f ? new FlightView(f.Mode, f.Phase, f.Rotor, f.Lift, f.Above) : null,
+            Flight = v.Flight is { } f ? new FlightView(f.Mode, f.Phase, f.Rotor, f.Lift, f.Above) { Thrust = f.Thrust, Turn = f.Turn } : null,
         };
     }
 
