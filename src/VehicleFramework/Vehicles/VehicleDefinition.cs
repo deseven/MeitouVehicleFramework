@@ -484,7 +484,9 @@ public sealed record SeatDefinition(Vector3 Position)
     public float Pitch { get; init; }
     /// <summary>
     /// Whether its rider is held in, by a cabin or belts (an open seat: false, a buggy's): an open seat's rider is thrown out as a ragdoll once the
-    /// vehicle rolls past its side, or by a hard jolt; a held one stays in until the vehicle stops.
+    /// vehicle rolls past its side, or by a hard jolt; a held one stays in until the vehicle stops. What holds it in shuts it in: attackers
+    /// strike the vehicle and not a held seat's rider, who fights from its seat with a crossbow only (a driver not at all while it drives); an open seat's rider is struck
+    /// over the side and strikes back.
     /// </summary>
     public bool Secured { get; init; } = true;
     /// <summary>

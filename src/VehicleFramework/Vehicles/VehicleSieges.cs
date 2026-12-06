@@ -14,7 +14,8 @@ namespace VehicleFramework.Vehicles;
 /// target up), until
 /// the vehicle breaks (its ramp falls and the deck opens, its riders get out), the deck opens, its target leaves the vehicle or it stops
 /// attacking. <see cref="CharacterCold.Besieging"/> names the vehicle; its pursuit waits meanwhile. A hit that still lands on a rider (a
-/// bolt, a blow in reach) costs the vehicle too (<see cref="Collateral"/>). Serial phases.
+/// bolt, a blow in reach) costs the vehicle too (<see cref="Collateral"/>). What keeps blows from a held seat's rider keeps its own in: it
+/// shoots out of its seat but strikes nobody from it (<see cref="VehicleRiders.MayFight"/>, <see cref="Shut"/>). Serial phases.
 /// </summary>
 internal sealed class VehicleSieges(VehicleSystem vehicles)
 {
@@ -65,6 +66,17 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
         float blunt = hit.Damage.Blunt + hit.Absorbed.Blunt, cut = hit.Damage.Cut + hit.Absorbed.Cut, pierce = hit.Damage.Pierce + hit.Absorbed.Pierce;
         float damage = CollateralShare * MathF.Min(BluntWeight * blunt + CutWeight * cut + pierce, CollateralMost);
         if (damage > 0) _collateral.Add((v.Id, damage));
+    }
+
+    /// <summary>
+    /// A blow about to land (<see cref="ICombatHitFilter"/>): a melee one struck from a held seat (<see cref="VehicleRiders.ShutIn"/>) does
+    /// not, as its rider is not struck there; a bolt and an open seat's blow go on. Such a rider takes up no melee fight while it
+    /// cannot get out (<see cref="VehicleRiders.MayFight"/>); this is for the swing it still makes (a shooter whose enemy came beside it).
+    /// </summary>
+    public static void Shut(World world, ref PendingHit hit)
+    {
+        if (hit.Source != CombatHitSource.Melee || !world.Characters.TryResolveNext(hit.Attacker, out int slot)) return;
+        if (world.Characters.Cold(slot) is { } cold && VehicleRiders.ShutIn(world, cold)) hit.Cancelled = true;
     }
 
     /// <summary>

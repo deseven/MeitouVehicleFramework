@@ -38,6 +38,36 @@ internal static class VehicleRiders
     public static bool Upturned(Vehicle v) => Vector3.Transform(Vector3.UnitY, v.Rotation).Y < 0;
 
     /// <summary>
+    /// Whether <paramref name="cold"/> sits shut in: in a held seat (<see cref="SeatDefinition.Secured"/>, not a walking one), where nobody
+    /// strikes it and it strikes nobody. Only reads: any thread outside the vehicles' own step.
+    /// </summary>
+    public static bool ShutIn(World world, CharacterCold cold) =>
+        cold.Riding is { } seat && world.SystemOf<VehicleSystem>()?.Find(seat.Vehicle) is { } v
+        && seat.Seat < v.Definition.Seats.Count && v.Definition.Seats[seat.Seat] is { Secured: true, Walks: false };
+
+    /// <summary>
+    /// Whether <paramref name="v"/> keeps its driver busy: under way or in the air, with somewhere to go, or steered by the player.
+    /// </summary>
+    public static bool Driven(Vehicle v) => VehicleExits.Moving(v) || v.Route.Goal is not null || v.Route.Steering;
+
+    /// <summary>
+    /// Whether <paramref name="cold"/> may fight where it is. One who drives a vehicle that keeps it busy (<see cref="Driven"/>) does not,
+    /// with any weapon: it fights once the vehicle stands, as the others do. One shut in a held seat (<see cref="ShutIn"/>) of a vehicle too
+    /// fast to get out of fights only with a crossbow it may shoot (the ranged order; a turret's gunner has its turret): it strikes nobody
+    /// from there and cannot get out to. Everyone else may: on foot, in an open seat, a walker, and any rider of a standing vehicle, who gets
+    /// out for it (<see cref="VehicleExits.MayLeave"/>). Only reads: any thread outside the vehicles' own step.
+    /// </summary>
+    public static bool MayFight(World world, CharacterCold cold)
+    {
+        if (cold.Riding is not { } seat || world.SystemOf<VehicleSystem>()?.Find(seat.Vehicle) is not { } v) return true;
+        if (seat.Seat >= v.Definition.Seats.Count || v.Definition.Seats[seat.Seat] is not { Walks: false } place) return true;
+        if (v.Definition.Drives(seat.Seat) && Driven(v)) return false;
+        if (!place.Secured || !VehicleExits.Moving(v)) return true;
+
+        return place.Turret is not null || cold.Fighter?.Crossbow is not null && Player.Orders.RangedMode(cold);
+    }
+
+    /// <summary>
     /// Whether the character in <paramref name="slot"/> may take a seat: alive, awake, on its own feet, not held, carried or carrying, and in no seat.
     /// </summary>
     public static bool CanSit(World world, int slot) =>

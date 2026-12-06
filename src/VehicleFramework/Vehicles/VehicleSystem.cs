@@ -12,7 +12,7 @@ namespace VehicleFramework.Vehicles;
 /// buildings and their spaces), its snapshot extra, its order taker, the source of their inventories, and the mod's save data.
 /// </summary>
 public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISnapshotSource, Player.IOrderTaker,
-    Items.IContainerSource, Meitou.Modding.IModSaveData, IWorldReady, IPausedCommandHandler, Ai.IChooserOwner, Combat.ICombatHitObserver
+    Items.IContainerSource, Meitou.Modding.IModSaveData, IWorldReady, IPausedCommandHandler, Ai.IChooserOwner, Combat.ICombatHitObserver, Combat.ICombatHitFilter, Combat.ICombatEngageFilter
 {
     #region Vehicles
 
@@ -889,7 +889,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// that broke or lies overturned (<see cref="VehicleRiders.Usable"/>) stays seated while it still slides or tumbles and gets out once it is
     /// slower than <see cref="VehicleExits.ExitSpeed"/>. One in a fight gets out once it may (<see cref="VehicleExits.MayLeave"/>: the vehicle slow
     /// and the rider past its boarding grace), but a turret seat's gunner fights from it; so does one the chooser started on another job
-    /// of its list.
+    /// of its list. One who may not fight where it sits (<see cref="VehicleRiders.MayFight"/>: a busy driver, one shut in without a crossbow
+    /// while the vehicle is under way) stops fighting.
     /// </summary>
     void CheckRiders(World world, Vehicle v)
     {
@@ -910,6 +911,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 continue;
             }
 
+            // A fight it may no longer go on with from its seat (its vehicle set off) ends: it starts none there either.
+            if (seated && cold!.InCombat && table.Next[slot].Task == (byte)Movement.CharacterTask.Attack && !VehicleRiders.MayFight(world, cold))
+                Ai.TaskStart.Stand(table, slot);
+
             bool gunner = v.Definition.Seats[s].Turret is not null;
             // One whose list has a job to do elsewhere (not its seat's) gets out for it as for a fight, once it may.
             bool called = seated && cold!.Running is { Source: Ai.TaskSource.Job, Implicit: false } job && job.Row != VehicleSeatJobs.Type;
@@ -925,6 +930,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     public void HitResolved(World world, in Combat.CombatHit hit) => Sieges.Collateral(world, hit);
+
+    public void HitLanding(World world, ref Combat.PendingHit hit) => VehicleSieges.Shut(world, ref hit);
+
+    /// <summary>
+    /// Whether a fighter may take on a target (the engine's ask, on any thread): not a rider who may not fight where it sits
+    /// (<see cref="VehicleRiders.MayFight"/>).
+    /// </summary>
+    public bool Allows(World world, in Combat.EngageAsk ask) =>
+        !world.Characters.TryResolveNext(ask.Attacker, out int slot) || world.Characters.Cold(slot) is not { } cold || VehicleRiders.MayFight(world, cold);
 
     internal FlightFalls Falls { get; } = new();
 

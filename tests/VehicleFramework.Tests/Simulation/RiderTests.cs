@@ -138,4 +138,127 @@ public class RiderTests
         Run(Crawl, 2 * half);
         Assert.False(v.Moving);
     }
+
+    /// <summary>
+    /// A car under way to a far goal with a driver and a passenger, once it is too fast to get out of.
+    /// </summary>
+    static (SimWorld Sim, Vehicle Car, CharacterId Passenger) UnderWay()
+    {
+        var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.Car);
+        var driver = sim.AddCharacter(-20, 0);
+        var passenger = sim.AddCharacter(20, 0);
+        Assert.True(sim.Seat(id, driver));
+        Assert.True(sim.Seat(id, passenger, PassengerSeat));
+        sim.Run(1);
+        sim.Vehicles.DriveTo(id, new Vector3(0, SimWorld.Ground, 1500));
+        var v = sim.Get(id);
+        for (int tick = 0; tick < 300 && !VehicleExits.Moving(v); tick++) sim.Run(1);
+        Assert.True(VehicleExits.Moving(v), "the car never got under way");
+        return (sim, v, passenger);
+    }
+
+    static void RunToTheStop(SimWorld sim, Vehicle v)
+    {
+        for (int tick = 0; tick < 3000 && v.Route.Goal is not null; tick++) sim.Run(1);
+        Assert.Null(v.Route.Goal);
+        sim.RunSeconds(5);
+    }
+
+    [Fact]
+    public void APassengersOrderGivenOnALongDriveIsNotCarriedOutAtItsEnd()
+    {
+        var (sim, v, passenger) = UnderWay();
+        using var _ = sim;
+        sim.Send(tick => new MoveOrder([passenger], new Vector3(300, SimWorld.Ground, 0)) { Tick = tick });
+        sim.RunSeconds(VehicleExits.OrderSeconds + 1);
+        Assert.True(VehicleExits.Moving(v), "the drive was too short to outlast the order");
+
+        RunToTheStop(sim, v);
+
+        Assert.Equal(passenger, v.Riders[PassengerSeat]);
+        Assert.Equal(0, sim.Vehicles.Exits.Count);
+    }
+
+    [Fact]
+    public void APassengerToldToLeaveOnALongDriveGetsOutAtItsEnd()
+    {
+        var (sim, v, passenger) = UnderWay();
+        using var _ = sim;
+        sim.Send(tick => new LeaveVehicleOrder([passenger]) { Tick = tick });
+        sim.RunSeconds(VehicleExits.OrderSeconds + 1);
+        Assert.Equal(passenger, v.Riders[PassengerSeat]);
+
+        RunToTheStop(sim, v);
+
+        Assert.True(v.Riders[PassengerSeat].IsNone);
+    }
+
+    /// <summary>
+    /// Whether a blow of <paramref name="source"/> by <paramref name="attacker"/> is let through to land.
+    /// </summary>
+    static bool Lands(SimWorld sim, CharacterId attacker, CharacterId victim, Meitou.Simulation.Combat.CombatHitSource source)
+    {
+        var hit = new Meitou.Simulation.Combat.PendingHit { Source = source, Attacker = attacker, Victim = victim };
+        sim.InTick(world => sim.Vehicles.HitLanding(world, ref hit));
+        sim.Run(1);
+        return !hit.Cancelled;
+    }
+
+    [Fact]
+    public void AHeldSeatsRiderShootsButLandsNoMeleeBlowAndAnOpenSeatsDoes()
+    {
+        using var sim = new SimWorld();
+        var held = sim.AddCharacter(-20, 0);
+        var open = sim.AddCharacter(-20, 60);
+        var foe = sim.AddCharacter(30, 0);
+        Assert.True(sim.Seat(sim.Spawn(TestVehicles.Car), held));
+        Assert.True(sim.Seat(sim.Spawn(TestVehicles.Bike, z: 60), open));
+        sim.Run(1);
+
+        Assert.False(Lands(sim, held, foe, Meitou.Simulation.Combat.CombatHitSource.Melee));
+        Assert.True(Lands(sim, held, foe, Meitou.Simulation.Combat.CombatHitSource.Projectile));
+        Assert.True(Lands(sim, open, foe, Meitou.Simulation.Combat.CombatHitSource.Melee));
+        Assert.True(Lands(sim, foe, held, Meitou.Simulation.Combat.CombatHitSource.Melee));
+    }
+
+    /// <summary>
+    /// Whether the engine's ask lets <paramref name="attacker"/> take on <paramref name="target"/> now.
+    /// </summary>
+    static bool Engages(SimWorld sim, CharacterId attacker, CharacterId target)
+    {
+        bool allowed = false;
+        var ask = new Meitou.Simulation.Combat.EngageAsk(sim.Tick, attacker, target, Meitou.Simulation.Combat.EngageKind.Start, false, false);
+        sim.InTick(world => allowed = sim.Vehicles.Allows(world, ask));
+        sim.Run(1);
+        return allowed;
+    }
+
+    [Fact]
+    public void ADriverTakesUpNoFightWhileItDrivesNorAShutInPassengerUnderWayAndBothDoOnceTheCarStands()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.Car);
+        var driver = sim.AddCharacter(-20, 0);
+        var passenger = sim.AddCharacter(20, 0);
+        var foe = sim.AddCharacter(30, 30);
+        Assert.True(sim.Seat(id, driver));
+        Assert.True(sim.Seat(id, passenger, PassengerSeat));
+        sim.Run(1);
+        Assert.True(Engages(sim, driver, foe));
+        Assert.True(Engages(sim, passenger, foe));
+
+        sim.Vehicles.DriveTo(id, new Vector3(0, SimWorld.Ground, 1500));
+        var v = sim.Get(id);
+        sim.Run(1);
+        Assert.False(Engages(sim, driver, foe));   // it has somewhere to go, before it moves
+        for (int tick = 0; tick < 300 && !VehicleExits.Moving(v); tick++) sim.Run(1);
+        Assert.False(Engages(sim, driver, foe));
+        Assert.False(Engages(sim, passenger, foe));   // no crossbow: it could only strike
+        Assert.True(Engages(sim, foe, passenger));
+
+        RunToTheStop(sim, v);
+        Assert.True(Engages(sim, driver, foe));
+        Assert.True(Engages(sim, passenger, foe));
+    }
 }

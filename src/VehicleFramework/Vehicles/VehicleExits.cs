@@ -5,7 +5,9 @@ namespace VehicleFramework.Vehicles;
 /// <see cref="GraceSeconds"/> after sitting down only the player's order gets a rider out (one getting in to flee is not pulled out by the fight
 /// it flees; one still slow then is stuck and gets out to fight). A player's order that would get a rider out (any but the driving ones, a leave
 /// order too) is held only while the vehicle is too fast, then the rider gets out and the order is given again; an order to the driver drops the
-/// goal first, so the vehicle brakes. A rider in a fight stays seated meanwhile (<see cref="VehicleSystem"/>'s rider check). One gone, dead, down or
+/// goal first, so the vehicle brakes. A passenger's order is held no longer than <see cref="OrderSeconds"/> (a vehicle rolling to its stop)
+/// unless the vehicle stops for its driver's: one given on a long drive or in the air is dropped, not carried out at the journey's end. A leave
+/// order waits however long. A rider in a fight stays seated meanwhile (<see cref="VehicleSystem"/>'s rider check). One gone, dead, down or
 /// carried off still leaves at once. A newer order to the rider replaces its held one. Not saved.
 /// </summary>
 internal sealed class VehicleExits
@@ -18,11 +20,16 @@ internal sealed class VehicleExits
     /// How long after sitting down a rider gets out only by the player's order (seconds).
     /// </summary>
     public const float GraceSeconds = 5;
+    /// <summary>
+    /// How long a passenger's order waits for a vehicle that does not stop for it (seconds).
+    /// </summary>
+    public const float OrderSeconds = 5;
 
     /// <summary>
-    /// A rider waiting to get out of a vehicle, and the order it carries out then (null: none, a leave order).
+    /// A rider waiting to get out of a vehicle, the order it carries out then (null: none, a leave order), whether it drives the vehicle
+    /// (which stops for it) and the tick it was told.
     /// </summary>
-    readonly record struct Held(CharacterId Character, VehicleId Vehicle, SimCommand? Order);
+    readonly record struct Held(CharacterId Character, VehicleId Vehicle, SimCommand? Order, bool Drives, long Since);
 
     /// <summary>
     /// The riders waiting to get out, in order of their orders.
@@ -52,9 +59,10 @@ internal sealed class VehicleExits
     public void Hold(World world, CharacterId character, Vehicle v, SimCommand? order)
     {
         Forget(character);
-        _held.Add(new Held(character, v.Id, order));
-        if (world.Characters.TryResolveNext(character, out int slot) && world.Characters.Cold(slot)?.Riding is { } seat
-            && v.Definition.Drives(seat.Seat))
+        bool drives = world.Characters.TryResolveNext(character, out int slot) && world.Characters.Cold(slot)?.Riding is { } seat
+            && v.Definition.Drives(seat.Seat);
+        _held.Add(new Held(character, v.Id, order, drives, world.Tick));
+        if (drives)
         {
             v.Route.Set(null);
 
@@ -75,7 +83,8 @@ internal sealed class VehicleExits
 
     /// <summary>
     /// Each held rider that may get out now (<see cref="MayLeave"/>) does and its order is given again at the next tick; one no longer in that
-    /// vehicle is dropped (serial phases).
+    /// vehicle is dropped, and so is a passenger's order that waited <see cref="OrderSeconds"/> for a vehicle no driver's held exit stops
+    /// (serial phases).
     /// </summary>
     public void Step(World world, VehicleSystem vehicles)
     {
@@ -89,7 +98,10 @@ internal sealed class VehicleExits
             var v = seat >= 0 ? vehicles.Find(h.Vehicle) : null;
             if (v is not null && !MayLeave(world, v, seat, ordered: true))
             {
-                k++;
+                bool lapsed = h is { Order: not null, Drives: false } && world.Tick - h.Since >= OrderSeconds / world.TickSeconds
+                    && !_held.Exists(o => o.Vehicle == h.Vehicle && o.Drives);
+                if (lapsed) _held.RemoveAt(k);
+                else k++;
                 continue;
             }
 
