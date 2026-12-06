@@ -121,7 +121,9 @@ public class DeckNavShapeTests
         float slope = MathF.Acos(Vector3.Transform(Vector3.UnitY, slab.Rotation).Y) * 180 / MathF.PI;
         Assert.Equal(45, slope, 0.01f);
 
-        // Over the slope nothing cuts it and the headroom is clear all the way (the stairwell is open over it).
+        // Over the slope nothing cuts it and the headroom is clear all the way (the stairwell is open over it), with the slope's own allowance: the
+        // navmesh takes a cell's surface at its highest point, and with only the flat headroom the slope under the stairwell's edge was cut and the
+        // stairs lost their foot (seen in the game: the lower level dropped from the navmesh).
         for (float along = 0.5f; along < Stairs.Run; along += 0.5f)
         {
             for (float side = -Stairs.Half + 0.5f; side < Stairs.Half; side += 1)
@@ -129,7 +131,7 @@ public class DeckNavShapeTests
                 var p = At(along, side, Stairs.SurfaceAt(along) + 0.01f);
                 Assert.DoesNotContain(Boxes, b => Contains(b, p));
                 float clear = Boxes.Select(b => Up(b, p)).Where(t => t is not null).Select(t => t!.Value).DefaultIfEmpty(float.MaxValue).Min();
-                Assert.True(clear >= DeckDefinition.Headroom - 0.02f, $"only {clear} over the stairs at {p}");
+                Assert.True(clear >= Stairs.SlopeHeadroom - 0.02f, $"only {clear} over the stairs at {p}");
             }
         }
     }

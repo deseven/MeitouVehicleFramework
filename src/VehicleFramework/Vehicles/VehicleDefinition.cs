@@ -1095,6 +1095,13 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
     /// </summary>
     public const float Headroom = 19;
     /// <summary>
+    /// The width of one of the navmesh's cells across its diagonal (units: its 2-unit cell turned any way with the vehicle). The navmesh takes a
+    /// cell's surface at its highest point, so over a slope a cell stands as high as the slope rises across it: stairs keep that much more
+    /// headroom than <see cref="Headroom"/> (<see cref="StairsShape.SlopeHeadroom"/>), or the slope under a stairwell's edge comes out too low to
+    /// walk and the stairs lose their foot.
+    /// </summary>
+    public const float NavCellDiagonal = 2.83f;
+    /// <summary>
     /// The thickness of a level's floor and of stairs (units): their slabs in the navmesh.
     /// </summary>
     public const float FloorThickness = 2;

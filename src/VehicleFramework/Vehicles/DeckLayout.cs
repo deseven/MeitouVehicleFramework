@@ -168,12 +168,18 @@ internal readonly record struct StairsShape(bool AlongX, float Sign, float Start
     /// <summary>
     /// How far along the upper level's floor still has the headroom over the slope under it: the stairwell is open from there to the head.
     /// </summary>
-    public float Opening => Rise > 0 ? MathF.Max(0, (Rise - DeckDefinition.FloorThickness - DeckDefinition.Headroom) * Run / Rise) : 0;
+    public float Opening => Rise > 0 ? MathF.Max(0, (Rise - DeckDefinition.FloorThickness - SlopeHeadroom) * Run / Rise) : 0;
+
+    /// <summary>
+    /// The headroom kept over the slope (units): <see cref="DeckDefinition.Headroom"/> and what the slope rises across one of the navmesh's cells
+    /// (<see cref="DeckDefinition.NavCellDiagonal"/>).
+    /// </summary>
+    public float SlopeHeadroom => DeckDefinition.Headroom + (Run > 0 ? DeckDefinition.NavCellDiagonal * Rise / Run : 0);
 
     /// <summary>
     /// How far along the underside of the stairs is too low to walk under on the lower level (its slab's thickness taken upright).
     /// </summary>
-    public float UnderEnd => Rise > 0 ? MathF.Min(Run, (DeckDefinition.Headroom + DeckDefinition.FloorThickness * Length / Run) * Run / Rise) : Run;
+    public float UnderEnd => Rise > 0 ? MathF.Min(Run, (SlopeHeadroom + DeckDefinition.FloorThickness * Length / Run) * Run / Rise) : Run;
 
     /// <summary>
     /// The stairs with their rails, on the lower level.
