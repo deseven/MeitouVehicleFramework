@@ -69,7 +69,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// <summary>
     /// The wheels, in the definition's order.
     /// </summary>
-    public WheelState[] Wheels { get; } = new WheelState[definition.Wheels.Count];
+    public WheelState[] Wheels { get; private set; } = new WheelState[definition.Wheels.Count];
     /// <summary>
     /// Who sits in each seat (none: free), in the definition's order.
     /// </summary>
@@ -85,7 +85,8 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
 
     /// <summary>
     /// Takes <paramref name="next"/> as its definition (another attachment), its seats' arrays sized to it (riders of seats past its count must
-    /// have left them); the inventory is the caller's (<see cref="VehicleInventories.Refit"/>).
+    /// have left them); the inventory is the caller's (<see cref="VehicleInventories.Refit"/>). Another number of wheels (an option that
+    /// replaces them) starts each at its rest.
     /// </summary>
     internal void Redefine(VehicleDefinition next)
     {
@@ -95,6 +96,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
         Array.Copy(Riders, riders, keep);
         Array.Copy(SeatedAt, seated, keep);
         (Definition, Riders, SeatedAt) = (next, riders, seated);
+        if (next.Wheels.Count != Wheels.Length) Wheels = [.. next.Wheels.Select(w => new WheelState { Compression = w.Rest * w.Travel })];
         LoadKey = -1;
     }
     /// <summary>

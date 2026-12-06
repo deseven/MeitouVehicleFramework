@@ -171,8 +171,56 @@ public sealed record EngineTone
             BankPipes = [0.0045f, 0.0062f],
             CrankFluctuation = 0.2f,
         },
+        EngineKind.DieselV6 => DieselV(Fired([0, 0.125f, 0.33333334f, 0.45833334f, 0.6666667f, 0.7916667f], [0, 1, 0, 1, 0, 1], 2.1f), [0.0095f, 0.012f], 0.3f, 1),
+        EngineKind.DieselV8 => DieselV(Fired([0, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f], [0, 1, 1, 0, 1, 0, 0, 1], 2.3f), [0.0105f, 0.0135f], 0.28f, 0.9f),
+        // 90 degrees between the banks on a 72-degree crank: 90 and 54 degrees apart in turn, a bank each.
+        EngineKind.DieselV10 => DieselV(Fired([0, 0.125f, 0.2f, 0.325f, 0.4f, 0.525f, 0.6f, 0.725f, 0.8f, 0.925f], [0, 1, 0, 1, 0, 1, 0, 1, 0, 1], 2.2f),
+            [0.011f, 0.0125f], 0.24f, 1.1f),
+        EngineKind.DieselV12 => DieselV(Even(12, 2, 2.4f), [0.0115f, 0.0125f], 0.18f, 1),
         // Enginesound's default preset: its uneven crank is its roughness.
         _ => new() { Cylinders = Fired([0, 0.12546758f, 0.49961516f, 0.6497125f], [0, 0, 0, 0], 1) },
+    };
+
+    /// <summary>
+    /// A diesel's muffler chambers (seconds of sound): a truck's, between a car's and the big <see cref="EngineKind.Diesel"/>'s.
+    /// </summary>
+    static readonly float[] DieselMuffler = [0.0004f, 0.0005f, 0.0006f, 0.00072f];
+    /// <summary>
+    /// A diesel's mix: little intake (no throttle to hiss through), much of the block's knock.
+    /// </summary>
+    static readonly (float Intake, float Exhaust, float Vibration) DieselMix = (0.16f, 0.64f, 0.2f);
+    /// <summary>
+    /// A diesel's combustion: harder and shorter than a petrol engine's, its knock.
+    /// </summary>
+    static readonly (float Piston, float Ignition, float IgnitionTime) DieselDrive = (2.4301765f, 7, 0.04f);
+    const float DieselIntakeNoise = 0.05f, DieselVibrationCutoff = 150, DieselIdleLoudness = 0.75f;
+    /// <summary>
+    /// The low-pass over a V diesel's mix at idle and at the top (Hz): dull, opening a little as it revs.
+    /// </summary>
+    static readonly (float Idle, float Top) DieselCutoff = (1700, 2600);
+    /// <summary>
+    /// A V diesel's heavy flywheel: slower than a petrol engine, quicker than the big <see cref="EngineKind.Diesel"/>.
+    /// </summary>
+    static readonly (float Up, float Down) DieselRevSeconds = (1.5f, 2.2f);
+
+    /// <summary>
+    /// A V diesel of <paramref name="cylinders"/> blowing into a pipe a bank: the layout's firing pattern with a diesel's knock, dull mix and
+    /// slow revs.
+    /// </summary>
+    public static EngineTone DieselV(EngineCylinderTone[] cylinders, float[] bankPipes, float crankFluctuation, float gain) => new()
+    {
+        Cylinders = cylinders,
+        BankPipes = bankPipes,
+        Muffler = DieselMuffler,
+        Mix = DieselMix,
+        IntakeNoise = DieselIntakeNoise,
+        VibrationCutoff = DieselVibrationCutoff,
+        Drive = DieselDrive,
+        Cutoff = DieselCutoff,
+        CrankFluctuation = crankFluctuation,
+        IdleLoudness = DieselIdleLoudness,
+        Gain = gain,
+        RevSeconds = DieselRevSeconds,
     };
 
     /// <summary>

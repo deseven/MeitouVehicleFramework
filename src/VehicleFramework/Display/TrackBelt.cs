@@ -27,9 +27,22 @@ sealed class TrackBelt
 
     public static TrackBelt Of(TrackDefinition track) => Made.GetValue(track, static t => new TrackBelt(t));
 
-    internal TrackBelt(TrackDefinition track)
+    /// <summary>
+    /// The widest turn the belt makes round one wheel (radians): a wider one is a wheel pressed into the loop from outside (a long
+    /// belt's wheel risen over a bump), where the line only bends.
+    /// </summary>
+    const float WidestTurn = 1.5f * MathF.PI;
+
+    internal TrackBelt(TrackDefinition track) : this(track, null)
     {
-        var wheels = track.Wheels.ToList();
+    }
+
+    /// <summary>
+    /// The belt with its wheels at <paramref name="centres"/> (in the track's wheels' order; null: their own).
+    /// </summary>
+    internal TrackBelt(TrackDefinition track, IReadOnlyList<Vector2>? centres)
+    {
+        var wheels = centres is null ? track.Wheels.ToList() : [.. track.Wheels.Select((w, i) => w with { Centre = centres[i] })];
         if (Area(wheels) < 0) wheels.Reverse();
 
         int count = wheels.Count;
@@ -49,6 +62,7 @@ sealed class TrackBelt
             float radius = b.Radius + track.Lift;
             float sweep = MathF.Atan2(next.Y, next.X) - MathF.Atan2(outs[i].Y, outs[i].X);
             if (sweep < 0) sweep += MathF.Tau;
+            if (sweep > WidestTurn) sweep = 0;
             float round = sweep * radius;
             if (round > 0) _stretches.Add(new Stretch(length, round, b.Centre, default, outs[i], radius));
             length += round;
@@ -116,18 +130,22 @@ sealed class TrackBelt
     /// <summary>
     /// The unit's pieces in the wheel's own space (x its axle, the hub its origin) with the belt run on by <paramref name="travel"/> (units,
     /// the way the wheel rolled, forward positive): each drawn wheel turned by it, each link at its place on the line facing out. A mirrored
-    /// unit is turned half round by its wheel's pose, so its belt runs the other way in its own space.
+    /// unit is turned half round by its wheel's pose, so its belt runs the other way in its own space. <paramref name="centres"/> are the
+    /// wheels' places this frame for a long belt (null: the track's own).
     /// </summary>
-    public static void Pieces(TrackDefinition track, double travel, bool mirrored, List<(string Mesh, Quaternion Turn, Vector3 At)> into)
+    public static void Pieces(TrackDefinition track, double travel, bool mirrored, List<(string Mesh, Quaternion Turn, Vector3 At)> into,
+        IReadOnlyList<Vector2>? centres = null)
     {
-        var belt = Of(track);
+        var belt = centres is null ? Of(track) : new TrackBelt(track, centres);
         double run = mirrored ? -travel : travel;
-        foreach (var wheel in track.Wheels)
+        for (int i = 0; i < track.Wheels.Count; i++)
         {
+            var wheel = track.Wheels[i];
             if (wheel.Mesh is null) continue;
 
+            var centre = centres?[i] ?? wheel.Centre;
             var roll = Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)(run / wheel.Radius % Math.Tau));
-            into.Add((wheel.Mesh, roll, new Vector3(0, wheel.Centre.Y, wheel.Centre.X)));
+            into.Add((wheel.Mesh, roll, new Vector3(0, centre.Y, centre.X)));
         }
 
         if (!(belt.Length > 0)) return;

@@ -139,4 +139,17 @@ public class TrackBeltTests
         Assert.NotNull(track.Problem());
         Assert.Null(Track(Triangle()).Problem());
     }
+
+    [Fact]
+    public void AWheelRisenIntoALongBeltBendsItsLineInsteadOfBeingGoneRoundTheOtherWay()
+    {
+        // Two end wheels, one between them on the lower run (level with them, then risen by 1) and a roller over them.
+        var track = Track(new TrackWheel(new Vector2(-10, 0), 1), new TrackWheel(new Vector2(0, 0), 1), new TrackWheel(new Vector2(10, 0), 1),
+            new TrackWheel(new Vector2(0, 4), 1));
+        float level = new TrackBelt(track, [new(-10, 0), new(0, 0), new(10, 0), new(0, 4)]).Length;
+        var risen = new TrackBelt(track, [new(-10, 0), new(0, 1), new(10, 0), new(0, 4)]);
+
+        Assert.InRange(risen.Length, level, level + 1);
+        Assert.Contains(Enumerable.Range(0, 400).Select(i => risen.Point(risen.Length * i / 400).At), p => MathF.Abs(p.X) < 0.5f && p.Y is > -0.5f and < 0);
+    }
 }

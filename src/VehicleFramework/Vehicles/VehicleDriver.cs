@@ -6,7 +6,7 @@ namespace VehicleFramework.Vehicles;
 /// How a driver takes its vehicle along a path: it steers toward a point a look-ahead distance along the path (pure
 /// pursuit: the turn that would arc the vehicle through that point), slows for tight turns, for the ground and the bends its path has ahead and
 /// to stop at the goal, and is there once any part of the body touches the goal (or, for a path that ends short of it, its last point). A goal
-/// close behind is backed up to; one farther behind is reached by a loop at full lock. A vehicle pushing without getting anywhere backs off, the
+/// close behind is backed up to; one farther behind is reached by a loop at full lock (a skid-steered vehicle stands and turns on the spot instead). A vehicle pushing without getting anywhere backs off, the
 /// other way each time, and the ground it pushed at is closed for its next searches. A straight leg along a deck's lane
 /// (<see cref="VehicleRoute.Forced"/>) is driven the way it is given at a crawl, and ends once the body's middle reaches its end.
 /// </summary>
@@ -128,6 +128,12 @@ internal static class VehicleDriver
     /// How many times harder than a car's a hull's throttle answers the speed it lacks.
     /// </summary>
     const float HullGain = 5;
+    /// <summary>
+    /// A skid-steered vehicle (<see cref="SkidSteering"/>): how fast it turns toward its aim per radian off it (per second, up to its turn
+    /// rate), the angle off its nose from which it slows for the turn and the one from which it stands and turns on the spot (radians:
+    /// about 10 and 30 degrees: setting off further off its way, it drove a wide arc back onto it).
+    /// </summary>
+    const float SkidGain = 2, SkidSlowFrom = 0.15f, SkidPivot = 0.5f;
     /// <summary>
     /// How far ahead the driver looks along its path (seconds of its speed, at least its body's length).
     /// </summary>
@@ -284,6 +290,11 @@ internal static class VehicleDriver
             // round going astern, whichever way it wants to go.
             full = route.Backing ? d.TopSpeed * HelmAstern : d.TopSpeed;
             steer = Math.Clamp((route.Backing ? rear : angle) / HelmTurn, -1, 1) * (MathF.Abs(v.Speed) > 1 ? MathF.Sign(v.Speed) : way);
+        }
+        else if (d.Skid is { } skid)
+        {
+            full = route.Backing ? BackingSpeed : SkidSpeed(d, skid, angle);
+            steer = SkidSteer(skid, route.Backing ? rear : angle);
         }
         else if (route.Backing)
         {
@@ -544,7 +555,7 @@ internal static class VehicleDriver
     static bool Swings(Vehicle v, VehicleRoute route, float angle, float left, GroundMap? map)
     {
         if (route.Swing > 0) return true;
-        if (route.Forced != 0 || route.Backing || map is null || v.Definition.Hull is { Beaches: true }) return false;
+        if (route.Forced != 0 || route.Backing || map is null || v.Definition.Hull is { Beaches: true } || v.Definition.Skid is not null) return false;
         if (MathF.Abs(angle) <= BackAngle || left < BackLengths * v.Definition.Size.Z) return false;
         if (LoopRoom(v, map, MathF.Sign(angle))) return false;
 
@@ -607,13 +618,15 @@ internal static class VehicleDriver
 
         bool behind = MathF.Abs(angle) > MathF.PI / 2;
         float steer = behind ? MathF.Sign(angle) : hull ? Math.Clamp(angle / HelmTurn, -1, 1) : Math.Clamp(turn / definition.MaxSteer, -1, 1);
-        float wanted = MathF.Min(MathF.Min(definition.TopSpeed, hull ? HullTurnSpeed(definition, angle) : CornerSpeed(definition, turn)), StopSpeed(v, left, 1));
+        float corner = hull ? HullTurnSpeed(definition, angle) : CornerSpeed(definition, turn);
+        if (definition.Skid is { } skid) (steer, corner) = (SkidSteer(skid, angle), SkidSpeed(definition, skid, angle));
+        float wanted = MathF.Min(MathF.Min(definition.TopSpeed, corner), StopSpeed(v, left, 1));
         wanted = MathF.Min(wanted, Anticipated(v, route, out float ground, out float bend));
         if (behind && !hull) wanted = MathF.Min(wanted, TurningSpeed);
         if (RouteTrace.On && (route.TraceClock += dt) >= TraceSeconds)
         {
             route.TraceClock = 0;
-            RouteTrace.Speed(v, wanted, CornerSpeed(definition, turn), StopSpeed(v, left, 1), ground, bend, behind);
+            RouteTrace.Speed(v, wanted, corner, StopSpeed(v, left, 1), ground, bend, behind);
         }
 
         // A column's cap: the throttle eases off over it, the brakes only come on well past it.
@@ -648,6 +661,7 @@ internal static class VehicleDriver
         float distance = MathF.Max(Vector2.Distance(aim, at), 1);
         float turn = MathF.Atan(2 * Wheelbase(definition) * MathF.Sin(rear) / distance);
         float steer = definition.Medium == VehicleMedium.Water ? -Math.Clamp(rear / HelmTurn, -1, 1) : -Math.Clamp(turn / definition.MaxSteer, -1, 1);
+        if (definition.Skid is { } skid) steer = SkidSteer(skid, rear);
         float wanted = MathF.Min(MathF.Min(BackingSpeed, StopSpeed(v, left, -1)), Cap(v));
 
         if (v.Speed > StuckSpeed) return new DriveInput(0, 1, steer);
@@ -740,6 +754,25 @@ internal static class VehicleDriver
     }
 
     /// <summary>
+    /// A skid-steered vehicle's steering toward an aim <paramref name="angle"/> off the way it faces it with (its nose, or backing its
+    /// rear): the share of its turn rate that turns it there at <see cref="SkidGain"/>. The same going either way: it asks for the
+    /// body's turn, not for a wheel's.
+    /// </summary>
+    static float SkidSteer(SkidSteering skid, float angle) => Math.Clamp(angle * SkidGain / skid.TurnRate, -1, 1);
+
+    /// <summary>
+    /// The fastest a skid-steered vehicle goes toward an aim <paramref name="angle"/> off its nose: the speed whose sideways pull at the
+    /// turn rate it asks for is <see cref="CornerGrip"/> g, less from <see cref="SkidSlowFrom"/> on and none from <see cref="SkidPivot"/>
+    /// on (it stands and turns on the spot).
+    /// </summary>
+    internal static float SkidSpeed(VehicleDefinition d, SkidSteering skid, float angle)
+    {
+        float off = MathF.Abs(angle), rate = MathF.Abs(SkidSteer(skid, angle)) * skid.TurnRate;
+        float share = Math.Clamp((SkidPivot - off) / (SkidPivot - SkidSlowFrom), 0, 1);
+        return MathF.Min(d.TopSpeed * share, rate > 0 ? CornerGrip * VehiclePhysics.Gravity / rate : float.MaxValue);
+    }
+
+    /// <summary>
     /// The fastest a hull takes a turn toward an aim <paramref name="angle"/> off its bow: its top speed up to
     /// <see cref="HullTurnFrom"/>, down to <see cref="HullTurnShare"/> of it from <see cref="HullTurnFull"/> on (slow, with the engine
     /// pushing, it turns short on the screw's wash; fast, it would run a wide arc).
@@ -793,7 +826,7 @@ internal static class VehicleDriver
     /// <summary>
     /// The radius of the tightest turn a vehicle of <paramref name="d"/> drives (units).
     /// </summary>
-    internal static float TurningCircle(VehicleDefinition d) => Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
+    internal static float TurningCircle(VehicleDefinition d) => d.Skid is not null ? 0 : Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
 
     /// <summary>
     /// The radius of the vehicle's tightest turn (units), for a search whose goal is too far to back up to (0: near enough, or it backs now:
@@ -802,7 +835,7 @@ internal static class VehicleDriver
     internal static float TurnRadius(Vehicle v, Vector3 goal)
     {
         var d = v.Definition;
-        if (v.Route.Backing || v.Speed < -StuckSpeed || Vector2.Distance(Flat(v.Position), Flat(goal)) < BackLengths * d.Size.Z) return 0;
+        if (d.Skid is not null || v.Route.Backing || v.Speed < -StuckSpeed || Vector2.Distance(Flat(v.Position), Flat(goal)) < BackLengths * d.Size.Z) return 0;
 
         return Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
     }
@@ -859,7 +892,8 @@ internal static class VehicleDriver
         float speed = v.Speed * route.Escape;
         float brake = Brake(v, speed, BackingSpeed, route.Escape);
         float throttle = brake > 0 ? 0 : BackOffThrottle * Math.Clamp((BackingSpeed - speed) * SpeedGain * 4, 0, 1);
-        return new DriveInput(throttle * route.Escape, brake, swing * route.Escape);
+        // A skid-steered one's steering is the nose's turn whichever way it goes.
+        return new DriveInput(throttle * route.Escape, brake, v.Definition.Skid is null ? swing * route.Escape : swing);
     }
 
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);

@@ -75,7 +75,7 @@ internal static class VehicleDynamics
         var body = physics.Simulation.Bodies[v.Body];
         var frame = new Frame(definition, body.Pose, body.Velocity);
         float watts = power * UnitsPerWatt / Math.Max(1, definition.Wheels.Count(w => w.Driven));
-        var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip };
+        var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip, YawForce = YawForce(definition, body, frame, input, dt) };
 
         v.Under = 0;
         // A wreck has lost its wheels: it lies on its body.
@@ -99,6 +99,30 @@ internal static class VehicleDynamics
         }
 
         body.ApplyImpulse(AirAndWater(definition, v.Mass, frame) * dt, Vector3.Zero);
+    }
+
+    /// <summary>
+    /// The share of the turn rate a skid-steered vehicle lacks that its sides' drive makes up in one step (as <see cref="SideShare"/>).
+    /// </summary>
+    const float YawShare = 0.5f;
+
+    /// <summary>
+    /// What each driven wheel of a skid-steered vehicle adds to its drive to turn the body (<see cref="SkidSteering"/>; positive turns it
+    /// toward its +x: the wheels on its -x side push ahead by it, the others back): the force that would bring the body's turn rate
+    /// <see cref="YawShare"/> of the way to the one the steering asks for in this step, were nothing to resist. None while the driver
+    /// asks for neither a turn nor the drive, or for a vehicle steered by its wheels.
+    /// </summary>
+    static float YawForce(VehicleDefinition definition, BodyReference body, in Frame frame, DriveInput input, float dt)
+    {
+        if (definition.Skid is not { } skid || input.Steer == 0 && input.Throttle == 0) return 0;
+
+        float inverse = body.LocalInertia.InverseInertiaTensor.YY, arms = 0;
+        foreach (var wheel in definition.Wheels)
+            if (wheel.Driven) arms += MathF.Abs(wheel.Mount.X - definition.CentreOfMass.X);
+        if (!(inverse > 0) || !(arms > 0)) return 0;
+
+        float lacking = Math.Clamp(input.Steer, -1, 1) * skid.TurnRate - Vector3.Dot(frame.Velocity.Angular, frame.Up);
+        return YawShare * lacking / (inverse * dt * arms);
     }
 
     /// <summary>
@@ -140,6 +164,8 @@ internal static class VehicleDynamics
         public readonly Vector3 Origin = pose.Position - Vector3.Transform(definition.CentreOfMass, pose.Orientation);
 
         public Vector3 World(Vector3 local) => Origin + Vector3.Transform(local, Pose.Orientation);
+
+        public Vector3 Local(Vector3 world) => Vector3.Transform(world - Origin, Quaternion.Conjugate(Pose.Orientation));
 
         public Vector3 At(Vector3 point) => Velocity.Linear + Vector3.Cross(Velocity.Angular, point - Pose.Position);
     }
@@ -281,6 +307,14 @@ internal static class VehicleDynamics
         /// Every tyre grips as <see cref="VehicleDynamics.MaxGrip"/> on any ground (the cheat).
         /// </summary>
         public bool MaxGrip { get; init; }
+        /// <summary>
+        /// A skid-steered vehicle's turning force a driven wheel (<see cref="VehicleDynamics.YawForce"/>).
+        /// </summary>
+        public float YawForce { get; init; }
+        /// <summary>
+        /// Where along the body the wheels stand in the middle (their mounts' mean z): what a skid-steered vehicle turns about.
+        /// </summary>
+        readonly float _middle = definition.Wheels.Count > 0 ? definition.Wheels.Average(w => w.Mount.Z) : 0;
 
         /// <summary>
         /// The tyre's push along the ground: grip across the wheel, and drive, rolling resistance and brake along it, each within the grip, both
@@ -300,6 +334,14 @@ internal static class VehicleDynamics
             var grip = _ground[contact.Ground];
             float limit = (MaxGrip ? VehicleDynamics.MaxGrip : grip.Grip * wheel.Grip) * contact.Load;
             float crosswise = Math.Clamp(-sideways * _share / dt * SideShare, -limit, limit);
+            if (definition.Skid is { } skid)
+            {
+                // The body's own slide across is held with all the grip; what its turn drags the wheel across by, with the scrub's share.
+                var middle = frame.World(new Vector3(0, frame.Local(contact.Point).Y, _middle));
+                float slide = Vector3.Dot(frame.At(middle) - contact.Moving, across), hold = _share / dt * SideShare, scrub = skid.Scrub * limit;
+                crosswise = Math.Clamp(Math.Clamp(-slide * hold, -limit, limit) + Math.Clamp(-(sideways - slide) * hold, -scrub, scrub), -limit, limit);
+            }
+
             float spare = MathF.Sqrt(MathF.Max(0, limit * limit - crosswise * crosswise));
             float drive = Drive(wheel, forward);
             float brake = Brake(forward, along);
@@ -329,14 +371,26 @@ internal static class VehicleDynamics
         }
 
         /// <summary>
-        /// A driven wheel's pull: its share of the power over the speed, in the throttle's direction (none past the top speed).
+        /// A driven wheel's pull: its share of the power over the speed, in the throttle's direction (none past the top speed), and a
+        /// skid-steered one's share of the turn.
         /// </summary>
         float Drive(WheelDefinition wheel, float forward)
         {
-            if (!wheel.Driven || input.Throttle == 0) return 0;
-            if (forward * MathF.Sign(input.Throttle) > definition.TopSpeed) return 0;
+            if (!wheel.Driven) return 0;
 
-            return input.Throttle * watts / MathF.Max(MathF.Abs(forward), LowSpeed);
+            float most = watts / MathF.Max(MathF.Abs(forward), LowSpeed);
+            float drive = input.Throttle == 0 || forward * MathF.Sign(input.Throttle) > definition.TopSpeed ? 0 : input.Throttle * most;
+            if (YawForce == 0) return drive;
+
+            // A skid-steered side: its drive with the turn's share, within the engine's power the way it rolls (none past the top speed) and
+            // within that or its brake against it (the inner side of a turn at speed is braked).
+            float turning = wheel.Mount.X < definition.CentreOfMass.X ? YawForce : -YawForce, asked = drive + turning;
+            // The side that pushes the turn gets the power the other side gives up (both sides' shares at most: all of the engine's).
+            if (turning * asked > 0) most *= 2;
+            if (asked * forward < 0) most = MathF.Max(most, definition.Braking * _brakeShare);
+            else if (MathF.Abs(forward) > definition.TopSpeed) most = 0;
+
+            return Math.Clamp(asked, -most, most);
         }
 
         /// <summary>

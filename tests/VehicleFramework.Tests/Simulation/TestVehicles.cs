@@ -10,7 +10,7 @@ namespace VehicleFramework.Tests.Simulation;
 static class TestVehicles
 {
     public const string Car = "test-car", Cart = "test-cart", Heli = "test-heli", WeakHeli = "test-weak-heli", Boat = "test-boat",
-        Airship = "test-airship", HeavyAirship = "test-heavy-airship";
+        Airship = "test-airship", HeavyAirship = "test-heavy-airship", Crawler = "test-crawler";
 
     /// <summary>
     /// The car's wheels: radius 3 at (+-6.3, -3, +-7.6), the rear ones driven, the front ones steering.
@@ -78,6 +78,33 @@ static class TestVehicles
             },
         ],
     };
+
+    /// <summary>
+    /// The car on three driven wheels a side that do not steer, steered by its sides' drive.
+    /// </summary>
+    public static VehicleDefinition CrawlerDefinition { get; } = CarDefinition with
+    {
+        Id = Crawler, Name = "Crawler", Attachments = [], Skid = new SkidSteering(), Wheels = CrawlerWheels(WheelZ, 0, -WheelZ),
+        Options =
+        [
+            new OptionSlot(WheelSlot)
+            {
+                Choices =
+                [
+                    new VehicleOption(SmallWheels),
+                    new VehicleOption(MoreWheels) { Apply = d => d with { Wheels = CrawlerWheels(WheelZ, WheelZ / 2, 0, -WheelZ / 2, -WheelZ) } },
+                ],
+            },
+        ],
+    };
+
+    /// <summary>
+    /// The crawler's choice of five wheels a side instead of three.
+    /// </summary>
+    public const string MoreWheels = "more";
+
+    static WheelDefinition[] CrawlerWheels(params float[] zs) =>
+        [.. zs.SelectMany(z => new[] { WheelX, -WheelX }.Select(x => new WheelDefinition(new Vector3(x, WheelY, z), WheelRadius) { Driven = true }))];
 
     /// <summary>
     /// The car pushed by hand: no engine, so nothing to burn or blow up.
@@ -174,6 +201,7 @@ static class TestVehicles
     {
         [Car] = CarDefinition,
         [Cart] = CartDefinition,
+        [Crawler] = CrawlerDefinition,
         [Heli] = HeliDefinition,
         [WeakHeli] = WeakHeliDefinition,
         [Boat] = BoatDefinition,

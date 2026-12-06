@@ -57,4 +57,20 @@ public enum EngineKind
     /// A flat-four, a boxer: even firings, two on each side in turn, burbling through uneven pipes (untuned).
     /// </summary>
     Flat4,
+    /// <summary>
+    /// A truck's or a tank's V6 diesel: the V6's uneven beat with a diesel's knock, low-revving and slow to rev.
+    /// </summary>
+    DieselV6,
+    /// <summary>
+    /// A V8 diesel: the cross-plane burble, knocking and heavy.
+    /// </summary>
+    DieselV8,
+    /// <summary>
+    /// A 90-degree V10 diesel: odd-firing, a lumpy heavy drone.
+    /// </summary>
+    DieselV10,
+    /// <summary>
+    /// A V12 diesel, a tank's: even and deep, the knock running together into a growl.
+    /// </summary>
+    DieselV12,
 }

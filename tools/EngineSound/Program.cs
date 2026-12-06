@@ -138,6 +138,7 @@ foreach (var kind in kinds)
     var (defaultIdle, defaultMax) = kind switch
     {
         EngineKind.Diesel => (300f, 1800f),
+        EngineKind.DieselV6 or EngineKind.DieselV8 or EngineKind.DieselV10 or EngineKind.DieselV12 => (600f, 2800f),
         EngineKind.TwoStrokeTwin => (1500f, 8500f),
         EngineKind.V8 => (700f, 6000f),
         EngineKind.V10 or EngineKind.V12 => (1000f, 8500f),

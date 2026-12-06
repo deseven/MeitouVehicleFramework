@@ -12,7 +12,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 
 ## Features
 ### Vehicles
-- Ground vehicles: wheels with suspension and tyre grip on their own physics, ground types, slopes, tyre tracks
+- Ground vehicles: wheels with suspension and tyre grip on their own physics, ground types, slopes, tyre tracks; tracked vehicles that steer by their tracks and turn on the spot
 - Water vehicles: hulls with draft, drag and load, wakes, a world-wide depth chart to find the way
 - Air vehicles: helicopters with rotors and airships on gas, lift against weight, landing and hovering, emergency landings
 - Hand-pushed and pulled ones (carts, rickshaws) through walking seats

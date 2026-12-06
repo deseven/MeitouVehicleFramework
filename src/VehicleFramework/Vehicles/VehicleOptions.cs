@@ -19,8 +19,9 @@ internal static class VehicleOptions
         if (v.Definition.Chosen.TryGetValue(slot, out var made) && made == choice) return;
 
         float stood = Stance(v.Definition);
+        bool grounded = v.Wheels.Any(w => w.Grounded);
         v.Redefine(v.Definition.With(slot, choice));
-        if (v.Wheels.Any(w => w.Grounded) && v.Carrier is null) Raise(physics, v, Stance(v.Definition) - stood);
+        if (grounded && v.Carrier is null) Raise(physics, v, Stance(v.Definition) - stood);
         Settle(physics, v);
     }
 

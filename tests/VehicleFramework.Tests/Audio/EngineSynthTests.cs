@@ -60,6 +60,7 @@ public class EngineSynthTests
     [InlineData(EngineKind.Inline4)]
     [InlineData(EngineKind.V8)]
     [InlineData(EngineKind.Diesel)]
+    [InlineData(EngineKind.DieselV8)]
     public void TheEngineIsLouderAtFullLoadThanAtNone(EngineKind kind)
     {
         float none = Sound.Rms(Play(kind, false, 3000, 0)), full = Sound.Rms(Play(kind, false, 3000, 1));

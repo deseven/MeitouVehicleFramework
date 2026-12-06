@@ -47,6 +47,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// </summary>
     const float SlideSpeed = 25, SlideGrip = 0.95f;
     /// <summary>
+    /// How fast a skid-steered vehicle's turn drags a wheel across the ground (units per second) before it kicks dust: turning on the spot,
+    /// the wheels toward its ends do.
+    /// </summary>
+    const float ScrubSpeed = 5;
+    /// <summary>
     /// The ground types a wheel kicks dust from: loose and dry ones (the original's Mud is mostly dry flats, its Snow ash); not grass, a floor,
     /// a vehicle's deck (Metal) or water.
     /// </summary>
@@ -158,9 +163,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         {
             var view = before is null || before.Wheels.Length <= w ? now.Wheels[w] : Mix(before.Wheels[w], now.Wheels[w], alpha);
             var (centre, turn) = WheelPose(definition.Wheels[w], view);
-            if (definition.Wheels[w].Track is { } track) Track(now.Id, w, definition.Wheels[w], track, view, position, rotation);
+            if (definition.Wheels[w].Track is { } track) Track(now, before, alpha, w, track, view, position, rotation);
             else if (definition.Wheels[w].Mesh is { } mesh) _pieces.Add(new Piece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)));
-            if (drivetrain is not null) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
+            // No axle to a wheel that is not drawn as one: it stands for something else (a long belt's road wheel, those who pull a cart).
+            bool drawn = definition.Wheels[w] is { Mesh: not null } or { Track.Long: false };
+            if (drivetrain is not null && drawn) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
         }
 
         // The ramp's plate where its slide and tilt have it, a plate that only tilts made as long as its fit, and its gate.
@@ -191,23 +198,51 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// A track unit's pieces in its wheel's space, reused.
     /// </summary>
     readonly List<(string Mesh, Quaternion Turn, Vector3 At)> _unit = [];
+    /// <summary>
+    /// A long belt's wheels' centres this frame, reused.
+    /// </summary>
+    readonly List<Vector2> _centres = [];
 
     /// <summary>
     /// A track unit in its wheel's place: its frame steered and dropped as the wheel but not rolled, its belt and its wheels run on by
-    /// what the wheel rolled since the last frame (the roll is an angle within a turn: its steps are summed here).
+    /// what the wheel rolled since the last frame (the roll is an angle within a turn: its steps are summed here). A long belt
+    /// (<see cref="TrackDefinition.Long"/>) is drawn from its wheel's mount in the body's space, each of its riding wheels on its own wheel's hub.
     /// </summary>
-    void Track(VehicleId id, int w, WheelDefinition wheel, TrackDefinition track, WheelView view, Vector3 position, Quaternion rotation)
+    void Track(VehicleSnapshot now, VehicleSnapshot? before, float alpha, int w, TrackDefinition track, WheelView view, Vector3 position,
+        Quaternion rotation)
     {
-        var key = (id.Value, w);
+        var wheel = now.Definition.Wheels[w];
+        var key = (now.Id.Value, w);
         double travel = 0;
         if (_belts.TryGetValue(key, out var belt)) travel = belt.Travel + Interp.LerpAngle(0, view.Spin - belt.Spin, 1) * wheel.Radius;
         _belts[key] = (travel, view.Spin);
+        _unit.Clear();
+        if (track.Long)
+        {
+            _centres.Clear();
+            foreach (var round in track.Wheels)
+            {
+                if (round.Rides is not { } k || k >= now.Wheels.Length)
+                {
+                    _centres.Add(round.Centre);
+                    continue;
+                }
+
+                var ridden = now.Definition.Wheels[k].Mount - wheel.Mount;
+                float drop = before is null || before.Wheels.Length <= k ? now.Wheels[k].Drop : float.Lerp(before.Wheels[k].Drop, now.Wheels[k].Drop, alpha);
+                _centres.Add(round.Centre + new Vector2(ridden.Z, ridden.Y - drop));
+            }
+
+            var mount = position + Vector3.Transform(wheel.Mount, rotation);
+            TrackBelt.Pieces(track, travel, false, _unit, _centres);
+            foreach (var (mesh, own, at) in _unit) _pieces.Add(new Piece(mesh, 1, rotation * own, mount + Vector3.Transform(at, rotation)));
+            return;
+        }
 
         var (centre, turn) = WheelPose(wheel, view with { Spin = 0 });
         var hub = position + Vector3.Transform(centre, rotation);
         var facing = rotation * turn;
         if (wheel.Mesh is { } frame) _pieces.Add(new Piece(frame, 1, facing, hub));
-        _unit.Clear();
         TrackBelt.Pieces(track, travel, wheel.Mirrored, _unit);
         foreach (var (mesh, own, at) in _unit) _pieces.Add(new Piece(mesh, 1, facing * own, hub + Vector3.Transform(at, facing)));
     }
@@ -414,7 +449,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     }
 
     /// <summary>
-    /// Dust where a grounded wheel spins or slides (<see cref="Slides"/>), or where a driven one pulls the vehicle away from standing, every
+    /// Dust where a grounded wheel spins or slides (<see cref="Slides"/>), where a skid-steered vehicle's turn drags it across the ground
+    /// (<see cref="ScrubSpeed"/>), or where a driven one pulls the vehicle away from standing, every
     /// <see cref="KickEvery"/> per wheel;
     /// only on loose ground (<see cref="Dusty"/>), the ground's own dust.
     /// </summary>
@@ -425,7 +461,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         for (int w = 0; w < v.Wheels.Length; w++)
         {
             var view = v.Wheels[w];
-            bool kicks = view.Spinning || Slides(view) || pulling && definition.Wheels[w].Driven;
+            bool scrubs = definition.Skid is not null && MathF.Abs(view.Forces.Sideways) >= ScrubSpeed;
+            bool kicks = view.Spinning || Slides(view) || scrubs || pulling && definition.Wheels[w].Driven;
             if (!kicks || !view.Grounded || !Dusty.Contains(view.Ground)) continue;
             if (_kicks.TryGetValue((v.Id.Value, w), out double next) && clock < next) continue;
 

@@ -220,7 +220,9 @@ public sealed record WheelDefinition(Vector3 Mount, float Radius)
 
 /// <summary>
 /// A track unit: a belt of <see cref="Links"/> links running round its <see cref="Wheels"/> as far as the wheel it stands for rolls. Drawn
-/// in that wheel's space (its hub the origin, its axle along x); a mirrored wheel's unit is turned half round with its frame.
+/// in that wheel's space (its hub the origin, its axle along x); a mirrored wheel's unit is turned half round with its frame. A long belt
+/// (<see cref="Long"/>: some of its wheels ride other wheels of the vehicle) is the body's instead: drawn from its wheel's mount, neither
+/// steered, dropped nor turned round, with no frame (the body's parts have it), bending where the wheels it rides rise and drop.
 /// </summary>
 /// <param name="Link">One link's mesh: its origin on the belt's line, its outer face toward its y, its length along its z.</param>
 public sealed record TrackDefinition(string Link)
@@ -237,6 +239,10 @@ public sealed record TrackDefinition(string Link)
     /// How far outside the wheels' rims the links' origins run (units).
     /// </summary>
     public float Lift { get; init; }
+    /// <summary>
+    /// Whether the belt runs over several of the vehicle's wheels (<see cref="TrackWheel.Rides"/>).
+    /// </summary>
+    public bool Long => Wheels.Any(w => w.Rides is not null);
 
     /// <summary>
     /// What is wrong with it, or null.
@@ -259,11 +265,35 @@ public sealed record TrackWheel(Vector2 Centre, float Radius)
     /// Its mesh (its axle along the mesh's x, its origin on it), turned with the belt; null: none drawn (a part of the frame).
     /// </summary>
     public string? Mesh { get; init; }
+    /// <summary>
+    /// The vehicle's wheel (its index) whose hub this one sits on, following its suspension, <see cref="TrackWheel.Centre"/> then set off from
+    /// that hub; null: fixed in the unit. A belt with such a wheel is a long one (<see cref="TrackDefinition.Long"/>).
+    /// </summary>
+    public int? Rides { get; init; }
+}
+
+/// <summary>
+/// Steering by the two sides' drive instead of turning wheels (a tracked vehicle's, a skid loader's): the driver's steering asks for a turn
+/// rate, and the driven wheels of one side push ahead and those of the other hold back (brake, or push backwards) until the body turns at
+/// it, within the engine's power, the brakes and the grip. It turns on the spot. The wheels are dragged sideways through every turn, which
+/// the ground resists.
+/// </summary>
+public sealed record SkidSteering
+{
+    /// <summary>
+    /// The fastest it turns (radians per second), where its drive and the ground allow it.
+    /// </summary>
+    public float TurnRate { get; init; } = 0.9f;
+    /// <summary>
+    /// The share of a wheel's grip that resists its being dragged sideways by the body's turn (a long sole scrubs; the body's own slide
+    /// sideways is held with all of the grip). Higher turns harder and needs more of the drive; at 1 a long vehicle hardly turns.
+    /// </summary>
+    public float Scrub { get; init; } = 0.3f;
 }
 
 /// <summary>
 /// A ground vehicle's drive axles, drawn only: from the centreline (x 0, <see cref="Height"/>, the wheel's z) to each
-/// wheel's centre, following the wheel's drop; each is <see cref="Mesh"/> stretched between its ends. The shaft and the differentials they
+/// wheel's centre, following the wheel's drop (none to a wheel without a mesh or a track unit of its own); each is <see cref="Mesh"/> stretched between its ends. The shaft and the differentials they
 /// start from are the mod's own body meshes.
 /// </summary>
 /// <param name="Mesh">A rod of radius 1 along z from 0 to 1.</param>
@@ -584,7 +614,7 @@ public sealed record ExhaustSmoke
         {
             Tint = new Vector3(0.85f, 0.9f, 1.05f), IdleSize = 0.7f, FullSize = 1.2f, Idle = 0.3f, Puff = 0.4f, ThickFrom = 0.55f,
         },
-        EngineKind.Diesel => new()
+        EngineKind.Diesel or EngineKind.DieselV6 or EngineKind.DieselV8 or EngineKind.DieselV10 or EngineKind.DieselV12 => new()
         {
             Tint = new Vector3(0.3f, 0.28f, 0.26f), IdleSize = 0.9f, FullSize = 1.7f, Idle = 0.2f, Puff = 1, ThickFrom = 0.4f,
         },
@@ -1120,6 +1150,10 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float MaxSteer { get; init; } = 0.6f;
     /// <summary>
+    /// Steering by the sides' drive (null: by the wheels that steer). Its driver turns on the spot instead of backing and looping.
+    /// </summary>
+    public SkidSteering? Skid { get; init; }
+    /// <summary>
     /// The fastest the driver goes (units per second; 10 units a metre).
     /// </summary>
     public float TopSpeed { get; init; } = 160;
@@ -1444,6 +1478,8 @@ public sealed record VehicleDefinition(string Id)
         if (OptionProblem() is { } optionProblem) return optionProblem;
         if (Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))) return "Every body box needs a positive size.";
         if (Wheels.Select(w => w.Track?.Problem()).FirstOrDefault(p => p is not null) is { } trackProblem) return trackProblem;
+        if (Wheels.Any(w => w.Track is { } t && t.Wheels.Any(r => r.Rides is { } k && (k < 0 || k >= Wheels.Count)))) return "A track's wheel rides a wheel the vehicle has not.";
+        if (Skid is { } skid && !(skid.TurnRate > 0 && skid.Scrub is >= 0 and <= 1)) return "Skid steering needs a positive turn rate and a scrub from 0 to 1.";
         if (!(Health > 0)) return "The health must be positive.";
         if (Lights.Any(l => l.Problem() is not null)) return Lights.Select(l => l.Problem()).First(p => p is not null);
         if (!(Crashes.MinG > 0 && Crashes.RiderFullG > Crashes.RiderMinG && Crashes.BreakSpeed > 0 && Crashes.RiderBlunt >= 0
