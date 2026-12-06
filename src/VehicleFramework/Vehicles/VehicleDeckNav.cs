@@ -38,11 +38,12 @@ public static class VehicleDeckNav
     public static string Key(VehicleId vehicle) => $"vehicle:{vehicle.Value}";
 
     /// <summary>
-    /// Whether <paramref name="v"/> is parked with its deck open: it has a deck and a ramp, and the ramp is fully lowered and staying down. Not a wreck
-    /// while it moves (thrown by its blast, sinking) or with its deck under the water.
+    /// Whether <paramref name="v"/> is parked with its deck open: it has a deck and a ramp, and the ramp is fully lowered, staying down and reaching
+    /// the ground (<see cref="VehicleRamps.DeckOpen(bool, float, bool)"/>). Not a wreck while it moves (thrown by its blast, sinking) or with its
+    /// deck under the water.
     /// </summary>
     public static bool Open(VehicleSnapshot v) =>
-        v.Definition is { Deck: { } deck, Ramp: not null } && v.RampDown && v.RampLowered >= 1
+        v.Definition is { Deck: { } deck, Ramp: not null } && VehicleRamps.DeckOpen(v.RampDown, v.RampLowered, v.RampShort)
         && !(v.Destroyed && (!v.Held || v.Position.Y + deck.Height < Meitou.Data.World.WorldWater.Height));
 
     /// <summary>

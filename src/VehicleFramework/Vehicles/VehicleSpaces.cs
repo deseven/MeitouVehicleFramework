@@ -73,7 +73,6 @@ internal sealed class VehicleSpaces
             _decks[v.Definition] = made = (areas, nodes);
         }
 
-        bool open = v.RampDown && v.RampLowered >= 1;
-        return new CarrierFloor(v.Id.Carrier, v.Position, v.Rotation, deck.Height, made.Areas) { Closed = !open, Nodes = made.Nodes };
+        return new CarrierFloor(v.Id.Carrier, v.Position, v.Rotation, deck.Height, made.Areas) { Closed = !VehicleRamps.DeckOpen(v), Nodes = made.Nodes };
     }
 }

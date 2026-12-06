@@ -93,6 +93,10 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float RampFit { get; init; } = 1;
     /// <summary>
+    /// Its lowered ramp hangs short of the ground: its deck stays closed (<see cref="VehicleRamps.DeckOpen(bool, float, bool)"/>).
+    /// </summary>
+    public bool RampShort { get; init; }
+    /// <summary>
     /// Its lights are switched off (false: on auto).
     /// </summary>
     public bool LightsOff { get; init; }

@@ -50,6 +50,7 @@ Main types by area, in `Vehicles/` unless noted:
 - The routes on the game's world map (`MapRoutes`) are made afresh from the snapshot each frame and share one budget of line pieces: the engine cuts a mod's controls on a screen at 256.
 - A deck of several levels is walked two ways: on a closed deck by the framework's own walk map (`DeckWalkMap`), on an open one by the engine's navmesh (`VehicleDeckNav`). Both are built from the same layout (`DeckLayout`: stairwells, the room under the stairs, landings), so a change to where people may stand goes there and shows in both.
 - Each deck level is a carrier of its own (`VehicleState.LevelCarrier`; the main deck's is the vehicle's own), and a character, a building or a published floor on a level carries that level's id. Find the vehicle and level of a carrier with `VehicleState.Vehicle` and `VehicleState.Level`; comparing one with the vehicle's own carrier misses everything below or above the main deck.
+- Whether a deck is open (a building in the navmesh) or closed (carried in the vehicle's space) is `VehicleRamps.DeckOpen`: the ramp fully down and reaching the ground. Ask it rather than testing the ramp's fields, which miss a ramp hanging short; only a vehicle's physical hold reads the ramp alone.
 
 **Design rules** (decided on purpose, don't tune them away)
 - Health: 30% or more left a vehicle works, under that it is broken (an air vehicle under 50%, `VehicleDefinition.BreaksUnder`), none left it is destroyed: a wreck for good.

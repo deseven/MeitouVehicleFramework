@@ -82,6 +82,9 @@ msgstr "Stauraum"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "Die Rampe kann nur gesenkt werden, wenn das Fahrzeug steht."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Die Rampe reicht hier nicht bis zum Boden, also kann niemand an Bord gehen."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Die Rampe kann erst gehoben werden, wenn das Fahrzeug repariert ist."
 

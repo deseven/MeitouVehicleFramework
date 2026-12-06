@@ -82,6 +82,9 @@ msgstr "储物"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "只有载具停稳时才能放下坡道。"
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "坡道在这里够不到地面，所以无人能登上。"
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "车辆修好之前无法收起坡道。"
 

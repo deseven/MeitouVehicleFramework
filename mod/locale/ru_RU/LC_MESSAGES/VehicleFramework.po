@@ -82,6 +82,9 @@ msgstr "Багаж"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "Трап можно опустить, только когда машина стоит."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Здесь трап не достаёт до земли, поэтому подняться на борт нельзя."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Нельзя поднять трап, пока машина не отремонтирована."
 

@@ -82,6 +82,9 @@ msgstr "Armazenamento"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "A rampa só pode ser baixada com o veículo parado."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Aqui a rampa não alcança o chão, então ninguém consegue subir a bordo."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Não dá para levantar a rampa até o veículo ser reparado."
 

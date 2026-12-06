@@ -1898,6 +1898,23 @@ public sealed record VehicleDefinition(string Id)
     }
 
     /// <summary>
+    /// Why its ramp cannot reach level ground from where it stands on its wheels, or null when it can (or it has no ramp, no wheels, or floats):
+    /// the plate's free edge at its longest stretch (a sliding plate at its steepest angle) is over the wheels' bottom, the body sunk by its kneel.
+    /// A ramp that hangs short leaves its deck closed (<see cref="VehicleRamps.DeckOpen(Vehicle)"/>). A warning, not a <see cref="Problem"/>.
+    /// </summary>
+    public string? RampWarning()
+    {
+        if (Ramp is not { } ramp || Medium == VehicleMedium.Water || Wheels.Count == 0) return null;
+
+        float ground = Wheels.Min(w => w.Mount.Y - w.Radius) + ramp.Kneel;
+        float edge = ramp.Edge(1, ramp.Slides ? ramp.Lowered : VehicleRamps.MaxStretch).Y;
+        if (edge <= ground) return null;
+
+        return $"its ramp at its longest ends {edge - ground:0.#} units over level ground: nobody can walk aboard. Lengthen the ramp or lower it "
+            + $"more (a plate that only tilts stretches to {VehicleRamps.MaxStretch} times its length).";
+    }
+
+    /// <summary>
     /// What is wrong with an air vehicle's flight and landing gear, or null.
     /// </summary>
     string? AirProblem()

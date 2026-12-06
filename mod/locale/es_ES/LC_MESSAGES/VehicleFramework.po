@@ -82,6 +82,9 @@ msgstr "Almacén"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "La rampa solo se puede bajar con el vehículo detenido."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Aquí la rampa no llega al suelo, así que nadie puede subir a bordo."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "No se puede subir la rampa hasta reparar el vehículo."
 

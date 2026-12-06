@@ -82,6 +82,9 @@ msgstr "Rangement"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "La rampe ne peut être abaissée que lorsque le véhicule est à l'arrêt."
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "Ici, la rampe n'atteint pas le sol : personne ne peut monter à bord."
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Impossible de relever la rampe tant que le véhicule n'est pas réparé."
 

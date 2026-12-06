@@ -82,6 +82,9 @@ msgstr "収納"
 msgid "The ramp can only be lowered when the vehicle stands still."
 msgstr "ランプは車両が停止しているときにしか下ろせない。"
 
+msgid "The ramp doesn't reach the ground here, so nobody can walk aboard."
+msgstr "ここではランプが地面に届かないため、誰も乗り込めない。"
+
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "車両を修理するまでランプを上げられない。"
 

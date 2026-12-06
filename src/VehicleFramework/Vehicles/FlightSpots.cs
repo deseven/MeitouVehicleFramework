@@ -407,7 +407,7 @@ internal static class FlightSpots
         if (top.Vehicle != 0)
         {
             if (system.Find(new VehicleId(top.Vehicle)) is not { Definition: { Deck: { } deck, Ramp: not null } } carrier) return null;
-            if (!(carrier.RampDown && carrier.RampLowered >= 1)) return null;
+            if (!VehicleRamps.DeckOpen(carrier)) return null;
 
             var local = Vector3.Transform(new Vector3(p.X, top.Y, p.Z) - carrier.Position, Quaternion.Conjugate(carrier.Rotation));
             return deck.Holds(local) ? top : null;

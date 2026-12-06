@@ -135,9 +135,10 @@ internal static class VehicleDecks
     {
         if (v.Definition is not { Deck: { } deck, Ramp: not null } || Awash(v)) return;
 
-        if (v.RampDown && v.RampLowered >= 1) LetGo(world, v);
+        bool open = VehicleRamps.DeckOpen(v);
+        if (open) LetGo(world, v);
         else TakeAboard(world, v, deck);
-        if (!v.DeckClosed && !(v.RampDown && v.RampLowered >= 1)) CutOff(world, v);
+        if (!v.DeckClosed && !open) CutOff(world, v);
     }
 
     /// <summary>
