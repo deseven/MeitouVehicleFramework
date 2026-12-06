@@ -8,7 +8,8 @@ namespace VehicleFramework.Display;
 /// The cutaway of a vehicle's deck levels, as the game's buildings hide their upper floors: while the character the player looks at (the
 /// inspected one, else the first selected: <see cref="Meitou.Modding.ModFrame.Shown"/>) stands on a vehicle's deck (<see cref="LevelOf"/>), the
 /// vehicle's parts of the levels above its level are not drawn (<see cref="VehiclePart.Level"/>), nor its stowed cargo (on the main deck) while it
-/// is below the main deck. Display only.
+/// is below the main deck, and what stands on those levels is cut away by the engine (<see cref="Meitou.Modding.ModFrame.HiddenCarriers"/>).
+/// Display only.
 /// </summary>
 static class DeckCutaway
 {
@@ -54,6 +55,20 @@ static class DeckCutaway
     /// unless its level is above the viewed one.
     /// </summary>
     internal static bool Shows(VehiclePart part, int? viewed) => part.Level is not { } level || viewed is not { } at || level <= at;
+
+    /// <summary>
+    /// Adds to <paramref name="hidden"/> the carriers of <paramref name="v"/>'s levels above <paramref name="viewed"/> (none while it is null), so
+    /// the engine cuts away what stands on them as on a building's upper floors: characters, ground items, carried buildings, and the clicks and
+    /// build ghosts that would land there.
+    /// </summary>
+    internal static void HiddenLevels(VehicleSnapshot v, int? viewed, List<CarrierId> hidden)
+    {
+        if (viewed is not { } at || v.Definition.Deck is not { Levels.Count: > 0 } deck) return;
+
+        if (at < 0) hidden.Add(v.Id.LevelCarrier(0));
+        foreach (var level in deck.Levels)
+            if (level.Number > at) hidden.Add(v.Id.LevelCarrier(level.Number));
+    }
 
     /// <summary>
     /// Whether the stowed cargo (it stands on the main deck) is drawn while the player looks at level <paramref name="viewed"/>.

@@ -88,6 +88,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// When each vehicle last stood (real seconds).
     /// </summary>
     readonly Dictionary<VehicleId, double> _stillAt = [];
+    /// <summary>
+    /// The level carriers cut away from view this frame, every vehicle's (<see cref="DeckCutaway.HiddenLevels"/>; reused): the engine leaves out
+    /// what stands on their floors.
+    /// </summary>
+    readonly List<CarrierId> _hidden = [];
     readonly CargoDrawing _cargo = new(mod);
     readonly TurretSeatDrawing _turrets = new(mod);
     readonly WreckEffects _wrecks = new(mod);
@@ -113,9 +118,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         HullWakes.Begin();
         // Where the character looked at stands: on an open deck of several levels it is not aboard, and its place tells its level.
         var shownAt = frame.Shown is { } shown && now.Any(v => v.Definition.Deck is { Levels.Count: > 0 }) ? DeckCutaway.PositionOf(frame.Snapshot, shown) : null;
+        _hidden.Clear();
         foreach (var v in now)
         {
             int? viewed = DeckCutaway.Viewed(v, frame.Shown, shownAt);
+            DeckCutaway.HiddenLevels(v, viewed, _hidden);
             var (position, rotation) = Pose(v, _before.GetValueOrDefault(v.Id), frame.Alpha, viewed);
             Kick(frame, v, clock);
             Wash(frame, v, position, clock);
@@ -131,6 +138,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             HullWakes.Offer(v, position, rotation, frame.CameraTarget);
             Lamps(v, position, rotation);
         }
+        frame.HiddenCarriers = _hidden;
         VehicleLamps.Show(_lamps);
         _exhaust.Show();
         _wakes.Show();
