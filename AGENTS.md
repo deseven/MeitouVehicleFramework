@@ -47,6 +47,7 @@ Main types by area, in `Vehicles/` unless noted:
 - A seat held as a job is run by the game's own job chooser: its place in the character's jobs list decides, and a rider with another job to do gets out for it when the vehicle stands.
 - A `BodyBox` with `Carries` off (a rotor's sweep) is solid for the vehicle's physics but no obstacle for ragdolls.
 - A route plan that shows its map pauses the game until the plan is done (`RouteMap`).
+- The routes on the game's world map (`MapRoutes`) are made afresh from the snapshot each frame and share one budget of line pieces: the engine cuts a mod's controls on a screen at 256.
 
 **Design rules** (decided on purpose, don't tune them away)
 - Health: 30% or more left a vehicle works, under that it is broken (an air vehicle under 50%, `VehicleDefinition.BreaksUnder`), none left it is destroyed: a wreck for good.

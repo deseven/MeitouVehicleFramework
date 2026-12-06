@@ -44,7 +44,7 @@ The framework patches the engine only where the engine has no mod API for what i
 
 ## Route map
 
-**Code:** `src/VehicleFramework/Display/UiPatches.cs`, installed from `VehicleDisplay.Register`; used by `Display/RouteMap.cs`.
+**Code:** `src/VehicleFramework/Display/UiPatches.cs`, installed from `VehicleDisplay.Register`; used by `Display/RouteMap.cs` and, for the turned pictures, `Display/MapRoutes.cs` (the routes on the game's world map, through `Display/RouteLines.cs`).
 
 **Why.** While a vehicle's way is planned, the framework shows the game's map picture over the screen with the candidate routes drawn on it as lines, and nothing else of the interface. A mod's `UiNode` has panels and pictures only, laid out upright: no line, no turned picture. And nothing lets a mod hide the game's interface (the F7 switch).
 

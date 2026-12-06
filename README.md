@@ -36,6 +36,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - Synthesized engine, rotor, horn, break and explosion sounds, no samples needed
 - Lights, exhaust smoke, wakes, debris
 - A vehicle's own menu and info window, translated into the game's languages
+- The routes of the vehicles under way drawn on the world map
 
 ### For mod authors
 - Events for what happens to a vehicle (spawned, boarded, damaged, broken, destroyed and so on)

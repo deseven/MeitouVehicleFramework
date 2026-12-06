@@ -12,7 +12,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Attachments and upgrades: swappable bodies on attachment points (one may change the vehicle's wheels and body: a sidecar), and parts picked per vehicle (engines, drives, suspensions, tyres and tracks, cabins, propellers, rotors, frames)
 - Damage: crashes, running characters over, fights round and against a vehicle, broken and destroyed states, repairs, explosions and wrecks
 - Sound and effects: synthesized engines, rotors, horns, breakdowns and explosions; lights, exhaust smoke, wakes, tyre tracks
-- Interface: a vehicle's menu and info window, translated into nine languages
+- Interface: a vehicle's menu and info window, translated into nine languages; the routes of the vehicles under way on the world map
 - Saving and loading
 - For mod authors: definitions for everything above, events, moving parts, own engine tunings and own sounds, translations of a mod's texts, console and debug tools, traces with plots (see [USING_FRAMEWORK.md](USING_FRAMEWORK.md))
 - A test suite that runs without the game
