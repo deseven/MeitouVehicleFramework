@@ -455,6 +455,10 @@ internal sealed class VehicleRoute
     /// </summary>
     public bool Backing;
     /// <summary>
+    /// How far it has backed up since it last faced its way (units; <see cref="VehicleDriver"/> lets it back only so far).
+    /// </summary>
+    public float Backed;
+    /// <summary>
     /// The throttle's sign while getting unstuck (1 ahead, -1 back).
     /// </summary>
     public float Escape = -1;
@@ -578,7 +582,7 @@ internal sealed class VehicleRoute
         (Final, Forced, Lane, Stale, Asked, Steering, Steered) = (null, 0, null, false, null, false, 0);
         (Partial, Beyond, Costs, Fails, StuckAt, Blocked) = (false, 0, [], 0, null, null);
         (Trailing, Chase, Nearest, NoCloser, CameIn, Reached, Best, SinceBest) = (false, null, float.MaxValue, 0, false, false, float.MaxValue, 0);
-        (Disagree, Swing, Lenient, Lying) = (0, 0, false, false);
+        (Disagree, Swing, Lenient, Lying, Backed) = (0, 0, false, false, 0);
         (PlanFor, PlanRequest, Rejoin, RejoinFails, Stall) = (null, 0, false, 0, 0);
         Blocks.Clear();
     }

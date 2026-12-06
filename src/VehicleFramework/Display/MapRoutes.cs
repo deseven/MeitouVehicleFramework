@@ -8,7 +8,7 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The routes of the vehicles under way on the game's world map (the overview's Map tab): for each one with somewhere to go, a line from
-/// where it is along what is left of its way to its goal, and the game's movement marker on the goal, named after the vehicle. A convoy
+/// where it is along what is left of its way (a column of hulls: of the column's route) to its goal, and the game's movement marker on the goal, named after the vehicle. A convoy
 /// shows its leader's way only (the others drive the same). Made afresh from the snapshot each frame the map shows: a route is gone with
 /// its vehicle's goal (arrived, called off, its driver out). Host thread; it only reads.
 /// </summary>
@@ -74,8 +74,9 @@ sealed class MapRoutes(ModContext mod) : IUiExtension
         foreach (var v in routes.Take(MostPieces / LeastPieces))
         {
             var goal = Flat(v.Goal!.Value);
-            var way = new List<Vector2>(v.PathAhead.Count + 2) { Flat(v.Position) };
-            foreach (var point in v.PathAhead) way.Add(Flat(point));
+            var ahead = v.RouteAhead.Count > 0 ? v.RouteAhead : v.PathAhead;
+            var way = new List<Vector2>(ahead.Count + 2) { Flat(v.Position) };
+            foreach (var point in ahead) way.Add(Flat(point));
             if (Vector2.Distance(way[^1], goal) > GoalApart) way.Add(goal);
 
             RouteLines.Curve(root, $"map-{v.Id.Value}", [.. way], world => map.WorldToScreen(world) - corner, Way, false, most, view);

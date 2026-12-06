@@ -216,6 +216,22 @@ internal sealed class VehicleColumns
     public VehicleColumn? Of(Vehicle v) => _columns.TryGetValue(v.Convoy, out var column) && column.Places.ContainsKey(v) ? column : null;
 
     /// <summary>
+    /// What is left of the route of the column of hulls <paramref name="v"/> sails in, from where it is on it (empty: it sails in none).
+    /// Its own path is only the piece of that it steers by.
+    /// </summary>
+    public IReadOnlyList<Vector3> RouteAhead(Vehicle v)
+    {
+        if (Of(v) is not { Water: true, Trail.Count: > 1 } column) return [];
+
+        float arc = State(column, v).Arc;
+        var ahead = new List<Vector3>();
+        for (int k = 0; k < column.Trail.Count; k++)
+            if (column.Arc[k] > arc) ahead.Add(new Vector3(column.Trail[k].X, v.Position.Y, column.Trail[k].Y));
+
+        return ahead;
+    }
+
+    /// <summary>
     /// The cap of <paramref name="v"/> as a member of a column (null: it is in none, or it is the leader of one that is there).
     /// </summary>
     public float? Cap(Vehicle v)
@@ -1516,7 +1532,9 @@ internal sealed class VehicleColumns
     /// <summary>
     /// No hull runs up on another of its column: behind one that is ahead of it along the route and in its water across it (both half
     /// widths and <see cref="SeaRoom"/>) and near it in fact, it goes no faster than that one, plus <see cref="ClearRate"/> of the gap
-    /// between them past <see cref="ClearGap"/>. Not behind one whose place is behind its own.
+    /// between them past <see cref="ClearGap"/>. Not behind one whose place is behind its own, nor behind one whose turn has not come: that
+    /// one lies still until the others have passed it, closed water their ways are searched round (queued behind it, the leader stopped
+    /// for good and with it the column).
     /// </summary>
     static void Clear(VehicleColumn column)
     {
@@ -1530,6 +1548,8 @@ internal sealed class VehicleColumns
                 if (other == v) continue;
 
                 var ahead = State(column, other);
+                if (!ahead.Released && !Done(other)) continue;
+
                 float gap = ahead.Arc - f.Arc - (other.Definition.Size.Z + v.Definition.Size.Z) / 2;
                 // Not behind one in its own lane whose place is behind its own (it waits there for its place to come up, and is gone
                 // round, HullEvasion: or the two wait for each other); behind one still on its way out of the lane, it waits.

@@ -246,7 +246,7 @@ internal static class VehicleDriver
         var (angle, turn) = Pursuit(v, at, aim);
         if (Swings(v, route, angle, left, map)) return Swing(v, route, angle, dt);
 
-        bool backing = Backing(v, route, angle, left);
+        bool backing = Backing(v, route, angle, left, dt);
         return backing ? Back(v, route, angle, aim, at, left, dt) : Ahead(v, route, angle, turn, left, dt);
     }
 
@@ -533,16 +533,21 @@ internal static class VehicleDriver
 
     /// <summary>
     /// Whether the driver backs up to the aim: it starts when the aim is more than <see cref="BackAngle"/> off the nose with the goal within
-    /// <see cref="BackLengths"/> body lengths along the path, and goes on until the aim is within <see cref="ForwardAngle"/> of the nose. A hull that
-    /// beaches never does: it lands bow first (its ramp there), turning round on the water.
+    /// <see cref="BackLengths"/> body lengths along the path, and goes on until the aim is within <see cref="ForwardAngle"/> of the nose, or it
+    /// has backed <see cref="BackLengths"/> body lengths (<see cref="VehicleRoute.Backed"/>): then it turns round, and backs again only after
+    /// it has faced its way. A path's end that moves on ahead of it (a hull's way back to its column's route) is near for ever: without the
+    /// limit it went the whole way stern first. A hull that beaches never does: it lands bow first (its ramp there), turning round on the water.
     /// </summary>
-    static bool Backing(Vehicle v, VehicleRoute route, float angle, float left)
+    internal static bool Backing(Vehicle v, VehicleRoute route, float angle, float left, float dt)
     {
         if (route.Forced != 0) return route.Backing = route.Forced < 0;
         if (v.Definition.Hull is { Beaches: true }) return route.Backing = false;
 
-        float off = MathF.Abs(angle);
-        route.Backing = route.Backing ? off > ForwardAngle : off > BackAngle && left < BackLengths * v.Definition.Size.Z;
+        float off = MathF.Abs(angle), near = BackLengths * v.Definition.Size.Z;
+        if (off <= ForwardAngle) route.Backed = 0;
+        route.Backing = route.Backed < near && (route.Backing ? off > ForwardAngle : off > BackAngle && left < near);
+        if (route.Backing) route.Backed += MathF.Abs(v.Speed) * dt;
+        else if (route.Backed > 0) route.Backed = near;   // spent until it has faced its way
         return route.Backing;
     }
 
@@ -843,10 +848,17 @@ internal static class VehicleDriver
     /// <summary>
     /// Counts the seconds a vehicle pushes <paramref name="way"/> (1 ahead, -1 back) without moving; past <see cref="StuckSeconds"/>
     /// (<see cref="TouchSeconds"/> while its body touches something) it backs off and the ground at that end of it is closed for its searches,
-    /// which then lead round it; after <see cref="MaxRetries"/> tries near one spot the order is given up.
+    /// which then lead round it; after <see cref="MaxRetries"/> tries near one spot the order is given up. Not while its body is held (its
+    /// engine starting, its ground not there yet): it cannot move then, and backed off from nothing once let go.
     /// </summary>
     static void WatchStuck(Vehicle v, VehicleRoute route, float throttle, float speed, float way, float dt)
     {
+        if (v.Held)
+        {
+            route.Stuck = 0;
+            return;
+        }
+
         route.Stuck = throttle > StuckThrottle && MathF.Abs(speed) < StuckSpeed ? route.Stuck + dt : MathF.Max(0, route.Stuck - dt);
         if (route.Stuck < (v.Touching ? TouchSeconds : StuckSeconds)) return;
 

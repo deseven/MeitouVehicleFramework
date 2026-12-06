@@ -261,4 +261,24 @@ public class RiderTests
         Assert.True(Engages(sim, driver, foe));
         Assert.True(Engages(sim, passenger, foe));
     }
+
+    [Fact]
+    public void AVehicleBacksUpToANearPointBehindOnlySoFarThenTurnsRoundUntilItHasFacedItsWay()
+    {
+        using var sim = new SimWorld();
+        var v = sim.Get(sim.Spawn(TestVehicles.Car));
+        float length = v.Definition.Size.Z, behind = MathF.PI, ahead = 0, near = 2 * length;
+        v.Route.Set(v.Position - new Vector3(0, 0, 100 * length));
+        v.Speed = -length;   // a length a second, stern first
+
+        // A point that stays near behind it (it moves on as the vehicle comes): backed up to for four lengths, no farther.
+        float backed = 0;
+        for (int second = 0; second < 20 && VehicleDriver.Backing(v, v.Route, behind, near, 1); second++) backed += length;
+        Assert.InRange(backed, 3 * length, 5 * length);
+        Assert.False(VehicleDriver.Backing(v, v.Route, behind, near, 1));
+
+        // Once it has faced its way it may back again.
+        Assert.False(VehicleDriver.Backing(v, v.Route, ahead, near, 1));
+        Assert.True(VehicleDriver.Backing(v, v.Route, behind, near, 1));
+    }
 }

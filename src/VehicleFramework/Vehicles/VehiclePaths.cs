@@ -472,11 +472,13 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         }
 
         // The hulls that lie still with nowhere to go, or until their turn in a column comes, are closed water (those under way are kept clear of as they come, HullEvasion).
+        // So are its own convoy's that have not set off yet: they leave one at a time, and the convoy's route is laid before any of them waits.
         var blocks = new List<WaterPaths.Block>();
         foreach (var other in vehicles)
         {
             if (other == v || other.Definition.Medium != VehicleMedium.Water || other.Carrier is not null) continue;
-            if (other.Route.Goal is not null && !other.Route.Lying || other.GroundSpeed >= ParkedSpeed) continue;
+            bool fellow = v.Convoy != 0 && other.Convoy == v.Convoy;
+            if (other.Route.Goal is not null && !other.Route.Lying && !fellow || other.GroundSpeed >= ParkedSpeed) continue;
 
             var size = other.Definition.Size;
             int count = Math.Max(1, (int)MathF.Ceiling(size.Z / size.X));

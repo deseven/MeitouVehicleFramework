@@ -1207,6 +1207,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Watts = v.Watts,
             FarAhead = v.Route.PlanFor is not null && v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
             PathAhead = v.Route.Path.Count > v.Route.Next ? [.. v.Route.Path.Skip(v.Route.Next)] : [],
+            RouteAhead = v.Route.Goal is null ? [] : Columns.RouteAhead(v),
             Held = v.Held,
             RampLowered = v.RampLowered,
             RampDown = v.RampDown,
