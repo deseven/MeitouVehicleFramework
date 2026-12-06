@@ -111,9 +111,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         _seconds = (float)(frame.Seconds * frame.Speed);
         _lamps.Clear();
         HullWakes.Begin();
+        // Where the character looked at stands: on an open deck of several levels it is not aboard, and its place tells its level.
+        var shownAt = frame.Shown is { } shown && now.Any(v => v.Definition.Deck is { Levels.Count: > 0 }) ? DeckCutaway.PositionOf(frame.Snapshot, shown) : null;
         foreach (var v in now)
         {
-            int? viewed = DeckCutaway.Viewed(v, frame.Shown);
+            int? viewed = DeckCutaway.Viewed(v, frame.Shown, shownAt);
             var (position, rotation) = Pose(v, _before.GetValueOrDefault(v.Id), frame.Alpha, viewed);
             Kick(frame, v, clock);
             Wash(frame, v, position, clock);

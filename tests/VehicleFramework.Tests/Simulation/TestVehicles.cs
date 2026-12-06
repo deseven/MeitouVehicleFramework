@@ -246,12 +246,16 @@ static class TestVehicles
     public const string DeckTruck = "test-deck-truck", HoldTruck = "test-hold-truck";
 
     /// <summary>
-    /// The deck truck's main deck height (its body's top), its hold's (level -1, its body's bottom) and the hold's stairs: from (3, -6) in the
-    /// hold up to (3, 6) on the deck.
+    /// The deck truck's main deck height (its body's top).
     /// </summary>
-    public const float DeckHeight = 7.5f, HoldHeight = -7.5f;
+    public const float DeckHeight = 7.5f;
+    /// <summary>
+    /// The hold truck's main deck height (its body's top), its hold's (level -1, a floor's thickness over its body's bottom: the least gap and
+    /// one), and the hold's stairs: along z at x 5, 9 wide, from (5, -11) in the hold up to (5, 11) on the deck (45 degrees).
+    /// </summary>
+    public const float UpperDeck = 12, HoldHeight = -10;
     public const int Hold = -1;
-    public static readonly Vector2 StairsBottom = new(3, -6), StairsTop = new(3, 6);
+    public static readonly Vector2 StairsBottom = new(5, -11), StairsTop = new(5, 11);
 
     /// <summary>
     /// A small truck with a closed deck on its top and a ramp at its back, on the car's wheels (a deck of one level, as decks were before levels).
@@ -272,16 +276,21 @@ static class TestVehicles
     };
 
     /// <summary>
-    /// The deck truck with a hold under its deck (level -1, the body's length less its ends) and stairs between them.
+    /// A bigger deck truck (its body 24 by 24 by 40) with a hold under its deck (level -1, the body's length and width less a unit each side) and
+    /// stairs between them, on the car's wheels at its body's bottom.
     /// </summary>
     public static VehicleDefinition HoldTruckDefinition { get; } = DeckTruckDefinition with
     {
         Id = HoldTruck,
         Name = "Hold truck",
-        Deck = DeckTruckDefinition.Deck! with
+        Size = new Vector3(24, 24, 40),
+        Wheels = [.. Wheels().Select(w => w with { Mount = w.Mount with { Y = -UpperDeck } })],
+        Seats = [new SeatDefinition(new Vector3(-3, UpperDeck, 18)) { Name = "Driver", Driver = true }],
+        Ramp = new RampDefinition(new Vector3(0, UpperDeck, -20), 10, 30),
+        Deck = new DeckDefinition(new Vector2(-11, -19), new Vector2(11, 19), UpperDeck)
         {
-            Levels = [new DeckLevel(Hold, HoldHeight) { Areas = [new DeckArea(new Vector2(-6, -13), new Vector2(6, 13))] }],
-            Stairs = [new DeckStairs(Hold, StairsBottom, 0, StairsTop)],
+            Levels = [new DeckLevel(Hold, HoldHeight) { Areas = [new DeckArea(new Vector2(-11, -19), new Vector2(11, 19))] }],
+            Stairs = [new DeckStairs(Hold, StairsBottom, 0, StairsTop) { Width = 9 }],
         },
         Parts =
         [

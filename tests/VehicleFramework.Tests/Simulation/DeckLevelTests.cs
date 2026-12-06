@@ -5,9 +5,10 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
-/// Decks of several levels (<see cref="DeckDefinition.Levels"/>): a passenger sent to another level walks there by the stairs, on a standing
-/// vehicle and on a moving one, rides along on every level, is thrown by the tilt from every level and stands on its level's own floor; a deck of
-/// one level is carried as before.
+/// Decks of several levels (<see cref="DeckDefinition.Levels"/>): a passenger sent to another level walks there by the stairs at its own speed,
+/// round the stairwell and the room under the stairs, on a standing vehicle and on a moving one, rides along on every level, is thrown by the tilt
+/// from every level and stands on its level's own floor; once the deck is open every passenger is the navmesh's; a deck of one level is carried as
+/// before.
 /// </summary>
 public class DeckLevelTests
 {
@@ -29,6 +30,8 @@ public class DeckLevelTests
     }
 
     internal static Vector3 World(Vehicle v, Vector3 local) => v.Position + Vector3.Transform(local, v.Rotation);
+
+    static Vector3 Local(Vehicle v, Vector3 world) => Vector3.Transform(world - v.Position, Quaternion.Conjugate(v.Rotation));
 
     /// <summary>
     /// A character put at <paramref name="local"/> of vehicle <paramref name="id"/>'s space, taken aboard there over the next tick.
@@ -58,9 +61,9 @@ public class DeckLevelTests
 
     /// <summary>
     /// Runs ticks until <paramref name="who"/> stands still on level <paramref name="level"/> (at most <paramref name="seconds"/>), noting whether it
-    /// was ever on the stairs between the two levels' heights; true when it got there.
+    /// was ever on the stairs between the two levels' heights; true when it got there. <paramref name="each"/> sees its place every tick.
     /// </summary>
-    static bool WalkTo(SimWorld sim, CharacterId who, int level, float seconds, out bool climbed)
+    static bool WalkTo(SimWorld sim, CharacterId who, int level, float seconds, out bool climbed, Action<DeckPlace>? each = null)
     {
         climbed = false;
         int ticks = (int)MathF.Ceiling(seconds / sim.World.TickSeconds);
@@ -68,7 +71,8 @@ public class DeckLevelTests
         {
             sim.Run(1);
             var place = Cold(sim, who).Deck!;
-            climbed |= place.Stairs >= 0 && place.Local.Y > TestVehicles.HoldHeight + 1 && place.Local.Y < TestVehicles.DeckHeight - 1;
+            each?.Invoke(place);
+            climbed |= place.Stairs >= 0 && place.Local.Y > TestVehicles.HoldHeight + 1 && place.Local.Y < TestVehicles.UpperDeck - 1;
             if (place is { Goal: null, Stairs: < 0 } && place.Level == level) return true;
         }
 
@@ -90,8 +94,22 @@ public class DeckLevelTests
         Assert.True(Vector3.Distance(Position(sim, who), World(v, place.Local)) < Near, "not where the vehicle carries its place");
     }
 
-    static readonly Vector3 OnDeck = new(0, TestVehicles.DeckHeight, -6), InHold = new(-1, TestVehicles.HoldHeight, 7),
-        BackOnDeck = new(1, TestVehicles.DeckHeight, -9);
+    /// <summary>
+    /// Places on the hold truck: on its deck behind the stairwell, in its hold beside the room under the stairs, and on its deck past the stairs'
+    /// head (each way round the stairwell or the stairs).
+    /// </summary>
+    internal static readonly Vector3 OnDeck = new(-6, TestVehicles.UpperDeck, -14), InHold = new(-6, TestVehicles.HoldHeight, 12),
+        PastStairs = new(2, TestVehicles.UpperDeck, 14);
+
+    /// <summary>
+    /// The places on the one-level deck truck.
+    /// </summary>
+    static readonly Vector3 OnSmallDeck = new(0, TestVehicles.DeckHeight, -6), BackOnSmallDeck = new(1, TestVehicles.DeckHeight, -9);
+
+    /// <summary>
+    /// The hold truck's stairs.
+    /// </summary>
+    static StairsShape Stairs => StairsShape.Of(TestVehicles.HoldTruckDefinition.Deck!, TestVehicles.HoldTruckDefinition.Deck!.Stairs[0])!.Value;
 
     [Fact]
     public void APassengerWalksDownTheStairsToAPointInTheHoldAndBackUpOnAStandingTruck()
@@ -108,10 +126,10 @@ public class DeckLevelTests
         At(sim, who, id, TestVehicles.Hold, InHold);
         Assert.Equal([TestVehicles.Hold], sim.Vehicles.View(sim.World, id)!.AboardLevels);
 
-        Order(sim, who, id, BackOnDeck);
+        Order(sim, who, id, PastStairs);
         Assert.True(WalkTo(sim, who, 0, 30, out bool up), "never got back to the deck");
         Assert.True(up, "got to the deck without going along the stairs");
-        At(sim, who, id, 0, BackOnDeck);
+        At(sim, who, id, 0, PastStairs);
         Assert.Equal([0], sim.Vehicles.View(sim.World, id)!.AboardLevels);
     }
 
@@ -140,11 +158,72 @@ public class DeckLevelTests
         sim.RunSeconds(1);
         At(sim, who, id, TestVehicles.Hold, before);
 
-        Order(sim, who, id, BackOnDeck);
+        Order(sim, who, id, PastStairs);
         Assert.True(WalkTo(sim, who, 0, 30, out bool up), "never got back to the deck");
         Assert.True(up, "got to the deck without going along the stairs");
         Assert.True(sim.Get(id).GroundSpeed > Moving, "the truck stopped on the way");
-        At(sim, who, id, 0, BackOnDeck);
+        At(sim, who, id, 0, PastStairs);
+    }
+
+    [Fact]
+    public void APassengerGoesRoundTheStairwellAndTheRoomUnderTheStairsAndNeverOverThem()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.HoldTruck);
+        sim.RunSeconds(2);
+        var who = Aboard(sim, id, OnDeck);
+        float radius = Meitou.Simulation.Combat.CombatSteering.Radius(Cold(sim, who));
+        var deck = TestVehicles.HoldTruckDefinition.Deck!;
+        var well = DeckCut.On(deck, 0).Single();
+        var under = DeckCut.On(deck, TestVehicles.Hold).Single();
+
+        // Its middle never comes within its footprint of the stairwell's fence or the room under the stairs, but at the stairs' ends.
+        void Clear(DeckPlace place)
+        {
+            if (place.Stairs >= 0) return;
+
+            var cut = place.Level == 0 ? well : under;
+            Assert.False(cut.Box.Grow(radius - 0.01f, cut.Open).Inside(place.Local.X, place.Local.Z), $"over the stairs at {place.Local} on {place.Level}");
+        }
+
+        Order(sim, who, id, PastStairs);
+        Assert.True(WalkTo(sim, who, 0, 30, out bool climbed, Clear), "never got past the stairwell");
+        Assert.False(climbed);
+        At(sim, who, id, 0, PastStairs);
+
+        Order(sim, who, id, InHold);
+        Assert.True(WalkTo(sim, who, TestVehicles.Hold, 30, out _, Clear), "never got to the hold");
+        At(sim, who, id, TestVehicles.Hold, InHold);
+    }
+
+    [Fact]
+    public void OnTheStairsAPassengerKeepsItsWalkingSpeedOverTheirRun()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.HoldTruck);
+        sim.RunSeconds(2);
+        var who = Aboard(sim, id, OnDeck);
+
+        var flat = new List<float>();
+        var stairs = new List<float>();
+        DeckPlace? last = null;
+        Order(sim, who, id, InHold);
+        Assert.True(WalkTo(sim, who, TestVehicles.Hold, 30, out _, place =>
+        {
+            // The step in plan each tick, on the deck's level (between two of its points) and on the stairs (away from both ends).
+            if (last is { } before)
+            {
+                float step = Vector2.Distance(new(before.Local.X, before.Local.Z), new(place.Local.X, place.Local.Z));
+                if (place.Stairs >= 0 && before.Stairs >= 0 && place.Climbed is > 0.1f and < 0.9f) stairs.Add(step);
+                if (place.Stairs < 0 && before.Stairs < 0 && place.Level == 0 && place.Goal is not null && step > 0) flat.Add(step);
+            }
+
+            last = new DeckPlace(place.Vehicle, place.Local, 0, place.Level) { Stairs = place.Stairs, Climbed = place.Climbed, Goal = place.Goal };
+        }));
+
+        Assert.NotEmpty(stairs);
+        Assert.NotEmpty(flat);
+        Assert.Equal(flat.Max(), stairs.Average(), 0.01f);
     }
 
     [Fact]
@@ -156,7 +235,7 @@ public class DeckLevelTests
         var who = Aboard(sim, id, OnDeck);
 
         // Over the hold and the deck both: a target nearer the deck's height stays on the deck.
-        Order(sim, who, id, InHold with { Y = TestVehicles.DeckHeight - 4 });
+        Order(sim, who, id, InHold with { Y = TestVehicles.UpperDeck - 4 });
         Assert.True(WalkTo(sim, who, 0, 30, out bool climbed));
         Assert.False(climbed);
         At(sim, who, id, 0, InHold);
@@ -192,7 +271,7 @@ public class DeckLevelTests
         var floors = sim.World.CarrierSpaces.Floors;
         Assert.Equal(2, floors.Count);
         Assert.Equal([id.Carrier, id.LevelCarrier(TestVehicles.Hold)], floors.Select(f => f.Carrier));
-        Assert.Equal([TestVehicles.DeckHeight, TestVehicles.HoldHeight], floors.Select(f => f.Height));
+        Assert.Equal([TestVehicles.UpperDeck, TestVehicles.HoldHeight], floors.Select(f => f.Height));
         Assert.All(floors, f => Assert.True(f.Closed));
 
         sim.Send(tick => new RampOrder(id, true) { Tick = tick });
@@ -200,14 +279,66 @@ public class DeckLevelTests
         Assert.All(sim.World.CarrierSpaces.Floors, f => Assert.False(f.Closed));
     }
 
+    /// <summary>
+    /// The deck's levels of vehicle <paramref name="id"/> as surfaces over the flat ground, as the navmesh has an open deck: over the body's plan,
+    /// the level nearest the height asked, or the stairs' slope over their run.
+    /// </summary>
+    static void StackDeck(SimWorld sim, VehicleId id)
+    {
+        var deck = TestVehicles.HoldTruckDefinition.Deck!;
+        var half = TestVehicles.HoldTruckDefinition.Size / 2;
+        sim.Walk.Stacked = (x, z, nearY) =>
+        {
+            var v = sim.Get(id);
+            var local = Local(v, new Vector3(x, nearY, z));
+            if (MathF.Abs(local.X) > half.X || MathF.Abs(local.Z) > half.Z) return null;
+
+            var (along, side) = Stairs.Measure(new Vector2(local.X, local.Z));
+            float[] heights = along >= 0 && along <= Stairs.Run && MathF.Abs(side) <= Stairs.Half
+                ? [deck.Height, TestVehicles.HoldHeight, Stairs.SurfaceAt(along)]
+                : [deck.Height, TestVehicles.HoldHeight];
+            float best = heights.MinBy(h => MathF.Abs(h - local.Y));
+            return World(v, new Vector3(local.X, best, local.Z)).Y;
+        };
+    }
+
     [Fact]
-    public void APassengerInTheHoldStaysAboardWhileTheDeckIsOpen()
+    public void OnceTheDeckIsOpenEveryPassengerIsTheNavmeshsAndAnOrderFromTheHoldOffTheTruckIsAnOrdinaryWalk()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.HoldTruck);
+        sim.RunSeconds(2);
+        var below = Aboard(sim, id, InHold);
+        var above = Aboard(sim, id, OnDeck);
+        var whereBelow = Position(sim, below);
+        StackDeck(sim, id);
+
+        sim.Send(tick => new RampOrder(id, true) { Tick = tick });
+        sim.RunSeconds(TestVehicles.HoldTruckDefinition.Ramp!.Seconds + 2);
+
+        Assert.True(sim.Get(id).RampLowered >= 1);
+        Assert.Null(Cold(sim, below).Deck);
+        Assert.Null(Cold(sim, above).Deck);
+        Assert.Empty(sim.Get(id).Aboard);
+        Assert.True(Vector3.Distance(whereBelow, Position(sim, below)) < Near, "the passenger let go in the hold did not stay where it stood");
+
+        // Off the truck: walked by the engine (the flat test world's straight path), not dropped as it was while it stood aboard in the hold.
+        var off = World(sim.Get(id), new Vector3(60, 0, 0)) with { Y = SimWorld.Ground };
+        sim.Send(tick => new MoveOrder([below], off) { Tick = tick });
+        sim.RunSeconds(2);
+        Assert.True(Vector2.Distance(new(whereBelow.X, whereBelow.Z), new(Position(sim, below).X, Position(sim, below).Z)) > 5, "the order off the truck was not walked");
+        Assert.Null(Cold(sim, below).Deck);
+    }
+
+    [Fact]
+    public void WithoutTheNavmeshUnderThemPassengersStayAboardTheOpenDeck()
     {
         using var sim = new SimWorld();
         var id = sim.Spawn(TestVehicles.HoldTruck);
         sim.RunSeconds(2);
         var below = Aboard(sim, id, InHold);
 
+        // The flat test world has no deck in its navmesh: nobody is let go where the navmesh does not hold them.
         sim.Send(tick => new RampOrder(id, true) { Tick = tick });
         sim.RunSeconds(TestVehicles.HoldTruckDefinition.Ramp!.Seconds + 2);
 
@@ -221,13 +352,13 @@ public class DeckLevelTests
         using var sim = new SimWorld();
         var id = sim.Spawn(TestVehicles.DeckTruck);
         sim.RunSeconds(2);
-        var who = Aboard(sim, id, OnDeck);
-        At(sim, who, id, 0, OnDeck);
+        var who = Aboard(sim, id, OnSmallDeck);
+        At(sim, who, id, 0, OnSmallDeck);
 
-        Order(sim, who, id, BackOnDeck);
+        Order(sim, who, id, BackOnSmallDeck);
         sim.RunSeconds(10);
 
-        At(sim, who, id, 0, BackOnDeck);
+        At(sim, who, id, 0, BackOnSmallDeck);
         Assert.Equal(id.Carrier, Cold(sim, who).Deck!.Carrier);
         var floor = Assert.Single(sim.World.CarrierSpaces.Floors);
         Assert.Equal(id.Carrier, floor.Carrier);
@@ -238,8 +369,8 @@ public class DeckLevelTests
         // A target beside the deck, or far under it, is off it: dropped, as before.
         Order(sim, who, id, new Vector3(20, TestVehicles.DeckHeight, 0));
         sim.RunSeconds(3);
-        Order(sim, who, id, OnDeck with { Y = TestVehicles.DeckHeight - 25 });
+        Order(sim, who, id, OnSmallDeck with { Y = TestVehicles.DeckHeight - 25 });
         sim.RunSeconds(3);
-        At(sim, who, id, 0, BackOnDeck);
+        At(sim, who, id, 0, BackOnSmallDeck);
     }
 }

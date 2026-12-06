@@ -109,6 +109,9 @@ msgstr "На машине можно строить только мебель и
 msgid "Buildings can only be built on a vehicle's main deck."
 msgstr "Строить можно только на главной палубе машины."
 
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "На лестнице и в лестничном проёме строить нельзя."
+
 msgid "Turn lights off"
 msgstr "Выключить фары"
 

@@ -53,14 +53,14 @@ public class DeterminismTests
         var sim = new SimWorld();
         var truck = sim.Spawn(TestVehicles.HoldTruck, yaw: 0.3f);
         sim.RunSeconds(2);
-        who = DeckLevelTests.Aboard(sim, truck, new Vector3(0, TestVehicles.DeckHeight, -6));
+        who = DeckLevelTests.Aboard(sim, truck, DeckLevelTests.OnDeck);
         if (driven)
         {
             Assert.True(sim.Seat(truck, sim.AddCharacter(-40, 0)));
             sim.Vehicles.DriveTo(truck, new Vector3(300, SimWorld.Ground, 1500));
         }
 
-        DeckLevelTests.Order(sim, who, truck, down ? new Vector3(-1, TestVehicles.HoldHeight, 7) : new Vector3(-1, TestVehicles.DeckHeight, 7));
+        DeckLevelTests.Order(sim, who, truck, down ? DeckLevelTests.InHold : DeckLevelTests.InHold with { Y = TestVehicles.UpperDeck });
         return sim;
     }
 
@@ -89,8 +89,8 @@ public class DeterminismTests
         using var down = Hold(down: true, driven: false, out var below);
         using var stays = Hold(down: false, driven: false, out var above);
 
-        down.RunSeconds(15);
-        stays.RunSeconds(15);
+        down.RunSeconds(30);
+        stays.RunSeconds(30);
 
         Assert.Equal(TestVehicles.Hold, DeckLevelTests.Cold(down, below).Deck!.Level);
         Assert.Equal(0, DeckLevelTests.Cold(stays, above).Deck!.Level);

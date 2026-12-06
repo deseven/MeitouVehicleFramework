@@ -109,6 +109,9 @@ msgstr "탈것 위에는 가구와 포탑만 지을 수 있다."
 msgid "Buildings can only be built on a vehicle's main deck."
 msgstr "건물은 탈것의 주 갑판에만 지을 수 있다."
 
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "계단이나 계단 통로에는 아무것도 지을 수 없다."
+
 msgid "Turn lights off"
 msgstr "라이트 끄기"
 

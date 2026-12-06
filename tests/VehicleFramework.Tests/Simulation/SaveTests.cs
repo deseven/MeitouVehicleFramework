@@ -89,14 +89,14 @@ public class SaveTests
     [Fact]
     public void APassengerInTheHoldIsAboardThereAgainAfterALoadAndTheWorldsStayInStep()
     {
-        var onDeck = new Vector3(0, TestVehicles.DeckHeight, -6);
-        var inHold = new Vector3(-1, TestVehicles.HoldHeight, 7);
+        var onDeck = DeckLevelTests.OnDeck;
+        var inHold = DeckLevelTests.InHold;
         using var before = new SimWorld();
         var id = before.Spawn(TestVehicles.HoldTruck, x: 30, z: -20, yaw: 0.8f);
         before.RunSeconds(2);
         var who = DeckLevelTests.Aboard(before, id, onDeck);
         DeckLevelTests.Order(before, who, id, inHold);
-        before.RunSeconds(15);
+        before.RunSeconds(30);
         var place = DeckLevelTests.Cold(before, who).Deck!;
         Assert.Equal(TestVehicles.Hold, place.Level);
         var at = DeckLevelTests.Position(before, who);

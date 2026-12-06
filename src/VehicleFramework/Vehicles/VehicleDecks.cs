@@ -57,6 +57,15 @@ public sealed class DeckPlace(VehicleId vehicle, Vector3 local, float yaw, int l
     public float Climbed { get; set; }
 
     /// <summary>
+    /// On a deck of several levels, the way it follows over its level (<see cref="DeckWalkMap.Route"/>): its points (x, z) up to
+    /// <see cref="RouteCount"/>, the next at <see cref="RouteNext"/>, toward <see cref="RouteTo"/> (null: none). Not saved: a walk is asked again.
+    /// </summary>
+    internal Vector2[] Route { get; set; } = [];
+    internal int RouteCount { get; set; }
+    internal int RouteNext { get; set; }
+    internal Vector3? RouteTo { get; set; }
+
+    /// <summary>
     /// The level it shows on (<see cref="VehicleSnapshot.AboardLevels"/>): on stairs, that of the end it is nearer.
     /// </summary>
     internal int Shown(DeckDefinition deck) =>
@@ -88,9 +97,10 @@ public sealed record DeckMount(VehicleId Vehicle, Vector3 Local, Quaternion Turn
 /// rectangle less their footprint, out of its other body boxes) and the player's move orders to them walk them there. Once the deck is open again
 /// and the navmesh has it where they stand, they walk on it as anyone does. A tilt past the deck's limit knocks everyone aboard out and throws them
 /// at the speed the vehicle moves them; a passenger downed, dead, carried or seated otherwise leaves the deck. Not saved: those standing on a
-/// closed deck are taken aboard again. A deck of several levels (<see cref="DeckDefinition.Levels"/>) carries each the same way; a passenger sent to
-/// another level walks to the stairs on its way, goes along them (<see cref="DeckDefinition.Stairs"/>) and on. Only the main deck is in the navmesh
-/// when the deck is open: those on the other levels stay aboard until they come up to it.
+/// closed deck are taken aboard again. A deck of several levels (<see cref="DeckDefinition.Levels"/>) carries each the same way; its passengers
+/// walk over their level by a way round its stairwells and body boxes (<see cref="DeckWalkMap"/>), and one sent to another level walks to the
+/// stairs on its way, up or down them at its own speed (<see cref="DeckDefinition.Stairs"/>) and on. Every level is in the navmesh while the deck
+/// is open (<see cref="VehicleDeckNav"/>), so every passenger is let go then.
 /// </summary>
 internal static class VehicleDecks
 {
@@ -173,13 +183,13 @@ internal static class VehicleDecks
     }
 
     /// <summary>
-    /// The place aboard of one standing at <paramref name="local"/>: on the level it stands on, or on the stairs it stands on (going on to the end it
-    /// is nearer, as after a load); null when it stands on neither.
+    /// The place aboard of one standing at <paramref name="local"/>: on the stairs it stands on (going on to the end it is nearer, as after a load;
+    /// put on their middle line), else on the level it stands on; null when it stands on neither.
     /// </summary>
     static DeckPlace? Found(Vehicle v, DeckDefinition deck, Vector3 local)
     {
-        if (deck.LevelAt(local) is { } level) return new DeckPlace(v.Id, local with { Y = deck.HeightOf(level)!.Value }, v.Yaw, level);
-        if (deck.StairsAt(local, StairsReach) is not { } on) return null;
+        if (deck.StairsAt(local, StairsReach) is not { } on)
+            return deck.LevelAt(local) is { } level ? new DeckPlace(v.Id, local with { Y = deck.HeightOf(level)!.Value }, v.Yaw, level) : null;
 
         var stairs = deck.Stairs[on.Stairs];
         var (bottom, top) = deck.Ends(stairs);
@@ -197,8 +207,7 @@ internal static class VehicleDecks
         cold is { Riding: null, CarriedBy.IsNone: true, InSomething: Locks.HeldState.None } && cold.Medical is not { Incapacitated: true };
 
     /// <summary>
-    /// Each passenger on the main deck the navmesh holds where it stands (the open deck built into it) walks on its own again; those on the other
-    /// levels and on stairs stay aboard (the navmesh has only the main deck).
+    /// Each passenger the navmesh holds where it stands (the open deck built into it, every level and the stairs) walks on its own again.
     /// </summary>
     static void LetGo(World world, Vehicle v)
     {
@@ -206,7 +215,6 @@ internal static class VehicleDecks
         for (int k = v.Aboard.Count - 1; k >= 0; k--)
         {
             if (!table.TryResolveNext(v.Aboard[k], out int slot)) continue;
-            if (table.Cold(slot)?.Deck is { Level: not 0 } or { Stairs: >= 0 }) continue;
 
             var at = table.Next[slot].Position;
             if (MathF.Abs(world.Walkability.GroundHeight(at.X, at.Z, at.Y) - at.Y) <= NavSlack) Leave(world, v, k);
@@ -227,6 +235,8 @@ internal static class VehicleDecks
                 var at = v.Position + Vector3.Transform(goal, v.Rotation);
                 hot.Goal = new Vector2(at.X, at.Z);
                 hot.Flags = (ushort)((hot.Flags & ~(ushort)MoveFlags.HasPath) | (ushort)MoveFlags.NeedPath);   // a path asked for there
+                // On a deck of several levels its goal keeps its level's floor (else the path ends on the walker's own level under it).
+                if (v.Definition.Deck is { Levels.Count: > 0 }) (cold.GoalHeight, cold.GoalHeightAt) = (at.Y, hot.Goal);
             }
 
             cold.Aboard = null;
@@ -306,8 +316,9 @@ internal static class VehicleDecks
     }
 
     /// <summary>
-    /// One passenger's tick aboard: its walk's step toward its goal (on another level, toward the stairs on the way there and along them), kept on
-    /// its level, then put there in the world, turned with the vehicle.
+    /// One passenger's tick aboard: its walk's step toward its goal, then put there in the world, turned with the vehicle. On the main deck alone
+    /// it walks straight at the goal kept on the deck; on a deck of several levels it follows its way over its level (on another level, to the
+    /// stairs on the way there and along them).
     /// </summary>
     static void Step(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, DeckDefinition deck, float dt)
     {
@@ -317,29 +328,105 @@ internal static class VehicleDecks
         float speed = MathF.Min(hot.MaxSpeed, SpeedMode.Cap(cold.RunSpeed, hot.WalkSpeed));
         float radius = Combat.CombatSteering.Radius(cold);
         if (place.Stairs >= 0) (place, walk) = Climb(v, cold, place, deck, speed, dt);
+        else if (deck.Levels.Count > 0) walk = Walk(v, place, deck, speed, radius, dt);
         else if (place.Goal is { } goal)
         {
-            int? stairs = deck.NextStairs(place.Level, place.GoalLevel);
-            if (place.GoalLevel != place.Level && stairs is null) place.Goal = null;   // no way there
-            else
-            {
-                // The stairs' end as near as it stands to it on its level (an end by a wall is reached at its body's distance).
-                var target = stairs is { } way ? Kept(v, deck, place.Level, StepOn(deck, deck.Stairs[way], place.Level), radius) : goal;
-                var away = (target - place.Local) with { Y = 0 };
-                float distance = away.Length();
-                float step = MathF.Min(distance, speed * dt);
-                if (distance > MinDistance) place.Local += away / distance * step;
-                if (distance - step > Arrive) walk = Vector3.Transform(away / distance * speed, v.Rotation) with { Y = 0 };
-                else if (stairs is { } onto) (place.Local, place.Stairs, place.Climbed) = (target, onto, 0);
-                else place.Goal = null;
-            }
+            var away = (goal - place.Local) with { Y = 0 };
+            float distance = away.Length();
+            float step = MathF.Min(distance, speed * dt);
+            if (distance > MinDistance) place.Local += away / distance * step;
+            if (distance - step <= Arrive) place.Goal = null;
+            else walk = Vector3.Transform(away / distance * speed, v.Rotation) with { Y = 0 };
         }
 
-        if (place.Stairs < 0) place.Local = Kept(v, deck, place.Level, place.Local, radius);
+        if (deck.Levels.Count == 0) place.Local = Kept(v, deck, place.Local, radius);
         place.Walk = walk;
         hot.Position = v.Position + Vector3.Transform(place.Local, v.Rotation);
         hot.Yaw += MathF.IEEERemainder(v.Yaw - place.Yaw, MathF.Tau);
         place.Yaw = v.Yaw;
+    }
+
+    /// <summary>
+    /// A passenger's tick of walking over its level of a deck of several levels: along its way to its goal, or to the stairs on the way to its
+    /// goal's level and onto them. A goal no way reaches is given up. Its walk (none once it stands or steps onto stairs).
+    /// </summary>
+    static Vector3 Walk(Vehicle v, DeckPlace place, DeckDefinition deck, float speed, float radius, float dt)
+    {
+        if (place.Goal is not { } goal)
+        {
+            place.RouteTo = null;
+            return Vector3.Zero;
+        }
+
+        int? stairs = deck.NextStairs(place.Level, place.GoalLevel);
+        if (place.GoalLevel != place.Level && stairs is null || !Routed(v, deck, place, stairs is { } way ? StepOn(deck, deck.Stairs[way], place.Level) : goal, radius))
+        {
+            (place.Goal, place.RouteTo) = (null, null);   // no way there
+            return Vector3.Zero;
+        }
+
+        float left = Follow(place, speed * dt);
+        if (left > Arrive && place.RouteNext < place.RouteCount)
+        {
+            var next = place.Route[place.RouteNext];
+            var away = new Vector3(next.X - place.Local.X, 0, next.Y - place.Local.Z);
+            float distance = away.Length();
+            return distance > MinDistance ? Vector3.Transform(away / distance * speed, v.Rotation) with { Y = 0 } : Vector3.Zero;
+        }
+
+        var end = place.RouteTo!.Value;
+        place.RouteTo = null;
+        if (stairs is { } onto) (place.Local, place.Stairs, place.Climbed) = (end, onto, 0);
+        else place.Goal = null;
+        return Vector3.Zero;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="place"/> has a way over its level to <paramref name="target"/> (one asked now when its way led elsewhere).
+    /// </summary>
+    static bool Routed(Vehicle v, DeckDefinition deck, DeckPlace place, Vector3 target, float radius)
+    {
+        if (place.RouteTo == target) return true;
+
+        var map = DeckWalkMap.Of(deck, place.Level, v.Definition.Boxes, radius);
+        var at = new Vector2(place.Local.X, place.Local.Z);
+        var from = map.Nearest(at);
+        var way = new List<Vector2>();
+        if (from != at) way.Add(from);   // one standing where it may not (in a stairwell's railing after a load) steps out first
+        if (!map.Route(from, map.Nearest(new Vector2(target.X, target.Z)), way)) return false;
+
+        if (place.Route.Length < way.Count) place.Route = new Vector2[way.Count];
+        way.CopyTo(place.Route);
+        (place.RouteCount, place.RouteNext, place.RouteTo) = (way.Count, 0, target);
+        return true;
+    }
+
+    /// <summary>
+    /// Moves <paramref name="place"/> <paramref name="step"/> along its way (past each of its points reached); how far it still has to go. Allocates
+    /// nothing.
+    /// </summary>
+    internal static float Follow(DeckPlace place, float step)
+    {
+        var at = new Vector2(place.Local.X, place.Local.Z);
+        while (place.RouteNext < place.RouteCount)
+        {
+            var next = place.Route[place.RouteNext];
+            float distance = Vector2.Distance(at, next);
+            if (distance > step)
+            {
+                at += (next - at) / distance * step;
+                break;
+            }
+
+            (at, step) = (next, step - distance);
+            place.RouteNext++;
+        }
+
+        place.Local = new Vector3(at.X, place.Local.Y, at.Y);
+        float left = 0;
+        var from = at;
+        for (int k = place.RouteNext; k < place.RouteCount; k++) (left, from) = (left + Vector2.Distance(from, place.Route[k]), place.Route[k]);
+        return left;
     }
 
     /// <summary>
@@ -352,23 +439,21 @@ internal static class VehicleDecks
     }
 
     /// <summary>
-    /// A passenger's tick on stairs: on along their way at their pace of its speed (whatever its goal: nobody stops on stairs), and off onto the
-    /// other level at their end, as a new place there (its level's carrier). Its place now and its walk.
+    /// A passenger's tick on stairs: on along their way at its own speed over their run, the height following their slope, as the engine walks
+    /// characters up building stairs (no slower on a slope; whatever its goal: nobody stops on stairs), and off onto the other level at their end,
+    /// as a new place there (its level's carrier). Its place now and its walk.
     /// </summary>
     static (DeckPlace Place, Vector3 Walk) Climb(Vehicle v, CharacterCold cold, DeckPlace place, DeckDefinition deck, float speed, float dt)
     {
         var stairs = deck.Stairs[place.Stairs];
         var (bottom, top) = deck.Ends(stairs);
         var (from, to) = place.Level == stairs.Lower ? (bottom, top) : (top, bottom);
-        float pace = speed * stairs.Pace;
-        place.Climbed = MathF.Min(1, place.Climbed + pace * dt / MathF.Max(MinStairs, Vector3.Distance(from, to)));
+        var flat = (to - from) with { Y = 0 };
+        float run = flat.Length();
+        place.Climbed = MathF.Min(1, place.Climbed + speed * dt / MathF.Max(MinStairs, run));
         place.Local = Vector3.Lerp(from, to, place.Climbed);
         if (place.Climbed < 1)
-        {
-            var flat = (to - from) with { Y = 0 };
-            var walk = flat.Length() > MinDistance ? Vector3.Transform(Vector3.Normalize(flat) * pace, v.Rotation) with { Y = 0 } : Vector3.Zero;
-            return (place, walk);
-        }
+            return (place, run > MinDistance ? Vector3.Transform(flat / run * speed, v.Rotation) with { Y = 0 } : Vector3.Zero);
 
         var off = place.On(place.Other(stairs));
         off.Local = to;
@@ -414,27 +499,16 @@ internal static class VehicleDecks
     }
 
     /// <summary>
-    /// A point moved onto level <paramref name="level"/>: on the main deck as <see cref="Kept(Vehicle, DeckDefinition, Vector3, float)"/>, on
-    /// another within its nearest area less <paramref name="radius"/> and out of the body boxes standing on it, on its height.
+    /// A point moved onto level <paramref name="level"/>: on a deck of one level as <see cref="Kept(Vehicle, DeckDefinition, Vector3, float)"/>;
+    /// on a deck of several, to the nearest place of the level a walker of <paramref name="radius"/> may stand (<see cref="DeckWalkMap"/>: in its
+    /// areas, out of its stairwells, from under its stairs and out of the body boxes standing on it), on its height.
     /// </summary>
     static Vector3 Kept(Vehicle v, DeckDefinition deck, int level, Vector3 local, float radius)
     {
-        if (level == 0 || deck.Levels.FirstOrDefault(l => l.Number == level) is not { } on) return Kept(v, deck, local, radius);
+        if (deck.Levels.Count == 0 || deck.HeightOf(level) is not { } height) return Kept(v, deck, local, radius);
 
-        var flat = new Vector2(local.X, local.Z);
-        (float X, float Z) kept = (local.X, local.Z);
-        float nearest = float.MaxValue;
-        foreach (var area in on.Areas)
-        {
-            var (x, z) = Within(area, local, radius);
-            float off = Vector2.DistanceSquared(new(x, z), flat);
-            if (off < nearest) (kept, nearest) = ((x, z), off);
-        }
-
-        foreach (var box in v.Definition.Boxes)
-            kept = OutOf(box, on.Height, kept.X, kept.Z, radius);
-
-        return new Vector3(kept.X, on.Height, kept.Z);
+        var kept = DeckWalkMap.Of(deck, level, v.Definition.Boxes, radius).Nearest(new Vector2(local.X, local.Z));
+        return new Vector3(kept.X, height, kept.Y);
     }
 
     /// <summary>
@@ -571,7 +645,7 @@ internal static class VehicleDecks
                 place.Goal = null;
                 return true;
             case Production.UseTurretOrder use when world.Buildings.Find(use.Site) is { Carried: { } mount } && mount.Carrier == v.Id.Carrier:
-                (place.Goal, place.GoalLevel) = (Kept(v, deck, mount.Local - Vector3.Transform(Vector3.UnitZ, mount.Turn) * GunnerBack, radius), 0);
+                (place.Goal, place.GoalLevel) = (Kept(v, deck, 0, mount.Local - Vector3.Transform(Vector3.UnitZ, mount.Turn) * GunnerBack, radius), 0);
                 return false;
             default:
                 return true;

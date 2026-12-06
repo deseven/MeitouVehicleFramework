@@ -109,6 +109,9 @@ msgstr "乗り物の上には家具とタレットしか建てられない。"
 msgid "Buildings can only be built on a vehicle's main deck."
 msgstr "建物は乗り物のメインデッキにしか建てられない。"
 
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "階段や階段の吹き抜けには何も建てられない。"
+
 msgid "Turn lights off"
 msgstr "ライトを消す"
 

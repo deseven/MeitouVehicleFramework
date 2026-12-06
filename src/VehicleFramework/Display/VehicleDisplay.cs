@@ -142,14 +142,28 @@ sealed class VehicleDisplay(ModContext mod)
     /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only, on the main deck: what the
     /// framework moves with a deck); null for anything else.
     /// </summary>
-    static string? Refuse(PlacementAsk ask)
+    string? Refuse(PlacementAsk ask)
     {
-        if (ask.Carrier is not { } carrier || VehicleState.Vehicle(carrier) is null) return null;
+        if (ask.Carrier is not { } carrier || VehicleState.Vehicle(carrier) is not { } id) return null;
         if (VehicleState.Level(carrier) != 0) return Texts.Tr("Buildings can only be built on a vehicle's main deck.");
+        if (Shown?.Vehicles.FirstOrDefault(v => v.Id == id) is { } vehicle && OnStairs(vehicle, ask.Position))
+            return Texts.Tr("Nothing can be built on stairs or in a stairwell.");
 
         var b = ask.Building;
         if (b.IsInteriorFurniture || b.IsExteriorFurniture || b.HasGunTurret) return null;
 
         return Texts.Tr("Only furniture and turrets can be built on a vehicle.");
+    }
+
+    /// <summary>
+    /// Whether <paramref name="at"/> (the world) lies on the main deck of <paramref name="v"/> where stairs take its floor: in a stairwell coming up
+    /// to it or under stairs going up from it (<see cref="DeckCut"/>).
+    /// </summary>
+    internal static bool OnStairs(VehicleSnapshot v, System.Numerics.Vector3 at)
+    {
+        if (v.Definition.Deck is not { Levels.Count: > 0 } deck) return false;
+
+        var local = System.Numerics.Vector3.Transform(at - v.Position, System.Numerics.Quaternion.Conjugate(v.Rotation));
+        return DeckCut.On(deck, 0).Any(c => c.Box.Inside(local.X, local.Z));
     }
 }

@@ -109,6 +109,9 @@ msgstr "Seuls des meubles et des tourelles peuvent être construits sur un véhi
 msgid "Buildings can only be built on a vehicle's main deck."
 msgstr "On ne peut construire que sur le pont principal d'un véhicule."
 
+msgid "Nothing can be built on stairs or in a stairwell."
+msgstr "On ne peut rien construire sur un escalier ni dans une cage d'escalier."
+
 msgid "Turn lights off"
 msgstr "Éteindre les phares"
 
