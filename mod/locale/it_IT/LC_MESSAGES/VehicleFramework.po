@@ -106,9 +106,6 @@ msgstr "Info veicolo"
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "Su un veicolo si possono costruire solo mobili e torrette."
 
-msgid "Buildings can only be built on a vehicle's main deck."
-msgstr "Si può costruire solo sul ponte principale di un veicolo."
-
 msgid "Nothing can be built on stairs or in a stairwell."
 msgstr "Non si può costruire sulle scale né nel vano scale."
 

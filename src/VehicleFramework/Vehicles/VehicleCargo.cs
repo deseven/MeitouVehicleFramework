@@ -40,8 +40,8 @@ internal static class VehicleCargo
     }
 
     /// <summary>
-    /// Every player building standing on the deck that no vehicle carries (not in another building, not destroyed) becomes cargo, at its place in
-    /// the vehicle's space.
+    /// Every player building standing on one of the deck's levels that no vehicle carries (not in another building, not destroyed) becomes cargo,
+    /// at its place in the vehicle's space, carried by its level (<see cref="VehicleState.LevelCarrier"/>).
     /// </summary>
     static void Load(World world, Vehicle v, DeckDefinition deck)
     {
@@ -51,9 +51,9 @@ internal static class VehicleCargo
             if (site.Carried is not null || site.Parent is not null || site.Destroyed) continue;
 
             var local = Vector3.Transform(site.Position - v.Position, back);
-            if (!deck.Holds(local, DeckReach)) continue;
+            if (deck.LevelAt(local, DeckReach) is not { } level) continue;
 
-            site.Carried = new CarriedSite(v.Id.Carrier, local, Quaternion.Normalize(back * site.Rotation));
+            site.Carried = new CarriedSite(v.Id.LevelCarrier(level), local, Quaternion.Normalize(back * site.Rotation));
             v.Cargo.Add(site.Id);
         }
     }

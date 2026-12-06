@@ -644,8 +644,9 @@ internal static class VehicleDecks
             case StopCommand:
                 place.Goal = null;
                 return true;
-            case Production.UseTurretOrder use when world.Buildings.Find(use.Site) is { Carried: { } mount } && mount.Carrier == v.Id.Carrier:
-                (place.Goal, place.GoalLevel) = (Kept(v, deck, 0, mount.Local - Vector3.Transform(Vector3.UnitZ, mount.Turn) * GunnerBack, radius), 0);
+            case Production.UseTurretOrder use when world.Buildings.Find(use.Site) is { Carried: { } mount } && VehicleState.Vehicle(mount.Carrier) == v.Id:
+                int on = VehicleState.Level(mount.Carrier);
+                (place.Goal, place.GoalLevel) = (Kept(v, deck, on, mount.Local - Vector3.Transform(Vector3.UnitZ, mount.Turn) * GunnerBack, radius), on);
                 return false;
             default:
                 return true;

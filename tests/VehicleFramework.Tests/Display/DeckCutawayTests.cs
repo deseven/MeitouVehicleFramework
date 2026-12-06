@@ -91,16 +91,18 @@ public class DeckCutawayTests
         var v = Truck([]);
 
         Assert.Equal(0, DeckCutaway.Viewed(v, Below, null));
-        Assert.True(DeckCutaway.ShowsCargo(DeckCutaway.Viewed(v, Below, null)));
+        Assert.True(DeckCutaway.ShowsCargo(0, DeckCutaway.Viewed(v, Below, null)));
     }
 
     [Fact]
-    public void TheCargoOnTheMainDeckIsHiddenOnlyWhileTheViewIsBelowIt()
+    public void TheCargoOnALevelIsHiddenOnlyWhileTheViewIsBelowIt()
     {
-        Assert.True(DeckCutaway.ShowsCargo(null));
-        Assert.True(DeckCutaway.ShowsCargo(0));
-        Assert.True(DeckCutaway.ShowsCargo(2));
-        Assert.False(DeckCutaway.ShowsCargo(-1));
+        Assert.True(DeckCutaway.ShowsCargo(0, null));
+        Assert.True(DeckCutaway.ShowsCargo(0, 0));
+        Assert.True(DeckCutaway.ShowsCargo(0, 2));
+        Assert.False(DeckCutaway.ShowsCargo(0, -1));
+        Assert.True(DeckCutaway.ShowsCargo(-1, -1));
+        Assert.False(DeckCutaway.ShowsCargo(1, 0));
     }
 
     [Fact]
@@ -122,14 +124,21 @@ public class DeckCutawayTests
     }
 
     [Fact]
-    public void NothingIsBuiltInTheStairwellOrOnTheStairsOfTheMainDeck()
+    public void NothingIsBuiltInAStairwellOnStairsOrOnTheirLandingsOnAnyLevel()
     {
         var v = HoldTruck(open: true, new Vector3(40, 1000, 20), yaw: 0.4f);
+        bool On(float x, float y, float z, int level) => VehicleDisplay.OnStairs(v, v.World(new Vector3(x, y, z)), level);
 
-        Assert.True(VehicleDisplay.OnStairs(v, v.World(new Vector3(5, TestVehicles.UpperDeck, 0))));
-        Assert.False(VehicleDisplay.OnStairs(v, v.World(new Vector3(-6, TestVehicles.UpperDeck, 0))));
-        Assert.False(VehicleDisplay.OnStairs(v, v.World(new Vector3(5, TestVehicles.UpperDeck, 15))));
+        // The main deck: the stairwell and the landing at the stairs' head; beside them, and over the hold's landing, free.
+        Assert.True(On(5, TestVehicles.UpperDeck, 0, 0));
+        Assert.True(On(5, TestVehicles.UpperDeck, 15, 0));
+        Assert.False(On(-6, TestVehicles.UpperDeck, 0, 0));
+        Assert.False(On(5, TestVehicles.UpperDeck, -15, 0));
+        // The hold: under the stairs where they are too low to walk under and the landing at their foot; beside them, free.
+        Assert.True(On(5, TestVehicles.HoldHeight, -8, TestVehicles.Hold));
+        Assert.True(On(5, TestVehicles.HoldHeight, -15, TestVehicles.Hold));
+        Assert.False(On(-6, TestVehicles.HoldHeight, 12, TestVehicles.Hold));
         var small = new VehicleSnapshot(new VehicleId(2), TestVehicles.DeckTruckDefinition, Vector3.Zero, Quaternion.Identity, [], []);
-        Assert.False(VehicleDisplay.OnStairs(small, new Vector3(0, TestVehicles.DeckHeight, 0)));
+        Assert.False(VehicleDisplay.OnStairs(small, new Vector3(0, TestVehicles.DeckHeight, 0), 0));
     }
 }

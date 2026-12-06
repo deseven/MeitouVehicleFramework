@@ -7,8 +7,8 @@ namespace VehicleFramework.Display;
 /// <summary>
 /// The cutaway of a vehicle's deck levels, as the game's buildings hide their upper floors: while the character the player looks at (the
 /// inspected one, else the first selected: <see cref="Meitou.Modding.ModFrame.Shown"/>) stands on a vehicle's deck (<see cref="LevelOf"/>), the
-/// vehicle's parts of the levels above its level are not drawn (<see cref="VehiclePart.Level"/>), nor its stowed cargo (on the main deck) while it
-/// is below the main deck, and what stands on those levels is cut away by the engine (<see cref="Meitou.Modding.ModFrame.HiddenCarriers"/>).
+/// vehicle's parts of the levels above its level are not drawn (<see cref="VehiclePart.Level"/>), nor the stowed cargo and turrets on them, and
+/// what stands on those levels is cut away by the engine (<see cref="Meitou.Modding.ModFrame.HiddenCarriers"/>).
 /// Display only.
 /// </summary>
 static class DeckCutaway
@@ -79,7 +79,7 @@ static class DeckCutaway
     }
 
     /// <summary>
-    /// Whether the stowed cargo (it stands on the main deck) is drawn while the player looks at level <paramref name="viewed"/>.
+    /// Whether stowed cargo on level <paramref name="level"/> is drawn while the player looks at level <paramref name="viewed"/>.
     /// </summary>
-    internal static bool ShowsCargo(int? viewed) => viewed is not < 0;
+    internal static bool ShowsCargo(int level, int? viewed) => viewed is not { } at || level <= at;
 }

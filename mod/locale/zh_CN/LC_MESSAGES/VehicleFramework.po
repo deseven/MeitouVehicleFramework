@@ -106,9 +106,6 @@ msgstr "载具信息"
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "车辆上只能建造家具和炮塔。"
 
-msgid "Buildings can only be built on a vehicle's main deck."
-msgstr "只能在车辆的主甲板上建造。"
-
 msgid "Nothing can be built on stairs or in a stairwell."
 msgstr "楼梯上和楼梯井里不能建造任何东西。"
 

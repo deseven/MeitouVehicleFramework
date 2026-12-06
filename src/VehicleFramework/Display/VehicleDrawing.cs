@@ -127,7 +127,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             Kick(frame, v, clock);
             Wash(frame, v, position, clock);
             Meshes(v);
-            if (DeckCutaway.ShowsCargo(viewed)) _cargo.Draw(frame.Snapshot, v, position, rotation);
+            _cargo.Draw(frame.Snapshot, v, position, rotation, viewed);
             _turrets.Draw(v, position, rotation, viewed);
             _wrecks.Burn(v, position, rotation);
             // A wreck only burns: no exhaust, wake, foam or lamps (a sinking hull's foam rows showed through the water).

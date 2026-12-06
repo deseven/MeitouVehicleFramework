@@ -139,14 +139,13 @@ sealed class VehicleDisplay(ModContext mod)
     internal void PanelAsked(VehicleId id) => (_panelVehicle, _panelFrame) = (id, _frames);
 
     /// <summary>
-    /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only, on the main deck: what the
-    /// framework moves with a deck); null for anything else.
+    /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only, on any of its levels, off its
+    /// stairs: what the framework moves with a deck); null for anything else.
     /// </summary>
     string? Refuse(PlacementAsk ask)
     {
         if (ask.Carrier is not { } carrier || VehicleState.Vehicle(carrier) is not { } id) return null;
-        if (VehicleState.Level(carrier) != 0) return Texts.Tr("Buildings can only be built on a vehicle's main deck.");
-        if (Shown?.Vehicles.FirstOrDefault(v => v.Id == id) is { } vehicle && OnStairs(vehicle, ask.Position))
+        if (Shown?.Vehicles.FirstOrDefault(v => v.Id == id) is { } vehicle && OnStairs(vehicle, ask.Position, VehicleState.Level(carrier)))
             return Texts.Tr("Nothing can be built on stairs or in a stairwell.");
 
         var b = ask.Building;
@@ -156,14 +155,24 @@ sealed class VehicleDisplay(ModContext mod)
     }
 
     /// <summary>
-    /// Whether <paramref name="at"/> (the world) lies on the main deck of <paramref name="v"/> where stairs take its floor: in a stairwell coming up
-    /// to it or under stairs going up from it (<see cref="DeckCut"/>).
+    /// Whether <paramref name="at"/> (the world) lies on deck level <paramref name="level"/> of <paramref name="v"/> where stairs take its floor or
+    /// its way: in a stairwell coming up to it or under stairs going up from it where they are too low to walk under (<see cref="DeckCut"/>), or on
+    /// the landing at the stairs' end on it.
     /// </summary>
-    internal static bool OnStairs(VehicleSnapshot v, System.Numerics.Vector3 at)
+    internal static bool OnStairs(VehicleSnapshot v, System.Numerics.Vector3 at, int level)
     {
         if (v.Definition.Deck is not { Levels.Count: > 0 } deck) return false;
 
         var local = System.Numerics.Vector3.Transform(at - v.Position, System.Numerics.Quaternion.Conjugate(v.Rotation));
-        return DeckCut.On(deck, 0).Any(c => c.Box.Inside(local.X, local.Z));
+        if (DeckCut.On(deck, level).Any(c => c.Box.Inside(local.X, local.Z))) return true;
+
+        foreach (var stairs in deck.Stairs)
+        {
+            if (StairsShape.Of(deck, stairs) is not { } shape) continue;
+            if (stairs.Lower == level && shape.LowerLanding.Inside(local.X, local.Z)) return true;
+            if (stairs.Upper == level && shape.UpperLanding.Inside(local.X, local.Z)) return true;
+        }
+
+        return false;
     }
 }

@@ -106,9 +106,6 @@ msgstr "Сведения о машине"
 msgid "Only furniture and turrets can be built on a vehicle."
 msgstr "На машине можно строить только мебель и турели."
 
-msgid "Buildings can only be built on a vehicle's main deck."
-msgstr "Строить можно только на главной палубе машины."
-
 msgid "Nothing can be built on stairs or in a stairwell."
 msgstr "На лестнице и в лестничном проёме строить нельзя."
 
