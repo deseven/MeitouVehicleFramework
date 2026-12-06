@@ -57,6 +57,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     /// </summary>
     static readonly HashSet<GroundType> Dusty = [GroundType.Sand, GroundType.Dirt, GroundType.Mud, GroundType.Snow];
 
+    /// <summary>
+    /// The scale of a piece a wreck no longer has: too small to see, at the vehicle's middle.
+    /// </summary>
+    const float Gone = 1e-3f;
+
     readonly record struct Piece(string Mesh, float Scale, Quaternion Turn, Vector3 Origin)
     {
         /// <summary>
@@ -139,12 +144,17 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         var position = before is null ? now.Position : Interp.Lerp(before.Position, now.Position, alpha);
         var rotation = before is null ? now.Rotation : Quaternion.Slerp(before.Rotation, now.Rotation, alpha);
         var definition = now.Definition;
-        // A wreck is bare: its attachments, rotors and wheels are gone (BlastDebris throws them).
+        // A wreck is bare: its attachments, rotors and wheels are gone (BlastDebris throws them). They stay in its list, shrunk to
+        // nothing: the engine makes a key's meshes again when its list changes, and what is made again fades in, the whole hull with it.
         var gone = now.Destroyed ? definition.Fitted.Values.SelectMany(a => a.Parts).ToHashSet() : null;
         for (int i = 0; i < definition.Parts.Count; i++)
         {
             var part = definition.Parts[i];
-            if (gone?.Contains(part) == true) continue;
+            if (gone?.Contains(part) == true)
+            {
+                _pieces.Add(new Piece(part.Mesh, Gone, rotation, position));
+                continue;
+            }
 
             if (part.Motion is not { } motion)
             {
@@ -156,10 +166,11 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * turn, position + Vector3.Transform(origin, rotation)));
         }
 
-        if (!now.Destroyed) Rotors(now, before, alpha, position, rotation);
+        int bare = _pieces.Count;
+        Rotors(now, before, alpha, position, rotation);
         var drivetrain = definition.Drivetrain;
         float axleY = drivetrain?.Height ?? -definition.Size.Y / 2;
-        for (int w = 0; w < definition.Wheels.Count && !now.Destroyed; w++)
+        for (int w = 0; w < definition.Wheels.Count; w++)
         {
             var view = before is null || before.Wheels.Length <= w ? now.Wheels[w] : Mix(before.Wheels[w], now.Wheels[w], alpha);
             var (centre, turn) = WheelPose(definition.Wheels[w], view);
@@ -169,6 +180,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             bool drawn = definition.Wheels[w] is { Mesh: not null } or { Track.Long: false };
             if (drivetrain is not null && drawn) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
         }
+
+        for (int k = bare; k < _pieces.Count && now.Destroyed; k++) _pieces[k] = new Piece(_pieces[k].Mesh, Gone, rotation, position);
 
         // The ramp's plate where its slide and tilt have it, a plate that only tilts made as long as its fit, and its gate.
         if (definition.Ramp is { } ramp)
