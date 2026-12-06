@@ -43,6 +43,21 @@ public class DeckCutawayTests
     }
 
     [Fact]
+    public void ASeatsTurretIsHiddenWithTheLevelItStandsOnAndOneOffTheLevelsAlwaysDrawn()
+    {
+        var definition = TestVehicles.HoldTruckDefinition;
+        var onDeck = new SeatDefinition(new Vector3(-6, TestVehicles.UpperDeck, -14));
+        var inHold = new SeatDefinition(new Vector3(-6, TestVehicles.HoldHeight, 12));
+        var offDeck = new SeatDefinition(new Vector3(60, 0, 0));
+        SeatDefinition[] seats = [onDeck, inHold, offDeck];
+
+        Assert.All(seats, s => Assert.True(DeckCutaway.Shows(definition, s, null)));
+        Assert.All(seats, s => Assert.True(DeckCutaway.Shows(definition, s, 0)));
+        Assert.Equal([false, true, true], seats.Select(s => DeckCutaway.Shows(definition, s, TestVehicles.Hold)));
+        Assert.True(DeckCutaway.Shows(TestVehicles.DeckTruckDefinition, onDeck, -1));
+    }
+
+    [Fact]
     public void TheViewedLevelIsTheShownCharactersWhenItStandsAboardElseNone()
     {
         var v = Truck([-1, 0]);

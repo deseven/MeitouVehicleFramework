@@ -57,6 +57,14 @@ static class DeckCutaway
     internal static bool Shows(VehiclePart part, int? viewed) => part.Level is not { } level || viewed is not { } at || level <= at;
 
     /// <summary>
+    /// Whether what stands at <paramref name="seat"/> (its turret) is drawn while the player looks at level <paramref name="viewed"/>: a seat off
+    /// every level of the deck (a cab's, one outside the deck) always, one on a level unless that level is above the viewed one.
+    /// </summary>
+    internal static bool Shows(VehicleDefinition definition, SeatDefinition seat, int? viewed) =>
+        viewed is not { } at || definition.Deck is not { Levels.Count: > 0 } deck || deck.NearestLevel(seat.Position, Reach) is not { } level
+        || level <= at;
+
+    /// <summary>
     /// Adds to <paramref name="hidden"/> the carriers of <paramref name="v"/>'s levels above <paramref name="viewed"/> (none while it is null), so
     /// the engine cuts away what stands on them as on a building's upper floors: characters, ground items, carried buildings, and the clicks and
     /// build ghosts that would land there.
