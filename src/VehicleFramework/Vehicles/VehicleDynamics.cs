@@ -74,19 +74,25 @@ internal static class VehicleDynamics
         var definition = v.Definition;
         var body = physics.Simulation.Bodies[v.Body];
         var frame = new Frame(definition, body.Pose, body.Velocity);
-        float watts = power * UnitsPerWatt / Math.Max(1, definition.Wheels.Count(w => w.Driven));
-        var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip, YawForce = YawForce(definition, body, frame, input, dt) };
+        float shares = 0, driven = 0;
+        foreach (var wheel in definition.Wheels) (shares, driven) = (shares + wheel.Share, driven + (wheel.Driven ? wheel.Share : 0));
+        // The drive, for a driven wheel of share 1: each gets it by its share of the weight among them.
+        float watts = power * UnitsPerWatt / MathF.Max(driven, float.Epsilon);
+        var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip, YawForce = YawForce(definition, body, frame, input, dt), Shares = shares };
 
         v.Under = 0;
-        // A wreck has lost its wheels: it lies on its body.
-        for (int i = 0; v.Destroyed && i < v.Wheels.Length; i++)
+        bool leans = definition.Balance is not null;
+        // A wreck has lost its wheels: it lies on its body. So does a balanced vehicle that is down, on its side.
+        bool lying = v.Destroyed || v.Down;
+        for (int i = 0; lying && i < v.Wheels.Length; i++)
             (v.Wheels[i].Compression, v.Wheels[i].Grounded, v.Wheels[i].Spinning, v.Wheels[i].SpinRate, v.Wheels[i].Forces) = (0, false, false, 0, default);
 
-        for (int i = 0; !v.Destroyed && i < v.Wheels.Length; i++)
+        var lockAt = VehicleBalance.Lock(v, Vector3.Dot(frame.Velocity.Linear, frame.Forward), leans ? VehicleBalance.Lean(frame.Pose.Orientation) : 0);
+        for (int i = 0; !lying && i < v.Wheels.Length; i++)
         {
             ref var state = ref v.Wheels[i];
-            Steer(ref state, definition.Wheels[i], definition.MaxSteer, input.Steer, dt);
-            if (Contact(physics, ground, frame, v, definition.Wheels[i], ref state, dt) is not { } contact)
+            Steer(ref state, definition.Wheels[i], definition.MaxSteer, lockAt, input.Steer, dt);
+            if (Contact(physics, ground, frame, v, definition.Wheels[i], ref state, definition.Wheels[i].Share / shares, dt) is not { } contact)
             {
                 FreeSpin(ref state, definition, definition.Wheels[i], input, dt);
                 continue;
@@ -99,6 +105,7 @@ internal static class VehicleDynamics
         }
 
         body.ApplyImpulse(AirAndWater(definition, v.Mass, frame) * dt, Vector3.Zero);
+        VehicleBalance.Step(v, body, input.Steer, dt);
     }
 
     /// <summary>
@@ -177,11 +184,12 @@ internal static class VehicleDynamics
     readonly record struct WheelContact(Vector3 Point, Vector3 Normal, float Load, GroundType Ground, Vector3 Moving, BodyHandle? Under);
 
     /// <summary>
-    /// A steering wheel turns toward <paramref name="steer"/> of the largest turn at no more than two radians a second; the others stay straight.
+    /// A steering wheel turns toward <paramref name="steer"/> of the largest turn, kept within <paramref name="lockAt"/>
+    /// (<see cref="VehicleBalance.Lock"/>), at no more than two radians a second; the others stay straight.
     /// </summary>
-    static void Steer(ref WheelState state, WheelDefinition wheel, float maxSteer, float steer, float dt)
+    static void Steer(ref WheelState state, WheelDefinition wheel, float maxSteer, (float Least, float Most) lockAt, float steer, float dt)
     {
-        float wanted = wheel.Steers ? Math.Clamp(steer, -1, 1) * maxSteer : 0;
+        float wanted = wheel.Steers ? Math.Clamp(Math.Clamp(steer, -1, 1) * maxSteer, lockAt.Least, lockAt.Most) : 0;
         float step = SteerRate * dt;
         state.Steer += Math.Clamp(wanted - state.Steer, -step, step);
     }
@@ -190,10 +198,11 @@ internal static class VehicleDynamics
     /// The wheel's contact: its shape (a cylinder of its radius on its axle) swept down the body from a radius above its mount through its travel
     /// (<see cref="VehiclePhysics.Sweep"/>: a bump ahead or over the mount is met, which a ray from the mount missed and the hull then struck);
     /// null (the wheel hangs free) when it meets nothing; else the contact, with the spring's, the damper's and past the travel the bump stop's
-    /// load, the ground's type there, and the wheel's new compression (past its travel while it rides a bump).
+    /// load, the ground's type there, and the wheel's new compression (past its travel while it rides a bump). <paramref name="part"/> is
+    /// the wheel's part of the weight (<see cref="WheelDefinition.Share"/> over the wheels' sum).
     /// </summary>
     static WheelContact? Contact(VehiclePhysics physics, Surfaces ground, in Frame frame, Vehicle v, WheelDefinition wheel, ref WheelState state,
-        float dt)
+        float part, float dt)
     {
         var definition = v.Definition;
         var mount = frame.World(wheel.Mount);
@@ -214,12 +223,19 @@ internal static class VehicleDynamics
         float rate = state.Grounded ? Math.Clamp((compression - state.Compression) / dt, -MaxRate, MaxRate) : 0;
         // Kneeling for its ramp, the spring pushes as if that much less pressed: the body sinks by it.
         float kneel = definition.Ramp?.Kneeled(v.RampLowered) ?? 0;
-        float spring = Spring(definition, wheel, MathF.Min(compression, wheel.Travel) - kneel, rate);
-        float load = MathF.Max(0, spring + BumpStop(definition, wheel, compression, rate));
+        float spring = Spring(definition, wheel, part, MathF.Min(compression, wheel.Travel) - kneel, rate);
+        float load = MathF.Max(0, spring + BumpStop(definition, wheel, part, compression, rate));
         (state.Compression, state.Grounded) = (compression, true);
 
         var normal = Vector3.Normalize(Vector3.Dot(hit.Normal, frame.Up) < 0 ? -hit.Normal : hit.Normal);
         var point = hit.Point;
+        // A leaning wheel touches at its middle, as a tyre round in section does: the swept cylinder's edge, half a tread off to the
+        // low side, held a leaning body up by its width.
+        if (definition.Balance is not null)
+        {
+            var across = Vector3.Transform(Vector3.UnitY, axle);
+            point -= across * Vector3.Dot(point - mount, across);
+        }
         if (!hit.OnBody)
             return new WheelContact(point, normal, load, ground.At(point, physics.Tiles.IsBuilding(hit.Static), 1 - normal.Y), Vector3.Zero, null);
 
@@ -262,12 +278,12 @@ internal static class VehicleDynamics
     /// critically, so a bump the wheel rides over lifts the body instead of letting its hull strike the ground; at most <see cref="BumpStopMost"/>
     /// g on the wheel's share of the design mass (unbounded, a deep overlap threw the vehicle).
     /// </summary>
-    static float BumpStop(VehicleDefinition definition, WheelDefinition wheel, float compression, float rate)
+    static float BumpStop(VehicleDefinition definition, WheelDefinition wheel, float part, float compression, float rate)
     {
         float over = compression - wheel.Travel;
         if (over <= 0) return 0;
 
-        float share = definition.DesignMass / definition.Wheels.Count;
+        float share = definition.DesignMass * part;
         float omega = MathF.Tau * wheel.Frequency;
         float force = share * omega * omega * BumpStiffness * over + 2 * MathF.Sqrt(BumpStiffness) * omega * share * MathF.Max(0, rate);
         return MathF.Min(force, BumpStopMost * share * VehiclePhysics.Gravity);
@@ -275,32 +291,38 @@ internal static class VehicleDynamics
 
     /// <summary>
     /// The spring and damper's force for a compression and its rate: the wheel's natural frequency and damping ratio with the vehicle's design
-    /// mass (<see cref="VehicleDefinition.DesignMass"/>) shared over its wheels, the spring's free length such that it carries that share at
+    /// mass (<see cref="VehicleDefinition.DesignMass"/>) shared over its wheels (<paramref name="part"/>: this one's part), the spring's free length such that it carries that share at
     /// <see cref="WheelDefinition.Rest"/> of its travel (it pushes already fully out when the rest is lower than its own sag). Sized for the
     /// design mass, not the load: a heavier load sags it toward its bump stop, a lighter one rides higher.
     /// </summary>
-    static float Spring(VehicleDefinition definition, WheelDefinition wheel, float compression, float rate)
+    static float Spring(VehicleDefinition definition, WheelDefinition wheel, float part, float compression, float rate)
     {
-        float share = definition.DesignMass / definition.Wheels.Count;
+        float share = definition.DesignMass * part;
         float omega = MathF.Tau * wheel.Frequency;
         float free = wheel.Rest * wheel.Travel - VehiclePhysics.Gravity / (omega * omega);
         return share * omega * omega * (compression - free) + 2 * wheel.Damping * omega * share * rate;
     }
 
     /// <summary>
-    /// What one step asks of every tyre: the driver's input, the drive power each driven wheel gets (world units), the vehicle's mass share per
-    /// wheel and its brakes.
+    /// What one step asks of every tyre: the driver's input, the drive power each driven wheel gets (world units), the vehicle's mass and
+    /// its brakes.
     /// </summary>
     readonly struct Tyre(VehicleDefinition definition, float mass, DriveInput input, float watts, float dt)
     {
         /// <summary>
-        /// The mass each wheel carries (the vehicle's with its load).
+        /// The sum of the wheels' shares of the weight (<see cref="WheelDefinition.Share"/>).
         /// </summary>
-        readonly float _share = mass / definition.Wheels.Count;
+        public float Shares { get; init; }
+
         /// <summary>
-        /// The mass each wheel's brake is made for: its force is the same whatever the load, so a laden vehicle stops later.
+        /// The mass <paramref name="wheel"/> carries (its part of the vehicle's with its load).
         /// </summary>
-        readonly float _brakeShare = definition.DesignMass / definition.Wheels.Count;
+        float Carried(WheelDefinition wheel) => mass * wheel.Share / Shares;
+
+        /// <summary>
+        /// The mass the wheel's brake is made for: its force is the same whatever the load, so a laden vehicle stops later.
+        /// </summary>
+        float Braked(WheelDefinition wheel) => definition.DesignMass * wheel.Share / Shares;
         readonly GroundResponse _ground = definition.Ground ?? GroundResponse.Default;
 
         /// <summary>
@@ -321,7 +343,7 @@ internal static class VehicleDynamics
         /// shrunk together onto the friction circle when they ask for more. The drive, and a steering wheel's brake, take only the grip the
         /// cornering leaves (traction control, and the steering wheels' anti-lock): power or braking asking more than the grip otherwise took
         /// half of it from the turn, and a fast vehicle ploughed on straight. The wheel rolls on with the ground's speed under it, faster while it
-        /// spins.
+        /// spins. What it gives is beside the spring's push along the body (<see cref="WheelContact.Load"/>).
         /// </summary>
         public Vector3 Push(in Frame frame, WheelContact contact, WheelDefinition wheel, ref WheelState state)
         {
@@ -333,28 +355,35 @@ internal static class VehicleDynamics
 
             var grip = _ground[contact.Ground];
             float limit = (MaxGrip ? VehicleDynamics.MaxGrip : grip.Grip * wheel.Grip) * contact.Load;
-            float crosswise = Math.Clamp(-sideways * _share / dt * SideShare, -limit, limit);
+            float share = Carried(wheel);
+            // A leaning wheel's spring pushes along the leaning body: its part across the ground is the tyre's camber thrust, which
+            // grows with the load as a real one's does (so a bump under a leaned wheel does not roll it over) and is the tyre's to
+            // hold: it counts in the grip with the rest, and past the grip the tyre gives way (on ice the lean alone turns nothing).
+            float camber = definition.Balance is null ? 0 : contact.Load * Vector3.Dot(frame.Up, across);
+            float crosswise = Math.Clamp(-sideways * share / dt * SideShare, -limit - camber, limit - camber) + camber;
             if (definition.Skid is { } skid)
             {
                 // The body's own slide across is held with all the grip; what its turn drags the wheel across by, with the scrub's share.
                 var middle = frame.World(new Vector3(0, frame.Local(contact.Point).Y, _middle));
-                float slide = Vector3.Dot(frame.At(middle) - contact.Moving, across), hold = _share / dt * SideShare, scrub = skid.Scrub * limit;
+                float slide = Vector3.Dot(frame.At(middle) - contact.Moving, across), hold = share / dt * SideShare, scrub = skid.Scrub * limit;
                 crosswise = Math.Clamp(Math.Clamp(-slide * hold, -limit, limit) + Math.Clamp(-(sideways - slide) * hold, -scrub, scrub), -limit, limit);
             }
 
             float spare = MathF.Sqrt(MathF.Max(0, limit * limit - crosswise * crosswise));
             float drive = Drive(wheel, forward);
-            float brake = Brake(forward, along);
+            float brake = Brake(wheel, forward, along);
             if (wheel.Steers) brake = Math.Clamp(brake, -spare, spare);
 
             float pull = Math.Clamp(drive, -spare, spare);
-            float lengthwise = Math.Clamp(pull - Opposing(forward, grip.Rolling * contact.Load) + brake, -limit, limit);
+            float lengthwise = Math.Clamp(pull - Opposing(forward, grip.Rolling * contact.Load, share) + brake, -limit, limit);
             float asked = MathF.Sqrt(crosswise * crosswise + lengthwise * lengthwise);
             if (asked > limit)
             {
                 float shrink = limit / asked;
                 (crosswise, lengthwise) = (crosswise * shrink, lengthwise * shrink);
             }
+
+            crosswise -= camber;
 
             // The wheel rolls with the ground under it, faster where the drive asks for more than the tyre could hold at all (spinning, drawn
             // only), by up to SpinSlip as the excess reaches the grip. Measured against the push along it, the rolling resistance had every
@@ -378,7 +407,7 @@ internal static class VehicleDynamics
         {
             if (!wheel.Driven) return 0;
 
-            float most = watts / MathF.Max(MathF.Abs(forward), LowSpeed);
+            float most = watts * wheel.Share / MathF.Max(MathF.Abs(forward), LowSpeed);
             float drive = input.Throttle == 0 || forward * MathF.Sign(input.Throttle) > definition.TopSpeed ? 0 : input.Throttle * most;
             if (YawForce == 0) return drive;
 
@@ -387,7 +416,7 @@ internal static class VehicleDynamics
             float turning = wheel.Mount.X < definition.CentreOfMass.X ? YawForce : -YawForce, asked = drive + turning;
             // The side that pushes the turn gets the power the other side gives up (both sides' shares at most: all of the engine's).
             if (turning * asked > 0) most *= 2;
-            if (asked * forward < 0) most = MathF.Max(most, definition.Braking * _brakeShare);
+            if (asked * forward < 0) most = MathF.Max(most, definition.Braking * Braked(wheel));
             else if (MathF.Abs(forward) > definition.TopSpeed) most = 0;
 
             return Math.Clamp(asked, -most, most);
@@ -398,19 +427,21 @@ internal static class VehicleDynamics
         /// weight held, within the brake's force (as static friction holds; one only against the motion let a stopped vehicle creep down a slope,
         /// gravity putting back each step what the brake took out).
         /// </summary>
-        float Brake(float forward, Vector3 along)
+        float Brake(WheelDefinition wheel, float forward, Vector3 along)
         {
-            float most = input.Brake * definition.Braking * _brakeShare;
+            float most = input.Brake * definition.Braking * Braked(wheel);
             if (most <= 0) return 0;
 
-            float hold = -forward * _share / dt + _share * VehiclePhysics.Gravity * along.Y;
+            float share = Carried(wheel);
+            float hold = -forward * share / dt + share * VehiclePhysics.Gravity * along.Y;
             return Math.Clamp(hold, -most, most);
         }
 
         /// <summary>
-        /// A force of at most <paramref name="force"/> against the wheel's motion, never more than stops it in the step.
+        /// A force of at most <paramref name="force"/> against the motion of a wheel carrying <paramref name="share"/>, never more than
+        /// stops it in the step.
         /// </summary>
-        float Opposing(float forward, float force) => MathF.Sign(forward) * MathF.Min(force, MathF.Abs(forward) * _share / dt);
+        float Opposing(float forward, float force, float share) => MathF.Sign(forward) * MathF.Min(force, MathF.Abs(forward) * share / dt);
     }
 
     /// <summary>

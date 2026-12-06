@@ -196,12 +196,16 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// <summary>
     /// Whether its seats can be used: not broken and not overturned.
     /// </summary>
-    public bool Usable => !Broken && Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast;
+    public bool Usable => !Broken && (Definition.Balance is not null || Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast);
 
     /// <summary>
     /// Whether its menu offers Recover (<see cref="VehicleSystem.Recoverable"/>).
     /// </summary>
     public bool Recoverable { get; init; }
+    /// <summary>
+    /// Whether a balanced vehicle lies fallen (<see cref="BalanceDefinition"/>): taking a seat stands it up.
+    /// </summary>
+    public bool Down { get; init; }
 
     public Vector3 World(Vector3 local) => Position + Vector3.Transform(local, Rotation);
 }
@@ -305,6 +309,10 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     public float[]? Motion { get; init; }
     public int Still { get; init; }
     public bool Held { get; init; }
+    /// <summary>
+    /// Whether a balanced vehicle lay fallen (<see cref="Vehicle.Down"/>).
+    /// </summary>
+    public bool Down { get; init; }
     /// <summary>
     /// Its lights are switched off.
     /// </summary>

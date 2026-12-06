@@ -21,9 +21,9 @@ internal static class VehicleRiders
 
     /// <summary>
     /// Whether <paramref name="v"/>'s seats can be used: not broken and not overturned; riders leave one that is not once
-    /// it is slow, and nobody boards it until it is repaired or recovered.
+    /// it is slow, and nobody boards it until it is repaired or recovered. A balanced one that lies fallen can: taking a seat stands it up.
     /// </summary>
-    public static bool Usable(Vehicle v) => !v.Broken && !Overturned(v);
+    public static bool Usable(Vehicle v) => !v.Broken && (!Overturned(v) || v.Definition.Balance is not null);
 
     /// <summary>
     /// Whether <paramref name="v"/> lies overturned: on its side or upside down (its up under <see cref="VehicleRecovery.UprightLeast"/>, the
@@ -46,11 +46,13 @@ internal static class VehicleRiders
         && cold.InSomething == Locks.HeldState.None && cold.Medical is not { Incapacitated: true };
 
     /// <summary>
-    /// Seats the character in <paramref name="slot"/> in seat <paramref name="seat"/> of <paramref name="v"/>: its orders and task end and it is put
-    /// at the seat; the listeners are told when <paramref name="tell"/> (not for a save's riders).
+    /// Seats the character in <paramref name="slot"/> in seat <paramref name="seat"/> of <paramref name="v"/>: a balanced one that lies fallen is
+    /// stood up first, the character's orders and task end and it is put at the seat; the listeners are told when <paramref name="tell"/> (not for a save's riders).
     /// </summary>
     public static void Seat(World world, Vehicle v, int seat, int slot, bool tell = true)
     {
+        if (v.Down) world.SystemOf<VehicleSystem>()?.Raise(world, v);
+
         var table = world.Characters;
         var cold = table.Cold(slot)!;
         if (table.Phase != TablePhase.Parallel) world.LastingIds.GetOrGive(table.IdOf(slot));   // the save names riders by it
@@ -187,7 +189,7 @@ internal static class VehicleRiders
         hot.Velocity = Vector3.Zero;
         if (world.Characters.Cold(slot) is not { ModHold: { } hold } cold) return;
 
-        hold.Lean = Lean(v, place.Yaw);
+        hold.Lean = Lean(v, place.Yaw, place.Pitch);
         Aim(cold, v, seat);
         if (place.MovingClip is not null && ClipOf(v, place) is var clip && cold.ModClip?.Name != clip) cold.ModClip = new ModClip(clip, long.MaxValue);
     }
@@ -244,12 +246,15 @@ internal static class VehicleRiders
     }
 
     /// <summary>
-    /// What the rider of a seat turned by <paramref name="seatYaw"/> leans by when drawn: the seat's turn in the vehicle without the yaw it
-    /// faces (<see cref="Facing"/>; its turn = this after that yaw about up). For a seat facing ahead, the vehicle's tilt.
+    /// What the rider of a seat turned by <paramref name="seatYaw"/> and leaning forward by <paramref name="seatPitch"/> leans by when
+    /// drawn: the seat's turn in the vehicle without the yaw it faces (<see cref="Facing"/>; its turn = this after that yaw about up).
+    /// For a level seat facing ahead, the vehicle's tilt.
     /// </summary>
-    static Quaternion Lean(Vehicle v, float seatYaw)
+    static Quaternion Lean(Vehicle v, float seatYaw, float seatPitch)
     {
         var turn = seatYaw == 0 ? v.Rotation : v.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, seatYaw);
+        if (seatPitch != 0) turn *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, seatPitch);
+
         return turn * Quaternion.Conjugate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, Facing(v, seatYaw)));
     }
 

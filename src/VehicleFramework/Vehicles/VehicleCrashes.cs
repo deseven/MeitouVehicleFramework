@@ -149,6 +149,16 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     }
 
     /// <summary>
+    /// The rider in <paramref name="slot"/> falls with a balanced vehicle going at <paramref name="speed"/>: hurt as by a jolt
+    /// (<see cref="Injure"/>) whose share is 0 at the balance's safe speed and 1 at its hurt speed.
+    /// </summary>
+    public void Fall(World world, Vehicle v, BalanceDefinition balance, int slot, CharacterCold cold, float speed)
+    {
+        float share = (speed - balance.SafeSpeed) / (balance.HurtSpeed - balance.SafeSpeed);
+        if (share > 0) Injure(world, v, slot, cold, share);
+    }
+
+    /// <summary>
     /// A rider the jolt downed, or one in an open seat it threw (<see cref="SeatDefinition.Secured"/>, a chance of the jolt's share), leaves its seat
     /// over the body (its seat lifted by the body's height: not its exit beside it, which in a head-on hit lies against or in what was hit), down
     /// for <see cref="CrashDefinition.ThrownSeconds"/> at least, flung on at <paramref name="before"/> once its ragdoll starts.

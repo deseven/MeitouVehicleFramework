@@ -190,6 +190,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
+    /// Stands a balanced vehicle that lies fallen up where it lies, facing its heading, still (taking a seat does it).
+    /// </summary>
+    internal void Raise(World world, Vehicle v)
+    {
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, VehicleRecovery.Heading(v.Rotation));
+        Place(v, new PlaceVehicle(v.Id, Placed(world, v.Definition, v.Position) ?? v.Position, turn) { Tick = world.Tick });
+    }
+
+    /// <summary>
     /// The turn a tilt test starts from: its heading's (level) when it gives one, else the vehicle's own.
     /// </summary>
     static Quaternion TiltTurn(TiltVehicle tilt, Vehicle v) => tilt.Yaw is { } yaw ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw) : v.Rotation;
@@ -209,6 +218,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         body.Awake = true;
         var flat = new Vector2(place.Velocity.X, place.Velocity.Z);
         (v.Position, v.Rotation, v.Speed, v.GroundSpeed, v.StillTicks, v.Velocity) = (place.Position, rotation, 0, flat.Length(), 0, place.Velocity);
+        // Put upright, a balanced one that lay fallen stands again (one put down on its side falls as any, with its riders).
+        if (!VehicleBalance.Fallen(v.Definition, rotation)) v.Down = false;
         v.Crash.Clear();   // put there: no jolt
     }
 
@@ -368,7 +379,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is DamageVehicle hit && Find(hit.Vehicle) is { } hurt && hit.Damage > 0) Hurt(world, hurt, hit.Damage);
             else if (command is RecoverVehicle recover && Find(recover.Vehicle) is { } flipped) Recover(world, flipped, recover.At);
             else if (command is PlaceVehicle place && Find(place.Vehicle) is { } placed) Place(placed, place);
-            else if (command is AttachVehicle attach && Find(attach.Vehicle) is { } fitted) VehicleAttachments.Attach(world, fitted, attach.Attachment, attach.Point);
+            else if (command is AttachVehicle attach && Find(attach.Vehicle) is { } fitted) VehicleAttachments.Attach(world, _physics!, fitted, attach.Attachment, attach.Point);
             else if (command is ConfigureVehicle part && Find(part.Vehicle) is { } refit) VehicleOptions.Fit(_physics!, refit, part.Slot, part.Choice);
             else if (command is TiltVehicle tilt && Find(tilt.Vehicle) is { } tilted) tilted.Tilt = new VehicleTilt(tilt, tilted.Position, TiltTurn(tilt, tilted));
             else if (command is ReadVehicleNotice read) NoticeRead = Math.Max(NoticeRead, read.Number);
@@ -450,7 +461,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Repairs.Step(world);
 
         _environment ??= new WalkabilityEnvironment(world.Walkability);
-        _paths ??= new VehiclePaths(world.Walkability, _environment, _ground, _data?.Roads, _synchronousPaths);
+        // Without the game's data the world is not the game's (the tests' flat one): its searches read no heightmap of the install.
+        _paths ??= new VehiclePaths(world.Walkability, _environment, _ground, _data?.Roads, _synchronousPaths, heightmap: _data is not null);
         int budget = TileBudget;
         // An order given up when a search answered: its column stops with it, before the column would take the vehicle out.
         foreach (var v in _vehicles)
@@ -518,6 +530,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     void Prepare(World world, Vehicle v, ref int budget)
     {
         SeatWaiting(world, v);
+        Tip(world, v);
         CheckRiders(world, v);
         v.Watts = Watts(world, v);
         VehicleDecks.Gather(world, v);
@@ -953,6 +966,33 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
+    /// A balanced vehicle tilted past its fall tilt is down (<see cref="Vehicle.Down"/>): its riders are thrown to its low side, their
+    /// ragdolls moving on as it moved at their seats, down for the crashes' <see cref="CrashDefinition.ThrownSeconds"/> and hurt by its speed
+    /// (<see cref="VehicleCrashes.Fall"/>).
+    /// </summary>
+    void Tip(World world, Vehicle v)
+    {
+        if (v.Definition.Balance is not { } balance || v.Down || !VehicleBalance.Fallen(v.Definition, v.Rotation)) return;
+
+        v.Down = true;
+        var body = _physics!.Simulation.Bodies[v.Body];
+        var low = Vector3.Transform(Vector3.UnitY, v.Rotation) with { Y = 0 };
+        low = low.LengthSquared() > NoDirectionSquared ? Vector3.Normalize(low) : Vector3.UnitX;
+        for (int s = 0; s < v.Riders.Length; s++)
+        {
+            if (!world.Characters.TryResolveNext(v.Riders[s], out int slot) || world.Characters.Cold(slot) is not { Riding: { } riding } cold
+                || riding.Vehicle != v.Id) continue;
+
+            var at = v.Position + Vector3.Transform(v.Definition.Seats[s].Position, v.Rotation) + low * (v.Definition.Size.X / 2 + RollGap);
+            at.Y = MathF.Max(at.Y, world.Walkability.GroundHeight(at.X, at.Z, at.Y));
+            var fling = v.Held ? Vector3.Zero : body.Velocity.Linear + Vector3.Cross(body.Velocity.Angular, at - body.Pose.Position);
+            Lost(world, v, slot);
+            _crashes.Fall(world, v, balance, slot, cold, v.GroundSpeed);
+            VehicleRiders.Throw(world, v, s, slot, cold, at, fling, FlightFalls.Down(world, at, fling.Y, v.Definition.Crashes.ThrownSeconds));
+        }
+    }
+
+    /// <summary>
     /// The character in <paramref name="slot"/> is thrown from <paramref name="v"/> (out of its seat or off its feet on its deck) while it
     /// is on its way: the order ends, its column's too, an air vehicle hovers where it is, and the player is
     /// told when the character or the driver is theirs. Nothing for a vehicle going nowhere. Called before the character leaves.
@@ -1025,6 +1065,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var touch = _physics.TakeTouch(v.Body);
         v.Touching = touch.Touched;
         _crashes.Step(world, this, v, body.Velocity.Linear, touch);
+        if (RouteTrace.On && v.Definition.Balance is not null && !v.Held) RouteTrace.Balance(v, world.Tick);
         VehicleRiders.Track(world, v);
 
         // Not the walkers: they are put at their places before the tick's animation (VehicleWalkers), so that it sees them move.
@@ -1163,6 +1204,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Destroyed = v.Destroyed,
             Stranded = world is { } sea && Stranded(sea, v),
             Recoverable = world is { } here && Recoverable(here, v),
+            Down = v.Down,
             EngineOn = v.EngineOn,
             EngineAge = v.EngineOn && world is { } now ? (now.Tick - v.EngineStarted) * now.TickSeconds : 0,
             Burning = v.Destroyed ? (world?.Tick ?? 0) < v.BurnUntil : v.Broken,
@@ -1170,7 +1212,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Load = v.Load,
             Throttle = v.Input.Throttle,
             Brake = v.Input.Brake,
-            Steer = v.Input.Steer,
+            Steer = Steered(v),
             HornTick = v.HornTick,
             BrokeTick = v.BrokeTick,
             BlastTick = v.BlastTick,
@@ -1180,6 +1222,21 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Blown = v.Blown,
             Flight = v.Flight is { } f ? new FlightView(f.Mode, f.Phase, f.Rotor, f.Lift, f.Above) { Thrust = f.Thrust, Turn = f.Turn } : null,
         };
+    }
+
+    /// <summary>
+    /// The steering as it is drawn (-1 .. 1): what the driver asks; a balanced vehicle's, what its steering wheels have turned to,
+    /// which its lean keeps short of that (<see cref="VehicleBalance.Lock"/>), so its fork turns with its wheel.
+    /// </summary>
+    static float Steered(Vehicle v)
+    {
+        var d = v.Definition;
+        if (d.Balance is null || !(d.MaxSteer > 0)) return v.Input.Steer;
+
+        for (int w = 0; w < v.Wheels.Length; w++)
+            if (d.Wheels[w].Steers) return v.Wheels[w].Steer / d.MaxSteer;
+
+        return v.Input.Steer;
     }
 
     #endregion
@@ -1227,6 +1284,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 Motion = Motion(v),
                 Still = v.StillTicks,
                 Held = v.Held,
+                Down = v.Down,
             };
         }
     }
@@ -1281,6 +1339,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         v.Destroyed = saved.Damage >= d.Health;
         if (v.Destroyed) v.Inventory = null;
         v.LightsOff = saved.LightsOff;
+        v.Down = saved.Down && d.Balance is not null;
         v.JobsWaiting = saved.SeatJobs;
         if (v.Flight is { } flight)
         {
@@ -1358,6 +1417,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.EngineOn);
             hasher.Add(v.Route.Goal ?? Vector3.Zero);
             hasher.Add(v.Route.Next);
+            if (v.Definition.Balance is not null) hasher.Add(v.Down);
             // Only where it shows: the hash of a vehicle without moving clips stays as it was.
             if (v.Definition.Seats.Any(s => s.MovingClip is not null))
             {

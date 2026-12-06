@@ -495,7 +495,7 @@ internal sealed class VehicleColumns
         int last = column.Trail.Count - 1;
         if (map is null || last < 2) return;
 
-        float half = column.Members.Max(m => m.Definition.Size.X) / 2 + ShortcutRoom;
+        float half = column.Members.Max(m => m.Definition.HalfWidth) + ShortcutRoom;
         for (int j = Math.Max(0, last - ShortcutReach); j < last - 1; j++)
         {
             float straight = Vector2.Distance(column.Trail[j], column.Trail[last]);
@@ -606,7 +606,7 @@ internal sealed class VehicleColumns
         var sides = new Vector2[count];
         var room = new float[count];
         var sign = new float[count];
-        float half = v.Definition.Size.X / 2;
+        float half = v.Definition.HalfWidth;
         for (int j = 0; j < count; j++)
         {
             int k = from + j;
@@ -726,7 +726,7 @@ internal sealed class VehicleColumns
         var forward = Flat(leader.Forward);
         forward = forward.LengthSquared() > NoDirection ? Vector2.Normalize(forward) : Vector2.UnitY;
         var right = new Vector2(forward.Y, -forward.X);
-        float widest = column.Members.Max(m => m.Definition.Size.X), longest = column.Members.Max(m => m.Definition.Size.Z);
+        float widest = column.Members.Max(m => 2 * m.Definition.HalfWidth), longest = column.Members.Max(m => m.Definition.Size.Z);
         float across = widest + ParkSide, back = longest + ParkRow;
         for (int row = 0; row < ParkRows; row++)
         {

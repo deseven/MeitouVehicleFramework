@@ -192,6 +192,12 @@ public sealed record WheelDefinition(Vector3 Mount, float Radius)
     /// </summary>
     public float TreadWidth => Width ?? Radius * 0.7f;
     /// <summary>
+    /// How much of the vehicle's weight the wheel carries beside the others (each wheel's share is its own over their sum; all 1: the
+    /// same each): what its spring, its brake and its tyre's hold are made for, and a driven one's part of the drive. A wheel that
+    /// stands far from the centre of mass (a sidecar's) carries less, and with an even share its spring would lift its corner.
+    /// </summary>
+    public float Share { get; init; } = 1;
+    /// <summary>
     /// Whether the wheel turns with the steering.
     /// </summary>
     public bool Steers { get; init; }
@@ -289,6 +295,50 @@ public sealed record SkidSteering
     /// sideways is held with all of the grip). Higher turns harder and needs more of the drive; at 1 a long vehicle hardly turns.
     /// </summary>
     public float Scrub { get; init; } = 0.3f;
+}
+
+/// <summary>
+/// A ground vehicle on wheels in one line (a motorcycle, a bicycle), which nothing but its rider keeps upright: the rider leans it into
+/// its turns and brings it back from what pushes it over, as far as <see cref="Hold"/> goes; past that it tips, and past
+/// <see cref="FallTilt"/> it is down: its riders are thrown and it lies on its side until somebody takes a seat, which stands it up
+/// again. Left standing by a rider who got out, it stays upright (its stand).
+/// </summary>
+public sealed record BalanceDefinition
+{
+    /// <summary>
+    /// The furthest its rider leans it into a turn (radians from upright; the steering turns no further at speed than this lean holds).
+    /// </summary>
+    public float MaxLean { get; init; } = 0.6f;
+    /// <summary>
+    /// How far off its balance its rider still brings it back (radians): the rider's push is what holds its weight leaning that far.
+    /// </summary>
+    public float Hold { get; init; } = 0.35f;
+    /// <summary>
+    /// The speed under which its rider's feet help hold it (units per second), and how many times the hold they make it standing
+    /// (evenly less up to that speed): at a crawl it is not tipped by what tips it at speed, where only its steering saves it.
+    /// </summary>
+    public float FeetSpeed { get; init; } = 30;
+    public float FeetHold { get; init; } = 3;
+    /// <summary>
+    /// The tilt past which it is down (radians off upright, 50 degrees).
+    /// </summary>
+    public float FallTilt { get; init; } = 50 * MathF.PI / 180;
+    /// <summary>
+    /// How quickly its rider leans it (Hz): the lean follows the one wanted at this many turns of what it lacks a second.
+    /// </summary>
+    public float Frequency { get; init; } = 2;
+    /// <summary>
+    /// The speeds (units per second) under which a fall does not hurt its riders, and at which it does the crashes' full blunt damage
+    /// (<see cref="CrashDefinition.RiderBlunt"/>; more past it).
+    /// </summary>
+    public float SafeSpeed { get; init; } = 30;
+    public float HurtSpeed { get; init; } = 150;
+
+    internal string? Problem() =>
+        MaxLean > 0 && FallTilt > MaxLean && FallTilt < MathF.PI / 2 && Hold > 0 && Frequency > 0 && SafeSpeed >= 0 && HurtSpeed > SafeSpeed
+            && FeetSpeed >= 0 && FeetHold >= 1
+            ? null
+            : "A balance needs a positive lean under its fall tilt (under a quarter turn), a positive hold and frequency, a hurt speed over its safe speed, and feet that hold no less than at speed.";
 }
 
 /// <summary>
@@ -427,6 +477,11 @@ public sealed record SeatDefinition(Vector3 Position)
     /// A turret seat's rider too: give it the turret's yaw for a gunner who faces along the gun.
     /// </summary>
     public float Yaw { get; init; }
+    /// <summary>
+    /// How far its rider leans forward, the way it faces (radians; a motorcycle's rider over the tank): the whole pose is tilted
+    /// about the seat's point.
+    /// </summary>
+    public float Pitch { get; init; }
     /// <summary>
     /// Whether its rider is held in, by a cabin or belts (an open seat: false, a buggy's): an open seat's rider is thrown out as a ragdoll once the
     /// vehicle rolls past its side, or by a hard jolt; a held one stays in until the vehicle stops.
@@ -649,6 +704,12 @@ public sealed record AttachmentDefinition(string Id)
     /// The inventory it gives the vehicle (null: the vehicle's own).
     /// </summary>
     public InventoryDefinition? Inventory { get; init; }
+    /// <summary>
+    /// What else it changes of the vehicle while it is fitted (null: nothing): given the definition with its seats, meshes, mass and
+    /// inventory added, before the options' choices. A sidecar adds its wheel and its box, moves the centre of mass and takes the
+    /// <see cref="VehicleDefinition.Balance"/> away. It leaves the seats, the attachments and the options as they are.
+    /// </summary>
+    public Func<VehicleDefinition, VehicleDefinition>? Apply { get; init; }
 }
 
 /// <summary>
@@ -1109,6 +1170,12 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public Vector3 Size { get; init; } = new(18, 6, 36);
     /// <summary>
+    /// The box its mass is spread over, for how hard it is to turn, pitch and roll (its full width, height and length; null:
+    /// <see cref="Size"/>). A vehicle much wider than its main box (a motorcycle with a sidecar) gives its whole width here: taken
+    /// for as narrow as that box, its tyres' hold threw it from side to side.
+    /// </summary>
+    public Vector3? MassSize { get; init; }
+    /// <summary>
     /// The empty vehicle's mass in kilograms (its parts and attachment included); its riders, deck passengers and inventory are its load on top.
     /// </summary>
     public float Mass { get; init; } = 800;
@@ -1130,7 +1197,7 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public IReadOnlyList<VehiclePart> Parts { get; init; } = [];
     /// <summary>
-    /// The wheels (a ground vehicle needs at least three).
+    /// The wheels (a ground vehicle needs at least three, one with a <see cref="Balance"/> two).
     /// </summary>
     public IReadOnlyList<WheelDefinition> Wheels { get; init; } = [];
     /// <summary>
@@ -1153,6 +1220,10 @@ public sealed record VehicleDefinition(string Id)
     /// Steering by the sides' drive (null: by the wheels that steer). Its driver turns on the spot instead of backing and looping.
     /// </summary>
     public SkidSteering? Skid { get; init; }
+    /// <summary>
+    /// Kept upright by its rider on wheels in one line (null: it stands on its wheels by itself). Such a vehicle needs only two wheels.
+    /// </summary>
+    public BalanceDefinition? Balance { get; init; }
     /// <summary>
     /// The fastest the driver goes (units per second; 10 units a metre).
     /// </summary>
@@ -1373,6 +1444,7 @@ public sealed record VehicleDefinition(string Id)
                 Inventory = grid ? d.Inventory : attachment.Inventory ?? bare.Inventory,
                 Mass = d.Mass + attachment.Mass,
             };
+            if (attachment.Apply is { } change) d = change(d);
             grid |= attachment.Inventory is not null;
         }
 
@@ -1462,6 +1534,21 @@ public sealed record VehicleDefinition(string Id)
     public float Radius => MathF.Sqrt(Size.X * Size.X + Size.Z * Size.Z) / 2;
 
     /// <summary>
+    /// How far the body reaches to either side of its middle line (units), what a way must leave free beside it: half its box, or
+    /// where another of its boxes ends further out (a sidecar's).
+    /// </summary>
+    public float HalfWidth
+    {
+        get
+        {
+            float most = Size.X / 2;
+            foreach (var box in Boxes) most = MathF.Max(most, MathF.Abs(box.Centre.X) + box.Size.X / 2);
+
+            return most;
+        }
+    }
+
+    /// <summary>
     /// What is wrong with the definition, or null when it can be built.
     /// </summary>
     public string? Problem()
@@ -1469,6 +1556,7 @@ public sealed record VehicleDefinition(string Id)
         if (string.IsNullOrWhiteSpace(Id)) return "A vehicle needs an id.";
         if (Seats.Count(s => s.Driver) != 1) return "Exactly one seat must be the driver's.";
         if (!(Mass > 0) || !(Size.X > 0 && Size.Y > 0 && Size.Z > 0)) return "The mass and the size must be positive.";
+        if (MassSize is { } spread && !(spread.X > 0 && spread.Y > 0 && spread.Z > 0)) return "The box the mass is spread over must have a positive size.";
         if (Power.Source == PowerSource.Engine ? !(Power.Watts > 0) : !(Power.Efficiency > 0)) return "The power must be positive.";
         if (Ramp is { } ramp && !(ramp.Width > 0 && ramp.Length > 0 && ramp.Seconds > 0)) return "A ramp needs a positive width, length and time.";
         if (Ramp is { } r && (!(r.Kneel >= 0) || r.Slides && !(r.Lowered > 0) || r.Gate is { } g && !(g.Height > 0 && g.Thickness > 0 && g.Sink > 0)))
@@ -1565,6 +1653,7 @@ public sealed record VehicleDefinition(string Id)
             return "Every attachment needs an id of its own at its point.";
         if (attachments.Any(a => a.Seats.Any(s => s.Driver))) return "An attachment's seat cannot be the driver's.";
         if (attachments.Any(a => !(a.Mass >= 0)) || !(DesignLoad >= 0)) return "An attachment's mass and the design load cannot be negative.";
+        if (ApplyProblem() is { } applyProblem) return applyProblem;
         if (EngineSound is { } engine && !(engine.IdleRpm > 0 && engine.MaxRpm > engine.IdleRpm && engine.Reach > 0 && Enum.IsDefined(engine.Kind)))
             return "An engine sound needs a positive idle rpm under its top rpm, a positive reach and a known kind.";
         if (Horn is { } horn && !(horn.Pitch is > 20 and < 4000 && horn.Interval is >= 1 and <= 4 && horn.Harmonics is >= 1 and <= 32 && horn.Reach > 0))
@@ -1583,13 +1672,48 @@ public sealed record VehicleDefinition(string Id)
     }
 
     /// <summary>
+    /// What is wrong with the vehicle as an attachment's <see cref="AttachmentDefinition.Apply"/> leaves it, or null: the seats as they
+    /// were, the same medium, and wheels, boxes or a hull that can be built.
+    /// </summary>
+    string? ApplyProblem()
+    {
+        var bare = Bare;
+        foreach (var point in bare.AttachmentPoints)
+        {
+            foreach (var attachment in point.Attachments)
+            {
+                if (attachment.Apply is null) continue;
+
+                var made = bare.WithFitted(new Dictionary<string, AttachmentDefinition> { [point.Id] = attachment }, new Dictionary<string, string>());
+                if (made.Medium != bare.Medium || made.Seats.Count != bare.Seats.Count + attachment.Seats.Count || made.Seats.Count(s => s.Driver) != 1)
+                    return $"The attachment '{attachment.Id}' may not change the medium or the seats.";
+                if (!(made.Mass > 0) || made.Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))
+                    || made.MassSize is { } spread && !(spread.X > 0 && spread.Y > 0 && spread.Z > 0))
+                    return $"The attachment '{attachment.Id}' leaves a mass or a box that is not positive.";
+
+                string? problem = made.Medium switch
+                {
+                    VehicleMedium.Water => made.WaterProblem(),
+                    VehicleMedium.Air => made.AirProblem(),
+                    _ => made.GroundProblem(),
+                };
+                if (problem is not null) return $"With the attachment '{attachment.Id}': {problem}";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// What is wrong with a ground vehicle's wheels, or null.
     /// </summary>
     string? GroundProblem()
     {
-        if (Wheels.Count < 3) return "A ground vehicle needs at least three wheels.";
+        if (Balance is null && Wheels.Count < 3) return "A ground vehicle needs at least three wheels.";
+        if (Balance is not null && (Wheels.Count < 2 || Skid is not null)) return "A balanced vehicle needs at least two wheels and steers by them.";
+        if (Balance?.Problem() is { } balanceProblem) return balanceProblem;
         if (!Wheels.Any(w => w.Driven)) return "No wheel is driven.";
-        if (Wheels.Any(w => !(w.Radius > 0) || !(w.Travel > 0) || !(w.Frequency > 0))) return "A wheel's radius, travel and frequency must be positive.";
+        if (Wheels.Any(w => !(w.Radius > 0) || !(w.Travel > 0) || !(w.Frequency > 0) || !(w.Share > 0))) return "A wheel's radius, travel, frequency and share must be positive.";
         if (Drivetrain is { } drivetrain && (string.IsNullOrWhiteSpace(drivetrain.Mesh) || !(drivetrain.Radius > 0)))
             return "A drivetrain needs a mesh and a positive radius.";
 

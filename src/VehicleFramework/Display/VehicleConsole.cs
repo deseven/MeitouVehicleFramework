@@ -33,7 +33,7 @@ static class VehicleConsole
     {
         mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
             + "wheels on the ground of all and how many spin, its riders, how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch), "
-            + "health (0..1, broken, flipped), its up, its mass and load (kg), its attachment, its inventory's items and size and the tick its horn last sounded (read-only)", List);
+            + "health (0..1, broken, down, flipped), its up, its mass and load (kg), its attachment, its inventory's items and size and the tick its horn last sounded (read-only)", List);
         mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
             + "first to seat [seat] (from 0) when given, as a right click on it does; leave: the selected characters get out; ramp: the ramp goes "
             + "down or up, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; damage (a test): it "
@@ -58,7 +58,7 @@ static class VehicleConsole
         int grounded = v.Wheels.Count(w => w.Grounded);
         int spinning = v.Wheels.Count(w => w.Spinning);
         string ramp = v.Definition.Ramp is null ? "" : $" ramp {(v.RampDown ? "down" : "up")} {v.RampLowered:0.00} x{v.RampFit:0.00}";
-        string health = $" health {v.Health:0.00}{(v.Destroyed ? " destroyed" : v.Broken ? " broken" : "")}{(v.Recoverable ? " recoverable" : "")}";
+        string health = $" health {v.Health:0.00}{(v.Destroyed ? " destroyed" : v.Broken ? " broken" : "")}{(v.Down ? " down" : "")}{(v.Recoverable ? " recoverable" : "")}";
         if (v.Stranded) health += " stranded";
         if (v.Definition.EngineSound is not null) health += " engine " + (!v.EngineOn ? "off" : v.EngineAge < VehicleEngines.StartSeconds ? "starting" : "on");
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);

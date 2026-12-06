@@ -483,7 +483,7 @@ internal static class VehicleDriver
     static Vector2 ClearAim(Vehicle v, VehicleRoute route, GroundMap map, Vector2 at, Vector2 aim)
     {
         float reach = Vector2.Distance(at, aim), least = v.Definition.Size.Z / 2;
-        for (int k = 0; k < ClearTries && reach > least && !Clear(map, at, aim, v.Definition.Size.X / 2); k++)
+        for (int k = 0; k < ClearTries && reach > least && !Clear(map, at, aim, v.Definition.HalfWidth); k++)
         {
             reach = MathF.Max(least, reach * ClearShrink);
             aim = Aim(route.Path, route.Next, at, reach);
@@ -595,7 +595,7 @@ internal static class VehicleDriver
         {
             float a = MathF.Tau * k / LoopSamples;
             var spoke = new Vector2(MathF.Cos(a), MathF.Sin(a));
-            foreach (float r in (ReadOnlySpan<float>)[radius - d.Size.X / 2, radius, radius + d.Size.X / 2])
+            foreach (float r in (ReadOnlySpan<float>)[radius - d.HalfWidth, radius, radius + d.HalfWidth])
             {
                 var p = centre + spoke * r;
                 if (map.TryAt(p.X, p.Y, out byte cost) && cost > LoopRough) return false;
@@ -815,7 +815,7 @@ internal static class VehicleDriver
     /// <summary>
     /// The front-to-back distance of the wheels (the body's length when they share an axle).
     /// </summary>
-    static float Wheelbase(VehicleDefinition definition)
+    internal static float Wheelbase(VehicleDefinition definition)
     {
         float min = float.MaxValue, max = float.MinValue;
         foreach (var wheel in definition.Wheels) (min, max) = (MathF.Min(min, wheel.Mount.Z), MathF.Max(max, wheel.Mount.Z));
@@ -869,7 +869,7 @@ internal static class VehicleDriver
 
         var d = v.Definition;
         var ahead = Vector2.Normalize(Flat(v.Forward) + new Vector2(0, 1e-6f)) * way;
-        float round = d.Size.X / 2 + BlockRound;
+        float round = d.HalfWidth + BlockRound;
         if (route.Forced == 0) route.Blocked = (at + ahead * (d.Size.Z / 2 + BlockAhead + round / 2), round);
         (route.Reversing, route.Escape, route.Backing) = (ReverseSeconds, -way, false);
     }

@@ -281,6 +281,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public bool Held;
     /// <summary>
+    /// Whether a balanced vehicle (<see cref="BalanceDefinition"/>) is down: it fell and lies there until it is stood up again.
+    /// </summary>
+    public bool Down;
+    /// <summary>
     /// The fastest its driver takes it this tick (units per second; <see cref="VehicleConvoys"/>: the speed mode, the convoy, one of its convoy
     /// ahead).
     /// </summary>

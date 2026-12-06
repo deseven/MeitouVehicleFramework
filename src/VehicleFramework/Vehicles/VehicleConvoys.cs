@@ -76,7 +76,7 @@ internal static class VehicleConvoys
         var way = Flat(target) - middle;
         var ahead = way.LengthSquared() > 1 ? Vector2.Normalize(way) : Vector2.UnitY;
         var right = new Vector2(ahead.Y, -ahead.X);
-        float side = moved.Max(v => v.Definition.Size.X) + SideGap, row = moved.Max(v => v.Definition.Size.Z) + RowGap;
+        float side = moved.Max(v => 2 * v.Definition.HalfWidth) + SideGap, row = moved.Max(v => v.Definition.Size.Z) + RowGap;
         int columns = (int)MathF.Ceiling(MathF.Sqrt(moved.Count));
 
         var byFront = moved.OrderByDescending(v => Vector2.Dot(Flat(v.Position), ahead)).ThenBy(v => v.Id.Value).ToList();
@@ -249,7 +249,7 @@ internal static class VehicleConvoys
         float gap = local.Z * way - v.Definition.Size.Z / 2 - reach;
         if (local.Z * way <= 0 || gap > MathF.Abs(v.Speed) * LookSeconds + v.Definition.Size.Z) return null;
 
-        return MathF.Abs(local.X) <= v.Definition.Size.X / 2 + reach + WayMargin ? MathF.Max(0, gap) : null;
+        return MathF.Abs(local.X) <= v.Definition.HalfWidth + reach + WayMargin ? MathF.Max(0, gap) : null;
     }
 
     static Vector3 Way(Vehicle v) => v.Speed >= 0 ? v.Forward : -v.Forward;

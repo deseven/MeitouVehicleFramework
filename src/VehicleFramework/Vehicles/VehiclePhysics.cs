@@ -309,11 +309,14 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
-    /// A body's inertia for <paramref name="definition"/>: its main box's, of its mass (<paramref name="mass"/>: with a load; none, the
-    /// definition's).
+    /// A body's inertia for <paramref name="definition"/>: its main box's (or the box its mass is spread over,
+    /// <see cref="VehicleDefinition.MassSize"/>), of its mass (<paramref name="mass"/>: with a load; none, the definition's).
     /// </summary>
-    public static BodyInertia InertiaOf(VehicleDefinition definition, float? mass = null) =>
-        new Box(definition.Size.X, definition.Size.Y, definition.Size.Z).ComputeInertia(mass ?? definition.Mass);
+    public static BodyInertia InertiaOf(VehicleDefinition definition, float? mass = null)
+    {
+        var size = definition.MassSize ?? definition.Size;
+        return new Box(size.X, size.Y, size.Z).ComputeInertia(mass ?? definition.Mass);
+    }
 
     /// <summary>
     /// Adds a body for <paramref name="definition"/> with its origin at <paramref name="origin"/> turned by <paramref name="rotation"/>, of vehicle
@@ -323,9 +326,40 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public BodyHandle AddBody(VehicleDefinition definition, Vector3 origin, Quaternion rotation, int owner)
     {
+        var shape = Shape(definition, out int ghosts);
+        var pose = new RigidPose(origin + Vector3.Transform(definition.CentreOfMass, rotation), rotation);
+        var inertia = InertiaOf(definition);
+        var description = BodyDescription.CreateDynamic(pose, inertia, new CollidableDescription(shape, SpeculativeMargin),
+            new BodyActivityDescription(-1));
+
+        var handle = Simulation.Bodies.Add(description);
+        _tags.Allocate(handle) = new VehicleTag { Owner = owner, Ghosts = ghosts };
+        return handle;
+    }
+
+    /// <summary>
+    /// Gives the body <paramref name="handle"/> the shape of <paramref name="definition"/> (another attachment or option changed its
+    /// boxes or its centre of mass), its origin staying at <paramref name="origin"/>; its mass is the caller's to set.
+    /// </summary>
+    public void Reshape(BodyHandle handle, VehicleDefinition definition, Vector3 origin)
+    {
+        var body = Simulation.Bodies[handle];
+        var old = body.Collidable.Shape;
+        body.SetShape(Shape(definition, out int ghosts));
+        Simulation.Shapes.RecursivelyRemoveAndDispose(old, Pool);
+        body.Pose.Position = origin + Vector3.Transform(definition.CentreOfMass, body.Pose.Orientation);
+        _tags[handle].Ghosts = ghosts;
+    }
+
+    /// <summary>
+    /// The compound shape of a body for <paramref name="definition"/> (see <see cref="AddBody"/>), and the first of its children that
+    /// touches only other vehicles (int.MaxValue: none).
+    /// </summary>
+    TypedIndex Shape(VehicleDefinition definition, out int ghosts)
+    {
         var solid = definition.Boxes.Prepend(new BodyBox(Vector3.Zero, definition.Size)).Concat(VehicleDeckNav.Fence(definition))
             .Concat(VehicleDeckNav.PocketFloors(definition)).ToList();
-        int ghosts = solid.Count;
+        ghosts = solid.Count;
         solid.AddRange(VehicleDeckNav.Skirt(definition));
 
         Pool.Take<CompoundChild>(solid.Count, out var children);
@@ -342,14 +376,8 @@ internal sealed class VehiclePhysics : IDisposable
         }
 
         var shape = Simulation.Shapes.Add(new Compound(children.Slice(solid.Count)));
-        var pose = new RigidPose(origin + Vector3.Transform(definition.CentreOfMass, rotation), rotation);
-        var inertia = InertiaOf(definition);
-        var description = BodyDescription.CreateDynamic(pose, inertia, new CollidableDescription(shape, SpeculativeMargin),
-            new BodyActivityDescription(-1));
-
-        var handle = Simulation.Bodies.Add(description);
-        _tags.Allocate(handle) = new VehicleTag { Owner = owner, Ghosts = solid.Count > ghosts ? ghosts : int.MaxValue };
-        return handle;
+        if (solid.Count == ghosts) ghosts = int.MaxValue;
+        return shape;
     }
 
     /// <summary>

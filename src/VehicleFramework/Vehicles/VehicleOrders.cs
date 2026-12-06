@@ -264,7 +264,9 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         if (place.Walks) return v.Position + Vector3.Transform(place.Position, v.Rotation);   // where it stands
 
         var local = new Vector3(place.Side * (v.Definition.Size.X / 2 + WalkGap), 0, place.Position.Z);
-        return v.Position + Vector3.Transform(local, v.Rotation);
+        // One that lies fallen: beside where it will stand.
+        var turn = v.Down ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, VehicleRecovery.Heading(v.Rotation)) : v.Rotation;
+        return v.Position + Vector3.Transform(local, turn);
     }
 
     /// <summary>

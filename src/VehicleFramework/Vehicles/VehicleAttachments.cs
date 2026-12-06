@@ -2,7 +2,7 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A vehicle's attachment at one of its points changed: it takes its bare definition with the new one
-/// (<see cref="VehicleDefinition.WithAttachment"/>); the riders of seats it no longer has get out, and the items its inventory no longer holds are dropped
+/// (<see cref="VehicleDefinition.WithAttachment"/>), its body with it (<see cref="VehicleOptions.Refit"/>); the riders of seats it no longer has get out, and the items its inventory no longer holds are dropped
 /// beside it (<see cref="VehicleInventories.Refit"/>). Serial phases.
 /// </summary>
 internal static class VehicleAttachments
@@ -13,7 +13,7 @@ internal static class VehicleAttachments
     /// The riders of the point's seats the new one no longer has get out; when its seat count changes, so do the riders of the later points'
     /// seats (their seats' numbers move).
     /// </summary>
-    public static void Attach(World world, Vehicle v, string? attachment, string? point = null)
+    public static void Attach(World world, VehiclePhysics physics, Vehicle v, string? attachment, string? point = null)
     {
         var points = v.Definition.Bare.AttachmentPoints;
         bool none = string.IsNullOrEmpty(attachment);
@@ -30,7 +30,7 @@ internal static class VehicleAttachments
         int has = picked?.Seats.Count ?? 0;
         var next = v.Definition.WithAttachment(at.Id, picked);
         Unseat(world, v, has == had ? next.Seats.Count : first + Math.Min(had, has));
-        v.Redefine(next);
+        VehicleOptions.Refit(physics, v, next);
         VehicleInventories.Refit(world, v);
     }
 

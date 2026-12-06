@@ -2,14 +2,14 @@
 Where the framework is and where it is going. The phases are an order of work, not dates.
 
 ## Phase I: the vehicles themselves (completed)
-- Three physics models: ground vehicles on wheels or tracks (steered by their wheels or by their sides' drive, turning on the spot), water vehicles on hulls, air vehicles on rotors or gas
+- Three physics models: ground vehicles on wheels or tracks (steered by their wheels or by their sides' drive, turning on the spot; on two wheels, balanced by their riders), water vehicles on hulls, air vehicles on rotors or gas
 - Direct control, move orders with global pathfinding, formations (columns on the ground and at sea, wedges in the air) and obstacle avoidance
 - Two means of propulsion: combustion engines and muscle power (paddled, pushed and pulled vehicles, driven by their crew's strength)
 - Seats and crew: drivers, passengers, gunners at mounted turrets, walking seats for those who push or pull
 - Vehicle jobs for the characters: a seat held as a job, repairs through the Engineer job
 - Carrier decks and ramps: characters, other vehicles and buildable objects carried on a vehicle
 - Cargo: inventories, and weight that changes how a vehicle drives, floats and flies
-- Attachments and upgrades: swappable bodies on attachment points, and parts picked per vehicle (engines, drives, suspensions, tyres and tracks, cabins, propellers, rotors, frames)
+- Attachments and upgrades: swappable bodies on attachment points (one may change the vehicle's wheels and body: a sidecar), and parts picked per vehicle (engines, drives, suspensions, tyres and tracks, cabins, propellers, rotors, frames)
 - Damage: crashes, running characters over, fights round and against a vehicle, broken and destroyed states, repairs, explosions and wrecks
 - Sound and effects: synthesized engines, rotors, horns, breakdowns and explosions; lights, exhaust smoke, wakes, tyre tracks
 - Interface: a vehicle's menu and info window, translated into nine languages
@@ -18,6 +18,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - A test suite that runs without the game
 
 ## Phase II: what makes them run and fight (in progress)
+- More vehicle types and driving models: extending the existing capabilities with more cool stuff
 - Electricity and fuel: vehicles that need to be fuelled or charged, and that run dry
 - More engine types and energy sources beyond combustion and muscle
 - Combat AI: crews that use their vehicle in a fight on their own (keeping range, bringing turrets to bear, pulling out when it breaks)

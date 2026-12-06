@@ -10,7 +10,7 @@ namespace VehicleFramework.Tests.Simulation;
 static class TestVehicles
 {
     public const string Car = "test-car", Cart = "test-cart", Heli = "test-heli", WeakHeli = "test-weak-heli", Boat = "test-boat",
-        Airship = "test-airship", HeavyAirship = "test-heavy-airship", Crawler = "test-crawler";
+        Airship = "test-airship", HeavyAirship = "test-heavy-airship", Crawler = "test-crawler", Bike = "test-bike";
 
     /// <summary>
     /// The car's wheels: radius 3 at (+-6.3, -3, +-7.6), the rear ones driven, the front ones steering.
@@ -105,6 +105,52 @@ static class TestVehicles
 
     static WheelDefinition[] CrawlerWheels(params float[] zs) =>
         [.. zs.SelectMany(z => new[] { WheelX, -WheelX }.Select(x => new WheelDefinition(new Vector3(x, WheelY, z), WheelRadius) { Driven = true }))];
+
+    /// <summary>
+    /// A motorcycle: two wheels in line, the rear one driven, kept upright by its rider.
+    /// </summary>
+    public static VehicleDefinition BikeDefinition { get; } = new(Bike)
+    {
+        Name = "Bike",
+        Size = new Vector3(6, 7, 20),
+        Mass = 220,
+        Health = 200,
+        CentreOfMass = new Vector3(0, -1, 0),
+        Power = VehiclePower.Engine(19000),
+        Balance = new BalanceDefinition(),
+        Wheels =
+        [
+            new(new Vector3(0, -2, 7.5f), 3.3f) { Steers = true, Travel = 1.5f },
+            new(new Vector3(0, -2, -7.5f), 3.3f) { Driven = true, Travel = 1.5f },
+        ],
+        Seats = [new SeatDefinition(new Vector3(0, 1, -2)) { Name = "Rider", Driver = true, Secured = false }],
+        Attachments = [SidecarAttachment],
+    };
+
+    /// <summary>
+    /// The bike's sidecar: a seat in a box on its right with a third wheel under it. With it the bike stands by itself.
+    /// </summary>
+    public const string Sidecar = "sidecar";
+    public const float SidecarWheelX = 11;
+
+    static AttachmentDefinition SidecarAttachment => new(Sidecar)
+    {
+        Name = "Sidecar",
+        Mass = 90,
+        Seats = [new SeatDefinition(new Vector3(8, -1, -2)) { Name = "Sidecar", Side = 1, Exit = new Vector3(20, -5, -2) }],
+        Apply = d => d with
+        {
+            Balance = null,
+            MassSize = new Vector3(16, 7, 20),
+            CentreOfMass = new Vector3(3.5f, -2, -1),
+            Boxes = [.. d.Boxes, new BodyBox(new Vector3(8, -1, -2), new Vector3(8, 5, 16))],
+            Wheels =
+            [
+                .. d.Wheels.Select(w => w with { Share = 1.3f }),
+                new WheelDefinition(new Vector3(SidecarWheelX, -2, -5), 3.3f) { Travel = 1.5f, Share = 1, Driven = true },
+            ],
+        },
+    };
 
     /// <summary>
     /// The car pushed by hand: no engine, so nothing to burn or blow up.
@@ -202,6 +248,7 @@ static class TestVehicles
         [Car] = CarDefinition,
         [Cart] = CartDefinition,
         [Crawler] = CrawlerDefinition,
+        [Bike] = BikeDefinition,
         [Heli] = HeliDefinition,
         [WeakHeli] = WeakHeliDefinition,
         [Boat] = BoatDefinition,

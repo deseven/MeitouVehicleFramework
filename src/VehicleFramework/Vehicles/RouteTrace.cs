@@ -49,6 +49,21 @@ internal static class RouteTrace
     }
 
     /// <summary>
+    /// A balanced vehicle under way (<see cref="BalanceDefinition"/>), each tick: its lean and pitch (degrees), what its driver asks,
+    /// how far its steering wheels have turned, each wheel's spring (compression over travel; - hanging), whether its body touches
+    /// something, and whether it is down.
+    /// </summary>
+    public static void Balance(Vehicle v, long tick)
+    {
+        const float Degree = 180 / MathF.PI;
+        var wheels = new StringBuilder();
+        for (int w = 0; w < v.Wheels.Length; w++)
+            wheels.Append(v.Wheels[w].Grounded ? (v.Wheels[w].Compression / v.Definition.Wheels[w].Travel).ToString("0.00", CultureInfo.InvariantCulture) : "-").Append(' ');
+        Write(string.Create(CultureInfo.InvariantCulture,
+            $"balance {Name(v)} tick={tick} at={At(v.Position)} y={v.Position.Y:0.0} speed={v.Speed:0} lean={VehicleBalance.Lean(v.Rotation) * Degree:0.0} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * Degree:0.0} throttle={v.Input.Throttle:0.00} brake={v.Input.Brake:0.00} steer={v.Input.Steer:0.00} turned={(v.Wheels.Length > 0 ? v.Wheels[0].Steer : 0):0.000} springs={wheels}touching={v.Touching} down={v.Down}"));
+    }
+
+    /// <summary>
     /// Each vehicle's last throttle sign, the ticks it changed sign at lately, and the tick its shuffling was last logged at.
     /// </summary>
     static readonly Dictionary<int, (int Sign, List<long> Flips, long Logged)> s_shuffles = [];

@@ -12,7 +12,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 
 ## Features
 ### Vehicles
-- Ground vehicles: wheels with suspension and tyre grip on their own physics, ground types, slopes, tyre tracks; tracked vehicles that steer by their tracks and turn on the spot
+- Ground vehicles: wheels with suspension and tyre grip on their own physics, ground types, slopes, tyre tracks; tracked vehicles that steer by their tracks and turn on the spot; motorcycles that their riders balance, that lean into turns and can fall
 - Water vehicles: hulls with draft, drag and load, wakes, a world-wide depth chart to find the way
 - Air vehicles: helicopters with rotors and airships on gas, lift against weight, landing and hovering, emergency landings
 - Hand-pushed and pulled ones (carts, rickshaws) through walking seats
@@ -26,7 +26,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Crew and cargo
 - Seats for drivers, passengers and gunners, turret seats, seats held as jobs
 - Inventory, weight and load that change how a vehicle drives
-- Attachments and options (engines, tyres and other parts picked per vehicle)
+- Attachments and options (engines, tyres and other parts picked per vehicle), an attachment that changes the vehicle itself (a sidecar's third wheel)
 
 ### Damage
 - Crashes, hitting characters, fights round and against a vehicle

@@ -19,7 +19,7 @@ This file is a map plus what is easy to break. Everything else is in the code an
 | `build.sh`, `Directory.Build.props`, `global.json`, `.gitignore` | Shared with the other Meitou mods as identical copies: a change goes to all of them. |
 
 Main types by area, in `Vehicles/` unless noted:
-- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `HullDynamics` (water), `FlightDynamics` (air: a rotor's lift or gas).
+- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `VehicleBalance` (two wheels in line), `HullDynamics` (water), `FlightDynamics` (air: a rotor's lift or gas).
 - Finding the way: `RoutePlanner`, `GroundPaths`, `GroundMap` (ground), `SeaChart`, `WaterPaths` (water), `FlightPilot`, `FlightSurvey`, `FlightSpots` (air), `VehicleDriver` (following it, direct control).
 - Groups: `VehicleConvoys`, `VehicleColumns`, `FlightWedges`.
 - Crew and cargo: `VehicleRiders`, `VehicleSeatJobs`, `VehicleDecks`, `VehicleRamps`, `VehicleInventories`, `VehicleLoads`, `VehicleOptions`, `VehicleAttachments`.
@@ -32,7 +32,10 @@ Main types by area, in `Vehicles/` unless noted:
 - Display and audio only read: they get the simulation's state as snapshots and send orders and commands back. They run on the host thread, the simulation on the tick.
 - Vehicles have a physics scene of their own (`VehiclePhysics`), apart from the ragdolls' (that one steps in real time, vehicles in game time). It shares the static ground and building tiles, built a few tiles a tick: never make a vehicle wait for more of the scene and don't raise that budget. What lies far ahead comes from the terrain and survey data (`FlightSurvey`, the planners' maps), not from the scene.
 - Units are the world's, 10 to a metre. Vehicle space: x across, y up, z forward, origin at the middle of the body box.
-- A vehicle's physics body is made when it is spawned or loaded: an option that changes its boxes shows in the body only after a load. Its wheels and seats are read from the definition every tick: an option that changes them takes effect at once.
+- A vehicle's wheels and seats are read from the definition every tick, and its body is shaped again when an option or attachment is fitted (`VehicleOptions.Refit`): both take effect at once.
+- A balanced vehicle (`VehicleDefinition.Balance`, wheels in one line) leans before it turns: its rider's torque brings the lean to the one the asked turn needs, and its steering wheels turn only as far as the lean it has holds (`VehicleBalance.Lock`). Steering ahead of the lean threw it over to the outside. The torque is a rate servo on the body's own inertia: a spring on the lean shook softly sprung ones off their stand.
+- The tyres' sideways hold takes the body's inertia for what its boxes say (`MassSize`, else `Size`): a body far wider than that box (a sidecar's rig on a motorcycle's box) is thrown from side to side by its own tyres and gets no drive. Its definition gives the real spread.
+- Every wheel is taken to carry its `Share` of the weight (even by default): springs, brakes, the sideways hold and the drive's split go by it.
 - Ground vehicles plan their whole way before setting off and then only follow it. Air vehicles fly straight at their goal with no search.
 - Over water the engine's `Walkability.GroundHeight` is the water's surface; the bed is `TerrainHeight`.
 - The gears are heard only: there is no gearbox in the simulation.
@@ -48,6 +51,7 @@ Main types by area, in `Vehicles/` unless noted:
 **Design rules** (decided on purpose, don't tune them away)
 - Health: 30% or more left a vehicle works, under that it is broken (an air vehicle under 50%, `VehicleDefinition.BreaksUnder`), none left it is destroyed: a wreck for good.
 - Recover is offered by one rule (`VehicleSystem.Recoverable`): a ground vehicle tilted past 30 degrees, a water vehicle that touches the ground or is tilted past 30 degrees, an air vehicle on the ground tilted past 20 degrees; never a wreck.
+- A balanced vehicle falls with its riders past its fall tilt and is the one vehicle boarded while it lies: taking a seat stands it up where it is. With nobody on it and standing, it stays upright, struck or not. With an attachment that takes its balance away (a sidecar) it is an ordinary vehicle: Recover only.
 - A character who leaves a vehicle's seat is not sent back to a seat job for 3 s (`VehicleSeatJobs.Left`), so getting out is not undone at once.
 - Direct control is simple: straight at the point, speed by its distance, no path, plan or stuck handling while it lasts.
 - A vehicle hurts a character only with its own motion toward it; a character running into a vehicle is never hurt and never moves it.
@@ -87,7 +91,7 @@ Beyond describing a vehicle, a mod has these extension points. Keep them general
 - `Audio/`: every built-in sound for every setting is finite, bounded and not silent; recorded sounds; a mod's failing voice.
 - `Paths/`: the searches on synthetic maps (`SyntheticWorld`, `SyntheticSea`): found or walled off, out of closed cells and shallow water, deterministic.
 - `Display/`, `Texts/`: the moving parts' maths; every text passed to `Texts.Tr` is in all nine catalogues, with its placeholders.
-- `Simulation/`: a real `VehicleSystem` stepped in the engine's `World` on flat ground (`SimWorld`): settling, determinism by state hash, save and load, the health rules, events, riders, skid steering under direct control, a boat and a helicopter. Whatever acts on characters must run inside a tick (`SerialSteps`).
+- `Simulation/`: a real `VehicleSystem` stepped in the engine's `World` on flat ground (`SimWorld`): settling, determinism by state hash, save and load, the health rules, events, riders, skid steering under direct control, a motorcycle and its sidecar, a boat and a helicopter. Whatever acts on characters must run inside a tick (`SerialSteps`). Its searches read the walkability's flat terrain, never the installed game's heightmap (no game data: no heightmap).
 - Test what would hurt if it broke silently (a rule, an invariant, a format, a safety net), as properties and not as copies of the formulas. A change to such behaviour comes with its test; a new text comes with its nine catalogue entries, or `TranslationTests` fails.
 - A save keeps how a vehicle stood or moved (wheel compression, body velocity, still ticks, held), so a world loaded from a save stays in step by hash with the one it was saved from while its vehicles are parked or coasting (`SaveTests`). A driver's route is not saved: a vehicle under way coasts to a stop after a load.
 - The tests don't run `VehicleFrameworkMod.Initialize` (it needs the engine's mod host), so they can't catch a registration the engine refuses (a key action's label over 48 characters, a bad window layout): after touching what `Initialize` registers, load the mod once, in the game or with the engine's `meitou-tools mod-check`, and look for `not loaded` in its output.

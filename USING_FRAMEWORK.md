@@ -1,5 +1,5 @@
 # Using VehicleFramework
-A quick start for mod authors: the smallest mod that adds one simple car, then an overview of what else a vehicle can have. For a complete example with sixteen vehicles of every kind, see [MadBeep](https://github.com/deseven/MeitouMadBeep).
+A quick start for mod authors: the smallest mod that adds one simple car, then an overview of what else a vehicle can have. For a complete example with multiple vehicles of every kind, see [MadBeep](https://github.com/deseven/MeitouMadBeep).
 
 Several mods can use the framework at the same time. Each registers its own vehicles; the only thing they share is the namespace of ids and file names, so prefix yours (see [Good to know](#good-to-know)).
 
@@ -111,12 +111,13 @@ All of it is set on `VehicleDefinition` and the records it holds; their doc comm
 | What | Where | Notes |
 |---|---|---|
 | Kind of vehicle | `Medium` | `Ground` on `Wheels`, `Water` on a `Hull` (`WaterHull`), `Air` with a `Flight` definition: a helicopter's rotor, or `Flight.Gas` for an airship (level, pushed and turned by propellers, `RotorDrive`) |
-| Handling | `Power`, `TopSpeed`, `Braking`, `Drag`, `MaxSteer`, `CentreOfMass`, `Ground` | `Ground` is the tyres' grip and rolling on each kind of ground |
-| Body | `Size`, `Boxes`, `Parts` | `Boxes` are more solid boxes (a cabin); `Parts` are the meshes, and a part can move (`Motion`: steering wheel, propeller, fan) |
-| Seats | `Seats` | Order of boarding, one driver; held in or open (`Secured`), pose (`Clip`, `MovingClip`), facing (`Yaw`), a turret (`Turret`), a walking seat for carts (`Walks`) |
+| Handling | `Power`, `TopSpeed`, `Braking`, `Drag`, `MaxSteer`, `CentreOfMass`, `Ground` | `Ground` is the tyres' grip and rolling on each kind of ground. Wheels that carry unequal parts of the weight say so (`WheelDefinition.Share`): their springs, brakes and drive are sized by it |
+| Body | `Size`, `Boxes`, `Parts`, `MassSize` | `Boxes` are more solid boxes (a cabin, a sidecar; the ways planned keep clear of the widest); `Parts` are the meshes, and a part can move (`Motion`: steering wheel, propeller, fan). `MassSize` is the box the mass is spread over when that is not the main box |
+| Two wheels | `Balance` | A vehicle on wheels in one line (a motorcycle), which needs only two: its rider keeps it upright and leans it into turns, its steering follows its lean, and pushed too far off its balance (`BalanceDefinition.Hold`) it tips; past `FallTilt` it is down, its riders thrown and hurt by its speed. It lies there until somebody takes a seat, which stands it up. Left by its rider it stays upright |
+| Seats | `Seats` | Order of boarding, one driver; held in or open (`Secured`), pose (`Clip`, `MovingClip`), facing (`Yaw`), a forward lean (`Pitch`), a turret (`Turret`), a walking seat for carts (`Walks`) |
 | Hand power | `VehiclePower.Manual` | Driven by the rider's strength: a kayak, a cart |
 | Cargo | `Inventory`, `DesignLoad` | Load changes how it drives and how deep a hull floats |
-| Attachments | `Attachments`, `Points` | Swappable bodies on one or several points: seats, cargo, turrets, with their own meshes and mass |
+| Attachments | `Attachments`, `Points` | Swappable bodies on one or several points: seats, cargo, turrets, with their own meshes and mass. One may change the rest of the vehicle while it is fitted (`AttachmentDefinition.Apply`, a function from the definition to a changed one, as an option's): a sidecar adds its wheel and box, moves the centre of mass and takes the `Balance` away |
 | Parts to pick | `Options` | Up to six slots with choices (engines, tyres, suspensions, a cabin); a choice is a function from the definition to a changed one: other wheels (their size and place too), a seat held in instead of open, more meshes |
 | Skid steering | `Skid` | Steered by its sides' drive instead of turning wheels (a tracked vehicle): it turns on the spot, its driver and the planners know it, and every turn scrubs its wheels sideways (`SkidSteering.Scrub`). Keep the wheels on the ground no longer apart front to back than about twice their gauge, or it can't turn |
 | Tracks | `WheelDefinition.Track` | A track unit drawn in a wheel's place: a frame that steers but does not roll, a belt of links running round its wheels. On the ground it is still a wheel. A long belt runs over several of the vehicle's wheels (`TrackWheel.Rides`) and bends with their suspension: those wheels are its physics, and need no mesh of their own |
@@ -135,7 +136,7 @@ Besides definitions:
 - Units are the game's: 10 to a metre, so speeds are in units per second (km/h divided by 0.36). Vehicle space is x across, y up, z forward, with the origin at the middle of the physics box. Seats are given by where the rider's feet go.
 - Ids of vehicles and names of meshes, materials and textures share one namespace with the game and every other mod. Give yours a prefix of your own.
 - A wheel's mesh is centred on its axle, which runs along x; `Mirrored` turns it for the other side.
-- A vehicle given bigger wheels by an option is lifted by what they add, so it does not start inside the ground. Its physics box stays as it was: wheels set wider than the box stand outside what the planners keep clear.
+- A vehicle given bigger wheels by an option is lifted by what they add, so it does not start inside the ground. Wheels set wider than its boxes stand outside what the planners keep clear.
 - Saves keep vehicles by their definition's id, and the ids of the attachment and options fitted. A vehicle whose mod is gone is dropped from the save when it loads; renaming an id loses the vehicles that had it.
-- A vehicle's physics boxes are made when it is spawned or loaded: an option that changes them takes effect after a load.
+- An option or attachment that changes the body (its boxes, its centre of mass) changes it at once: the body is shaped again where it stands.
 - Balance against what exists: MadBeep's vehicles are a reference for masses, powers and health.

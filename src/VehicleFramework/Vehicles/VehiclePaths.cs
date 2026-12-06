@@ -9,7 +9,7 @@ namespace VehicleFramework.Vehicles;
 /// workers (at once when the searches are synchronous); each answer is taken in at the first tick after it is ready.
 /// </summary>
 internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEnvironment? buildings, IGroundTypes? ground,
-    Meitou.Simulation.Towns.RoadNetwork? roads, bool synchronous) : IDisposable
+    Meitou.Simulation.Towns.RoadNetwork? roads, bool synchronous, bool heightmap = true) : IDisposable
 {
     /// <summary>
     /// The water a hull keeps under it past its draft (units, and a share of the draft), and the room round its middle line past its half
@@ -82,9 +82,10 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     public GroundMap Map => _map ??= GroundMap.Latest = new GroundMap(Terrain, buildings, Kinds);
 
     /// <summary>
-    /// The terrain at full resolution for the searches (made when first asked for).
+    /// The terrain at full resolution for the searches (made when first asked for): the game's heightmap, or without it (a world
+    /// that is not the game's) the walkability's terrain.
     /// </summary>
-    FullTerrain Terrain => _terrain ??= new FullTerrain(walkability);
+    FullTerrain Terrain => _terrain ??= new FullTerrain(walkability, heightmap);
 
     /// <summary>
     /// The level's roads (null: none, or a world without a navmesh).
@@ -192,12 +193,12 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         var coarse = _coarseMap ??= CoarsePaths.Latest = new CoarsePaths.Map(Terrain, Kinds);
         var fine = Map;
         // A convoy's way is its widest member's, and where it ends there is room for all of them.
-        float halfWidth = v.Definition.Size.X / 2, area = 0;
+        float halfWidth = v.Definition.HalfWidth, area = 0;
         foreach (var other in vehicles)
         {
             if (other != v && (v.Convoy == 0 || other.Convoy != v.Convoy)) continue;
 
-            halfWidth = MathF.Max(halfWidth, other.Definition.Size.X / 2);
+            halfWidth = MathF.Max(halfWidth, other.Definition.HalfWidth);
             area += (other.Definition.Size.X + FootprintPad) * (other.Definition.Size.Z + FootprintPad);
         }
 
@@ -302,7 +303,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         var forward = Flat(v.Forward);
         forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitY;
         bool last = join >= route.Path.Count;
-        var ask = new GroundPaths.Ask(v.Position, forward, target, last, null, v.Definition.Size.X / 2, VehicleDriver.TurnRadius(v, goal),
+        var ask = new GroundPaths.Ask(v.Position, forward, target, last, null, v.Definition.HalfWidth, VehicleDriver.TurnRadius(v, goal),
             Blocks(v, vehicles, tick)) { Climb = ClimbLimits.Of(v, vehicles), Roads = Roads };
         var map = Map;
         long id = -Interlocked.Increment(ref _waterIds);
@@ -392,7 +393,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         var forward = Flat(v.Forward);
         forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitY;
-        var ask = new GroundPaths.Ask(v.Position, forward, target, false, null, v.Definition.Size.X / 2, VehicleDriver.TurnRadius(v, target),
+        var ask = new GroundPaths.Ask(v.Position, forward, target, false, null, v.Definition.HalfWidth, VehicleDriver.TurnRadius(v, target),
             Blocks(v, vehicles, tick)) { Climb = ClimbLimits.Of(v, vehicles), Roads = Roads };
 
         var map = Map;

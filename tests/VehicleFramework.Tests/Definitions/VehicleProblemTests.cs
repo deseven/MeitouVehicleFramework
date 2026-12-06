@@ -21,11 +21,23 @@ public class VehicleProblemTests
         { "zero mass", d => d with { Mass = 0 } },
         { "NaN mass", d => d with { Mass = float.NaN } },
         { "flat body", d => d with { Size = new Vector3(18, 0, 36) } },
+        { "mass spread over a flat box", d => d with { MassSize = new Vector3(18, 0, 36) } },
         { "no engine power", d => d with { Power = VehiclePower.Engine(0) } },
         { "no health", d => d with { Health = 0 } },
         { "two wheels", d => d with { Wheels = [.. d.Wheels.Take(2)] } },
         { "no driven wheel", d => d with { Wheels = [.. d.Wheels.Select(w => w with { Driven = false })] } },
         { "wheel without travel", d => d with { Wheels = [.. d.Wheels.Select(w => w with { Travel = 0 })] } },
+        { "wheel without a share of the weight", d => d with { Wheels = [.. d.Wheels.Select(w => w with { Share = 0 })] } },
+        { "balance that falls before its largest lean", d => d with { Balance = new BalanceDefinition { MaxLean = 1, FallTilt = 0.8f } } },
+        { "balance steered by its sides", d => d with { Balance = new BalanceDefinition(), Skid = new SkidSteering() } },
+        { "attachment that leaves two wheels", d => d with
+            {
+                Attachments = [new AttachmentDefinition("short") { Apply = made => made with { Wheels = [.. made.Wheels.Take(2)] } }],
+            } },
+        { "attachment that takes a seat away", d => d with
+            {
+                Attachments = [new AttachmentDefinition("bare") { Apply = made => made with { Seats = [.. made.Seats.Take(1)] } }],
+            } },
         { "negative design load", d => d with { DesignLoad = -1 } },
         { "box without size", d => d with { Boxes = [new BodyBox(Vector3.Zero, new Vector3(1, 0, 1))] } },
         { "ramp without time", d => d with { Ramp = new RampDefinition(Vector3.Zero, 10, 20) { Seconds = 0 } } },
@@ -126,5 +138,21 @@ public class VehicleProblemTests
         var car = TestVehicles.Car() with { Deck = deck, Mounts = [new VehicleMount(new Vector3(-7, 0, 0), 0)] };
 
         Assert.Null(car.Problem());
+    }
+
+    [Fact]
+    public void ABalancedVehicleNeedsOnlyTwoWheelsAndAnAttachmentMayGiveItAThird()
+    {
+        var bike = TestVehicles.Car() with { Balance = new BalanceDefinition(), Wheels = [.. TestVehicles.Car().Wheels.Skip(1).Take(2)] };
+        var third = TestVehicles.Car().Wheels[0];
+        var rig = bike with
+        {
+            Attachments = [new AttachmentDefinition("third") { Apply = made => made with { Balance = null, Wheels = [.. made.Wheels, third] } }],
+        };
+
+        Assert.Null(bike.Problem());
+        Assert.Null(rig.Problem());
+        Assert.Null(rig.With(rig.Attachments[0]).Balance);
+        Assert.Equal(3, rig.With(rig.Attachments[0]).Wheels.Count);
     }
 }

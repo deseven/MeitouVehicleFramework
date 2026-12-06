@@ -4,8 +4,8 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A vehicle's choice in an option slot changed: it takes its definition with the new choice
-/// (<see cref="VehicleDefinition.With(string, string)"/>), its body the new mass and its wheels the new travel, and stands as much higher as
-/// bigger or lower wheels have it. Serial phases.
+/// (<see cref="VehicleDefinition.With(string, string)"/>), its body the new shape and mass and its wheels the new travel, and stands as much
+/// higher as bigger or lower wheels have it. Serial phases.
 /// </summary>
 internal static class VehicleOptions
 {
@@ -18,10 +18,22 @@ internal static class VehicleOptions
         if (v.Definition.Bare.Options.FirstOrDefault(o => o.Id == slot) is not { } known || known.Choices.All(c => c.Id != choice)) return;
         if (v.Definition.Chosen.TryGetValue(slot, out var made) && made == choice) return;
 
+        Refit(physics, v, v.Definition.With(slot, choice));
+    }
+
+    /// <summary>
+    /// Gives <paramref name="v"/> the definition <paramref name="next"/> (another choice or attachment): its body's shape, mass and
+    /// centre of mass, its wheels, and its stance. One that no longer balances is no longer down as a balanced one is: it lies
+    /// overturned as any other.
+    /// </summary>
+    internal static void Refit(VehiclePhysics physics, Vehicle v, VehicleDefinition next)
+    {
         float stood = Stance(v.Definition);
         bool grounded = v.Wheels.Any(w => w.Grounded);
-        v.Redefine(v.Definition.With(slot, choice));
-        if (grounded && v.Carrier is null) Raise(physics, v, Stance(v.Definition) - stood);
+        v.Redefine(next);
+        physics.Reshape(v.Body, next, v.Position);
+        if (next.Balance is null) v.Down = false;
+        if (grounded && v.Carrier is null) Raise(physics, v, Stance(next) - stood);
         Settle(physics, v);
     }
 
