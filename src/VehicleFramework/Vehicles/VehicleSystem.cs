@@ -1304,6 +1304,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 Still = v.StillTicks,
                 Held = v.Held,
                 Down = v.Down,
+                RampShort = v.RampShort,
             };
         }
     }
@@ -1354,6 +1355,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var v = new Vehicle(id, d, _physics.AddBody(d, saved.Position, saved.Rotation, id.Value)) { Position = saved.Position, Rotation = saved.Rotation };
         v.Waiting = saved.Riders.Length == v.Riders.Length ? saved.Riders : null;
         (v.RampDown, v.RampLowered) = d.Ramp is null ? (false, 0) : (saved.RampDown, saved.RampDown ? 1 : 0);
+        v.RampShort = v.RampDown && saved.RampShort;
         (v.Damage, v.Broken) = (Math.Clamp(saved.Damage, 0, d.Health), saved.Damage >= d.BrokenAt * d.Health);
         v.Destroyed = saved.Damage >= d.Health;
         if (v.Destroyed) v.Inventory = null;
@@ -1424,6 +1426,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Held);
             hasher.Add(v.RampLowered);
             hasher.Add(v.RampDown);
+            hasher.Add(v.RampShort);
             hasher.Add(v.LightsOff);
             foreach (var w in v.Wheels) hasher.Add(w.Compression);
             foreach (var r in v.Riders) hasher.Add(r);

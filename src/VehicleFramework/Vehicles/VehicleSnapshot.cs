@@ -336,6 +336,11 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// Whether a balanced vehicle lay fallen (<see cref="Vehicle.Down"/>).
     /// </summary>
     public bool Down { get; init; }
+
+    /// <summary>
+    /// Whether its lowered ramp hung short of the ground (<see cref="Vehicle.RampShort"/>): its deck stays closed from the first tick after a load.
+    /// </summary>
+    public bool RampShort { get; init; }
     /// <summary>
     /// Its lights are switched off.
     /// </summary>

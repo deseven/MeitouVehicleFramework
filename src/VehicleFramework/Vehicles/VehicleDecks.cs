@@ -485,10 +485,8 @@ internal static class VehicleDecks
             return;
         }
 
-        // On its own level when that lies under the goal, else on the main deck.
-        var flat = Local(v, new Vector3(hot.Goal.X, v.Position.Y + deck.Height, hot.Goal.Y));
-        int level = place.Level != 0 && deck.HoldsFlat(place.Level, new Vector2(flat.X, flat.Z)) ? place.Level : 0;
-        var local = level == 0 ? flat : Local(v, new Vector3(hot.Goal.X, v.Position.Y + deck.HeightOf(level)!.Value, hot.Goal.Y));
+        int level = GoalLevel(v, cold, hot.Goal, place, deck);
+        var local = Local(v, new Vector3(hot.Goal.X, v.Position.Y + deck.HeightOf(level)!.Value, hot.Goal.Y));
         var kept = Kept(v, deck, level, local, Combat.CombatSteering.Radius(cold));
         if (Vector2.Distance(new(kept.X, kept.Z), new(local.X, local.Z)) > OffDeck)
         {
@@ -497,6 +495,21 @@ internal static class VehicleDecks
         }
 
         (place.PathGoal, place.Goal, place.GoalLevel) = (hot.Goal, kept, level);
+    }
+
+    /// <summary>
+    /// The level a passenger's own walk to <paramref name="goal"/> ends on: the one nearest the height its job asked for there
+    /// (<see cref="CharacterCold.GoalHeight"/>: a bed or a bench on another level), else its own level when that lies under the goal, else the
+    /// main deck.
+    /// </summary>
+    static int GoalLevel(Vehicle v, CharacterCold cold, Vector2 goal, DeckPlace place, DeckDefinition deck)
+    {
+        if (cold.GoalHeightAt == goal && !float.IsNaN(cold.GoalHeight)
+            && deck.NearestLevel(Local(v, new Vector3(goal.X, cold.GoalHeight, goal.Y)), OverReach) is { } asked)
+            return asked;
+
+        var flat = Local(v, new Vector3(goal.X, v.Position.Y + deck.Height, goal.Y));
+        return place.Level != 0 && deck.HoldsFlat(place.Level, new Vector2(flat.X, flat.Z)) ? place.Level : 0;
     }
 
     /// <summary>

@@ -13,11 +13,11 @@ public class DeckLevelProblemTests
 
     static DeckLevel Level(int number, float height, params DeckArea[] areas) => new(number, height) { Areas = areas };
 
-    // A main deck at height 0 (x -10 to 10, z -40 to 40), a hold under it, a bilge under the hold and a bridge over the deck, each the least gap
-    // and four apart.
-    static readonly DeckLevel Hold = Level(-1, -25, Area(-10, -40, 10, 40));
-    static readonly DeckLevel Bilge = Level(-2, -50, Area(-10, -5, 10, 32));
-    static readonly DeckLevel Bridge = Level(1, 25, Area(-10, 0, 10, 40));
+    // A main deck at height 0 (x -14 to 14, z -40 to 40), a hold under it, a bilge under the hold and a bridge over the deck, each the least gap
+    // and four apart: wide enough to leave a walker of the ordinary width its way past each stairwell.
+    static readonly DeckLevel Hold = Level(-1, -25, Area(-14, -40, 14, 40));
+    static readonly DeckLevel Bilge = Level(-2, -50, Area(-14, -5, 14, 32));
+    static readonly DeckLevel Bridge = Level(1, 25, Area(-14, 0, 14, 40));
 
     static DeckStairs Stairs(int lower, float x0, float z0, int upper, float x1, float z1) => new(lower, new Vector2(x0, z0), upper, new Vector2(x1, z1));
 
@@ -25,7 +25,7 @@ public class DeckLevelProblemTests
     static readonly DeckStairs DeckToHold = Stairs(-1, 3, -30, 0, 3, -5), HoldToBilge = Stairs(-2, 3, 5, -1, 3, 30), DeckToBridge = Stairs(0, -3, 5, 1, -3, 30);
 
     static DeckDefinition Deck(DeckLevel[] levels, DeckStairs[] stairs) =>
-        new(new Vector2(-10, -40), new Vector2(10, 40), 0) { Levels = levels, Stairs = stairs };
+        new(new Vector2(-14, -40), new Vector2(14, 40), 0) { Levels = levels, Stairs = stairs };
 
     static VehicleDefinition Car(DeckDefinition deck, params VehiclePart[] parts) => TestVehicles.Car() with { Deck = deck, Parts = parts };
 
@@ -42,9 +42,9 @@ public class DeckLevelProblemTests
     [Fact]
     public void StairsAcrossTheVehicleAreValidToo()
     {
-        var wide = new DeckDefinition(new Vector2(-40, -10), new Vector2(40, 10), 0)
+        var wide = new DeckDefinition(new Vector2(-40, -14), new Vector2(40, 14), 0)
         {
-            Levels = [Level(-1, -25, Area(-40, -10, 40, 10))],
+            Levels = [Level(-1, -25, Area(-40, -14, 40, 14))],
             Stairs = [Stairs(-1, -30, 3, 0, -5, 3)],
         };
 
@@ -83,7 +83,7 @@ public class DeckLevelProblemTests
         { "stairs without a landing at their head", Car(Deck([Hold], [Stairs(-1, 3, -10, 0, 3, 15), Stairs(0, -3, 15, 1, -3, 40)])) },
         { "two stairs over each other", Car(Deck([Hold], [DeckToHold, DeckToHold])) },
         { "stairs on another's landing", Car(Deck([Hold], [DeckToHold, Stairs(-1, 3, 0, 0, 3, 25) with { Width = 9 }])) },
-        { "a stairwell cutting a level in two", Car(Deck([Hold, Bridge with { Areas = [Area(-9.5f, 0, 3.5f, 40)] }], [DeckToHold, DeckToBridge])) },
+        { "a stairwell cutting a level in two", Car(Deck([Hold, Bridge with { Areas = [Area(-9.5f, -20, 3.5f, 40)] }], [DeckToHold, DeckToBridge])) },
         { "a level no stairs lead to", Car(Deck([Hold, Bilge], [DeckToHold])) },
         { "stairs without levels", Car(Deck([], [Stairs(0, 0, 0, 0, 0, 25)])) },
         { "a part on a level that is not there", Car(Deck([Hold], [DeckToHold]), new VehiclePart("bridge") { Level = 1 }) },
@@ -95,6 +95,15 @@ public class DeckLevelProblemTests
     public void AWronglyMadeDeckOfLevelsIsRefusedWithAMessage(string wrong, VehicleDefinition car)
     {
         Assert.False(string.IsNullOrWhiteSpace(car.Problem()), wrong);
+    }
+
+    [Fact]
+    public void AStairwellLeavingAWayNarrowerThanAWalkerPartsTheLevel()
+    {
+        // A hold 20 wide: the room under the stairs and their rails take 13 of it, leaving 6.5 beside them, less than a walker's 8.
+        var narrow = Deck([Hold with { Areas = [Area(-10, -40, 10, 40)] }], [DeckToHold]);
+
+        Assert.Equal("A level must stay one floor around its stairwells.", Car(narrow).Problem());
     }
 
     [Fact]

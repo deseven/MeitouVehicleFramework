@@ -1079,8 +1079,7 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
     {
         if (MathF.Abs(local.Y - Height) > reach) return false;
 
-        var flat = new Vector2(local.X, local.Z);
-        return new DeckArea(Min, Max).Holds(flat) || Pockets.Any(p => p.Holds(flat));
+        return HoldsFlat(0, new Vector2(local.X, local.Z));
     }
 
     /// <summary>
@@ -1152,7 +1151,7 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
     /// Whether the point (x, z) lies over level <paramref name="level"/>: this deck's rectangle or a pocket for 0, else one of its areas.
     /// </summary>
     public bool HoldsFlat(int level, Vector2 flat) =>
-        level == 0 ? new DeckArea(Min, Max).Holds(flat) || Pockets.Any(p => p.Holds(flat)) : Find(level)?.Holds(flat) == true;
+        level == 0 ? DeckArea.Holds(Min, Max, flat) || DeckArea.AnyHolds(Pockets, flat) : Find(level)?.Holds(flat) == true;
 
     /// <summary>
     /// Whether the point (x, z) lies over any level.
@@ -1168,8 +1167,11 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
         if (Holds(local, reach)) return 0;
 
         var flat = new Vector2(local.X, local.Z);
-        foreach (var l in Levels)
+        for (int i = 0; i < Levels.Count; i++)
+        {
+            var l = Levels[i];
             if (MathF.Abs(local.Y - l.Height) <= reach && l.Holds(flat)) return l.Number;
+        }
 
         return null;
     }
@@ -1258,8 +1260,8 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
 
     DeckLevel? Find(int level)
     {
-        foreach (var l in Levels)
-            if (l.Number == level) return l;
+        for (int i = 0; i < Levels.Count; i++)
+            if (Levels[i].Number == level) return Levels[i];
 
         return null;
     }
@@ -1323,7 +1325,8 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
             foreach (var landing in DeckCut.Landings(this, level))
                 if (cuts.Any(c => c.Box.Overlaps(landing))) return "Stairs must not overlap the landing of other stairs.";
 
-            if (!DeckWalkMap.Of(this, level, [], 0).Joined()) return "A level must stay one floor around its stairwells.";
+            // For a walker of the ordinary width, as the walk aboard has it: a strip narrower than that past a stairwell parts the level.
+            if (!DeckWalkMap.Of(this, level, [], Combat.CombatSteering.Radius(null)).Joined()) return "A level must stay one floor around its stairwells.";
         }
 
         return null;
@@ -1347,7 +1350,7 @@ public sealed record DeckLevel(int Number, float Height)
     /// <summary>
     /// Whether the point (x, z) lies over one of its areas.
     /// </summary>
-    public bool Holds(Vector2 flat) => Areas.Any(a => a.Holds(flat));
+    public bool Holds(Vector2 flat) => DeckArea.AnyHolds(Areas, flat);
 }
 
 /// <summary>
@@ -1384,7 +1387,23 @@ public sealed record DeckArea(Vector2 Min, Vector2 Max)
     /// <summary>
     /// Whether the point (x, z) lies in it.
     /// </summary>
-    public bool Holds(Vector2 at) => at.X >= Min.X && at.X <= Max.X && at.Y >= Min.Y && at.Y <= Max.Y;
+    public bool Holds(Vector2 at) => Holds(Min, Max, at);
+
+    /// <summary>
+    /// Whether the point (x, z) lies in the rectangle from <paramref name="min"/> to <paramref name="max"/>.
+    /// </summary>
+    internal static bool Holds(Vector2 min, Vector2 max, Vector2 at) => at.X >= min.X && at.X <= max.X && at.Y >= min.Y && at.Y <= max.Y;
+
+    /// <summary>
+    /// Whether the point (x, z) lies in one of <paramref name="areas"/>. Allocates nothing (asked per lying item per tick).
+    /// </summary>
+    internal static bool AnyHolds(IReadOnlyList<DeckArea> areas, Vector2 at)
+    {
+        for (int i = 0; i < areas.Count; i++)
+            if (areas[i].Holds(at)) return true;
+
+        return false;
+    }
 
     /// <summary>
     /// Whether it and <paramref name="other"/> touch or overlap.

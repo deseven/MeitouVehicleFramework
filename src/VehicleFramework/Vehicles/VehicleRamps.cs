@@ -142,11 +142,12 @@ internal static class VehicleRamps
 
         if (v.Broken && v.Flight is { Airborne: false }) Fall(v);
 
-        // A sliding plate is fitted once it is out and the body has knelt, just before it tilts.
+        // A sliding plate is fitted once it is out and the body has knelt, just before it tilts. The driver hears of a short one as it comes down,
+        // not when a ramp already down is fitted again (after a load).
         if (v.RampDown && !v.RampFitted && (!ramp.Slides || v.RampLowered >= ramp.TiltStart))
         {
             Fit(world, v, ramp);
-            if (v.RampShort) FlightPilot.Tell(world, v, Texts.Tr("The ramp doesn't reach the ground here, so nobody can walk aboard."));
+            if (v.RampShort && v.RampLowered < 1) FlightPilot.Tell(world, v, Texts.Tr("The ramp doesn't reach the ground here, so nobody can walk aboard."));
         }
 
         float step = dt / ramp.Seconds * (v.Broken && v.RampDown ? FallSpeed : 1);

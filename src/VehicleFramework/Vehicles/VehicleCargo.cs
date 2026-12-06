@@ -24,9 +24,10 @@ internal static class VehicleCargo
     /// </summary>
     const float MovedSquared = 1e-4f, SameTurn = 0.999999f;
     /// <summary>
-    /// How far above or below a level an item may lie to be on it (units): on its floor, or on a table or a bed standing there.
+    /// How far below a level's floor (a little, for its slope and float error) and how far above it (on a table or a bed standing there) an item may
+    /// lie to be on it (units). Only a little below, so the ground under a low hold is never taken for its floor.
     /// </summary>
-    const float ItemReach = 10;
+    const float ItemBelow = 2, ItemAbove = 10;
 
     /// <summary>
     /// Before the step: a closing deck (and a closed one now and then) takes the buildings on it aboard; its cargo is stowed or stands again as the
@@ -66,25 +67,29 @@ internal static class VehicleCargo
     }
 
     /// <summary>
-    /// The items lying on one of the closed deck's levels now (<see cref="ItemReach"/>), noted where they lie in the vehicle's space with its pose,
-    /// for <see cref="Carry"/> after the step. An open deck holds the vehicle still. Per vehicle with a closed deck, per tick: a distance test per
-    /// lying item, a level test for those within the body's reach; no allocation once the list has grown.
+    /// The items lying on one of the closed deck's levels now (<see cref="ItemBelow"/>, <see cref="ItemAbove"/>), noted where they lie in the
+    /// vehicle's space with its pose, for <see cref="Carry"/> after the step. An open deck holds the vehicle still. Per vehicle with a closed deck,
+    /// per tick: a distance test per lying item, a level test for those within the body's reach; no allocation once the list has grown.
     /// </summary>
     static void GatherItems(World world, Vehicle v, DeckDefinition deck)
     {
         var items = world.GroundItems.All;
         if (items.Count == 0) return;
 
-        float reach = v.Definition.Size.Length() / 2 + ItemReach;
+        float reach = v.Definition.Size.Length() / 2 + ItemAbove;
         var back = Quaternion.Conjugate(v.Rotation);
+        const float middle = (ItemAbove - ItemBelow) / 2, band = (ItemAbove + ItemBelow) / 2;
         for (int i = 0; i < items.Count; i++)
         {
             var g = items[i];
             var offset = g.Position - v.Position;
             if (offset.LengthSquared() > reach * reach) continue;
 
+            // The band from ItemBelow under a level to ItemAbove over it, as one reach round its middle.
             var local = Vector3.Transform(offset, back);
-            if (deck.LevelAt(local, ItemReach) is not null) v.LyingItems.Add((g.Id, local, Quaternion.Normalize(back * g.Rotation)));
+            if (deck.LevelAt(local with { Y = local.Y - middle }, band) is null) continue;
+
+            v.LyingItems.Add((g.Id, local, Quaternion.Normalize(back * g.Rotation)));
         }
 
         v.LyingFrom = (v.Position, v.Rotation);
@@ -127,14 +132,15 @@ internal static class VehicleCargo
     }
 
     /// <summary>
-    /// The items lying on the closed deck before the step (<see cref="GatherItems"/>) moved to where the vehicle has them now, once it moved.
+    /// The items lying on the closed deck before the step (<see cref="GatherItems"/>) moved to where the vehicle has them now, whenever it moved at
+    /// all: their places are measured again each tick, so a move skipped as too small would be lost for good (a slow turn would leave them behind).
     /// </summary>
     static void CarryItems(World world, Vehicle v)
     {
         if (v.LyingItems.Count == 0) return;
 
         var (from, turned) = v.LyingFrom;
-        if (Vector3.DistanceSquared(from, v.Position) < MovedSquared && MathF.Abs(Quaternion.Dot(turned, v.Rotation)) > SameTurn) return;
+        if (from == v.Position && turned == v.Rotation) return;
 
         foreach (var (id, local, turn) in v.LyingItems)
             world.GroundItems.Move(id, v.Position + Vector3.Transform(local, v.Rotation), Quaternion.Normalize(v.Rotation * turn));

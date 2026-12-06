@@ -7,7 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its <c>IModSaveData</c>): a JSON object with the number of the
 /// last notice read and the list of the vehicles (a save from before the notices' number is that list alone), each with its definition, pose, riders (by lasting id, seated again at the first step once they are in
-/// the world), ramp, damage, attachment, option choices, how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
+/// the world), ramp (and whether it hung short of the ground), damage, attachment, option choices, how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
 /// they are taken aboard again where they stand.
 /// </summary>
 static class VehicleSave
@@ -42,6 +42,10 @@ static class VehicleSave
         public int Still { get; init; }
         public bool Held { get; init; }
         public bool Down { get; init; }
+        /// <summary>
+        /// Whether its lowered ramp hung short of the ground (absent in a save from before it: false, and fitted again at the first step).
+        /// </summary>
+        public bool RampShort { get; init; }
     }
 
     /// <summary>
@@ -72,6 +76,7 @@ static class VehicleSave
             Still = v.Still,
             Held = v.Held,
             Down = v.Down,
+            RampShort = v.RampShort,
         }).ToList();
         JsonSerializer.Serialize(stream, new File(noticeRead, entries));
     }
@@ -111,6 +116,7 @@ static class VehicleSave
                 Still = e.Still,
                 Held = e.Held,
                 Down = e.Down,
+                RampShort = e.RampShort,
             }, e.Items);
         }
     }
