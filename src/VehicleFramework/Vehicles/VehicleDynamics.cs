@@ -15,11 +15,6 @@ namespace VehicleFramework.Vehicles;
 internal static class VehicleDynamics
 {
     /// <summary>
-    /// The speed below which the drive force no longer grows as power over speed (units per second; 0.5 m/s), so a start from rest has a finite pull
-    /// (the gears' and the grip's limits hold it below that).
-    /// </summary>
-    const float LowSpeed = 5;
-    /// <summary>
     /// How many times the spring's stiffness the bump stop has past the wheel's travel.
     /// </summary>
     const float BumpStiffness = 8;
@@ -309,6 +304,8 @@ internal static class VehicleDynamics
     /// </summary>
     readonly struct Tyre(VehicleDefinition definition, float mass, DriveInput input, float watts, float dt)
     {
+        readonly float pullSpeed = TopSpeeds.PullSpeed(definition);
+
         /// <summary>
         /// The sum of the wheels' shares of the weight (<see cref="WheelDefinition.Share"/>).
         /// </summary>
@@ -407,7 +404,8 @@ internal static class VehicleDynamics
         {
             if (!wheel.Driven) return 0;
 
-            float most = watts * wheel.Share / MathF.Max(MathF.Abs(forward), LowSpeed);
+            // Under the gearing's pull speed the pull is first gear's, the power over it (TopSpeeds.PullSpeed).
+            float most = watts * wheel.Share / MathF.Max(MathF.Abs(forward), pullSpeed);
             float drive = input.Throttle == 0 || forward * MathF.Sign(input.Throttle) > definition.TopSpeed ? 0 : input.Throttle * most;
             if (YawForce == 0) return drive;
 

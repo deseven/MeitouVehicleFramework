@@ -41,6 +41,30 @@ public enum PowerSource : byte
 }
 
 /// <summary>
+/// A ground vehicle's gearing (a gearbox's): no simulated gears, only what they make of the drive. <see cref="TopSpeed"/> caps the
+/// vehicle's top speed (the engine at its fastest in top gear); under <see cref="PullSpeed"/> the drive no longer grows as power over
+/// speed (first gear's: the lower, the harder it pulls from rest and up a slope); <see cref="Gears"/> are heard only.
+/// </summary>
+public sealed record Gearing
+{
+    /// <summary>
+    /// The fastest it goes in top gear (units per second), whatever the power.
+    /// </summary>
+    public float TopSpeed { get; init; } = float.PositiveInfinity;
+    /// <summary>
+    /// The speed under which the drive's pull no longer grows (units per second): its pull from rest is the power over it.
+    /// </summary>
+    public float PullSpeed { get; init; } = 5;
+    /// <summary>
+    /// How many gears its engine is heard shifting through.
+    /// </summary>
+    public int Gears { get; init; } = 4;
+
+    internal string? Problem() => !(TopSpeed > 0) || !(PullSpeed > 0) || !float.IsFinite(PullSpeed) || Gears < 1
+        ? "A gearing's top speed and pull speed must be positive, and it must have a gear." : null;
+}
+
+/// <summary>
 /// A vehicle's drive power: an engine's watts, or the driver's by strength.
 /// </summary>
 public sealed record VehiclePower
@@ -756,6 +780,10 @@ public sealed record ComponentDefinition(string Id)
     /// most <see cref="Watts"/> is heard (the first of equals).
     /// </summary>
     public EngineSoundDefinition? Sound { get; init; }
+    /// <summary>
+    /// The gearing it gives a ground vehicle (a gearbox's; null: none). Of several, the last slot's.
+    /// </summary>
+    public Gearing? Gearing { get; init; }
     /// <summary>
     /// The seats it adds after the vehicle's own, in the mount's space; none is a driver's.
     /// </summary>
@@ -1640,10 +1668,17 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float Resistance { get; init; }
     /// <summary>
-    /// The least engine power a ground vehicle moves on, in watts per kilogram of its <see cref="Mass"/> and <see cref="DesignLoad"/>
-    /// (0: none): with less it does not move as fitted (<see cref="Powerless"/>), however slowly its power would take it on the flat.
+    /// A ground vehicle's gearing (null: none, the drive as <see cref="Gearing"/>'s defaults without a cap): set by an installed
+    /// component's <see cref="ComponentDefinition.Gearing"/>.
     /// </summary>
-    public float LeastPower { get; init; }
+    public Gearing? Gearing { get; init; }
+    /// <summary>
+    /// The slope (degrees) a ground vehicle's pull from rest must take on dirt with its <see cref="Mass"/> and <see cref="DesignLoad"/>
+    /// for it to move at all (0: none): its power over its gearing's <see cref="Gearing.PullSpeed"/> against the slope's share of
+    /// its weight and its rolling. With less it does not move as fitted (<see cref="Powerless"/>), however slowly it would crawl
+    /// on the flat. The ground's grip is not counted: that is the ground's, the same for any engine.
+    /// </summary>
+    public float LeastClimb { get; init; }
     /// <summary>
     /// The component in each slot this definition was made with, by slot id (<see cref="WithInstalled"/>; empty: none, or the
     /// definition as the mod gave it).
@@ -1810,6 +1845,7 @@ public sealed record VehicleDefinition(string Id)
                 Mass = d.Mass + component.Weight,
                 Power = component.Watts > 0 && d.Power.Source == PowerSource.Engine ? d.Power with { Watts = d.Power.Watts + component.Watts } : d.Power,
                 EngineSound = heard ? component.Sound : d.EngineSound,
+                Gearing = component.Gearing ?? d.Gearing,
             };
             grid |= component.Inventory is not null;
         }
@@ -1939,7 +1975,8 @@ public sealed record VehicleDefinition(string Id)
         if (Plain is not null) return FitProblem();
         if (SlotProblem() is { } slotProblem) return slotProblem;
         if (!(Resistance >= 0) || !float.IsFinite(Resistance)) return "The resistance cannot be negative.";
-        if (!(LeastPower >= 0) || !float.IsFinite(LeastPower)) return "The least power cannot be negative.";
+        if (!(LeastClimb is >= 0 and < 90)) return "The least climb must be 0 to 90 degrees.";
+        if (Gearing?.Problem() is { } gearing) return gearing;
         if (!(PictureSize >= 0) || !float.IsFinite(PictureSize)) return "The picture's size cannot be negative.";
         if (Slots.Count == 0) return WithInstalled(Installed).FitProblem();
         if (Stocked.FitProblem() is { } stocked) return $"With its stock components: {stocked}";

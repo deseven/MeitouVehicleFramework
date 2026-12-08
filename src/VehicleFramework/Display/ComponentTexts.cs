@@ -59,7 +59,7 @@ sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
     }
 
     /// <summary>
-    /// What the component is, as rows of a label and a value: an engine's power, the seats, turrets and storage it brings, then the
+    /// What the component is, as rows of a label and a value: an engine's power, the seats, turrets and storage it brings, a gearbox's top speed, then the
     /// mod's own <see cref="ComponentDefinition.Details"/>.
     /// </summary>
     internal static IEnumerable<(string Label, string Value)> Figures(ComponentDefinition component)
@@ -69,6 +69,8 @@ sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
         if (component.Seats.Count > turrets) yield return (Texts.Tr("Seats"), (component.Seats.Count - turrets).ToString(CultureInfo.InvariantCulture));
         if (turrets > 0) yield return (Texts.Tr("Turrets"), turrets.ToString(CultureInfo.InvariantCulture));
         if (component.Inventory is { } grid) yield return (Texts.Tr("Storage"), Texts.Tr("{1} x {2}", grid.Width, grid.Height));
+        if (component.Gearing is { TopSpeed: var top } && float.IsFinite(top))
+            yield return (Texts.Tr("Max speed"), Texts.Tr("{1,num} km/h", (int)MathF.Round(top * VehicleMenus.UnitsPerSecondToKmh)));
         foreach (var detail in component.Details) yield return (component.Text(detail.Label), detail.Watts > 0 ? VehicleWindow.Power(detail.Watts) : detail.Value);
     }
 

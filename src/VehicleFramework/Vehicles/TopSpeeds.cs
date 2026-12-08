@@ -30,7 +30,8 @@ public static class TopSpeeds
     /// The top speed of <paramref name="d"/> as it is fitted (units per second). Worked out for an engine's: a hull's and an
     /// airship's always (their physics is that balance), a wheeled vehicle's and a rotor craft's when the definition gives its
     /// <see cref="VehicleDefinition.Resistance"/>. Any other's is the definition's own (muscle power, a chassis without the figure).
-    /// One under <see cref="Least"/> is 0, and so is a ground vehicle's under its <see cref="VehicleDefinition.LeastPower"/>.
+    /// A ground vehicle's is no more than its gearing's (<see cref="Gearing.TopSpeed"/>), and none when its pull does not take its
+    /// <see cref="VehicleDefinition.LeastClimb"/>. One under <see cref="Least"/> is 0.
     /// </summary>
     public static float Of(VehicleDefinition d)
     {
@@ -52,9 +53,30 @@ public static class TopSpeeds
             case VehicleMedium.Air when d.Flight is { } flight:
                 return d.Resistance > 0 ? Rotor(flight, d.Resistance, watts, laden) : d.TopSpeed;
             default:
-                if (watts < d.LeastPower * laden) return 0;
-                return d.Resistance > 0 ? Ground((d.Ground ?? GroundResponse.Default)[GroundType.Dirt].Rolling, d.Resistance, watts, laden) : d.TopSpeed;
+                float rolling = (d.Ground ?? GroundResponse.Default)[GroundType.Dirt].Rolling;
+                if (!Climbs(d.LeastClimb, rolling, watts, PullSpeed(d), laden)) return 0;
+                return MathF.Min(d.Resistance > 0 ? Ground(rolling, d.Resistance, watts, laden) : d.TopSpeed, d.Gearing?.TopSpeed ?? float.PositiveInfinity);
         }
+    }
+
+    /// <summary>
+    /// A ground vehicle's speed under which its drive no longer grows as power over speed (units per second): its gearing's, else
+    /// <see cref="Gearing.PullSpeed"/>'s default.
+    /// </summary>
+    public static float PullSpeed(VehicleDefinition d) => d.Gearing?.PullSpeed ?? DefaultPull;
+
+    static readonly float DefaultPull = new Gearing().PullSpeed;
+
+    /// <summary>
+    /// Whether a pull from rest of <paramref name="watts"/> over <paramref name="pullSpeed"/> takes <paramref name="mass"/> kilograms
+    /// up a slope of <paramref name="degrees"/> rolling the share <paramref name="rolling"/> of its weight (0 degrees: always).
+    /// </summary>
+    public static bool Climbs(float degrees, float rolling, float watts, float pullSpeed, float mass)
+    {
+        if (!(degrees > 0)) return true;
+
+        float slope = degrees * MathF.PI / 180, weight = mass * VehiclePhysics.Gravity;
+        return watts * UnitsPerWatt / pullSpeed >= weight * (MathF.Sin(slope) + MathF.Max(0, rolling) * MathF.Cos(slope));
     }
 
     /// <summary>

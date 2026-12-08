@@ -19,7 +19,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     /// <summary>
     /// Km/h for a speed in world units a second (10 units to a metre).
     /// </summary>
-    const float UnitsPerSecondToKmh = 0.36f;
+    internal const float UnitsPerSecondToKmh = 0.36f;
 
     public string Id => "vehicles";
 

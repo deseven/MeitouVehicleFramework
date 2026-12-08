@@ -100,6 +100,9 @@ msgstr "O veículo está em boas condições."
 msgid "Top speed"
 msgstr "Velocidade máxima"
 
+msgid "Max speed"
+msgstr "Vel. máxima"
+
 msgid "Vehicle info"
 msgstr "Informações do veículo"
 

@@ -100,6 +100,9 @@ msgstr "차량 상태가 좋다."
 msgid "Top speed"
 msgstr "최고 속도"
 
+msgid "Max speed"
+msgstr "최대 속도"
+
 msgid "Vehicle info"
 msgstr "차량 정보"
 

@@ -1,3 +1,4 @@
+using Meitou.Data.World;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Tests.Definitions;
@@ -103,23 +104,39 @@ public class TopSpeedTests
     }
 
     [Fact]
-    public void AGroundVehicleUnderItsLeastPowerIsPowerlessAndOnlyAGroundOne()
+    public void AGearingCapsTheTopSpeedAndThePowerDecidesUnderIt()
     {
         var car = Car();
-        float laden = car.Mass + car.DesignLoad, least = 5;
-        var limited = car with { LeastPower = least };
+        float free = Top(car, 40000);
 
-        Assert.True(Top(limited, least * laden) > 0);
-        Assert.Equal(Top(car, least * laden), Top(limited, least * laden));
-        Assert.Equal(0, Top(limited, least * laden * 0.99f));
-        Assert.True(Top(car, least * laden * 0.99f) > 0);
-        var weak = Engine with { Watts = least * (laden + Engine.Weight) * 0.99f };
-        Assert.True((limited with { Power = VehiclePower.Engine(0), Slots = [TestVehicles.Slot("engine", "engine", weak, required: true)] }).Stocked.Powerless);
-        // A hull and a helicopter go by their own physics.
-        Assert.True(Top(TestVehicles.Boat() with { LeastPower = least }, 100) > 0);
-        Assert.Equal(Top(Helicopter(), 400000), Top(Helicopter() with { LeastPower = 1000 }, 400000));
-        // Muscle moves what it is given to.
-        Assert.False((limited with { Power = VehiclePower.Manual(), TopSpeed = 0.5f }).Stocked.Powerless);
+        Assert.Equal(free / 2, Top(car with { Gearing = new Gearing { TopSpeed = free / 2 } }, 40000));
+        Assert.Equal(free, Top(car with { Gearing = new Gearing { TopSpeed = free * 2 } }, 40000));
+        // A gearbox's cap is its component's, the last slot's that has one.
+        var box = TestVehicles.Component("box", "box", 20) with { Gearing = new Gearing { TopSpeed = free / 3 } };
+        var geared = car with { Slots = [.. car.Slots, TestVehicles.Slot("box", "box", box)] };
+        Assert.Equal(box.Gearing, geared.Stocked.Gearing);
+    }
+
+    [Fact]
+    public void AGroundVehicleMovesOnlyWhenItsPullTakesItsLeastClimbAndLowGearsPullHarder()
+    {
+        const float climb = 15;
+        var car = Car() with { LeastClimb = climb };
+        float laden = car.Mass + car.DesignLoad, rolling = GroundResponse.Default[GroundType.Dirt].Rolling;
+        // The power whose pull over the default pull speed just takes the slope.
+        float slope = climb * MathF.PI / 180, just = laden * VehiclePhysics.Gravity * (MathF.Sin(slope) + rolling * MathF.Cos(slope)) * TopSpeeds.PullSpeed(car) / 100;
+
+        Assert.True(Top(car, just * 1.01f) > 0);
+        Assert.Equal(0, Top(car, just * 0.99f));
+        Assert.True(Top(car with { LeastClimb = 0 }, just * 0.99f) > 0);
+        // Half the pull speed pulls twice as hard: half the power takes the slope.
+        Assert.True(Top(car with { Gearing = new Gearing { PullSpeed = TopSpeeds.PullSpeed(car) / 2 } }, just * 0.51f) > 0);
+        Assert.True(TopSpeeds.Climbs(climb, rolling, just * 1.01f, TopSpeeds.PullSpeed(car), laden));
+        Assert.False(TopSpeeds.Climbs(climb + 5, rolling, just * 1.01f, TopSpeeds.PullSpeed(car), laden));
+        // A hull and a helicopter go by their own physics; muscle moves what it is given to.
+        Assert.True(Top(TestVehicles.Boat() with { LeastClimb = 80 }, 100) > 0);
+        Assert.Equal(Top(Helicopter(), 400000), Top(Helicopter() with { LeastClimb = 80 }, 400000));
+        Assert.False((car with { Power = VehiclePower.Manual(), TopSpeed = 0.5f }).Stocked.Powerless);
     }
 
     [Fact]

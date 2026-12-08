@@ -40,7 +40,8 @@ sealed class EngineRevs
     const float PullShare = 0.4f, PullBoost = 0.1f;
 
     /// <summary>
-    /// The heard gearbox: each gear's top as a share of the vehicle's top speed;
+    /// The heard gearbox: each gear's top as a share of the vehicle's top speed, for four gears (others are spread along the same
+    /// curve, <see cref="GearTop"/>);
     /// the share of a gear's span it shifts up at with the throttle shut and how much later at full; the share of the lower gear's span it
     /// shifts down under, the same way; how long a shift takes (the load off, the speed falling <see cref="ShiftFall"/> times as fast),
     /// the least time between two, how long the throttle is averaged over for them, and how far the clutch's slip lets a pulling
@@ -49,6 +50,20 @@ sealed class EngineRevs
     static readonly float[] GearTops = [0.28f, 0.5f, 0.75f, 1];
     const float UpAt = 0.55f, UpThrottle = 0.4f, DownAt = 0.3f, DownThrottle = 0.4f;
     const float ShiftSeconds = 0.25f, ShiftFall = 4, ShiftGap = 0.7f, DemandSeconds = 2, Slip = 0.35f;
+
+    /// <summary>
+    /// Gear <paramref name="gear"/>'s top as a share of the top speed, of <paramref name="gears"/> (the vehicle's gearing's, else 4):
+    /// <see cref="GearTops"/> as a curve over the gears' places, straight to none under first.
+    /// </summary>
+    static float GearTop(int gear, int gears)
+    {
+        float at = (gear + 1f) / gears * GearTops.Length - 1;
+        if (at <= 0) return GearTops[0] * (at + 1);
+        int low = Math.Min((int)at, GearTops.Length - 2);
+        return float.Lerp(GearTops[low], GearTops[low + 1], at - low);
+    }
+
+    static int Gears(VehicleSnapshot v) => v.Definition.Gearing?.Gears ?? GearTops.Length;
 
     /// <summary>
     /// A running engine: the sound it runs as, its speed (rpm), load (0 to 1), average load and surge (0 to 1).
@@ -156,8 +171,9 @@ sealed class EngineRevs
         if (v.Definition.Medium == VehicleMedium.Ground)
         {
             // Through the gears: the speed's share of the gear's span, and in first the clutch's slip while it pulls away.
-            Shift(e, speed, throttle, seconds);
-            share = Math.Clamp(MathF.Max(speed / GearTops[e.Gear], e.Gear == 0 ? Slip * throttle : 0), 0, 1);
+            int gears = Gears(v);
+            Shift(e, speed, throttle, seconds, gears);
+            share = Math.Clamp(MathF.Max(speed / GearTop(e.Gear, gears), e.Gear == 0 ? Slip * throttle : 0), 0, 1);
         }
 
         return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * share;
@@ -183,15 +199,17 @@ sealed class EngineRevs
     /// not shift back and forth: up once the speed is past the gear's shift point (later the more throttle), down once it would be under
     /// the lower gear's (a kick-down at full throttle). A shift takes <see cref="ShiftSeconds"/>.
     /// </summary>
-    static void Shift(Engine e, float speed, float throttle, float seconds)
+    static void Shift(Engine e, float speed, float throttle, float seconds, int gears)
     {
+        // A gearbox with fewer gears may have come in.
+        e.Gear = Math.Min(e.Gear, gears - 1);
         e.Demand += (throttle - e.Demand) * MathF.Min(1, seconds / DemandSeconds);
         e.SinceShift = MathF.Min(e.SinceShift + seconds, float.MaxValue / 2);
         if (e.SinceShift < ShiftGap) return;
 
         int gear = e.Gear;
-        if (gear < GearTops.Length - 1 && speed / GearTops[gear] >= UpAt + UpThrottle * e.Demand) gear++;
-        else if (gear > 0 && speed / GearTops[gear - 1] <= DownAt + DownThrottle * e.Demand) gear--;
+        if (gear < gears - 1 && speed / GearTop(gear, gears) >= UpAt + UpThrottle * e.Demand) gear++;
+        else if (gear > 0 && speed / GearTop(gear - 1, gears) <= DownAt + DownThrottle * e.Demand) gear--;
         if (gear == e.Gear) return;
 
         (e.Gear, e.Shifting, e.SinceShift) = (gear, ShiftSeconds, 0);
