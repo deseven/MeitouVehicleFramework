@@ -286,6 +286,15 @@ msgstr "없음(필수)"
 msgid "N/A"
 msgstr "해당 없음"
 
+msgid "Turrets"
+msgstr "포탑"
+
+msgid "{1} x {2}"
+msgstr "{1} × {2}"
+
+msgid "Fits:"
+msgstr "장착 가능:"
+
 msgid "That component doesn't fit this slot."
 msgstr "그 부품은 이 슬롯에 맞지 않습니다."
 

@@ -72,6 +72,7 @@ public sealed class VehicleFrameworkMod : IMod
         _display = new VehicleDisplay(context);
         _display.Register();
         new VehicleTools(this, _display).Register(context);
+        context.AddUi(new ComponentTexts(this));
     }
 
     /// <summary>

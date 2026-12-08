@@ -328,7 +328,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     /// </summary>
     const float WattsPerHorsepower = 745.7f;
 
-    static string Power(float watts) => Texts.Tr("{1} kW ({2} hp)", N(watts / 1000), N(watts / WattsPerHorsepower));
+    internal static string Power(float watts) => Texts.Tr("{1} kW ({2} hp)", N(watts / 1000), N(watts / WattsPerHorsepower));
 
     /// <summary>
     /// The engine's speed, rounded to tens: off while it does not run, none for a vehicle without an engine.

@@ -286,6 +286,15 @@ msgstr "缺失"
 msgid "N/A"
 msgstr "不适用"
 
+msgid "Turrets"
+msgstr "炮塔"
+
+msgid "{1} x {2}"
+msgstr "{1} × {2}"
+
+msgid "Fits:"
+msgstr "适用于："
+
 msgid "That component doesn't fit this slot."
 msgstr "该部件不适合这个槽位。"
 

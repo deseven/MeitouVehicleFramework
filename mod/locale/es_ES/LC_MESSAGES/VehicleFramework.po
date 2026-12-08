@@ -286,6 +286,15 @@ msgstr "Falta"
 msgid "N/A"
 msgstr "N/D"
 
+msgid "Turrets"
+msgstr "Torretas"
+
+msgid "{1} x {2}"
+msgstr "{1} × {2}"
+
+msgid "Fits:"
+msgstr "Encaja en:"
+
 msgid "That component doesn't fit this slot."
 msgstr "Ese componente no encaja en esta ranura."
 

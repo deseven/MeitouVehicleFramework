@@ -286,6 +286,15 @@ msgstr "Manquant"
 msgid "N/A"
 msgstr "N/D"
 
+msgid "Turrets"
+msgstr "Tourelles"
+
+msgid "{1} x {2}"
+msgstr "{1} × {2}"
+
+msgid "Fits:"
+msgstr "Va sur :"
+
 msgid "That component doesn't fit this slot."
 msgstr "Ce composant ne va pas dans cet emplacement."
 

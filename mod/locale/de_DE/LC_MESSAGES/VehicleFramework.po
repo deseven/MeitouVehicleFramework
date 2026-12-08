@@ -286,6 +286,15 @@ msgstr "Fehlt"
 msgid "N/A"
 msgstr "k. A."
 
+msgid "Turrets"
+msgstr "Geschütze"
+
+msgid "{1} x {2}"
+msgstr "{1} × {2}"
+
+msgid "Fits:"
+msgstr "Passt in:"
+
 msgid "That component doesn't fit this slot."
 msgstr "Diese Komponente passt nicht in diesen Steckplatz."
 

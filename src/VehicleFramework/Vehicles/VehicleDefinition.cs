@@ -772,6 +772,11 @@ public sealed record ComponentDefinition(string Id)
     /// </summary>
     public Func<VehicleDefinition, VehicleDefinition>? Apply { get; init; }
     /// <summary>
+    /// What the item's tooltip tells of it beyond what the framework knows (its power, seats, turrets and storage are shown
+    /// anyway): rows of a label (English, translated through <see cref="Translate"/>) and a value shown as given ("+20%", "4.2 m").
+    /// </summary>
+    public IReadOnlyList<ComponentDetail> Details { get; init; } = [];
+    /// <summary>
     /// The mod's translations of its texts (null: shown as written), as <see cref="VehicleDefinition.Translate"/>.
     /// </summary>
     public Func<string, string>? Translate { get; init; }
@@ -797,6 +802,13 @@ public sealed record ComponentDefinition(string Id)
         return null;
     }
 }
+
+/// <summary>
+/// A row of a component's tooltip (<see cref="ComponentDefinition.Details"/>): <paramref name="Label"/> in English, translated through the
+/// component's own translations; <paramref name="Value"/> shown as given (empty: none), or <paramref name="Watts"/> when given: a power,
+/// shown in kW and hp like an engine's.
+/// </summary>
+public sealed record ComponentDetail(string Label, string Value = "", float Watts = 0);
 
 /// <summary>
 /// How a component's icon is rendered from its mesh, as the game's item records say it (<c>icon zoom</c>, <c>icon offset H</c> and so on):
@@ -835,6 +847,11 @@ public sealed record SlotDefinition(string Id)
     /// </summary>
     public int Width { get; init; } = 1;
     public int Height { get; init; } = 1;
+    /// <summary>
+    /// The smaller footprints it also takes (none: only its own), each within its size: a bigger slot that takes the smaller kits
+    /// of its kind too.
+    /// </summary>
+    public IReadOnlyList<(int Width, int Height)> Smaller { get; init; } = [];
     /// <summary>
     /// Whether the vehicle is inoperable without a component here (<see cref="VehicleDefinition.Operable"/>).
     /// </summary>
@@ -897,10 +914,15 @@ public sealed record SlotDefinition(string Id)
     public static VehicleDefinition NoWheels(VehicleDefinition d) => d with { Wheels = [], Drivetrain = null, Balance = null, Skid = null };
 
     /// <summary>
-    /// Whether <paramref name="component"/> is of this slot's kind and size.
+    /// Whether <paramref name="component"/> is of this slot's kind and of its size or one of its <see cref="Smaller"/> ones.
     /// </summary>
     public bool Fits(ComponentDefinition component) =>
-        component.Kind == Kind && component.Width == Width && component.Height == Height;
+        component.Kind == Kind && (component.Width == Width && component.Height == Height || Smaller.Contains((component.Width, component.Height)));
+
+    /// <summary>
+    /// Whether the slot takes <paramref name="component"/>: it fits, and the mod's own rule (<see cref="Refuses"/>) lets it.
+    /// </summary>
+    public bool Takes(ComponentDefinition component) => Fits(component) && Refuses?.Invoke(component) is null;
 
     /// <summary>
     /// The turn of the mount about the vehicle's up (radians from its forward toward +x): what a seat's facing is turned by.
@@ -948,6 +970,8 @@ public sealed record SlotDefinition(string Id)
         if (Id is "main" or "backpack_content") return $"A slot can't have the id '{Id}': it is one of the game's own inventory sections.";
         if (Width is < 1 or > ComponentDefinition.MaxWidth || Height is < 1 or > ComponentDefinition.MaxHeight)
             return $"A slot is 1 to {ComponentDefinition.MaxWidth} cells wide and 1 to {ComponentDefinition.MaxHeight} high.";
+        if (Smaller.Any(s => s.Width < 1 || s.Height < 1 || s.Width > Width || s.Height > Height))
+            return "A slot's smaller footprints are at least a cell and within its own size.";
         if (!(Rotation.LengthSquared() > 0) || !float.IsFinite(Mount.LengthSquared())) return "A slot's mount needs a finite place and a turn.";
         if (Point is { } point && !float.IsFinite(point.LengthSquared()) || Box is { } box && !float.IsFinite(box.LengthSquared()))
             return "A slot's install point and its box need finite places on the picture.";

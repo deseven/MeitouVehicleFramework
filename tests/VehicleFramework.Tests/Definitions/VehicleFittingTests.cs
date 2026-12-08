@@ -37,6 +37,19 @@ public class VehicleFittingTests
     }
 
     [Fact]
+    public void ASlotTakesTheSmallerFootprintsItNamesAndNoOthers()
+    {
+        var slot = TestVehicles.Slot("engine", "engine") with { Width = 3, Height = 3, Smaller = [(Engine.Width, Engine.Height)] };
+
+        Assert.Null(slot.Problem());
+        Assert.True(slot.Takes(Engine));
+        Assert.True(slot.Takes(Engine with { Width = 3, Height = 3 }));
+        Assert.False(slot.Takes(Engine with { Width = 1, Height = 1 }));
+        Assert.False(slot.Takes(Rack));
+        Assert.NotNull((slot with { Smaller = [(4, 1)] }).Problem());
+    }
+
+    [Fact]
     public void ASlotsOwnRuleRefusesWhatKindAndSizeLetIn()
     {
         var slot = TestVehicles.Slot("engine", "engine") with { Refuses = c => c.Watts > 40000 ? "Too strong for this frame." : null };

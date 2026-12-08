@@ -286,6 +286,15 @@ msgstr "未装着"
 msgid "N/A"
 msgstr "なし"
 
+msgid "Turrets"
+msgstr "砲塔"
+
+msgid "{1} x {2}"
+msgstr "{1} × {2}"
+
+msgid "Fits:"
+msgstr "対応車両:"
+
 msgid "That component doesn't fit this slot."
 msgstr "その部品はこのスロットに合いません。"
 

@@ -286,6 +286,15 @@ msgstr "Отсутствует"
 msgid "N/A"
 msgstr "Н/Д"
 
+msgid "Turrets"
+msgstr "Турели"
+
+msgid "{1} x {2}"
+msgstr "{1} × {2}"
+
+msgid "Fits:"
+msgstr "Подходит для:"
+
 msgid "That component doesn't fit this slot."
 msgstr "Этот компонент не подходит к этому слоту."
 
