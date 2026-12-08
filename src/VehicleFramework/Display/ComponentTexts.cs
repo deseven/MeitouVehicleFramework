@@ -19,9 +19,9 @@ sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
     const int RowLength = 44, MostRows = 3;
 
     /// <summary>
-    /// The vehicles taking each component, by its id: the definitions don't change once the mods are loaded.
+    /// The names of what takes each component, by its id (<see cref="Takers"/>): the definitions don't change once the mods are loaded.
     /// </summary>
-    readonly Dictionary<string, VehicleDefinition[]> _takers = [with(StringComparer.Ordinal)];
+    readonly Dictionary<string, string[]> _takers = [with(StringComparer.Ordinal)];
 
     public string Id => "vehicle-component-texts";
 
@@ -40,11 +40,22 @@ sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
     IEnumerable<UiItemTooltipLine> Lines(UiItemTooltipContext context)
     {
         if (!framework.Components.TryGetValue(context.Record, out var component)) return [];
-        if (!_takers.TryGetValue(component.Id, out var takers))
-            _takers[component.Id] = takers = [.. framework.Definitions.Values.Where(v => v.Slots.Any(s => s.Takes(component)))];
+        if (!_takers.TryGetValue(component.Id, out var takers)) _takers[component.Id] = takers = Takers(component);
         // Marked and closed like the game's own rows ("-Weight:").
         return [.. Figures(component).Select(f => new UiItemTooltipLine($"-{f.Label}:", f.Value)),
-            .. takers.Length == 0 ? [] : Rows("-" + Texts.Tr("Fits:"), [.. takers.Select(v => v.Text(v.Name)).Distinct()]).Select(row => new UiItemTooltipLine(row))];
+            .. takers.Length == 0 ? [] : Rows("-" + Texts.Tr("Fits:"), takers).Select(row => new UiItemTooltipLine(row))];
+    }
+
+    /// <summary>
+    /// The names of the vehicles whose slots take <paramref name="component"/>; for one fitted to other components (an engine's
+    /// upgrade), of the components whose own slots take it.
+    /// </summary>
+    string[] Takers(ComponentDefinition component)
+    {
+        string[] vehicles = [.. framework.Definitions.Values.Where(v => v.Slots.Any(s => s.Takes(component))).Select(v => v.Text(v.Name)).Distinct()];
+        if (vehicles.Length > 0) return vehicles;
+
+        return [.. framework.Components.Values.Where(c => c.Slots.Any(s => s.Takes(component))).Select(c => c.Text(c.Name)).Distinct()];
     }
 
     /// <summary>

@@ -19,11 +19,11 @@ internal static class VehicleFitting
     public static string? Refusal(VehicleSystem system, Vehicle v, string slot, ItemInstance item)
     {
         if (Locked(v) is { } locked) return locked;
-        if (v.Definition.Bare.Slots.FirstOrDefault(s => s.Id == slot) is not { } place) return Texts.Tr("The vehicle has no such slot.");
+        if (v.Definition.AllSlots.FirstOrDefault(s => s.Id == slot) is not { } place) return Texts.Tr("The vehicle has no such slot.");
         if (!system.Components.TryGetValue(item.Record, out var component)) return Texts.Tr("That is not a vehicle component.");
         if (!place.Fits(component)) return Texts.Tr("That component doesn't fit this slot.");
 
-        return place.Refuses?.Invoke(component) is { } why ? v.Definition.Text(why) : null;
+        return v.Definition.Refusal(slot, component) is { } why ? v.Definition.Text(why) : null;
     }
 
     /// <summary>
@@ -103,7 +103,8 @@ internal static class VehicleFitting
 
     /// <summary>
     /// Fits <paramref name="v"/> to what lies in its components inventory, when that is not what it is fitted with. An item that
-    /// is in no slot's section, is no component, does not fit its slot or is a slot's second is put out beside the vehicle first.
+    /// is in no slot's section, is no component, is not kept there (<see cref="VehicleDefinition.Kept"/>: it does not fit its slot, or
+    /// its slot is a component's that is gone) or is a slot's second is put out beside the vehicle first.
     /// A wreck stays as it was destroyed.
     /// </summary>
     public static void Sync(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v)
@@ -113,17 +114,18 @@ internal static class VehicleFitting
         var bare = v.Definition.Bare;
         if (bare.Slots.Count == 0 && v.Components.Items.Count == 0) return;
 
-        var found = new Dictionary<string, ComponentDefinition>();
+        var given = new Dictionary<string, ComponentDefinition>();
+        foreach (var item in v.Components.Items)
+            if (VehicleComponents.In(v.Components, item.Section) == item && system.Components.TryGetValue(item.Record, out var component))
+                given[item.Section] = component;
+
+        // What the slots keep (a component's own slots' only while it is there) stays; the rest, and a slot's second, goes out.
+        var found = bare.Kept(given).Kept;
         int out_ = 0;
         foreach (var item in v.Components.Items.ToArray())
         {
-            var slot = bare.Slots.FirstOrDefault(s => s.Id == item.Section);
-            if (slot is not null && !found.ContainsKey(slot.Id) && system.Components.TryGetValue(item.Record, out var component)
-                && VehicleDefinition.Refusal(slot, component) is null)
-            {
-                found[slot.Id] = component;
+            if (found.TryGetValue(item.Section, out var kept) && kept.Id == item.Record && VehicleComponents.In(v.Components, item.Section) == item)
                 continue;
-            }
 
             PutOut(world, v, item, out_++);
         }

@@ -30,7 +30,7 @@ public static class TopSpeeds
     /// The top speed of <paramref name="d"/> as it is fitted (units per second). Worked out for an engine's: a hull's and an
     /// airship's always (their physics is that balance), a wheeled vehicle's and a rotor craft's when the definition gives its
     /// <see cref="VehicleDefinition.Resistance"/>. Any other's is the definition's own (muscle power, a chassis without the figure).
-    /// One under <see cref="Least"/> is 0.
+    /// One under <see cref="Least"/> is 0, and so is a ground vehicle's under its <see cref="VehicleDefinition.LeastPower"/>.
     /// </summary>
     public static float Of(VehicleDefinition d)
     {
@@ -52,6 +52,7 @@ public static class TopSpeeds
             case VehicleMedium.Air when d.Flight is { } flight:
                 return d.Resistance > 0 ? Rotor(flight, d.Resistance, watts, laden) : d.TopSpeed;
             default:
+                if (watts < d.LeastPower * laden) return 0;
                 return d.Resistance > 0 ? Ground((d.Ground ?? GroundResponse.Default)[GroundType.Dirt].Rolling, d.Resistance, watts, laden) : d.TopSpeed;
         }
     }

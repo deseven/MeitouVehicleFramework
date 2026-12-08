@@ -55,6 +55,28 @@ public class VehicleDollTests
     }
 
     [Fact]
+    public void AComponentsOwnSlotsStandInItsBoxInARowOfSmallerCells()
+    {
+        const float cell = 20;
+        var bare = Simulation.TestVehicles.CarDefinition;
+        var tuned = bare.WithInstalled(new Dictionary<string, Vehicles.ComponentDefinition> { [Simulation.TestVehicles.EngineSlot] = Simulation.TestVehicles.TunedEngine });
+        float[] Captions(Vehicles.VehicleDefinition d) => [.. d.Bare.Slots.Select(_ => 10f)];
+
+        var plain = VehicleWindow.Doll(bare, bare.AllSlots, Captions(bare), cell, 300, s_room)!;
+        var fitted = VehicleWindow.Doll(tuned, tuned.AllSlots, Captions(tuned), cell, 300, s_room)!;
+        var (row, size) = VehicleWindow.Fitted(tuned.AllSlots, Simulation.TestVehicles.EngineSlot, cell);
+
+        // Only the vehicle's own slots have boxes; the engine's grows by its row, the others stay as they were.
+        Assert.Equal(bare.Slots.Count, fitted.Slots.Count);
+        int engine = bare.Slots.ToList().FindIndex(s => s.Id == Simulation.TestVehicles.EngineSlot);
+        Assert.True(fitted.Slots[engine].Height > plain.Slots[engine].Height + size.Y - 0.01f);
+        Assert.True(fitted.Slots[engine].Width >= size.X);
+        Assert.Equal([Simulation.TestVehicles.UpgradeSlot1, Simulation.TestVehicles.UpgradeSlot2], row.Select(r => r.Slot.Id));
+        Assert.True(size.Y < cell * row[0].Slot.Height);
+        Assert.True(row[0].At.X + row[0].Slot.Width * cell / 2 < row[1].At.X);
+    }
+
+    [Fact]
     public void ABoxStandsWhereItIsPutAlsoBesideThePictureWithALeaderFromItsInstallPoint()
     {
         DollSlot[] slots = [Slot(100, 120, new(0.5f, 0.3f), new(1.6f, 0.3f)), Slot(80, 60, new(0.5f, 0.7f), new(-0.5f, 0.9f)), Slot(50, 50, new(0.5f, 0.5f))];

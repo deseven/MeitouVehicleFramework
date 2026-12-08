@@ -1388,20 +1388,18 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// A saved vehicle's components by slot: each slot's saved one that is still registered and still fits it; a save from before
-    /// the components names none, and the vehicle gets its stock ones.
+    /// A saved vehicle's components by slot: each slot's saved one that is still registered and is still kept there
+    /// (<see cref="VehicleDefinition.Kept"/>); a save from before the components names none, and the vehicle gets its stock ones.
     /// </summary>
     Dictionary<string, ComponentDefinition> Installed(VehicleDefinition bare, SavedVehicle saved)
     {
-        var installed = new Dictionary<string, ComponentDefinition>();
-        foreach (var slot in bare.Slots)
-        {
-            var component = saved.Components is not { } named ? slot.Stock
-                : named.TryGetValue(slot.Id, out var id) ? _components.GetValueOrDefault(id) : null;
-            if (component is not null && VehicleDefinition.Refusal(slot, component) is null) installed[slot.Id] = component;
-        }
+        if (saved.Components is not { } named) return bare.Kept(bare.Slots.Where(s => s.Stock is not null).ToDictionary(s => s.Id, s => s.Stock!)).Kept;
 
-        return installed;
+        var given = new Dictionary<string, ComponentDefinition>();
+        foreach (var (slot, id) in named)
+            if (_components.GetValueOrDefault(id) is { } component) given[slot] = component;
+
+        return bare.Kept(given).Kept;
     }
 
     /// <summary>
@@ -1517,7 +1515,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Damage);
             hasher.Add(v.Load);
             hasher.Add(v.Cargo.Count);
-            foreach (var slot in v.Definition.Bare.Slots)
+            foreach (var slot in v.Definition.AllSlots)
                 hasher.Add(v.Definition.Installed.TryGetValue(slot.Id, out var component) ? Rng.StableHash(component.Id) : 0);
             hasher.Add(v.Broken);
             hasher.Add(v.Destroyed);

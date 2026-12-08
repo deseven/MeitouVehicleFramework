@@ -90,11 +90,12 @@ public static class VehicleComponents
     internal static Inventory Make() => new(0, 0) { Limited = true };
 
     /// <summary>
-    /// The sections of a components inventory of <paramref name="definition"/>'s vehicles, as the engine shows and fills them:
-    /// one per slot, named by the slot's id, of the slot's size, for one item.
+    /// The sections of the components inventory of a vehicle fitted as <paramref name="definition"/> is, as the engine shows and
+    /// fills them: one per slot it has now (<see cref="VehicleDefinition.AllSlots"/>: its installed components' own too), named by
+    /// the slot's id, of the slot's size, for one item.
     /// </summary>
     internal static IReadOnlyList<ContainerSection> Sections(VehicleDefinition definition) =>
-        s_sections.GetValue(definition.Bare, bare => [.. bare.Slots.Select(s => new ContainerSection(s.Id, s.Width, s.Height))]);
+        s_sections.GetValue(definition, d => [.. d.AllSlots.Select(s => new ContainerSection(s.Id, s.Width, s.Height))]);
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VehicleDefinition, ContainerSection[]> s_sections = [];
 

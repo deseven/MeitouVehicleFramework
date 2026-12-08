@@ -96,7 +96,7 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// Its slots in the definition's order, each with what is installed in it: what a window of slots shows (each slot's kind,
     /// size and places on <see cref="VehicleDefinition.Picture"/> are the slot's own).
     /// </summary>
-    public IReadOnlyList<SlotView> Slots => [.. Definition.Bare.Slots.Select(s => new SlotView(s, Definition.Installed.GetValueOrDefault(s.Id)))];
+    public IReadOnlyList<SlotView> Slots => [.. Definition.AllSlots.Select(s => new SlotView(s, Definition.Installed.GetValueOrDefault(s.Id)))];
     /// <summary>
     /// Whether it works (<see cref="VehicleDefinition.Operable"/>), and the required slots that are empty.
     /// </summary>

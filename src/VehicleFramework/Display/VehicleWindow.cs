@@ -24,6 +24,11 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     const float CellShare = 0.5f;
 
     /// <summary>
+    /// A component's own slots' cell as a share of a slot's cell, and the space over their row in the component's box (layout pixels).
+    /// </summary>
+    const float FittedShare = 0.5f, FittedGap = 6;
+
+    /// <summary>
     /// The right side's width, the height of its rows and of the warning, the gap over the slots' lines and the space round both
     /// sides (layout pixels).
     /// </summary>
@@ -102,13 +107,15 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         string? warning = v.Destroyed ? null
             : !v.Operable ? Texts.Tr("{1} can't move without: {2}.", d.Text(d.Name), string.Join(", ", v.Missing.Select(s => SlotName(d, s))))
             : d.Powerless ? VehicleSystem.PowerlessText(d) : null;
-        int lines = Math.Min(v.Slots.Count, VehicleWindowLayout.Lines);
-        // The warning's room is kept free on a vehicle that may get one, so the window does not jump when a component goes out.
+        // A component's own slots are listed only when something is fitted there, but their lines' room is kept, so the window
+        // does not jump when a fitting goes in or out; as is the warning's on a vehicle that may get one.
+        List<SlotView> listed = [.. v.Slots.Where(s => s.Slot.Host is null || s.Component is not null)];
+        int lines = Math.Min(listed.Count, VehicleWindowLayout.Lines), kept = Math.Min(v.Slots.Count, VehicleWindowLayout.Lines);
         bool warns = warning is not null || d.Bare.Slots.Any(s => s.Required);
-        float infoHeight = rows.Count * RowHeight + (warns ? WarningHeight : 0) + (lines > 0 ? LinesGap + lines * RowHeight : 0);
+        float infoHeight = rows.Count * RowHeight + (warns ? WarningHeight : 0) + (kept > 0 ? LinesGap + kept * RowHeight : 0);
 
         float cell = bind.ItemCell * CellShare;
-        string[] captions = [.. slots.Select(s => SlotName(d, s.Slot).ToUpperInvariant())];
+        string[] captions = [.. slots.Where(s => s.Slot.Host is null).Select(s => SlotName(d, s.Slot).ToUpperInvariant())];
         var room = Vector2.Min(s_largestDoll, bind.ScreenSize / scale - frame - new Vector2(InfoWidth + ScreenMargin + 2 * Pad, ScreenMargin + 2 * Pad));
         var doll = Doll(d, [.. slots.Select(s => s.Slot)], [.. captions.Select(c => bind.TextSize(c, VehicleWindowLayout.CaptionFont).X)], cell, infoHeight, room);
 
@@ -123,25 +130,50 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         b.Text[VehicleWindowLayout.Root] = d.Text(d.Name).ToUpperInvariant();
 
         BindDoll(bind, v, doll, captions, cell, content.Y - 2 * Pad);
-        BindInfo(bind, v, rows, warning, warns, lines, Pad + dollWidth);
+        BindInfo(bind, v, listed, rows, warning, warns, lines, Pad + dollWidth);
     }
 
     /// <summary>
-    /// The doll of a vehicle of <paramref name="d"/> showing <paramref name="slots"/>, their captions <paramref name="captions"/>
-    /// wide, beside figures <paramref name="infoHeight"/> high: each slot in a box that holds it under its caption, as wide as
-    /// the wider of the two, and the picture as large as the definition asks, else as high as the figures.
+    /// The doll of a vehicle of <paramref name="d"/> showing <paramref name="slots"/> (its own first), the captions of its own
+    /// <paramref name="captions"/> wide, beside figures <paramref name="infoHeight"/> high: each of its own slots in a box that holds
+    /// it under its caption, its component's own slots in a row of smaller cells under it (<see cref="Fitted"/>), as wide as the
+    /// widest of them, and the picture as large as the definition asks, else as high as the figures. Its boxes are the vehicle's own
+    /// slots', in their order.
     /// </summary>
     internal static DollLayout? Doll(VehicleDefinition d, IReadOnlyList<SlotDefinition> slots, IReadOnlyList<float> captions, float cell, float infoHeight, Vector2 room)
     {
         var area = d.PictureSize > 0 ? new Vector2(d.PictureSize) : new Vector2(PictureWidth, infoHeight - 2 * VehicleDoll.Margin);
-        return VehicleDoll.Arrange([.. slots.Select((s, i) => new DollSlot(
-            new(MathF.Max(s.Width * cell, MathF.Ceiling(captions[i])) + 2 * BoxPad, s.Height * cell + CaptionHeight + 2 * BoxPad), s.Point, s.Box))],
-            Shape(d), area, room);
+        return VehicleDoll.Arrange([.. slots.Where(s => s.Host is null).Select((s, i) =>
+        {
+            var row = Fitted(slots, s.Id, cell).Size;
+            float width = MathF.Max(MathF.Max(s.Width * cell, MathF.Ceiling(captions[i])), row.X);
+            float height = s.Height * cell + CaptionHeight + (row.Y > 0 ? FittedGap + row.Y : 0);
+            return new DollSlot(new(width + 2 * BoxPad, height + 2 * BoxPad), s.Point, s.Box);
+        })], Shape(d), area, room);
     }
 
     /// <summary>
-    /// The doll: its panel as high as the window's inside with the picture in its middle, and every slot in a box of its own
-    /// under its name (<see cref="VehicleDoll"/> places them), a leader line to each box that does not stand over its slot's
+    /// The slots of <paramref name="slots"/> fitted to the component in slot <paramref name="host"/>, in a row of cells
+    /// <see cref="FittedShare"/> of <paramref name="cell"/>, without boxes or captions: each with its place from the row's
+    /// top-left, and the row's size (zero: none).
+    /// </summary>
+    internal static (List<(SlotDefinition Slot, Vector2 At)> Slots, Vector2 Size) Fitted(IReadOnlyList<SlotDefinition> slots, string host, float cell)
+    {
+        float small = cell * FittedShare, x = 0, height = 0;
+        List<(SlotDefinition, Vector2)> row = [];
+        foreach (var s in slots.Where(s => s.Host == host))
+        {
+            if (row.Count > 0) x += VehicleDoll.Gap;
+            row.Add((s, new(x, 0)));
+            (x, height) = (x + s.Width * small, MathF.Max(height, s.Height * small));
+        }
+
+        return (row, new(x, height));
+    }
+
+    /// <summary>
+    /// The doll: its panel as high as the window's inside with the picture in its middle, and every slot of the vehicle's own in a
+    /// box of its own under its name (<see cref="VehicleDoll"/> places them) with its component's own slots in a row under it, a leader line to each box that does not stand over its slot's
     /// install point. A required slot that is empty has its name and its frame in the warning's colour.
     /// </summary>
     void BindDoll(UiWindowBind bind, VehicleSnapshot v, DollLayout? doll, string[] captions, float cell, float height)
@@ -173,6 +205,8 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             else
                 bind.Hide(VehicleWindowLayout.Picture);
 
+            IReadOnlyList<SlotDefinition> all = [.. v.Slots.Select(s => s.Slot)];
+            // The vehicle's own slots come first, in the doll's order.
             for (int i = 0; i < doll.Slots.Count; i++)
             {
                 var (slot, component) = v.Slots[i];
@@ -185,6 +219,15 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
                     Tint = missing ? s_missingTint : null,
                     Frame = missing ? s_missingFrame : null,
                 });
+
+                var (fitted, row) = Fitted(all, slot.Id, cell);
+                var start = new Vector2(box.X + (box.Width - row.X) / 2, box.Y + BoxPad + CaptionHeight + slot.Height * cell + FittedGap);
+                foreach (var (f, at) in fitted)
+                    bind.ItemSlot(new UiItemSlot(v.ComponentsKey, f.Id, Snap(start.X + at.X), Snap(start.Y + at.Y))
+                    {
+                        Anchor = VehicleWindowLayout.Area,
+                        Cell = cell * FittedShare,
+                    });
 
                 if (doll.Points[i] is { } point && VehicleDoll.Leader(origin + point, box) is var (from, to))
                 {
@@ -211,10 +254,11 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     }
 
     /// <summary>
-    /// The right side from <paramref name="left"/>: the rows, the warning (its room kept with <paramref name="warns"/>), and a line per slot with its component's name, or
-    /// that it is empty, or missing when the vehicle does not work without it.
+    /// The right side from <paramref name="left"/>: the rows, the warning (its room kept with <paramref name="warns"/>), and a line per
+    /// slot of <paramref name="listed"/> with its component's name, or that it is empty, or missing when the vehicle does not work without it.
     /// </summary>
-    static void BindInfo(UiWindowBind bind, VehicleSnapshot v, List<(string Name, string Value)> rows, string? warning, bool warns, int lines, float left)
+    static void BindInfo(UiWindowBind bind, VehicleSnapshot v, List<SlotView> listed, List<(string Name, string Value)> rows, string? warning, bool warns,
+        int lines, float left)
     {
         var b = bind.Bindings;
         float y = Pad, value = left + InfoWidth * ValueAt, valueWidth = InfoWidth * (1 - ValueAt);
@@ -253,7 +297,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
                 continue;
             }
 
-            var (slot, component) = v.Slots[l];
+            var (slot, component) = listed[l];
             bool missing = component is null && slot.Required;
             b.Text[label] = SlotName(v.Definition, slot);
             b.Text[text] = component is not null ? Named(v.Definition, component) : missing ? Texts.Tr("Missing") : Texts.Tr("Empty");

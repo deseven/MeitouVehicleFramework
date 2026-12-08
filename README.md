@@ -26,7 +26,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Crew and cargo
 - Seats for drivers, passengers and gunners, turret seats, seats held as jobs
 - Inventory, weight and load that change how a vehicle drives
-- Components: a vehicle is a chassis with slots, and its engine, tyres, bodies and other parts are real items installed in them, each with a weight and a size; a vehicle missing a part it needs does not drive, nor does one whose engine is too weak for what is fitted (it says which), and one part fits every vehicle with such a slot (a part's tooltip names them, with its figures: power, seats, storage and what it changes). Parts are changed by drag and drop in the vehicle's window
+- Components: a vehicle is a chassis with slots, and its engine, tyres, bodies and other parts are real items installed in them, each with a weight and a size; a vehicle missing a part it needs does not drive, nor does one whose engine is too weak for what is fitted (it says which), and one part fits every vehicle with such a slot (a part's tooltip names them, with its figures: power, seats, storage and what it changes). A part may have slots of its own (an engine's upgrades), which go with it. Parts are changed by drag and drop in the vehicle's window
 
 ### Damage
 - Crashes, hitting characters, fights round and against a vehicle

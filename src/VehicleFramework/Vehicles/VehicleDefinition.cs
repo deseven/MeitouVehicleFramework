@@ -772,6 +772,26 @@ public sealed record ComponentDefinition(string Id)
     /// </summary>
     public Func<VehicleDefinition, VehicleDefinition>? Apply { get; init; }
     /// <summary>
+    /// Its own slots (none: it takes nothing): what is fitted to it (an engine's upgrades). Installed in a vehicle's slot, each is
+    /// a slot of the vehicle too (<see cref="SlotDefinition.Fitted"/>), shown beside its own and kept in the vehicle's components
+    /// inventory; what lies there goes out beside the vehicle when this component is taken out, and stays when another that takes
+    /// it replaces this one. Such a slot is never required and has no stock component; what is fitted there has no slots of its
+    /// own. A fitting gives the vehicle only what <see cref="Tune"/> makes of this component with it and its own
+    /// <see cref="Apply"/> (after this one's).
+    /// </summary>
+    public IReadOnlyList<SlotDefinition> Slots { get; init; } = [];
+    /// <summary>
+    /// What its fittings make of it (null: their weights are added to its own): given itself and the components in its
+    /// <see cref="Slots"/>, in their order, the component as the vehicle has it (its weight, power, sound).
+    /// </summary>
+    public Func<ComponentDefinition, IReadOnlyList<ComponentDefinition>, ComponentDefinition>? Tune { get; init; }
+    /// <summary>
+    /// The mod's rule for its <see cref="Slots"/> on top of each slot's own (null: none): why it does not take the first component
+    /// beside the others fitted to it (English, translated through <see cref="Translate"/>), or null when it does. Only one of a
+    /// kind, for one.
+    /// </summary>
+    public Func<ComponentDefinition, IReadOnlyList<ComponentDefinition>, string?>? Refuses { get; init; }
+    /// <summary>
     /// What the item's tooltip tells of it beyond what the framework knows (its power, seats, turrets and storage are shown
     /// anyway): rows of a label (English, translated through <see cref="Translate"/>) and a value shown as given ("+20%", "4.2 m").
     /// </summary>
@@ -799,7 +819,19 @@ public sealed record ComponentDefinition(string Id)
         if (Inventory is { } grid && !(grid.Width > 0 && grid.Height > 0)) return "An inventory needs a positive width and height.";
         if (Sound is { } sound && sound.Problem() is { } soundProblem) return soundProblem;
 
-        return null;
+        return SlotsProblem();
+    }
+
+    /// <summary>
+    /// What is wrong with its own slots, or null.
+    /// </summary>
+    string? SlotsProblem()
+    {
+        if (Slots.Any(s => string.IsNullOrWhiteSpace(s.Id) || s.Id.Contains('/')) || Slots.DistinctBy(s => s.Id).Count() != Slots.Count)
+            return "Every slot of a component needs an id of its own, without a '/'.";
+        if (Slots.Any(s => s.Required || s.Stock is not null)) return "A component's slot is never required and has no stock component.";
+
+        return Slots.Select(s => s.Problem()).FirstOrDefault(p => p is not null);
     }
 }
 
@@ -906,6 +938,26 @@ public sealed record SlotDefinition(string Id)
     /// suspension's.
     /// </summary>
     public Func<VehicleDefinition, VehicleDefinition>? Empty { get; init; }
+    /// <summary>
+    /// The vehicle's slot whose component brings this one (<see cref="ComponentDefinition.Slots"/>, <see cref="Fitted"/>); null: one
+    /// of the vehicle's own.
+    /// </summary>
+    public string? Host { get; init; }
+
+    /// <summary>
+    /// The id in the vehicle of <paramref name="slot"/> of the component in its slot <paramref name="host"/>.
+    /// </summary>
+    public static string FittedId(string host, string slot) => host + "/" + slot;
+
+    /// <summary>
+    /// <paramref name="slot"/>, one of the own slots of the component installed here, as a slot of the vehicle: its id
+    /// <see cref="FittedId"/>, at this slot's mount, its box laid out beside this one's (no place of its own on the picture), not
+    /// drawn.
+    /// </summary>
+    public SlotDefinition Fitted(SlotDefinition slot) => slot with
+    {
+        Id = FittedId(Id, slot.Id), Host = Id, Mount = Mount, Rotation = Rotation, Point = null, Box = null, Draws = false,
+    };
 
     /// <summary>
     /// For <see cref="Empty"/>: the vehicle without its wheels (nor what needs them: a drivetrain, a balance, skid steering). It
@@ -1588,6 +1640,11 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float Resistance { get; init; }
     /// <summary>
+    /// The least engine power a ground vehicle moves on, in watts per kilogram of its <see cref="Mass"/> and <see cref="DesignLoad"/>
+    /// (0: none): with less it does not move as fitted (<see cref="Powerless"/>), however slowly its power would take it on the flat.
+    /// </summary>
+    public float LeastPower { get; init; }
+    /// <summary>
     /// The component in each slot this definition was made with, by slot id (<see cref="WithInstalled"/>; empty: none, or the
     /// definition as the mod gave it).
     /// </summary>
@@ -1626,6 +1683,70 @@ public sealed record VehicleDefinition(string Id)
         !slot.Fits(component) ? "That component doesn't fit this slot." : slot.Refuses?.Invoke(component);
 
     /// <summary>
+    /// The slots of the installed components (<see cref="ComponentDefinition.Slots"/>, as <see cref="SlotDefinition.Fitted"/>), after
+    /// the vehicle's own in their order (<see cref="WithInstalled"/>).
+    /// </summary>
+    public IReadOnlyList<SlotDefinition> Fittings { get; init; } = [];
+
+    /// <summary>
+    /// Every slot the vehicle has now: its own, then those of its installed components (<see cref="Fittings"/>).
+    /// </summary>
+    public IReadOnlyList<SlotDefinition> AllSlots => Fittings.Count == 0 ? Bare.Slots : [.. Bare.Slots, .. Fittings];
+
+    /// <summary>
+    /// Why the slot <paramref name="slot"/> of this vehicle as it is fitted now does not take <paramref name="component"/> (English),
+    /// or null when it does: <see cref="Refusal(SlotDefinition, ComponentDefinition)"/>, and for a component's slot its rule beside
+    /// what else is fitted to it (<see cref="ComponentDefinition.Refuses"/>).
+    /// </summary>
+    public string? Refusal(string slot, ComponentDefinition component)
+    {
+        if (AllSlots.FirstOrDefault(s => s.Id == slot) is not { } place) return "The vehicle has no such slot.";
+        if (Refusal(place, component) is { } why) return why;
+        if (place.Host is not { } host || !Installed.TryGetValue(host, out var hosting)) return null;
+
+        return hosting.Refuses?.Invoke(component, [.. Fittings.Where(s => s.Host == host && s.Id != slot).Select(s => Installed.GetValueOrDefault(s.Id)).OfType<ComponentDefinition>()]);
+    }
+
+    /// <summary>
+    /// Of <paramref name="installed"/> (by slot id), what the vehicle keeps and the slots it then has of its components: each of its
+    /// own slots' that the slot takes, then each kept component's own slots' that they take beside those kept before (in its slots'
+    /// order). The one rule of what stays installed: what is not kept goes out.
+    /// </summary>
+    internal (Dictionary<string, ComponentDefinition> Kept, List<SlotDefinition> Fittings) Kept(IReadOnlyDictionary<string, ComponentDefinition> installed)
+    {
+        var kept = new Dictionary<string, ComponentDefinition>();
+        var fittings = new List<SlotDefinition>();
+        foreach (var slot in Bare.Slots)
+            if (installed.TryGetValue(slot.Id, out var given) && Refusal(slot, given) is null) kept[slot.Id] = given;
+
+        foreach (var slot in Bare.Slots)
+        {
+            if (!kept.TryGetValue(slot.Id, out var host)) continue;
+
+            var fitted = new List<ComponentDefinition>();
+            foreach (var own in host.Slots)
+            {
+                var place = slot.Fitted(own);
+                fittings.Add(place);
+                if (!installed.TryGetValue(place.Id, out var given) || given.Slots.Count > 0 || Refusal(place, given) is not null
+                    || host.Refuses?.Invoke(given, fitted) is not null)
+                    continue;
+
+                kept[place.Id] = given;
+                fitted.Add(given);
+            }
+        }
+
+        return (kept, fittings);
+    }
+
+    /// <summary>
+    /// The components fitted to the one in <paramref name="host"/> of <paramref name="kept"/>, in its slots' order.
+    /// </summary>
+    static List<ComponentDefinition> FittedTo(SlotDefinition host, ComponentDefinition hosting, IReadOnlyDictionary<string, ComponentDefinition> kept) =>
+        [.. hosting.Slots.Select(s => kept.GetValueOrDefault(SlotDefinition.FittedId(host.Id, s.Id))).OfType<ComponentDefinition>()];
+
+    /// <summary>
     /// The definition with each slot's stock component: a new vehicle's.
     /// </summary>
     public VehicleDefinition Stocked =>
@@ -1644,19 +1765,21 @@ public sealed record VehicleDefinition(string Id)
 
     /// <summary>
     /// The definition as a vehicle has it: made from the mod's (<see cref="Bare"/>) with the component of each slot in
-    /// <paramref name="installed"/> (by slot id; a slot not named, or named with what it does not take: empty). First what the
-    /// components are (each as its slot has it, <see cref="SlotDefinition.Adapt"/>), the slots in their order: their weights
+    /// <paramref name="installed"/> (by slot id; a slot not named, or named with what it does not take: empty; what is kept is
+    /// <see cref="Kept"/>'s). First what the components are (each tuned by its fittings, <see cref="ComponentDefinition.Tune"/>, and
+    /// as its slot has it, <see cref="SlotDefinition.Adapt"/>), the slots in their order: their weights
     /// added to the mass, their <see cref="ComponentDefinition.Watts"/> to the power, the most powerful one's engine sound, their
     /// seats after the vehicle's own, their meshes at the mounts, and the first inventory instead of the vehicle's. Then what
     /// they do, again in the slots' order: each component's <see cref="ComponentDefinition.Apply"/> and its slot's
-    /// <see cref="SlotDefinition.Fit"/>, or an empty slot's <see cref="SlotDefinition.Empty"/>. Last the top speed
+    /// <see cref="SlotDefinition.Fit"/> and its fittings' <see cref="ComponentDefinition.Apply"/>, or an empty slot's
+    /// <see cref="SlotDefinition.Empty"/>. Last the top speed
     /// (<see cref="TopSpeeds.Of"/>).
     /// </summary>
     public VehicleDefinition WithInstalled(IReadOnlyDictionary<string, ComponentDefinition> installed)
     {
         var bare = Bare;
         var d = bare;
-        var kept = new Dictionary<string, ComponentDefinition>();
+        var (kept, fittings) = bare.Kept(installed);
         var made = new Dictionary<string, ComponentDefinition>();
         var missing = new List<SlotDefinition>();
         var drawn = new List<VehiclePart>();
@@ -1665,14 +1788,14 @@ public sealed record VehicleDefinition(string Id)
         float loudest = -1;
         foreach (var slot in bare.Slots)
         {
-            if (!installed.TryGetValue(slot.Id, out var given) || Refusal(slot, given) is not null)
+            if (!kept.TryGetValue(slot.Id, out var given))
             {
                 if (slot.Required) missing.Add(slot);
                 continue;
             }
 
-            kept[slot.Id] = given;
-            var component = made[slot.Id] = slot.Adapt?.Invoke(given) ?? given;
+            var tuned = Tuned(slot, given, kept);
+            var component = made[slot.Id] = slot.Adapt?.Invoke(tuned) ?? tuned;
             bool heard = component.Sound is not null && component.Watts > loudest;
             if (heard) loudest = component.Watts;
             VehiclePart[] own = component.Mesh is { } mesh ? [slot.Place(new VehiclePart(mesh))] : [];
@@ -1701,9 +1824,26 @@ public sealed record VehicleDefinition(string Id)
 
             if (component.Apply is { } apply) d = apply(d);
             if (slot.Fit is { } fit) d = fit(d, component);
+            foreach (var fitting in FittedTo(slot, kept[slot.Id], kept))
+                if (fitting.Apply is { } applyFitting) d = applyFitting(d);
         }
 
-        return d with { TopSpeed = TopSpeeds.Of(d), Installed = kept, Missing = missing, ComponentParts = drawn, Debris = debris, Plain = bare };
+        return d with
+        {
+            TopSpeed = TopSpeeds.Of(d), Installed = kept, Fittings = fittings, Missing = missing, ComponentParts = drawn, Debris = debris, Plain = bare,
+        };
+    }
+
+    /// <summary>
+    /// <paramref name="given"/> in <paramref name="slot"/> as its fittings among <paramref name="kept"/> make it
+    /// (<see cref="ComponentDefinition.Tune"/>; without one, their weights added to its own).
+    /// </summary>
+    static ComponentDefinition Tuned(SlotDefinition slot, ComponentDefinition given, IReadOnlyDictionary<string, ComponentDefinition> kept)
+    {
+        if (given.Slots.Count == 0) return given;
+
+        var fitted = FittedTo(slot, given, kept);
+        return given.Tune is { } tune ? tune(given, fitted) : given with { Weight = given.Weight + fitted.Sum(f => f.Weight) };
     }
 
     /// <summary>
@@ -1799,6 +1939,7 @@ public sealed record VehicleDefinition(string Id)
         if (Plain is not null) return FitProblem();
         if (SlotProblem() is { } slotProblem) return slotProblem;
         if (!(Resistance >= 0) || !float.IsFinite(Resistance)) return "The resistance cannot be negative.";
+        if (!(LeastPower >= 0) || !float.IsFinite(LeastPower)) return "The least power cannot be negative.";
         if (!(PictureSize >= 0) || !float.IsFinite(PictureSize)) return "The picture's size cannot be negative.";
         if (Slots.Count == 0) return WithInstalled(Installed).FitProblem();
         if (Stocked.FitProblem() is { } stocked) return $"With its stock components: {stocked}";

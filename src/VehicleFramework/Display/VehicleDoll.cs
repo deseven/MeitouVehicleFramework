@@ -78,7 +78,8 @@ static class VehicleDoll
         if (picture is not { X: > 0, Y: > 0 } shape) return slots.Count == 0 ? null : Rows(slots, room);
 
         var inner = room - new Vector2(2 * Margin);
-        DollSlot[] set = [.. slots.Where(s => s.Middle is not null)], loose = [.. slots.Where(s => s.Middle is null)];
+        static bool Placed(DollSlot s) => s.Middle is not null;
+        DollSlot[] loose = [.. slots.Where(s => !Placed(s))];
         var image = Image(shape, Vector2.Min(area, inner));
         var rows = loose.Length == 0 ? default : Shelves(loose, MathF.Min(MathF.Max(image.Width, RowsWidth), inner.X));
         float under = loose.Length == 0 ? 0 : 2 * Gap + rows.Size.Y;
@@ -87,7 +88,7 @@ static class VehicleDoll
         if (rows.Size.X > inner.X || free.Y <= 0) return Rows(slots, room);
         if (image.Height > free.Y) image = Image(shape, Vector2.Min(area, free));
 
-        DollBox[] placed = [.. set.Select(s => Centred(s.Size, s.Middle!.Value * new Vector2(image.Width, image.Height)))];
+        DollBox[] placed = [.. slots.Where(Placed).Select(s => Centred(s.Size, s.Middle!.Value * new Vector2(image.Width, image.Height)))];
         if (!Part(placed, Within(Bounds(placed, image), image, free))) return Rows(slots, room);
 
         var bounds = Bounds(placed, image);
@@ -100,7 +101,7 @@ static class VehicleDoll
         var points = new Vector2?[slots.Count];
         for (int i = 0, p = 0, l = 0; i < slots.Count; i++)
         {
-            boxes[i] = slots[i].Middle is not null ? Moved(placed[p++], shift) : Moved(rows.Boxes[l++], row);
+            boxes[i] = Placed(slots[i]) ? Moved(placed[p++], shift) : Moved(rows.Boxes[l++], row);
             if (slots[i].Point is { } point) points[i] = point * new Vector2(image.Width, image.Height) + shift;
         }
 

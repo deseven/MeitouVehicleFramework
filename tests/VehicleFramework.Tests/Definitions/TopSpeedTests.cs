@@ -103,6 +103,26 @@ public class TopSpeedTests
     }
 
     [Fact]
+    public void AGroundVehicleUnderItsLeastPowerIsPowerlessAndOnlyAGroundOne()
+    {
+        var car = Car();
+        float laden = car.Mass + car.DesignLoad, least = 5;
+        var limited = car with { LeastPower = least };
+
+        Assert.True(Top(limited, least * laden) > 0);
+        Assert.Equal(Top(car, least * laden), Top(limited, least * laden));
+        Assert.Equal(0, Top(limited, least * laden * 0.99f));
+        Assert.True(Top(car, least * laden * 0.99f) > 0);
+        var weak = Engine with { Watts = least * (laden + Engine.Weight) * 0.99f };
+        Assert.True((limited with { Power = VehiclePower.Engine(0), Slots = [TestVehicles.Slot("engine", "engine", weak, required: true)] }).Stocked.Powerless);
+        // A hull and a helicopter go by their own physics.
+        Assert.True(Top(TestVehicles.Boat() with { LeastPower = least }, 100) > 0);
+        Assert.Equal(Top(Helicopter(), 400000), Top(Helicopter() with { LeastPower = 1000 }, 400000));
+        // Muscle moves what it is given to.
+        Assert.False((limited with { Power = VehiclePower.Manual(), TopSpeed = 0.5f }).Stocked.Powerless);
+    }
+
+    [Fact]
     public void MoreResistanceIsSlowerOnWheelsAndUnderARotor()
     {
         foreach (var d in (VehicleDefinition[])[Car(), Helicopter()])

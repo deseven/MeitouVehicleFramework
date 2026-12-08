@@ -55,6 +55,26 @@ static class TestVehicles
     public static readonly ComponentDefinition Rack = new("test-rack") { Name = "Rack", Kind = "rack", Width = 4, Height = 2, Weight = 50 };
 
     /// <summary>
+    /// An engine of the car's bay with two slots of its own for upgrades (1 by 1 cells), the ids of those slots in the car, and the
+    /// upgrades: a boost (half again the engine's power, only one to an engine) and a filter (nothing but its weight). A second such
+    /// engine takes the same upgrades.
+    /// </summary>
+    public static readonly ComponentDefinition TunedEngine = WeakEngine with
+    {
+        Id = "test-engine-tuned", Name = "Tuned engine",
+        Slots = [new SlotDefinition("up1") { Kind = "upgrade" }, new SlotDefinition("up2") { Kind = "upgrade" }],
+        Tune = (engine, fitted) => engine with
+        {
+            Watts = engine.Watts * (fitted.Any(f => f.Id == "test-boost") ? 1.5f : 1), Weight = engine.Weight + fitted.Sum(f => f.Weight),
+        },
+        Refuses = (fitting, others) => others.Any(o => o.Id == fitting.Id) ? "Only one of those." : null,
+    };
+    public static readonly ComponentDefinition OtherTunedEngine = TunedEngine with { Id = "test-engine-tuned2", Watts = StrongWatts };
+    public static readonly string UpgradeSlot1 = SlotDefinition.FittedId(EngineSlot, "up1"), UpgradeSlot2 = SlotDefinition.FittedId(EngineSlot, "up2");
+    public static readonly ComponentDefinition Boost = new("test-boost") { Name = "Boost", Kind = "upgrade", Weight = 10 };
+    public static readonly ComponentDefinition Filter = new("test-filter") { Name = "Filter", Kind = "upgrade", Weight = 2 };
+
+    /// <summary>
     /// The car's mass with its stock engine and wheels (kg).
     /// </summary>
     public const float CarMass = 600;
@@ -261,7 +281,7 @@ static class TestVehicles
     /// The components that are no slot's stock one.
     /// </summary>
     public static IReadOnlyDictionary<string, ComponentDefinition> Components { get; } =
-        new[] { StrongEngine, HugeEngine, BigWheels, MoreWheels, Rack, Sidecar }.ToDictionary(c => c.Id);
+        new[] { StrongEngine, HugeEngine, BigWheels, MoreWheels, Rack, Sidecar, TunedEngine, OtherTunedEngine, Boost, Filter }.ToDictionary(c => c.Id);
 
     /// <summary>
     /// <see cref="All"/> without <paramref name="id"/> (a mod that is no longer there).
