@@ -24,7 +24,7 @@ internal static class VehicleWeights
 
     /// <summary>
     /// Before the step: <paramref name="v"/>'s load counted when its second comes round, who is aboard changed or it has a new definition (an
-    /// attachment, a part), and its body given the new mass.
+    /// component), and its body given the new mass.
     /// </summary>
     public static void Update(World world, VehiclePhysics physics, Vehicle v, IReadOnlyList<Vehicle> all)
     {

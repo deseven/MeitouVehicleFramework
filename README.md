@@ -1,5 +1,5 @@
 # VehicleFramework
-A code mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (an open reimplementation of Kenshi's engine) that adds vehicle framework to the game. It has no vehicles of its own: it is the base other mods build theirs on. A vehicle mod declares `VehicleFramework` as a dependency, describes each vehicle as a `VehicleDefinition` (body, wheels or hull or rotor, seats, engine, options) and registers it; the framework does the rest.
+A code mod for [MeitouClient](https://github.com/VlcekM/MeitouClient) (an open reimplementation of Kenshi's engine) that adds vehicle framework to the game. It has no vehicles of its own: it is the base other mods build theirs on. A vehicle mod declares `VehicleFramework` as a dependency, describes each vehicle as a `VehicleDefinition` (body, wheels or hull or rotor, seats, slots for its components) and registers it; the framework does the rest.
 
 <p align="center"><img src="workshop/preview.png" alt="Meitou Vehicle Framework" width="320"></p>
 
@@ -26,7 +26,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Crew and cargo
 - Seats for drivers, passengers and gunners, turret seats, seats held as jobs
 - Inventory, weight and load that change how a vehicle drives
-- Attachments and options (engines, tyres and other parts picked per vehicle), an attachment that changes the vehicle itself (a sidecar's third wheel)
+- Components: a vehicle is a chassis with slots, and its engine, tyres, bodies and other parts are real items installed in them, each with a weight and a size; a vehicle missing a part it needs does not drive, nor does one whose engine is too weak for what is fitted (it says which), and one part fits every vehicle with such a slot. Parts are changed by drag and drop in the vehicle's window
 
 ### Damage
 - Crashes, hitting characters, fights round and against a vehicle
@@ -35,7 +35,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Look and sound
 - Synthesized engine, rotor, horn, break and explosion sounds, no samples needed
 - Lights, exhaust smoke, wakes, debris
-- A vehicle's own menu and info window, translated into the game's languages
+- A vehicle's own menu and window (a picture of the vehicle with its slots, and its figures), translated into the game's languages
 - The routes of the vehicles under way drawn on the world map
 
 ### For mod authors

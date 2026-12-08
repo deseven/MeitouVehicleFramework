@@ -15,8 +15,11 @@ msgstr "{1}이(가) 뒤집혀 있는 동안에는 탈 수 없다."
 msgid "{1} is broken and needs repair."
 msgstr "{1}이(가) 고장 났다. 수리가 필요하다."
 
-msgid "{1} kg (base {2}, load {3})"
-msgstr "{1} kg (기본 {2}, 적재 {3})"
+msgid "{1} kg"
+msgstr "{1} kg"
+
+msgid "chassis {1}, parts {2}, load {3}"
+msgstr "차체 {1}, 부품 {2}, 적재 {3}"
 
 msgid "{1} kW ({2} hp)"
 msgstr "{1} kW ({2} 마력)"
@@ -32,9 +35,6 @@ msgstr "{1} / {2}, 고장"
 
 msgid "{1} x {2}, {3} items"
 msgstr "{1} x {2}, 아이템 {3}개"
-
-msgid "Attachment"
-msgstr "부착물"
 
 msgid "Exit vehicle"
 msgstr "탈것에서 내리기"
@@ -264,3 +264,36 @@ msgstr "확인"
 
 msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
 msgstr "피드백을 환영합니다: Steam 창작마당 페이지, 저장소의 이슈, 또는 MeitouClient 디스코드에 남겨 주세요."
+
+msgid "{1} can't move without: {2}."
+msgstr "{1}은(는) 움직일 수 없습니다. 없는 것: {2}."
+
+msgid "{1} can't move: not enough power for what is fitted."
+msgstr "{1}은(는) 움직일 수 없습니다. 장착한 것에 비해 출력이 부족합니다."
+
+msgid "A wreck's components can't be changed."
+msgstr "잔해의 부품은 바꿀 수 없습니다."
+
+msgid "Components can't be changed while the vehicle is moving."
+msgstr "차량이 움직이는 동안에는 부품을 바꿀 수 없습니다."
+
+msgid "Empty"
+msgstr "비어 있음"
+
+msgid "Missing"
+msgstr "없음(필수)"
+
+msgid "N/A"
+msgstr "해당 없음"
+
+msgid "That component doesn't fit this slot."
+msgstr "그 부품은 이 슬롯에 맞지 않습니다."
+
+msgid "That is not a vehicle component."
+msgstr "그것은 차량 부품이 아닙니다."
+
+msgid "The vehicle has no such slot."
+msgstr "이 차량에는 그런 슬롯이 없습니다."
+
+msgid "The vehicle is gone."
+msgstr "차량이 더 이상 없습니다."

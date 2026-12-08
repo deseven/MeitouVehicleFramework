@@ -9,21 +9,21 @@ namespace VehicleFramework.Tests.Simulation;
 public class SaveTests
 {
     /// <summary>
-    /// A world with a car that has its rack fitted, its strong engine picked and some damage, settled.
+    /// A world with a car that has its rack fitted, its strong engine installed and some damage, settled.
     /// </summary>
     static SimWorld Fitted(out VehicleId id)
     {
         var sim = new SimWorld();
         var car = id = sim.Spawn(TestVehicles.Car, x: 30, z: -20, yaw: 0.8f);
-        sim.Send(tick => new AttachVehicle(car, TestVehicles.Rack) { Tick = tick });
-        sim.Send(tick => new ConfigureVehicle(car, TestVehicles.EngineSlot, TestVehicles.StrongEngine) { Tick = tick });
+        sim.Fit(car, TestVehicles.RackSlot, TestVehicles.Rack);
+        sim.Fit(car, TestVehicles.EngineSlot, TestVehicles.StrongEngine);
         sim.Send(tick => new DamageVehicle(car, 50) { Tick = tick });
         sim.RunSeconds(3);
         return sim;
     }
 
     [Fact]
-    public void ALoadedCarHasItsPoseDamageAttachmentAndChosenParts()
+    public void ALoadedCarHasItsPoseDamageAndComponents()
     {
         using var before = Fitted(out var id);
         var saved = before.Get(id);
@@ -34,8 +34,10 @@ public class SaveTests
         Assert.Equal(saved.Position, loaded.Position);
         Assert.Equal(saved.Rotation, loaded.Rotation);
         Assert.Equal(saved.Damage, loaded.Damage);
-        Assert.Equal(TestVehicles.Rack, loaded.Definition.Attached?.Id);
-        Assert.Equal(TestVehicles.StrongEngine, loaded.Definition.Chosen[TestVehicles.EngineSlot]);
+        Assert.Same(TestVehicles.Rack, loaded.Definition.Installed[TestVehicles.RackSlot]);
+        Assert.Same(TestVehicles.StrongEngine, loaded.Definition.Installed[TestVehicles.EngineSlot]);
+        Assert.Equal(TestVehicles.StrongEngine.Id, VehicleComponents.In(loaded.Components, TestVehicles.EngineSlot)?.Record);
+        Assert.Equal(saved.Components.Items.Count, loaded.Components.Items.Count);
         Assert.Equal(saved.Definition.Power.Watts, loaded.Definition.Power.Watts);
         Assert.Equal(saved.Definition.Mass, loaded.Definition.Mass);
     }

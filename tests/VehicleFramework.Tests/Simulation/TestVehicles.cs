@@ -18,17 +18,53 @@ static class TestVehicles
     public const float WheelRadius = 3, WheelX = 6.3f, WheelY = -3, WheelZ = 7.6f;
 
     /// <summary>
-    /// The car's roof rack (its one attachment point) and its option slot of engines.
+    /// The car's slots: its engine and its wheels, both needed, and its roof rack.
     /// </summary>
-    public const string Rack = "rack", EngineSlot = "engine", WeakEngine = "weak", StrongEngine = "strong";
+    public const string EngineSlot = "engine", WheelSlot = "wheels", RackSlot = "rack";
+
+    public const float BigWheelX = 10, WeakWatts = 20000, StrongWatts = 60000;
 
     /// <summary>
-    /// The car's slot of wheels: its own, or ones twice as big set further out.
+    /// The engines: 4 by 4 cells; the strong one is heavier.
     /// </summary>
-    public const string WheelSlot = "wheels", SmallWheels = "small", BigWheels = "big";
-    public const float BigWheelX = 10;
+    public static readonly ComponentDefinition WeakEngine = new("test-engine-weak") { Name = "Weak engine", Kind = "engine", Width = 4, Height = 4, Weight = 50, Watts = WeakWatts };
+    public static readonly ComponentDefinition StrongEngine = new("test-engine-strong") { Name = "Strong engine", Kind = "engine", Width = 4, Height = 4, Weight = 80, Watts = StrongWatts };
+    /// <summary>
+    /// An engine of the same power too big for the car's bay.
+    /// </summary>
+    public static readonly ComponentDefinition HugeEngine = StrongEngine with { Id = "test-engine-huge", Width = 6 };
 
-    public static readonly AttachmentDefinition RackAttachment = new(Rack) { Name = "Rack", Mass = 50 };
+    /// <summary>
+    /// The sets of wheels: the car's own, ones twice as big set further out, and for the crawler five a side instead of three.
+    /// </summary>
+    public static readonly ComponentDefinition SmallWheels = new("test-wheels-small") { Name = "Small wheels", Kind = "wheels", Width = 3, Height = 3, Weight = 40 };
+    public static readonly ComponentDefinition BigWheels = SmallWheels with
+    {
+        Id = "test-wheels-big", Name = "Big wheels", Weight = 80,
+        Apply = d => d with
+        {
+            Wheels = [.. d.Wheels.Select(w => w with { Radius = 2 * WheelRadius, Mount = w.Mount with { X = MathF.Sign(w.Mount.X) * BigWheelX } })],
+        },
+    };
+    public static readonly ComponentDefinition MoreWheels = SmallWheels with
+    {
+        Id = "test-wheels-more", Name = "More wheels",
+        Apply = d => d with { Wheels = CrawlerWheels(WheelZ, WheelZ / 2, 0, -WheelZ / 2, -WheelZ) },
+    };
+
+    public static readonly ComponentDefinition Rack = new("test-rack") { Name = "Rack", Kind = "rack", Width = 4, Height = 2, Weight = 50 };
+
+    /// <summary>
+    /// The car's mass with its stock engine and wheels (kg).
+    /// </summary>
+    public const float CarMass = 600;
+
+    static SlotDefinition Engines(ComponentDefinition stock) => new(EngineSlot) { Name = "Engine", Kind = "engine", Width = 4, Height = 4, Required = true, Stock = stock };
+
+    static SlotDefinition WheelSets => new(WheelSlot)
+    {
+        Name = "Wheels", Kind = "wheels", Width = 3, Height = 3, Required = true, Stock = SmallWheels, Draws = false, Empty = SlotDefinition.NoWheels,
+    };
 
     public static WheelDefinition[] Wheels() =>
     [
@@ -42,41 +78,16 @@ static class TestVehicles
     {
         Name = "Car",
         Size = new Vector3(15, 6, 24),
-        Mass = 600,
+        Mass = CarMass - WeakEngine.Weight - SmallWheels.Weight,
         Health = 400,
-        Power = VehiclePower.Engine(37300),
+        Power = VehiclePower.Engine(0),
         Wheels = Wheels(),
         Seats =
         [
             new SeatDefinition(new Vector3(-3, -4.5f, -4.5f)) { Name = "Driver", Driver = true, MovingClip = "driving" },
             new SeatDefinition(new Vector3(3, -4.5f, -4.5f)) { Name = "Passenger", Yaw = MathF.PI / 2 },
         ],
-        Attachments = [RackAttachment],
-        Options =
-        [
-            new OptionSlot(EngineSlot)
-            {
-                Choices =
-                [
-                    new VehicleOption(WeakEngine) { Apply = d => d with { Power = VehiclePower.Engine(20000) } },
-                    new VehicleOption(StrongEngine) { Apply = d => d with { Power = VehiclePower.Engine(60000) } },
-                ],
-            },
-            new OptionSlot(WheelSlot)
-            {
-                Choices =
-                [
-                    new VehicleOption(SmallWheels),
-                    new VehicleOption(BigWheels)
-                    {
-                        Apply = d => d with
-                        {
-                            Wheels = [.. d.Wheels.Select(w => w with { Radius = 2 * WheelRadius, Mount = w.Mount with { X = MathF.Sign(w.Mount.X) * BigWheelX } })],
-                        },
-                    },
-                ],
-            },
-        ],
+        Slots = [Engines(WeakEngine), WheelSets, new SlotDefinition(RackSlot) { Name = "Rack", Kind = "rack", Width = 4, Height = 2 }],
     };
 
     /// <summary>
@@ -84,24 +95,11 @@ static class TestVehicles
     /// </summary>
     public static VehicleDefinition CrawlerDefinition { get; } = CarDefinition with
     {
-        Id = Crawler, Name = "Crawler", Attachments = [], Skid = new SkidSteering(), Wheels = CrawlerWheels(WheelZ, 0, -WheelZ),
-        Options =
-        [
-            new OptionSlot(WheelSlot)
-            {
-                Choices =
-                [
-                    new VehicleOption(SmallWheels),
-                    new VehicleOption(MoreWheels) { Apply = d => d with { Wheels = CrawlerWheels(WheelZ, WheelZ / 2, 0, -WheelZ / 2, -WheelZ) } },
-                ],
-            },
-        ],
+        Id = Crawler, Name = "Crawler", Skid = new SkidSteering(), Wheels = CrawlerWheels(WheelZ, 0, -WheelZ),
+        Mass = CarMass - SmallWheels.Weight, Power = VehiclePower.Engine(37300),
+        // Without its wheels it has no sides to steer by either.
+        Slots = [WheelSets],
     };
-
-    /// <summary>
-    /// The crawler's choice of five wheels a side instead of three.
-    /// </summary>
-    public const string MoreWheels = "more";
 
     static WheelDefinition[] CrawlerWheels(params float[] zs) =>
         [.. zs.SelectMany(z => new[] { WheelX, -WheelX }.Select(x => new WheelDefinition(new Vector3(x, WheelY, z), WheelRadius) { Driven = true }))];
@@ -124,19 +122,22 @@ static class TestVehicles
             new(new Vector3(0, -2, -7.5f), 3.3f) { Driven = true, Travel = 1.5f },
         ],
         Seats = [new SeatDefinition(new Vector3(0, 1, -2)) { Name = "Rider", Driver = true, Secured = false }],
-        Attachments = [SidecarAttachment],
+        Slots = [new SlotDefinition(SidecarSlot) { Name = "Sidecar", Kind = "sidecar", Width = 6, Height = 6 }],
     };
 
     /// <summary>
     /// The bike's sidecar: a seat in a box on its right with a third wheel under it. With it the bike stands by itself.
     /// </summary>
-    public const string Sidecar = "sidecar";
+    public const string SidecarSlot = "sidecar";
     public const float SidecarWheelX = 11;
 
-    static AttachmentDefinition SidecarAttachment => new(Sidecar)
+    public static readonly ComponentDefinition Sidecar = new("test-sidecar")
     {
         Name = "Sidecar",
-        Mass = 90,
+        Kind = "sidecar",
+        Width = 6,
+        Height = 6,
+        Weight = 90,
         Seats = [new SeatDefinition(new Vector3(8, -1, -2)) { Name = "Sidecar", Side = 1, Exit = new Vector3(20, -5, -2) }],
         Apply = d => d with
         {
@@ -157,7 +158,7 @@ static class TestVehicles
     /// </summary>
     public static VehicleDefinition CartDefinition { get; } = CarDefinition with
     {
-        Id = Cart, Name = "Cart", Power = VehiclePower.Manual(), Attachments = [], Options = [],
+        Id = Cart, Name = "Cart", Mass = CarMass, Power = VehiclePower.Manual(), Slots = [],
     };
 
     /// <summary>
@@ -255,6 +256,12 @@ static class TestVehicles
         [Airship] = AirshipDefinition,
         [HeavyAirship] = HeavyAirshipDefinition,
     };
+
+    /// <summary>
+    /// The components that are no slot's stock one.
+    /// </summary>
+    public static IReadOnlyDictionary<string, ComponentDefinition> Components { get; } =
+        new[] { StrongEngine, HugeEngine, BigWheels, MoreWheels, Rack, Sidecar }.ToDictionary(c => c.Id);
 
     /// <summary>
     /// <see cref="All"/> without <paramref name="id"/> (a mod that is no longer there).

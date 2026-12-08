@@ -93,6 +93,20 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float RampFit { get; init; } = 1;
     /// <summary>
+    /// Its slots in the definition's order, each with what is installed in it: what a window of slots shows (each slot's kind,
+    /// size and places on <see cref="VehicleDefinition.Picture"/> are the slot's own).
+    /// </summary>
+    public IReadOnlyList<SlotView> Slots => [.. Definition.Bare.Slots.Select(s => new SlotView(s, Definition.Installed.GetValueOrDefault(s.Id)))];
+    /// <summary>
+    /// Whether it works (<see cref="VehicleDefinition.Operable"/>), and the required slots that are empty.
+    /// </summary>
+    public bool Operable => Definition.Operable;
+    public IReadOnlyList<SlotDefinition> Missing => Definition.Missing;
+    /// <summary>
+    /// The container key of its components inventory (<see cref="VehicleComponents.Key"/>): its sections are the slots, by id.
+    /// </summary>
+    public string ComponentsKey => VehicleComponents.Key(Id);
+    /// <summary>
     /// Its lights are switched off (false: on auto).
     /// </summary>
     public bool LightsOff { get; init; }
@@ -280,23 +294,26 @@ public static class VehicleSnapshots
 }
 
 /// <summary>
+/// One of a vehicle's slots with the component installed in it (null: empty).
+/// </summary>
+public readonly record struct SlotView(SlotDefinition Slot, ComponentDefinition? Component);
+
+/// <summary>
 /// A vehicle as a save keeps it (<see cref="Saving.VehicleSave"/>): its definition's id, pose, each seat's rider by lasting id, whether its ramp is
-/// down, the damage it has taken, its attachment and option choices and its inventory.
+/// down, the damage it has taken, its components and its inventory.
 /// </summary>
 internal readonly record struct SavedVehicle(string Definition, Vector3 Position, Quaternion Rotation, LastingId[] Riders, bool RampDown, float Damage)
 {
     /// <summary>
-    /// The id of its first point's attachment (null: none).
+    /// The component in each slot, by slot id: its id (its item's record). Null in a save from before the components: it gets its
+    /// stock ones.
     /// </summary>
-    public string? Attachment { get; init; }
+    public IReadOnlyDictionary<string, string>? Components { get; init; }
     /// <summary>
-    /// Its attachment's id at each point, by point id (null: a save from before the points, <see cref="Attachment"/> alone).
+    /// Its components inventory as the engine's container save writes it, each item in its slot's section (a slot whose item
+    /// it lacks: the item is made anew from <see cref="Components"/>).
     /// </summary>
-    public IReadOnlyDictionary<string, string>? Attachments { get; init; }
-    /// <summary>
-    /// Its choice in each option slot, by slot id (null: the first ones).
-    /// </summary>
-    public IReadOnlyDictionary<string, string>? Options { get; init; }
+    public string? ComponentItems { get; init; }
     /// <summary>
     /// Its inventory (null: none).
     /// </summary>

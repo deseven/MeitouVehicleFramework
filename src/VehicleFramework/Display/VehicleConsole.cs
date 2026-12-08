@@ -7,7 +7,7 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The framework's dev console commands (the agent channel runs them too): <c>vehicles</c> lists every vehicle, <c>vehicle</c> gives the orders
-/// and tests a vehicle's menu and info window give.
+/// and tests a vehicle's menu and window give.
 /// </summary>
 static class VehicleConsole
 {
@@ -26,21 +26,20 @@ static class VehicleConsole
     const float TipLift = 10;
 
     const string Usage = "vehicle board <vehicle> [seat] | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
-        + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle attach <vehicle> [point] <id|none> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
-        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle option <vehicle> <slot> <choice> | vehicle info <vehicle>";
+        + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle slots <vehicle> | vehicle install <vehicle> <slot> <component> [ground] | vehicle remove <vehicle> <slot> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
+        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle info <vehicle>";
 
-    internal static void Register(ModContext mod, VehicleInfoWindow info)
+    internal static void Register(ModContext mod, VehicleWindow info)
     {
         mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
             + "wheels on the ground of all and how many spin, its riders, how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch), "
-            + "health (0..1, broken, down, flipped), its up, its mass and load (kg), its attachment, its inventory's items and size and the tick its horn last sounded (read-only)", List);
+            + "health (0..1, broken, down, flipped), its up, its mass and load (kg), its components by slot (and whether it is inoperable), its inventory's items and size and the tick its horn last sounded (read-only)", List);
         mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
             + "first to seat [seat] (from 0) when given, as a right click on it does; leave: the selected characters get out; ramp: the ramp goes "
             + "down or up, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; damage (a test): it "
-            + "takes that damage; break (a test): it takes the damage that breaks it; attach: fits its attachment of that id, or none, as its info window does; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
+            + "takes that damage; break (a test): it takes the damage that breaks it; slots (read-only): its slots with their kind, size and component, and what it lacks to work; install: the component of that id goes from the first selected character's inventory (with ground: the nearest such item lying on the ground) into that slot; remove: the slot's component goes to the first selected character's inventory, or beside the vehicle; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
             + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; wheels "
-            + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; option: makes a choice in an option slot, as its info "
-            + "window does; info: opens its info window, as its menu row does", c => Order(c, info));
+            + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; info: opens its window, as its menu row does", c => Order(c, info));
     }
 
     static string List(ConsoleCommandContext c)
@@ -64,10 +63,10 @@ static class VehicleConsole
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
         health += $" up {up.X:0.00},{up.Y:0.00},{up.Z:0.00}";
         health += $" mass {v.Definition.Mass + v.Load:0} load {v.Load:0}";
-        if (v.Definition.Fitted.Count > 0)
-            health += " attachment " + string.Join(',', v.Definition.Fitted.Select(f => f.Key.Length > 0 ? f.Key + "=" + f.Value.Id : f.Value.Id));
+        if (v.Slots.Count > 0) health += " components " + string.Join(',', v.Slots.Select(s => s.Slot.Id + "=" + (s.Component?.Id ?? "-")));
+        if (!v.Operable) health += " inoperable";
+        if (v.Definition.Powerless) health += " powerless";
         if (v.Definition.Lights.Count > 0) health += " lights " + (v.LightsOff ? "off" : v.LightsLit ? "lit" : "auto");
-        if (v.Definition.Chosen.Count > 0) health += " options " + string.Join(',', v.Definition.Chosen.Select(o => o.Key + "=" + o.Value));
         if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {grid.Width}x{grid.Height}";
         if (v.HornTick >= 0) health += $" horn {v.HornTick}";
         if (v.Flight is { } flight)
@@ -81,7 +80,7 @@ static class VehicleConsole
     /// <summary>
     /// A usage error throws (shown as the console's error line).
     /// </summary>
-    static string Order(ConsoleCommandContext c, VehicleInfoWindow info)
+    static string Order(ConsoleCommandContext c, VehicleWindow info)
     {
         var a = c.Arguments;
         string sub = a.Count > 0 ? a[0] : "";
@@ -95,6 +94,7 @@ static class VehicleConsole
         if (sub == "sea" && a.Count is 2 or 3) return Find(c, a) is { } afloat ? Sea(afloat, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultSeaCells) : DefaultSeaCells) : throw new ArgumentException("no such vehicle");
         if (sub == "ground" && a.Count is 2 or 3) return Find(c, a) is { } on ? Ground(on, a.Count == 3 ? (int)(Num(a[2]) ?? DefaultGroundCells) : DefaultGroundCells) : throw new ArgumentException("no such vehicle");
         if (sub == "wheels" && a.Count == 2) return Find(c, a) is { } shown ? Wheels(shown) : throw new ArgumentException("no such vehicle");
+        if (sub == "slots" && a.Count == 2) return Find(c, a) is { } fitted ? Slots(fitted) : throw new ArgumentException("no such vehicle");
 
         var (command, done) = sub switch
         {
@@ -114,10 +114,12 @@ static class VehicleConsole
                 (new VehicleLightsOrder(v, a[2] == "off") { Tick = c.Tick }, "lights " + a[2] + " issued"),
             "mode" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "land" or "hover" =>
                 (new FlightModeOrder(v, a[2] == "hover" ? FlightMode.Hover : FlightMode.Land) { Tick = c.Tick }, "mode " + a[2] + " issued"),
-            "attach" when a.Count == 3 && Id(a, 1) is { } v => (new AttachVehicle(v, a[2] == "none" ? null : a[2]) { Tick = c.Tick }, "attach issued"),
-            "attach" when a.Count == 4 && Id(a, 1) is { } v =>
-                (new AttachVehicle(v, a[3] == "none" ? null : a[3]) { Point = a[2], Tick = c.Tick }, "attach issued"),
-            "option" when a.Count == 4 && Id(a, 1) is { } v => (new ConfigureVehicle(v, a[2], a[3]) { Tick = c.Tick }, "option issued"),
+            "install" when a.Count == 4 && Id(a, 1) is { } v && c.Selected.Count > 0 =>
+                (new InstallComponent(v, a[2]) { Character = c.Selected[0], Item = a[3], Tick = c.Tick }, "install issued"),
+            "install" when a.Count == 5 && a[4] == "ground" && Find(c, a) is { } v && Lying(c, v, a[3]) is { } lying =>
+                (new InstallComponent(v.Id, a[2]) { GroundItem = lying, Tick = c.Tick }, "install issued"),
+            "remove" when a.Count == 3 && Id(a, 1) is { } v =>
+                (new RemoveComponent(v, a[2]) { Character = c.Selected.Count > 0 ? c.Selected[0] : CharacterId.None, Tick = c.Tick }, "remove issued"),
             "recover" when a.Count == 2 && Id(a, 1) is { } v => (new RecoverVehicle(v) { Tick = c.Tick }, "recover issued"),
             "tip" when VehicleDebug.Allowed() && a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? DefaultTipDegrees : DefaultTipDegrees, c.Tick), "tip issued"),
             "launch" when VehicleDebug.Allowed() && Launch(c, a) is { } tilt => (tilt, "launch issued"),
@@ -128,6 +130,27 @@ static class VehicleConsole
 
         c.Enqueue(command);
         return done;
+    }
+
+    /// <summary>
+    /// <c>slots</c>: a line per slot (id, kind, size, required or not, its component's id or empty), then whether the vehicle works.
+    /// </summary>
+    static string Slots(VehicleSnapshot v)
+    {
+        var lines = v.Slots.Select(s =>
+            $"{s.Slot.Id} {s.Slot.Kind} {s.Slot.Width}x{s.Slot.Height}{(s.Slot.Required ? " required" : "")}: {s.Component?.Id ?? "empty"}").ToList();
+        lines.Add(v.Slots.Count == 0 ? "no slots" : v.Destroyed ? "a wreck" : !v.Operable ? "inoperable, missing: " + string.Join(", ", v.Missing.Select(s => s.Id))
+            : v.Definition.Powerless ? "powerless: no top speed as fitted" : "operable");
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// The id of the item of record <paramref name="record"/> lying nearest to <paramref name="v"/> (null: none lies anywhere).
+    /// </summary>
+    static int? Lying(ConsoleCommandContext c, VehicleSnapshot v, string record)
+    {
+        var items = c.Snapshot.GroundItems.Where(i => i.Record == record).ToList();
+        return items.Count == 0 ? null : items.MinBy(i => Vector3.DistanceSquared(i.Position, v.Position)).Id;
     }
 
     /// <summary>

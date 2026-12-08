@@ -10,7 +10,7 @@ The framework has no vehicles of its own: it is the base that vehicle mods are b
 - Move orders with pathfinding and convoys, or direct control with a held right button
 - Seats for drivers, passengers and turret gunners; seats can be given as jobs
 - Decks and ramps that carry characters, other vehicles and buildings
-- Cargo, attachments and upgrades
+- Cargo, and vehicles built from parts that are real items
 - Crashes, damage, repairs through the Engineer job, explosions and wrecks
 - Synthesized engine sounds, lights, smoke, wakes and tyre tracks
 

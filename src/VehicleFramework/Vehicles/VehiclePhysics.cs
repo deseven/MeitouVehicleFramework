@@ -338,7 +338,7 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
-    /// Gives the body <paramref name="handle"/> the shape of <paramref name="definition"/> (another attachment or option changed its
+    /// Gives the body <paramref name="handle"/> the shape of <paramref name="definition"/> (other components changed its
     /// boxes or its centre of mass), its origin staying at <paramref name="origin"/>; its mass is the caller's to set.
     /// </summary>
     public void Reshape(BodyHandle handle, VehicleDefinition definition, Vector3 origin)

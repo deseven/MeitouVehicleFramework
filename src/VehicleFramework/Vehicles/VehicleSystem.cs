@@ -63,6 +63,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
     readonly IReadOnlyDictionary<string, VehicleDefinition> _definitions;
     /// <summary>
+    /// Every component an item may be, by its record's id: the registered ones and the definitions' stock ones.
+    /// </summary>
+    readonly Dictionary<string, ComponentDefinition> _components = [with(StringComparer.Ordinal)];
+    public IReadOnlyDictionary<string, ComponentDefinition> Components => _components;
+    /// <summary>
     /// What the ragdolls fall onto, also the vehicles' ground (null: the world's walkable ground).
     /// </summary>
     IRagdollEnvironment? _environment;
@@ -101,10 +106,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// The system over the registered <paramref name="definitions"/>; <paramref name="environment"/> and <paramref name="ground"/> are the host's
     /// (null: the world's walkable ground, <see cref="PlainGround"/>); it tells <paramref name="listeners"/> (null: none) what happens.
+    /// <paramref name="components"/> are the registered components (null: none), besides the definitions' stock ones.
     /// </summary>
     public VehicleSystem(IReadOnlyDictionary<string, VehicleDefinition> definitions, IRagdollEnvironment? environment, IGroundTypes? ground,
-        bool synchronousPaths, Population.PopulationData? data, RngPurpose crashRolls, IReadOnlyList<IVehicleListener>? listeners = null)
+        bool synchronousPaths, Population.PopulationData? data, RngPurpose crashRolls, IReadOnlyList<IVehicleListener>? listeners = null,
+        IReadOnlyDictionary<string, ComponentDefinition>? components = null)
     {
+        foreach (var stock in definitions.Values.SelectMany(d => d.Slots).Select(s => s.Stock).OfType<ComponentDefinition>()) _components.TryAdd(stock.Id, stock);
+        foreach (var component in components?.Values ?? []) _components[component.Id] = component;
         _data = data;
         Listeners = new VehicleListeners(this, listeners ?? []);
         _collisions = new VehicleCollisions(data);
@@ -233,14 +242,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         ArgumentNullException.ThrowIfNull(world);
         if (!_definitions.TryGetValue(definition, out var registered)) return VehicleId.None;
 
-        // A new vehicle has each option slot's first choice.
-        var d = registered.WithFitted(new Dictionary<string, AttachmentDefinition>(), new Dictionary<string, string>());
+        // A new vehicle has each slot's stock component, as a new item.
+        var d = registered.Stocked;
         if (Placed(world, d, at) is not { } origin) return VehicleId.None;
 
         var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
         _physics ??= new VehiclePhysics();
         var id = new VehicleId(++_lastId);
         var v = new Vehicle(id, d, _physics.AddBody(d, origin, rotation, id.Value)) { Position = origin, Rotation = rotation };
+        VehicleFitting.Stock(this, v);
         _vehicles.Add(v);
         Listeners.Spawned(world, v.Id);
         return v.Id;
@@ -270,7 +280,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             return water is { } w ? w + new Vector3(0, below, 0) : null;
         }
 
-        var wheel = d.Wheels[0];
         float ground = world.Walkability.GroundHeight(at.X, at.Z, at.Y);
         // The navmesh's swimmers stand on the water's surface: the vehicle goes on the bed under it, unless something stands over the water.
         float terrain = world.Walkability.TerrainHeight(at.X, at.Z);
@@ -281,7 +290,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             ground = terrain;
         }
 
-        return at with { Y = ground - wheel.Mount.Y + wheel.Radius + wheel.Travel * 0.5f };
+        // One without wheels (a required component missing) lies on its body.
+        return at with { Y = ground + (d.Wheels is [var wheel, ..] ? wheel.Radius + wheel.Travel * 0.5f - wheel.Mount.Y : d.Size.Y / 2) };
     }
 
     /// <summary>
@@ -364,7 +374,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
     /// <summary>
     /// This tick's spawn and removal commands, then the path answers. While paused (<see cref="IPausedCommandHandler"/>) only the commands
-    /// marked <see cref="IPausedCommand"/> come: the info window's choices and the lights.
+    /// marked <see cref="IPausedCommand"/> come, the components and the lights, beside the game's own interface commands: after any of
+    /// them the vehicles are fitted to their components, so one moved by hand in the paused game is followed at once.
     /// </summary>
     public void Inputs(World world, IReadOnlyList<SimCommand> commands)
     {
@@ -379,13 +390,17 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is DamageVehicle hit && Find(hit.Vehicle) is { } hurt && hit.Damage > 0) Hurt(world, hurt, hit.Damage);
             else if (command is RecoverVehicle recover && Find(recover.Vehicle) is { } flipped) Recover(world, flipped, recover.At);
             else if (command is PlaceVehicle place && Find(place.Vehicle) is { } placed) Place(placed, place);
-            else if (command is AttachVehicle attach && Find(attach.Vehicle) is { } fitted) VehicleAttachments.Attach(world, _physics!, fitted, attach.Attachment, attach.Point);
-            else if (command is ConfigureVehicle part && Find(part.Vehicle) is { } refit) VehicleOptions.Fit(_physics!, refit, part.Slot, part.Choice);
+            else if (command is InstallComponent install && Find(install.Vehicle) is { } fitted) VehicleFitting.Install(world, this, _physics!, fitted, install);
+            else if (command is RemoveComponent strip && Find(strip.Vehicle) is { } stripped) VehicleFitting.Remove(world, this, _physics!, stripped, strip);
             else if (command is TiltVehicle tilt && Find(tilt.Vehicle) is { } tilted) tilted.Tilt = new VehicleTilt(tilt, tilted.Position, TiltTurn(tilt, tilted));
             else if (command is ReadVehicleNotice read) NoticeRead = Math.Max(NoticeRead, read.Number);
             else if (command is SetVehicleCheat cheat && cheat.On) _cheats.Add(cheat.Cheat);
             else if (command is SetVehicleCheat off) _cheats.Remove(off.Cheat);
         }
+
+        // The game's own commands move items too (a component dragged in or out of a slot), also while paused, when no tick follows.
+        if (commands.Count > 0 && _physics is { } physics)
+            foreach (var v in _vehicles) VehicleFitting.Sync(world, this, physics, v);
 
         _paths?.Answer(_vehicles);
     }
@@ -530,6 +545,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     void Prepare(World world, Vehicle v, ref int budget)
     {
         SeatWaiting(world, v);
+        VehicleFitting.Sync(world, this, _physics!, v);
         Tip(world, v);
         CheckRiders(world, v);
         v.Watts = Watts(world, v);
@@ -577,9 +593,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         v.Aground = aground;
         var map = v.Definition.Medium == VehicleMedium.Ground ? _paths!.Map : null;
+        if (v.Definition.Powerless && (v.Route.Goal is not null || v.Route.Final is not null)) Refuse(world, v);
         bool runs = VehicleEngines.Step(world, v);
         v.Input = v.Flight is not null ? FlightPilot.Fly(world, this, _physics, v, world.TickSeconds)
-            : v.Driver.IsNone || v.Broken || !runs || !VehicleRamps.Up(v) ? DriveInput.Hold : VehicleDriver.Drive(v, world.TickSeconds, map);
+            : v.Driver.IsNone || v.Broken || !v.Definition.Operable || !runs || !VehicleRamps.Up(v) ? DriveInput.Hold : VehicleDriver.Drive(v, world.TickSeconds, map);
         if (v.Route.Goal is null && v.Route.Final is not null) VehicleDeckRoutes.Plan(this, v);   // a stage ended: the next one
         _paths!.Ask(v, _vehicles, world.Tick);
         if (v.Route.Failure != RouteFailure.None) GiveUp(world, v);
@@ -615,6 +632,23 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         Hold(v, hold, pause, world.Tick);
         if (RouteTrace.On) RouteTrace.Shuffle(v, world.Tick);
+    }
+
+    /// <summary>
+    /// What a player is told of a vehicle that does not move as fitted (<see cref="VehicleDefinition.Powerless"/>).
+    /// </summary>
+    internal static string PowerlessText(VehicleDefinition d) => Texts.Tr("{1} can't move: not enough power for what is fitted.", d.Text(d.Name));
+
+    /// <summary>
+    /// <paramref name="v"/> was sent somewhere and does not move as fitted, however the goal came: it is dropped, and a
+    /// player's driver is told. A grounded vehicle only: one in the air keeps flying on what it has.
+    /// </summary>
+    void Refuse(World world, Vehicle v)
+    {
+        if (v.Airborne) return;
+
+        Stopped(v);
+        if (world.Characters.TryResolveNext(v.Driver, out int slot) && world.Characters.Cold(slot) is { IsPlayer: true }) world.Post(PowerlessText(v.Definition));
     }
 
     /// <summary>
@@ -1137,9 +1171,47 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
     public void Ready(World world, bool fromSave) => _world = world;
 
-    public Locks.Fixture? Container(World world, string site) => VehicleInventories.Find(world, site);
+    public Locks.Fixture? Container(World world, string site) => VehicleInventories.Find(world, site) ?? VehicleComponents.Find(world, site);
 
-    public bool Reaches(World world, int slot, string site) => VehicleInventories.Inside(world, slot, site);
+    /// <summary>
+    /// Why <paramref name="item"/> may not be installed into <paramref name="slot"/> of vehicle <paramref name="vehicle"/> now, in
+    /// the player's language, or null when it may: the vehicle there and neither a wreck nor under way, the slot its own, the
+    /// item a component of the slot's kind and size that the slot's own rule lets in. A taken slot is no reason: what is in
+    /// it comes out for the new one. Every way a component is installed asks this (<see cref="InstallComponent"/>; a drop on
+    /// the vehicle window's slot, <see cref="Refuses"/>). Only reads.
+    /// </summary>
+    public string? Refusal(VehicleId vehicle, string slot, Items.ItemInstance item)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(item);
+        return Find(vehicle) is { } v ? VehicleFitting.Refusal(this, v, slot, item) : Texts.Tr("The vehicle is gone.");
+    }
+
+    /// <summary>
+    /// <paramref name="v"/> no longer works (a required component gone): its goal is dropped and its convoy stops.
+    /// </summary>
+    internal void Stopped(Vehicle v)
+    {
+        Columns.Cancel(v);
+        v.Route.Set(null);
+    }
+
+    public bool Reaches(World world, int slot, string site) =>
+        VehicleInventories.Inside(world, slot, site) || VehicleComponents.Reaches(world, this, slot, site);
+
+    public IReadOnlyList<Items.ContainerSection> Sections(World world, string site) =>
+        VehicleComponents.Of(this, site) is { } v ? VehicleComponents.Sections(v.Definition) : [];
+
+    /// <summary>
+    /// The rule of a components inventory's slots for a move by hand: what goes in is what <see cref="Refusal"/> lets in, and
+    /// nothing comes out of a vehicle under way. Another mod's container, and a move already refused, are left as they are.
+    /// </summary>
+    public string? Refuses(World world, in Items.ContainerSectionAsk ask)
+    {
+        if (ask.Refusal is not null || VehicleComponents.Of(this, ask.Site) is not { } v) return ask.Refusal;
+
+        return ask.Use == Items.StorageUse.Take ? VehicleFitting.Locked(v) : VehicleFitting.Refusal(this, v, ask.Section.Name, ask.Item);
+    }
 
     #endregion
 
@@ -1287,9 +1359,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
             yield return new SavedVehicle(v.Definition.Id, v.Position, v.Rotation, riders, v.RampDown, v.Damage)
             {
-                Attachment = v.Definition.Attached?.Id,
-                Attachments = v.Definition.Fitted.ToDictionary(f => f.Key, f => f.Value.Id),
-                Options = new Dictionary<string, string>(v.Definition.Chosen),
+                Components = v.Components.Items.GroupBy(i => i.Section).ToDictionary(g => g.Key, g => g.First().Record),
+                ComponentItems = Locks.ContainerSave.Write(v.Components),
                 Inventory = v.Inventory,
                 LightsOff = v.LightsOff,
                 FlightMode = v.Flight?.Mode ?? FlightMode.Land,
@@ -1317,23 +1388,41 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// A saved vehicle's attachments by point: each point's saved id it still has; a save from before the points names only the first point's.
+    /// A saved vehicle's components by slot: each slot's saved one that is still registered and still fits it; a save from before
+    /// the components names none, and the vehicle gets its stock ones.
     /// </summary>
-    static Dictionary<string, AttachmentDefinition> Fitted(VehicleDefinition bare, SavedVehicle saved)
+    Dictionary<string, ComponentDefinition> Installed(VehicleDefinition bare, SavedVehicle saved)
     {
-        var fitted = new Dictionary<string, AttachmentDefinition>();
-        var points = bare.AttachmentPoints;
-        for (int p = 0; p < points.Count; p++)
+        var installed = new Dictionary<string, ComponentDefinition>();
+        foreach (var slot in bare.Slots)
         {
-            string? id = saved.Attachments is { } named ? named.GetValueOrDefault(points[p].Id) : p == 0 ? saved.Attachment : null;
-            if (points[p].Attachments.FirstOrDefault(a => a.Id == id) is { } attachment) fitted[points[p].Id] = attachment;
+            var component = saved.Components is not { } named ? slot.Stock
+                : named.TryGetValue(slot.Id, out var id) ? _components.GetValueOrDefault(id) : null;
+            if (component is not null && VehicleDefinition.Refusal(slot, component) is null) installed[slot.Id] = component;
         }
 
-        return fitted;
+        return installed;
     }
 
     /// <summary>
-    /// Puts a saved vehicle back: its body at the pose with its attachments (one its definition no longer has: none), its riders seated at its first
+    /// A restored vehicle's component items, one per slot of its definition's: the saved item (read as the engine's container
+    /// save has it, into its slot's section), else a new one of the component. What the save holds beside them is not kept.
+    /// </summary>
+    void Restock(Vehicle v, SavedVehicle saved)
+    {
+        var kept = VehicleComponents.Make();
+        if (_data is not null && saved.ComponentItems is { } text)
+            Locks.ContainerSave.Read(text, kept, _data.Items, null, VehicleComponents.Sections(v.Definition));
+
+        foreach (var (slot, component) in v.Definition.Installed.OrderBy(i => i.Key, StringComparer.Ordinal))
+        {
+            var item = kept.Items.Find(i => i.Section == slot && i.Record == component.Id);
+            VehicleComponents.Put(v.Components, slot, item ?? VehicleComponents.Item(_data?.Items, component));
+        }
+    }
+
+    /// <summary>
+    /// Puts a saved vehicle back: its body at the pose with its components (one that is no longer registered or no longer fits: none), its riders seated at its first
     /// step once they are in the world (a definition no mod registers now is dropped with a log line); the caller fills its inventory, returned.
     /// </summary>
     Items.Inventory? Restore(SavedVehicle saved)
@@ -1344,10 +1433,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             return null;
         }
 
-        var d = bare.WithFitted(Fitted(bare, saved), saved.Options ?? new Dictionary<string, string>());
+        var d = bare.WithInstalled(Installed(bare, saved));
         _physics ??= new VehiclePhysics();
         var id = new VehicleId(++_lastId);
         var v = new Vehicle(id, d, _physics.AddBody(d, saved.Position, saved.Rotation, id.Value)) { Position = saved.Position, Rotation = saved.Rotation };
+        Restock(v, saved);
         v.Waiting = saved.Riders.Length == v.Riders.Length ? saved.Riders : null;
         (v.RampDown, v.RampLowered) = d.Ramp is null ? (false, 0) : (saved.RampDown, saved.RampDown ? 1 : 0);
         (v.Damage, v.Broken) = (Math.Clamp(saved.Damage, 0, d.Health), saved.Damage >= d.BrokenAt * d.Health);
@@ -1427,6 +1517,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Damage);
             hasher.Add(v.Load);
             hasher.Add(v.Cargo.Count);
+            foreach (var slot in v.Definition.Bare.Slots)
+                hasher.Add(v.Definition.Installed.TryGetValue(slot.Id, out var component) ? Rng.StableHash(component.Id) : 0);
             hasher.Add(v.Broken);
             hasher.Add(v.Destroyed);
             hasher.Add(v.EngineOn);

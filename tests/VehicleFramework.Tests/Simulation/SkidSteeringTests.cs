@@ -83,13 +83,13 @@ public class SkidSteeringTests
     }
 
     [Fact]
-    public void AnOptionWithMoreWheelsIsStoodOnAndDrivenAtOnce()
+    public void AComponentWithMoreWheelsIsStoodOnAndDrivenAtOnce()
     {
         using var sim = new SimWorld();
         var id = Crewed(sim, TestVehicles.Crawler);
         float stood = sim.Get(id).Position.Y;
 
-        sim.Send(tick => new ConfigureVehicle(id, TestVehicles.WheelSlot, TestVehicles.MoreWheels) { Tick = tick });
+        sim.Fit(id, TestVehicles.WheelSlot, TestVehicles.MoreWheels);
         sim.RunSeconds(2);
         var (start, forward) = (sim.Get(id).Position, sim.Get(id).Forward);
         Steer(sim, id, start + forward * 5000, 4);

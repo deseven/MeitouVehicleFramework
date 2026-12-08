@@ -147,16 +147,10 @@ internal static class HullDynamics
     }
 
     /// <summary>
-    /// The speed the hull makes at full throttle (units per second): where the drive, the power over the speed, meets the water's drag,
-    /// no more than its top speed.
+    /// The speed the hull makes at full throttle on <paramref name="watts"/> (units per second): where its drive meets the water's
+    /// drag (<see cref="TopSpeeds.Hull"/>), no more than its top speed. An engine's top speed is that very speed on its full power;
+    /// a paddled hull's is the pace given it, which its paddlers may not reach.
     /// </summary>
-    public static float Attainable(VehicleDefinition d, float watts)
-    {
-        var hull = d.Hull ?? new WaterHull();
-        float power = watts * UnitsPerWatt;
-        float speed = MathF.Cbrt(power / hull.Drag);
-        if (speed < LowSpeed) speed = MathF.Sqrt(power / (LowSpeed * hull.Drag));
-
-        return MathF.Min(speed, d.TopSpeed);
-    }
+    public static float Attainable(VehicleDefinition d, float watts) =>
+        MathF.Min(TopSpeeds.Hull((d.Hull ?? new WaterHull()).Drag, watts), d.TopSpeed);
 }

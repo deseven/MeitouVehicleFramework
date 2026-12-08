@@ -34,9 +34,10 @@ sealed class SimWorld : IDisposable
 
         Walk = new FlatGround(Ground, lakeBed);
         // The crash rolls' purpose is the mod's own in the game: any one does here.
-        Vehicles = new VehicleSystem(definitions, new TerrainEnvironment(Walk), null, synchronousPaths: true, data: null, RngPurpose.Spawn, listeners);
+        Vehicles = new VehicleSystem(definitions, new TerrainEnvironment(Walk), null, synchronousPaths: true, data: null, RngPurpose.Spawn, listeners,
+            TestVehicles.Components);
         var movement = new MovementSystem(new PathService(Walk, synchronous: true));
-        World = new World(new WorldSettings { Threads = 1, PublishSnapshots = false }, Walk, [_serial, movement, Vehicles]);
+        World = new World(new WorldSettings { Threads = 1, PublishSnapshots = false }, Walk, [new Meitou.Simulation.Player.PlayerSystem(), _serial, movement, Vehicles]);
         if (save is not null)
         {
             using var stream = new MemoryStream(save);
@@ -95,6 +96,30 @@ sealed class SimWorld : IDisposable
         return id;
     }
 
+    /// <summary>
+    /// Puts a new item of <paramref name="component"/> (null: nothing) into <paramref name="slot"/> of vehicle <paramref name="id"/>'s
+    /// components inventory in place of what is there, as anything that moves items would, and runs the tick that fits the vehicle to it.
+    /// </summary>
+    public void Fit(VehicleId id, string slot, ComponentDefinition? component)
+    {
+        InTick(_ =>
+        {
+            var components = Get(id).Components;
+            components.Items.RemoveAll(i => i.Section == slot);
+            if (component is not null) VehicleComponents.Put(components, slot, VehicleComponents.Item(null, component));
+        });
+    }
+
+    /// <summary>
+    /// A new item of <paramref name="component"/> in <paramref name="character"/>'s inventory, as the game's own item spawns give one.
+    /// </summary>
+    public Meitou.Simulation.Items.ItemInstance Give(CharacterId character, ComponentDefinition component)
+    {
+        var item = VehicleComponents.Item(null, component);
+        InTick(world => Assert.True(world.Characters.TryResolveNext(character, out int slot) && world.Characters.Cold(slot)!.Inventory!.Add(item)));
+        return item;
+    }
+
     public Vehicle Get(VehicleId id) => Vehicles.Find(id) ?? throw new InvalidOperationException($"no vehicle {id.Value}");
 
     /// <summary>
@@ -129,7 +154,7 @@ sealed class SimWorld : IDisposable
     /// <summary>
     /// A character standing at (<paramref name="x"/>, <paramref name="z"/>), in a squad of its own.
     /// </summary>
-    public CharacterId AddCharacter(float x, float z)
+    public CharacterId AddCharacter(float x, float z, bool player = false)
     {
         var hot = new CharacterHot
         {
@@ -138,7 +163,7 @@ sealed class SimWorld : IDisposable
         };
         var squad = new Squad { Id = World.Squads.NextId(), TemplateId = "test" };
         World.Squads.Add(squad);
-        var id = World.Characters.Spawn(hot, new CharacterCold { SquadId = squad.Id }, World.Tick);
+        var id = World.Characters.Spawn(hot, new CharacterCold { SquadId = squad.Id, Inventory = new Meitou.Simulation.Items.Inventory(), IsPlayer = player, Faction = player ? World.Player.Faction : 0 }, World.Tick);
         squad.Members.Add(id);
         squad.Leader = id;
         return id;

@@ -9,10 +9,9 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Vehicle jobs for the characters: a seat held as a job, repairs through the Engineer job
 - Carrier decks and ramps: characters, other vehicles and buildable objects carried on a vehicle
 - Cargo: inventories, and weight that changes how a vehicle drives, floats and flies
-- Attachments and upgrades: swappable bodies on attachment points (one may change the vehicle's wheels and body: a sidecar), and parts picked per vehicle (engines, drives, suspensions, tyres and tracks, cabins, propellers, rotors, frames)
 - Damage: crashes, running characters over, fights round and against a vehicle, broken and destroyed states, repairs, explosions and wrecks
 - Sound and effects: synthesized engines, rotors, horns, breakdowns and explosions; lights, exhaust smoke, wakes, tyre tracks
-- Interface: a vehicle's menu and info window, translated into nine languages; the routes of the vehicles under way on the world map
+- Interface: a vehicle's menu and window, translated into nine languages; the routes of the vehicles under way on the world map
 - Saving and loading
 - For mod authors: definitions for everything above, events, moving parts, own engine tunings and own sounds, translations of a mod's texts, console and debug tools, traces with plots (see [USING_FRAMEWORK.md](USING_FRAMEWORK.md))
 - A test suite that runs without the game
@@ -22,6 +21,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Electricity and fuel: vehicles that need to be fuelled or charged, and that run dry
 - More engine types and energy sources beyond combustion and muscle
 - Combat AI: crews that use their vehicle in a fight on their own (keeping range, bringing turrets to bear, pulling out when it breaks)
+- Modular vehicles built from in-game items (in progress). Done: components as real items with a footprint and a weight, slots that take them by kind and size, required slots and inoperable vehicles, mass from what is installed, top speed from the installed power, a vehicle too weak for what is fitted refusing to move, components as blast debris, console commands to install and remove, the vehicle window as a picture of the vehicle with its slots in named boxes, laid out by the mod, and drag and drop; components' icons as pictures the mod ships; the item picker's categories named by the mod
 - Vehicle-specific weapons beyond the game's mounted turrets
 
 ## Phase III: a place in the world

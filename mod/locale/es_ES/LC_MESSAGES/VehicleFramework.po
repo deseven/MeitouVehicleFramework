@@ -15,8 +15,11 @@ msgstr "No se puede subir a {1} mientras esté volcado."
 msgid "{1} is broken and needs repair."
 msgstr "{1} está averiado y necesita reparación."
 
-msgid "{1} kg (base {2}, load {3})"
-msgstr "{1} kg (base {2}, carga {3})"
+msgid "{1} kg"
+msgstr "{1} kg"
+
+msgid "chassis {1}, parts {2}, load {3}"
+msgstr "chasis {1}, piezas {2}, carga {3}"
 
 msgid "{1} kW ({2} hp)"
 msgstr "{1} kW ({2} CV)"
@@ -32,9 +35,6 @@ msgstr "{1} de {2}, averiado"
 
 msgid "{1} x {2}, {3} items"
 msgstr "{1} x {2}, {3} objetos"
-
-msgid "Attachment"
-msgstr "Accesorio"
 
 msgid "Exit vehicle"
 msgstr "Salir del vehículo"
@@ -264,3 +264,36 @@ msgstr "Entendido"
 
 msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
 msgstr "Los comentarios son bienvenidos: en la página de Steam Workshop, en las incidencias del repositorio o en el Discord de MeitouClient."
+
+msgid "{1} can't move without: {2}."
+msgstr "{1} no puede moverse, le falta: {2}."
+
+msgid "{1} can't move: not enough power for what is fitted."
+msgstr "{1} no puede moverse: no tiene potencia suficiente para lo que lleva montado."
+
+msgid "A wreck's components can't be changed."
+msgstr "Los componentes de unos restos no se pueden cambiar."
+
+msgid "Components can't be changed while the vehicle is moving."
+msgstr "Los componentes no se pueden cambiar mientras el vehículo se mueve."
+
+msgid "Empty"
+msgstr "Vacío"
+
+msgid "Missing"
+msgstr "Falta"
+
+msgid "N/A"
+msgstr "N/D"
+
+msgid "That component doesn't fit this slot."
+msgstr "Ese componente no encaja en esta ranura."
+
+msgid "That is not a vehicle component."
+msgstr "Eso no es un componente de vehículo."
+
+msgid "The vehicle has no such slot."
+msgstr "El vehículo no tiene esa ranura."
+
+msgid "The vehicle is gone."
+msgstr "El vehículo ya no está."

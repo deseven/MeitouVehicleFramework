@@ -66,7 +66,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     List<(string, string)> PanelLines(VehicleSnapshot v)
     {
         var lines = new List<(string, string)> { (Texts.Tr("Speed:"), Texts.Tr("{1,num} km/h", (int)MathF.Round(MathF.Abs(v.Speed) * UnitsPerSecondToKmh))) };
-        if (v.Definition.EngineSound is not null) lines.Add((Texts.Tr("RPM:"), VehicleInfoWindow.Rpm(v, revs)));
+        if (v.Definition.EngineSound is not null) lines.Add((Texts.Tr("RPM:"), VehicleWindow.Rpm(v, revs)));
         if (v.Flight is { } flight)
         {
             lines.Add((Texts.Tr("Mode:"), flight.Mode == FlightMode.Hover ? Texts.Tr("Fly and hover") : Texts.Tr("Fly and land")));
@@ -138,7 +138,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         string exit = walking ? Texts.Tr("Let go") : Texts.Tr("Exit vehicle");
         if (riders.Length > 0) verbs.Add(new(exit, () => enqueue(new LeaveVehicleOrder(riders) { Tick = tick })));
 
-        // Its own storage, opened as a container is, and its info window.
+        // Its own storage, opened as a container is, and its window.
         string storage = VehicleInventories.Key(vehicle.Id);
         if (vehicle.Definition.Inventory is not null && !vehicle.Destroyed) verbs.Add(new(Texts.Tr("Inventory"), () => mod.Interface.OpenContainer(storage)));
         verbs.Add(new(Texts.Tr("Vehicle info"), () => display.Info.Open(vehicle.Id)));

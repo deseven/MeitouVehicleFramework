@@ -62,7 +62,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
 {
     public VehicleId Id { get; } = id;
     /// <summary>
-    /// Its definition, with its attachment when it has one (<see cref="VehicleDefinition.With"/>; <see cref="VehicleAttachments"/>).
+    /// Its definition as its components make it (<see cref="VehicleDefinition.WithInstalled"/>; <see cref="VehicleFitting"/>).
     /// </summary>
     public VehicleDefinition Definition { get; private set; } = definition;
     public BodyHandle Body { get; } = body;
@@ -82,11 +82,16 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// Its own item storage (null: its definition gives none). Its items are saved with it.
     /// </summary>
     public Items.Inventory? Inventory { get; set; } = VehicleInventories.Make(definition.Inventory);
+    /// <summary>
+    /// Its installed components, as items: one section per slot, named by the slot's id (<see cref="VehicleComponents"/>). What
+    /// is in it is what is installed; saved with it. A wreck keeps what it was destroyed with.
+    /// </summary>
+    public Items.Inventory Components { get; } = VehicleComponents.Make();
 
     /// <summary>
-    /// Takes <paramref name="next"/> as its definition (another attachment), its seats' arrays sized to it (riders of seats past its count must
-    /// have left them); the inventory is the caller's (<see cref="VehicleInventories.Refit"/>). Another number of wheels (an option that
-    /// replaces them) starts each at its rest.
+    /// Takes <paramref name="next"/> as its definition (other components), its seats' arrays sized to it (riders of seats past its count must
+    /// have left them); the inventory is the caller's (<see cref="VehicleInventories.Refit"/>). Another number of wheels (a component
+    /// that replaces them, a slot left empty) starts each at its rest.
     /// </summary>
     internal void Redefine(VehicleDefinition next)
     {

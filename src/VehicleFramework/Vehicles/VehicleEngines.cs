@@ -3,7 +3,8 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// Whether a vehicle's engine runs: it starts when its driver sits down,
 /// stops after standing with nowhere to go for a time of its own (<see cref="IdleFor"/>) and starts again when it is sent somewhere. A start takes
-/// <see cref="StartSeconds"/>, and the vehicle does not drive until it is over. Without a driver, or broken, it is off. A vehicle that is
+/// <see cref="StartSeconds"/>, and the vehicle does not drive until it is over. Without a driver, broken or inoperable
+/// (<see cref="VehicleDefinition.Operable"/>), it is off. A vehicle that is
 /// not driven by an engine, and an air vehicle (its rotor has its own run-up), runs whenever it is crewed. Not saved: a loaded vehicle's
 /// engine starts as its driver is seated again.
 /// </summary>
@@ -36,7 +37,7 @@ internal static class VehicleEngines
     /// </summary>
     public static bool Step(World world, Vehicle v)
     {
-        var driver = v.Broken ? CharacterId.None : v.Driver;
+        var driver = v.Broken || !v.Definition.Operable ? CharacterId.None : v.Driver;
         bool boarded = !driver.IsNone && driver != v.EngineDriver;
         v.EngineDriver = driver;
         if (v.Definition.Medium == VehicleMedium.Air || v.Definition.Power.Source != PowerSource.Engine)

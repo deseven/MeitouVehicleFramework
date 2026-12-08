@@ -48,11 +48,15 @@ static class TestVehicles
         Flight = new FlightDefinition(),
     };
 
-    public static AttachmentDefinition Attachment(string id, float mass, params SeatDefinition[] seats) =>
-        new(id) { Name = id, Mass = mass, Seats = seats };
+    /// <summary>
+    /// A component of <paramref name="kind"/>, 2 by 2 cells.
+    /// </summary>
+    public static ComponentDefinition Component(string id, string kind, float weight = 0, Func<VehicleDefinition, VehicleDefinition>? apply = null) =>
+        new(id) { Name = id, Kind = kind, Width = 2, Height = 2, Weight = weight, Apply = apply };
 
-    public static VehicleOption Option(string id, Func<VehicleDefinition, VehicleDefinition>? apply = null) =>
-        new(id) { Name = id, Apply = apply };
-
-    public static OptionSlot Slot(string id, params VehicleOption[] choices) => new(id) { Name = id, Choices = choices };
+    /// <summary>
+    /// A slot for <see cref="Component"/>s of <paramref name="kind"/>.
+    /// </summary>
+    public static SlotDefinition Slot(string id, string kind, ComponentDefinition? stock = null, bool required = false) =>
+        new(id) { Name = id, Kind = kind, Width = 2, Height = 2, Stock = stock, Required = required };
 }

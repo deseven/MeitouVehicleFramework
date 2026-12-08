@@ -70,6 +70,12 @@ internal static class VehicleDriver
     /// </summary>
     const float SpeedGain = 1 / 20f;
     /// <summary>
+    /// The throttle's answer when the speed wanted is the vehicle's own top speed (nothing else limits it): full to within 2 units
+    /// per second of it. On <see cref="SpeedGain"/> the throttle eased off 20 under it, and the vehicle settled where that share
+    /// of its power held it, well under the figure it is given.
+    /// </summary>
+    const float TopGain = 1 / 2f;
+    /// <summary>
     /// How fast the throttle grows while the vehicle stands though it wants to go (per second: full after 2 s).
     /// </summary>
     const float StallGain = 0.5f;
@@ -314,12 +320,18 @@ internal static class VehicleDriver
         // Rolling the other way than it wants: the brakes stop it first.
         if (speed < -StuckSpeed) return new DriveInput(0, 1, steer);
 
-        float throttle = Math.Clamp((wanted - speed) * SpeedGain * (hull ? HullGain : 1), 0, 1);
+        // The top's band only with room to stop for the point from there: nearer, it eases off as it does for any other speed.
+        float throttle = Math.Clamp((wanted - speed) * Gain(hull, wanted >= d.TopSpeed && StopSpeed(v, far, way) >= d.TopSpeed), 0, 1);
         float brake = hull ? Math.Clamp((speed - wanted - SlopeBand) * BrakeGain, 0, 1) : Brake(v, speed, wanted, way);
         route.Stall = MathF.Abs(v.Speed) < StuckSpeed && wanted > StuckSpeed && brake <= 0 ? route.Stall + dt : 0;
         throttle = MathF.Max(throttle, MathF.Min(1, route.Stall * StallGain));
         return new DriveInput(brake > 0 ? 0 : way * throttle, brake, steer);
     }
+
+    /// <summary>
+    /// How hard the throttle answers the speed it lacks going ahead; <paramref name="top"/>: the speed wanted is its top speed.
+    /// </summary>
+    static float Gain(bool hull, bool top) => hull ? SpeedGain * HullGain : top ? TopGain : SpeedGain;
 
     /// <summary>
     /// How far <paramref name="point"/> lies from the body's footprint (units, in the vehicle's own X and Z; 0 over it).
@@ -644,7 +656,7 @@ internal static class VehicleDriver
 
         // A hull's drive is the power over the speed against the water's drag: on a car's gain it held a third of its throttle a
         // quarter under the speed it wanted and never made its own speed.
-        float throttle = Math.Clamp((wanted - v.Speed) * SpeedGain * (hull ? HullGain : 1), 0, 1);
+        float throttle = Math.Clamp((wanted - v.Speed) * Gain(hull, wanted >= definition.TopSpeed), 0, 1);
         float brake = Brake(v, v.Speed, braked, 1);
 
         // Standing while it wants to go: more throttle the longer it stands. The throttle is a share of the speed it lacks, and for a

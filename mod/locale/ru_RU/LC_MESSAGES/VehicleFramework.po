@@ -15,8 +15,11 @@ msgstr "В {1} нельзя сесть, пока он перевёрнут."
 msgid "{1} is broken and needs repair."
 msgstr "{1}: поломка, нужен ремонт."
 
-msgid "{1} kg (base {2}, load {3})"
-msgstr "{1} кг (база {2}, груз {3})"
+msgid "{1} kg"
+msgstr "{1} кг"
+
+msgid "chassis {1}, parts {2}, load {3}"
+msgstr "шасси {1}, детали {2}, груз {3}"
 
 msgid "{1} kW ({2} hp)"
 msgstr "{1} кВт ({2} л. с.)"
@@ -32,9 +35,6 @@ msgstr "{1} из {2}, сломана"
 
 msgid "{1} x {2}, {3} items"
 msgstr "{1} x {2}, предметов: {3}"
-
-msgid "Attachment"
-msgstr "Навесное"
 
 msgid "Exit vehicle"
 msgstr "Выйти из транспорта"
@@ -264,3 +264,36 @@ msgstr "Понятно"
 
 msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
 msgstr "Будем рады отзывам: на странице в Мастерской Steam, в issues репозитория или в Discord MeitouClient."
+
+msgid "{1} can't move without: {2}."
+msgstr "{1} не может ехать, не хватает: {2}."
+
+msgid "{1} can't move: not enough power for what is fitted."
+msgstr "{1} не может ехать: не хватает мощности для установленного."
+
+msgid "A wreck's components can't be changed."
+msgstr "Компоненты остова нельзя менять."
+
+msgid "Components can't be changed while the vehicle is moving."
+msgstr "Компоненты нельзя менять, пока транспорт движется."
+
+msgid "Empty"
+msgstr "Пусто"
+
+msgid "Missing"
+msgstr "Отсутствует"
+
+msgid "N/A"
+msgstr "Н/Д"
+
+msgid "That component doesn't fit this slot."
+msgstr "Этот компонент не подходит к этому слоту."
+
+msgid "That is not a vehicle component."
+msgstr "Это не компонент транспорта."
+
+msgid "The vehicle has no such slot."
+msgstr "У транспорта нет такого слота."
+
+msgid "The vehicle is gone."
+msgstr "Транспорта больше нет."

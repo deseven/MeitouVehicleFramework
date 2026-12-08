@@ -6,7 +6,7 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// A vehicle's own item storage: a grid its definition gives (<see cref="InventoryDefinition"/>; without stacking
 /// every item a cell of its own), opened as a container by its key (<see cref="Key"/>, resolved by <see cref="GroundBags.Find"/> as a ground bag's
-/// is: a fixture made for each ask, never registered, its contents the vehicle's own inventory), and made again when an attachment changes it,
+/// is: a fixture made for each ask, never registered, its contents the vehicle's own inventory), and made again when a component changes it,
 /// what no longer fits dropped beside the vehicle.
 /// </summary>
 public static class VehicleInventories
@@ -60,7 +60,7 @@ public static class VehicleInventories
         site is not null && world.Characters.Cold(slot)?.Riding is { } seat && site == Key(seat.Vehicle);
 
     /// <summary>
-    /// <paramref name="v"/>'s inventory made again for its definition now (another attachment): every item it held put in again in order, what
+    /// <paramref name="v"/>'s inventory made again for its definition now (another component): every item it held put in again in order, what
     /// does not fit (or every item, with no inventory now) dropped on the ground beside the vehicle.
     /// </summary>
     internal static void Refit(World world, Vehicle v)
@@ -81,7 +81,7 @@ public static class VehicleInventories
     /// <summary>
     /// A spot on the ground beside the vehicle's left side, by its middle.
     /// </summary>
-    static Vector3 Beside(World world, Vehicle v)
+    internal static Vector3 Beside(World world, Vehicle v)
     {
         var at = v.Position + Vector3.Transform(new Vector3(-(v.Definition.Size.X / 2 + BesideGap), 0, 0), v.Rotation);
         return at with { Y = world.Walkability.GroundHeight(at.X, at.Z, at.Y) };

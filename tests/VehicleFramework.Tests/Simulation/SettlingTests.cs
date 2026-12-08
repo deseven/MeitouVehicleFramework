@@ -102,7 +102,7 @@ public class SettlingTests
         sim.RunSeconds(4);
         float rise = TestVehicles.WheelRadius, highest = 0;
 
-        sim.Send(tick => new ConfigureVehicle(id, TestVehicles.WheelSlot, TestVehicles.BigWheels) { Tick = tick });
+        sim.Fit(id, TestVehicles.WheelSlot, TestVehicles.BigWheels);
         for (int i = 0; i < 100; i++)
         {
             sim.Run(1);

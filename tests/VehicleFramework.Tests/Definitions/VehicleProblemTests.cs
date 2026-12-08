@@ -30,13 +30,25 @@ public class VehicleProblemTests
         { "wheel without a share of the weight", d => d with { Wheels = [.. d.Wheels.Select(w => w with { Share = 0 })] } },
         { "balance that falls before its largest lean", d => d with { Balance = new BalanceDefinition { MaxLean = 1, FallTilt = 0.8f } } },
         { "balance steered by its sides", d => d with { Balance = new BalanceDefinition(), Skid = new SkidSteering() } },
-        { "attachment that leaves two wheels", d => d with
+        { "stock component that leaves two wheels", d => d with
             {
-                Attachments = [new AttachmentDefinition("short") { Apply = made => made with { Wheels = [.. made.Wheels.Take(2)] } }],
+                Slots = [TestVehicles.Slot("gear", "gear", TestVehicles.Component("short", "gear", apply: made => made with { Wheels = [.. made.Wheels.Take(2)] }))],
             } },
-        { "attachment that takes a seat away", d => d with
+        { "stock component that takes a seat away", d => d with
             {
-                Attachments = [new AttachmentDefinition("bare") { Apply = made => made with { Seats = [.. made.Seats.Take(1)] } }],
+                Slots = [TestVehicles.Slot("gear", "gear", TestVehicles.Component("bare", "gear", apply: made => made with { Seats = [.. made.Seats.Take(1)] }))],
+            } },
+        { "stock component that changes the medium", d => d with
+            {
+                Slots = [TestVehicles.Slot("gear", "gear", TestVehicles.Component("wet", "gear", apply: made => made with { Medium = VehicleMedium.Water }))],
+            } },
+        { "empty slot that takes the driver's seat away", d => d with
+            {
+                Slots = [TestVehicles.Slot("gear", "gear", TestVehicles.Component("a", "gear")) with { Empty = made => made with { Seats = [] } }],
+            } },
+        { "empty optional slot that leaves two wheels", d => d with
+            {
+                Slots = [TestVehicles.Slot("gear", "gear") with { Empty = made => made with { Wheels = [.. made.Wheels.Take(2)] } }],
             } },
         { "negative design load", d => d with { DesignLoad = -1 } },
         { "box without size", d => d with { Boxes = [new BodyBox(Vector3.Zero, new Vector3(1, 0, 1))] } },
@@ -54,25 +66,23 @@ public class VehicleProblemTests
                 Deck = new DeckDefinition(new Vector2(-5, -5), new Vector2(5, 5), 0)
                     { Pockets = [new DeckArea(new Vector2(-2, 6), new Vector2(2, 9))] },
             } },
-        { "two slots of one id", d => d with
+        { "two slots of one id", d => d with { Slots = [TestVehicles.Slot("tyres", "tyres"), TestVehicles.Slot("tyres", "gear")] } },
+        { "slot without a kind", d => d with { Slots = [TestVehicles.Slot("tyres", " ")] } },
+        { "slot wider than any item", d => d with { Slots = [TestVehicles.Slot("tyres", "tyres") with { Width = ComponentDefinition.MaxWidth + 1 }] } },
+        { "slot higher than any item", d => d with { Slots = [TestVehicles.Slot("tyres", "tyres") with { Height = ComponentDefinition.MaxHeight + 1 }] } },
+        { "stock component of another kind", d => d with { Slots = [TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("a", "engine"))] } },
+        { "stock component of another size", d => d with { Slots = [TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("a", "tyres") with { Width = 3 })] } },
+        { "stock component its slot's own rule refuses", d => d with
             {
-                Options = [TestVehicles.Slot("tyres", TestVehicles.Option("a")), TestVehicles.Slot("tyres", TestVehicles.Option("b"))],
+                Slots = [TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("a", "tyres")) with { Refuses = _ => "Not this one." }],
             } },
-        { "slot without a choice", d => d with { Options = [TestVehicles.Slot("tyres")] } },
-        { "two choices of one id", d => d with { Options = [TestVehicles.Slot("tyres", TestVehicles.Option("a"), TestVehicles.Option("a"))] } },
-        { "too many slots", d => d with
+        { "stock component without an id", d => d with { Slots = [TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("", "tyres"))] } },
+        { "stock component with a driver's seat", d => d with
             {
-                Options = [.. Enumerable.Range(0, VehicleDefinition.MaxOptionSlots + 1).Select(i => TestVehicles.Slot($"s{i}", TestVehicles.Option("a")))],
+                Slots = [TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("a", "tyres") with { Seats = [TestVehicles.Driver()] })],
             } },
-        { "attachments and points together", d => d with
-            {
-                Attachments = [TestVehicles.Attachment("a", 0)],
-                Points = [new AttachmentPoint("p") { Attachments = [TestVehicles.Attachment("b", 0)] }],
-            } },
-        { "point without an attachment", d => d with { Points = [new AttachmentPoint("p")] } },
-        { "attachment without an id", d => d with { Attachments = [TestVehicles.Attachment("", 0)] } },
-        { "attachment with a driver", d => d with { Attachments = [TestVehicles.Attachment("a", 0, TestVehicles.Driver())] } },
-        { "attachment with negative mass", d => d with { Attachments = [TestVehicles.Attachment("a", -5)] } },
+        { "stock component with negative weight", d => d with { Slots = [TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("a", "tyres", -5))] } },
+        { "negative resistance", d => d with { Resistance = -1 } },
         { "engine sound with idle over top", d => d with { EngineSound = new EngineSoundDefinition(5000, 1000) } },
         { "turret seat without a building", d => d with
             {
@@ -141,18 +151,17 @@ public class VehicleProblemTests
     }
 
     [Fact]
-    public void ABalancedVehicleNeedsOnlyTwoWheelsAndAnAttachmentMayGiveItAThird()
+    public void ABalancedVehicleNeedsOnlyTwoWheelsAndAComponentMayGiveItAThird()
     {
         var bike = TestVehicles.Car() with { Balance = new BalanceDefinition(), Wheels = [.. TestVehicles.Car().Wheels.Skip(1).Take(2)] };
         var third = TestVehicles.Car().Wheels[0];
-        var rig = bike with
-        {
-            Attachments = [new AttachmentDefinition("third") { Apply = made => made with { Balance = null, Wheels = [.. made.Wheels, third] } }],
-        };
+        var sidecar = TestVehicles.Component("third", "sidecar", apply: made => made with { Balance = null, Wheels = [.. made.Wheels, third] });
+        var rig = bike with { Slots = [TestVehicles.Slot("side", "sidecar", sidecar)] };
 
         Assert.Null(bike.Problem());
         Assert.Null(rig.Problem());
-        Assert.Null(rig.With(rig.Attachments[0]).Balance);
-        Assert.Equal(3, rig.With(rig.Attachments[0]).Wheels.Count);
+        Assert.Null(rig.Stocked.Balance);
+        Assert.Equal(3, rig.Stocked.Wheels.Count);
+        Assert.NotNull(rig.With("side", null).Balance);
     }
 }

@@ -6,7 +6,7 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The vehicles' display and interface: drawn, heard and put in the navmesh each frame, picked, selected and
-/// given their menus, their info window and their build floors, through the engine's mod hooks. Host thread.
+/// given their menus, their window and their build floors, through the engine's mod hooks. Host thread.
 /// </summary>
 sealed class VehicleDisplay(ModContext mod)
 {
@@ -20,7 +20,7 @@ sealed class VehicleDisplay(ModContext mod)
     /// </summary>
     internal VehicleId? Selected => _panelFrame >= _frames - 1 ? _panelVehicle : null;
 
-    internal VehicleInfoWindow Info => field ??= new VehicleInfoWindow(mod, this, _revs);
+    internal VehicleWindow Info => field ??= new VehicleWindow(mod, this, _revs);
 
     /// <summary>
     /// The running engines' speed and load, which the drawing's exhaust and the engine sounds follow.

@@ -1,131 +1,300 @@
+using System.Numerics;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Tests.Definitions;
 
+/// <summary>
+/// What components make of a definition (<see cref="VehicleDefinition.WithInstalled"/>): what fits where, what a vehicle is without
+/// one it needs, its mass and its top speed.
+/// </summary>
 public class VehicleFittingTests
 {
-    static readonly AttachmentDefinition Box = TestVehicles.Attachment("box", 100, TestVehicles.Passenger("Back"));
-    static readonly AttachmentDefinition Rack = TestVehicles.Attachment("rack", 30);
+    static readonly ComponentDefinition Engine = TestVehicles.Component("engine-a", "engine", 100) with { Watts = 30000 };
+    static readonly ComponentDefinition BigEngine = TestVehicles.Component("engine-b", "engine", 180) with { Watts = 60000 };
+    static readonly ComponentDefinition Box = TestVehicles.Component("box", "bed", 100) with { Seats = [TestVehicles.Passenger("Back")] };
+    static readonly ComponentDefinition Rack = TestVehicles.Component("rack", "bed", 30);
 
-    static VehicleDefinition WithBox() => TestVehicles.Car() with { Attachments = [Box, Rack] };
+    /// <summary>
+    /// A car whose engine is a component it needs, with a bed for a box or a rack.
+    /// </summary>
+    static VehicleDefinition Chassis() => TestVehicles.Car() with
+    {
+        Power = VehiclePower.Engine(0),
+        Resistance = 0.2f,
+        Slots = [TestVehicles.Slot("engine", "engine", Engine, required: true), TestVehicles.Slot("bed", "bed")],
+    };
 
     [Fact]
-    public void AFittedAttachmentAddsItsMassAndSeatsAfterTheVehiclesOwn()
+    public void ASlotTakesAComponentOfItsKindAndExactSizeOnly()
     {
-        var bare = WithBox();
-        var fitted = bare.With(Box);
+        var slot = TestVehicles.Slot("engine", "engine");
 
-        Assert.Equal(bare.Mass + Box.Mass, fitted.Mass);
-        Assert.Equal(bare.Seats.Count + 1, fitted.Seats.Count);
-        Assert.Equal("Back", fitted.Seats[^1].Name);
-        Assert.Same(Box, fitted.Attached);
+        Assert.Null(VehicleDefinition.Refusal(slot, Engine));
+        Assert.NotNull(VehicleDefinition.Refusal(slot, Rack));
+        Assert.NotNull(VehicleDefinition.Refusal(slot, Engine with { Width = 3 }));
+        Assert.NotNull(VehicleDefinition.Refusal(slot, Engine with { Height = 1 }));
+        Assert.NotNull(VehicleDefinition.Refusal(slot with { Width = 3 }, Engine));
     }
 
     [Fact]
-    public void FittingThenUnfittingGivesTheBareDefinitionBack()
+    public void ASlotsOwnRuleRefusesWhatKindAndSizeLetIn()
     {
-        var bare = WithBox();
-        var back = bare.With(Box).With((AttachmentDefinition?)null);
+        var slot = TestVehicles.Slot("engine", "engine") with { Refuses = c => c.Watts > 40000 ? "Too strong for this frame." : null };
 
-        Assert.Equal(bare.Mass, back.Mass);
-        Assert.Equal(bare.Seats.Count, back.Seats.Count);
-        Assert.Null(back.Attached);
-        Assert.Same(bare, back.Bare);
+        Assert.Null(VehicleDefinition.Refusal(slot, Engine));
+        Assert.Equal("Too strong for this frame.", VehicleDefinition.Refusal(slot, BigEngine));
     }
 
     [Fact]
-    public void AnAttachmentIsAlwaysFittedToTheBareDefinitionNotAddedOnTop()
+    public void AComponentThatDoesNotFitItsSlotIsNotInstalled()
     {
-        var bare = WithBox();
-        var twice = bare.With(Box).With(Rack);
+        var made = Chassis().WithInstalled(new Dictionary<string, ComponentDefinition> { ["engine"] = Rack, ["bed"] = Engine, ["nowhere"] = Box });
 
-        Assert.Equal(bare.Mass + Rack.Mass, twice.Mass);
-        Assert.Equal(bare.Seats.Count, twice.Seats.Count);
+        Assert.Empty(made.Installed);
+        Assert.False(made.Operable);
     }
 
     [Fact]
-    public void AnInventoryOfTheAttachmentReplacesTheVehiclesOwn()
+    public void ANewVehicleHasEachSlotsStockComponent()
     {
-        var own = new InventoryDefinition(2, 2);
-        var bigger = new InventoryDefinition(6, 4);
-        var bare = TestVehicles.Car() with
+        var stocked = Chassis().Stocked;
+
+        Assert.Same(Engine, stocked.Installed["engine"]);
+        Assert.False(stocked.Installed.ContainsKey("bed"));
+        Assert.True(stocked.Operable);
+    }
+
+    [Fact]
+    public void WithoutARequiredComponentItIsInoperableAndSaysWhatItLacks()
+    {
+        var bare = Chassis().Stocked.With("engine", null);
+
+        Assert.False(bare.Operable);
+        Assert.Equal("engine", Assert.Single(bare.Missing).Id);
+        Assert.Equal(0, bare.Power.Watts);
+        Assert.Null(bare.Problem());
+    }
+
+    [Fact]
+    public void AnEmptyOptionalSlotLeavesItOperable()
+    {
+        Assert.True(Chassis().Stocked.With("bed", null).Operable);
+    }
+
+    [Fact]
+    public void TheMassIsTheChassisAndTheWeightOfWhatIsInstalled()
+    {
+        var chassis = Chassis();
+
+        Assert.Equal(chassis.Mass, chassis.WithInstalled(new Dictionary<string, ComponentDefinition>()).Mass);
+        Assert.Equal(chassis.Mass + Engine.Weight, chassis.Stocked.Mass);
+        Assert.Equal(chassis.Mass + BigEngine.Weight + Box.Weight, chassis.Stocked.With("engine", BigEngine).With("bed", Box).Mass);
+    }
+
+    [Fact]
+    public void AComponentIsAlwaysInstalledIntoTheBareDefinitionNotAddedOnTop()
+    {
+        var chassis = Chassis();
+        var twice = chassis.Stocked.With("bed", Box).With("bed", Rack);
+
+        Assert.Equal(chassis.Mass + Engine.Weight + Rack.Weight, twice.Mass);
+        Assert.Equal(chassis.Seats.Count, twice.Seats.Count);
+        Assert.Same(chassis, twice.Bare);
+        Assert.Same(chassis, twice.With("bed", null).With("engine", null).Bare);
+    }
+
+    [Fact]
+    public void TheTopSpeedGrowsWithTheInstalledPowerAndIsNoneWithoutAnEngine()
+    {
+        var chassis = Chassis();
+        float last = 0;
+        foreach (float watts in (float[])[5000, 15000, 30000, 45000, 60000, 120000])
         {
-            Inventory = own,
-            Attachments = [new AttachmentDefinition("bed") { Inventory = bigger }, Rack],
+            float top = chassis.Stocked.With("engine", Engine with { Watts = watts }).TopSpeed;
+            Assert.True(top > last, $"{watts} W gives {top}, no more than {last}");
+            last = top;
+        }
+
+        Assert.Equal(0, chassis.Stocked.With("engine", null).TopSpeed);
+    }
+
+    [Fact]
+    public void TwoEnginesAddTheirPower()
+    {
+        var twin = Chassis() with
+        {
+            Slots = [TestVehicles.Slot("left", "engine", Engine, required: true), TestVehicles.Slot("right", "engine", Engine)],
         };
 
-        Assert.Equal(bigger, bare.With(bare.Attachments[0]).Inventory);
-        Assert.Equal(own, bare.With(Rack).Inventory);
+        Assert.Equal(2 * Engine.Watts, twin.Stocked.Power.Watts);
+        Assert.Equal(Engine.Watts, twin.Stocked.With("right", null).Power.Watts);
+        Assert.True(twin.Stocked.TopSpeed > twin.Stocked.With("right", null).TopSpeed);
     }
 
     [Fact]
-    public void ARequiredPointIsNeverEmpty()
+    public void AComponentChangesAWorkedOutTopSpeedOnlyThroughWhatItIsWorkedOutOf()
     {
-        var point = new AttachmentPoint("back") { Attachments = [Box, Rack], Required = true };
-        var bare = TestVehicles.Car() with { Points = [point] };
+        var chassis = Chassis();
+        var dragging = TestVehicles.Component("wide", "bed", apply: d => d with { Resistance = d.Resistance * 2 });
+        var geared = TestVehicles.Component("tall", "bed", apply: d => d with { TopSpeed = 1 });
 
-        Assert.Equal("box", bare.With((AttachmentDefinition?)null).Fitted["back"].Id);
-        Assert.Equal("rack", bare.WithAttachment("back", Rack).Fitted["back"].Id);
+        Assert.True(chassis.Stocked.With("bed", dragging).TopSpeed < chassis.Stocked.TopSpeed);
+        Assert.Equal(chassis.Stocked.TopSpeed, chassis.Stocked.With("bed", geared).TopSpeed);
+        Assert.True(chassis.Stocked.With("bed", Box).TopSpeed < chassis.Stocked.TopSpeed, "a heavier car is no slower");
     }
 
     [Fact]
-    public void SeatsOfPointsFollowTheirOrderAfterTheVehiclesOwn()
+    public void WithoutAResistanceTheTopSpeedIsTheDefinitionsOwn()
     {
-        var first = new AttachmentPoint("front") { Attachments = [Box] };
-        var second = new AttachmentPoint("back") { Attachments = [Box] };
-        var d = (TestVehicles.Car() with { Points = [first, second] }).WithAttachment("front", Box).WithAttachment("back", Box);
-        int own = d.Bare.Seats.Count;
+        var plain = Chassis() with { Resistance = 0, TopSpeed = 123 };
+
+        Assert.Equal(123, plain.Stocked.TopSpeed);
+        Assert.Equal(123, plain.Stocked.With("engine", BigEngine).TopSpeed);
+    }
+
+    [Fact]
+    public void OfSeveralEnginesTheMostPowerfulOneIsHeard()
+    {
+        var small = Engine with { Sound = new EngineSoundDefinition(900, 5000) };
+        var big = BigEngine with { Sound = new EngineSoundDefinition(600, 3000) };
+        var twin = Chassis() with
+        {
+            Slots = [TestVehicles.Slot("left", "engine", small, required: true), TestVehicles.Slot("right", "engine")],
+        };
+
+        Assert.Equal(900, twin.Stocked.EngineSound!.IdleRpm);
+        Assert.Equal(600, twin.Stocked.With("right", big).EngineSound!.IdleRpm);
+        Assert.Equal(600, twin.Stocked.With("left", big).With("right", small).EngineSound!.IdleRpm);
+        Assert.Equal(900, twin.Stocked.With("right", small with { Id = "engine-c", Sound = new EngineSoundDefinition(700, 4000) }).EngineSound!.IdleRpm);
+    }
+
+    [Fact]
+    public void ASlotGivesASharedComponentItsLooksAndItsSeatsPlacesOnThisVehicle()
+    {
+        var here = new SeatDefinition(new Vector3(1, 2, 3)) { Name = "Bed seat" };
+        var part = new VehiclePart("box-on-this-car.mesh");
+        var chassis = Chassis() with
+        {
+            Slots =
+            [
+                TestVehicles.Slot("engine", "engine", Engine, required: true),
+                TestVehicles.Slot("bed", "bed") with { Adapt = c => c.Seats.Count == 1 ? c with { Seats = [here], Parts = [part] } : c },
+            ],
+        };
+
+        var d = chassis.Stocked.With("bed", Box);
+
+        Assert.Equal(here, d.Seats[^1]);
+        Assert.Contains(part, d.Parts);
+        Assert.Contains(part, d.ComponentParts);
+        Assert.Same(Box, d.Installed["bed"]);
+        Assert.Null(d.Problem());
+        Assert.NotNull((chassis with { Slots = [chassis.Slots[0], chassis.Slots[1] with { Adapt = c => c with { Seats = [] } }] }).Stocked.With("bed", Box).Problem());
+    }
+
+    [Fact]
+    public void AComponentsSeatsComeAfterTheVehiclesOwnInTheSlotsOrder()
+    {
+        var chassis = Chassis() with
+        {
+            Slots = [TestVehicles.Slot("engine", "engine", Engine, required: true), TestVehicles.Slot("front", "bed"), TestVehicles.Slot("back", "bed")],
+        };
+        var d = chassis.Stocked.With("back", Box).With("front", Box);
+        int own = chassis.Seats.Count;
 
         Assert.Equal((own, 1), d.SeatsOf("front"));
         Assert.Equal((own + 1, 1), d.SeatsOf("back"));
         Assert.Equal(own + 2, d.Seats.Count);
+        Assert.Equal("Back", d.Seats[^1].Name);
     }
 
     [Fact]
-    public void OptionsApplyAfterTheAttachmentInSlotOrder()
+    public void AComponentsSeatsAndMeshAreSetAtItsSlotsMount()
+    {
+        var mount = new Vector3(0, 2, -10);
+        var seated = Box with { Mesh = "box.mesh" };
+        var chassis = Chassis() with
+        {
+            Slots = [TestVehicles.Slot("engine", "engine", Engine, required: true), TestVehicles.Slot("bed", "bed") with { Mount = mount }],
+        };
+
+        var d = chassis.Stocked.With("bed", seated);
+
+        Assert.Equal(TestVehicles.Passenger().Position + mount, d.Seats[^1].Position);
+        var part = Assert.Single(d.ComponentParts);
+        Assert.Equal("box.mesh", part.Mesh);
+        Assert.Equal(mount, part.Offset);
+        Assert.Contains(part, d.Parts);
+        Assert.Equal(d.ComponentParts, d.Debris);
+    }
+
+    [Fact]
+    public void ASlotThatDoesNotDrawStillGivesItsComponentsMeshToTheDebris()
+    {
+        var chassis = Chassis() with
+        {
+            Slots = [TestVehicles.Slot("engine", "engine", Engine with { Mesh = "engine.mesh" }, required: true) with { Draws = false }],
+        };
+
+        Assert.Empty(chassis.Stocked.ComponentParts);
+        Assert.Equal("engine.mesh", Assert.Single(chassis.Stocked.Debris).Mesh);
+    }
+
+    [Fact]
+    public void AnInventoryOfAComponentReplacesTheVehiclesOwn()
+    {
+        var own = new InventoryDefinition(2, 2);
+        var bigger = new InventoryDefinition(6, 4);
+        var chassis = Chassis() with { Inventory = own };
+
+        Assert.Equal(bigger, chassis.Stocked.With("bed", Rack with { Inventory = bigger }).Inventory);
+        Assert.Equal(own, chassis.Stocked.With("bed", Rack).Inventory);
+    }
+
+    [Fact]
+    public void WhatComponentsDoIsAppliedInTheSlotsOrderAfterAllTheirData()
     {
         var seen = new List<string>();
-        var slots = new[]
+        ComponentDefinition Noting(string id, string kind, float weight) =>
+            TestVehicles.Component(id, kind, weight, d => { seen.Add($"{id} at {d.Mass}"); return d; });
+        var chassis = Chassis() with
         {
-            TestVehicles.Slot("engine", TestVehicles.Option("big", d => { seen.Add($"engine at {d.Mass}"); return d with { Mass = d.Mass * 2 }; })),
-            TestVehicles.Slot("tyres", TestVehicles.Option("fat", d => { seen.Add($"tyres at {d.Mass}"); return d with { Mass = d.Mass + 1 }; })),
+            Slots =
+            [
+                TestVehicles.Slot("engine", "engine", Noting("e", "engine", 100), required: true)
+                    with { Fit = (d, c) => { seen.Add($"slot of {c.Id}"); return d; } },
+                TestVehicles.Slot("bed", "bed", Noting("b", "bed", 10)),
+            ],
         };
-        var bare = WithBox() with { Options = slots };
 
-        var made = bare.With(Box, new Dictionary<string, string>());
+        float mass = chassis.Stocked.Mass;
 
-        float afterBox = bare.Mass + Box.Mass;
-        Assert.Equal([$"engine at {afterBox}", $"tyres at {afterBox * 2}"], seen);
-        Assert.Equal(afterBox * 2 + 1, made.Mass);
+        Assert.Equal(chassis.Mass + 110, mass);
+        Assert.Equal([$"e at {mass}", "slot of e", $"b at {mass}"], seen);
     }
 
     [Fact]
-    public void ASlotWithoutAChoiceOrWithAnUnknownOneTakesItsFirst()
+    public void AnEmptySlotMakesTheVehicleWhatItSaysItIsWithoutIt()
     {
-        var bare = TestVehicles.Car() with
+        var chassis = Chassis() with
         {
-            Options = [TestVehicles.Slot("tyres", TestVehicles.Option("road", d => d with { Mass = 1 }), TestVehicles.Option("mud", d => d with { Mass = 2 }))],
+            Slots =
+            [
+                TestVehicles.Slot("engine", "engine", Engine, required: true),
+                TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("road", "tyres", 40), required: true) with { Empty = SlotDefinition.NoWheels },
+            ],
         };
 
-        Assert.Equal("road", bare.With("tyres", "no-such-tyre").Chosen["tyres"]);
-        Assert.Equal(1, bare.With("tyres", "no-such-tyre").Mass);
-        Assert.Equal("mud", bare.With("tyres", "mud").Chosen["tyres"]);
-        Assert.Equal(2, bare.With("tyres", "mud").Mass);
+        Assert.Equal(4, chassis.Stocked.Wheels.Count);
+        Assert.Empty(chassis.Stocked.With("tyres", null).Wheels);
+        Assert.Null(chassis.Problem());
     }
 
     [Fact]
-    public void AChoiceKeepsTheAttachmentAndTheTranslation()
+    public void InstallingKeepsTheTranslation()
     {
-        var bare = WithBox() with
-        {
-            Translate = s => s + "!",
-            Options = [TestVehicles.Slot("tyres", TestVehicles.Option("road"), TestVehicles.Option("mud"))],
-        };
+        var made = (Chassis() with { Translate = s => s + "!" }).Stocked.With("bed", Rack);
 
-        var made = bare.With(Box).With("tyres", "mud");
-
-        Assert.Same(Box, made.Attached);
-        Assert.Equal("mud", made.Chosen["tyres"]);
         Assert.Equal("x!", made.Text("x"));
     }
 }

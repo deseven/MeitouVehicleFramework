@@ -293,8 +293,7 @@ public class SidecarTests
     static Vehicle Rig(SimWorld sim)
     {
         var id = sim.Spawn(TestVehicles.Bike);
-        sim.Send(tick => new AttachVehicle(id, TestVehicles.Sidecar) { Tick = tick });
-        sim.Run(1);
+        sim.Fit(id, TestVehicles.SidecarSlot, TestVehicles.Sidecar);
         return sim.Get(id);
     }
 
@@ -377,7 +376,7 @@ public class SidecarTests
         var rig = Rig(sim);
         sim.RunSeconds(4);
 
-        sim.Send(tick => new AttachVehicle(rig.Id, null) { Tick = tick });
+        sim.Fit(rig.Id, TestVehicles.SidecarSlot, null);
         sim.RunSeconds(6);
 
         Assert.NotNull(rig.Definition.Balance);

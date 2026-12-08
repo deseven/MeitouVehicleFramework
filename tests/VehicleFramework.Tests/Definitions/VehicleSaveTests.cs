@@ -18,9 +18,8 @@ public class VehicleSaveTests
     static SavedVehicle Everything() => new("test-heli", new Vector3(10, 20, 30), Quaternion.Normalize(new Quaternion(0.1f, 0.2f, 0.3f, 0.9f)),
         [Rider, LastingId.None], true, 125.5f)
     {
-        Attachment = "box",
-        Attachments = new Dictionary<string, string> { ["back"] = "box" },
-        Options = new Dictionary<string, string> { ["tyres"] = "mud" },
+        Components = new Dictionary<string, string> { ["back"] = "test-box", ["tyres"] = "test-mud" },
+        ComponentItems = "[]",
         LightsOff = true,
         FlightMode = FlightMode.Hover,
         Flying = true,
@@ -46,25 +45,28 @@ public class VehicleSaveTests
         Assert.Equal(saved.SeatJobs, read.SeatJobs);
         Assert.True(read.RampDown);
         Assert.Equal(saved.Damage, read.Damage);
-        Assert.Equal("box", read.Attachment);
-        Assert.Equal(saved.Attachments, read.Attachments);
-        Assert.Equal(saved.Options, read.Options);
+        Assert.Equal(saved.Components, read.Components);
+        Assert.Equal(saved.ComponentItems, read.ComponentItems);
         Assert.True(read.LightsOff);
         Assert.Equal(FlightMode.Hover, read.FlightMode);
         Assert.True(read.Flying);
     }
 
     [Fact]
-    public void WithoutAttachmentsOptionsOrJobsTheyAreReadBackAsNone()
+    public void AVehicleWithoutComponentsIsReadBackWithNoneAndOneFromBeforeThemWithoutTheField()
     {
         using var stream = new MemoryStream();
 
-        VehicleSave.Write(stream, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0)]);
+        VehicleSave.Write(stream, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0)
+        {
+            Components = new Dictionary<string, string>(),
+        }]);
         stream.Position = 0;
         var read = Assert.Single(VehicleSave.Read(stream).Vehicles).Vehicle;
 
-        Assert.Null(read.Attachments);
-        Assert.Null(read.Options);
+        Assert.NotNull(read.Components);
+        Assert.Empty(read.Components);
+        Assert.Null(read.ComponentItems);
         Assert.Null(read.SeatJobs);
     }
 
@@ -73,7 +75,7 @@ public class VehicleSaveTests
     {
         const string document = """
             [{"Definition":"test-car","Pose":[1,2,3,0,0,0,1],"Riders":["0000000000abcdef",""],"RampDown":true,"Damage":12.5,
-            "Attachment":"box","Items":null,"Options":{"tyres":"mud"},"LightsOff":true,"Attachments":{"back":"box"},
+            "Items":null,"Components":{"tyres":"test-mud"},"ComponentItems":"[]","LightsOff":true,
             "FlightMode":1,"Flying":true,"SeatJobs":["none","0000000000abcdef"]}]
             """;
 
@@ -86,9 +88,8 @@ public class VehicleSaveTests
         Assert.Equal([LastingId.None, Rider], read.SeatJobs!);
         Assert.True(read.RampDown);
         Assert.Equal(12.5f, read.Damage);
-        Assert.Equal("box", read.Attachment);
-        Assert.Equal("box", read.Attachments!["back"]);
-        Assert.Equal("mud", read.Options!["tyres"]);
+        Assert.Equal("test-mud", read.Components!["tyres"]);
+        Assert.Equal("[]", read.ComponentItems);
         Assert.True(read.LightsOff);
         Assert.Equal(FlightMode.Hover, read.FlightMode);
         Assert.True(read.Flying);
@@ -101,8 +102,7 @@ public class VehicleSaveTests
 
         var read = Assert.Single(Read(old)).Vehicle;
 
-        Assert.Null(read.Options);
-        Assert.Null(read.Attachments);
+        Assert.Null(read.Components);
         Assert.False(read.LightsOff);
         Assert.Equal(FlightMode.Land, read.FlightMode);
     }

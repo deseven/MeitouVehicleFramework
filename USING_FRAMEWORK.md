@@ -105,20 +105,112 @@ Start the game, load a save and open the dev console:
 
 There is no way yet to build or buy a vehicle in play: for now they come from the console.
 
+## Components
+The buggy above is whole as it is. A vehicle can instead be a chassis with slots, its engine and other parts being components: real items of the game with an inventory footprint and a weight, installed in the slots.
+
+```csharp
+// One engine for every vehicle with a 4 by 4 engine bay, whoever made it.
+static readonly ComponentDefinition Twin = new("mycars-engine-twin")
+{
+    Name = "Twin 2-stroke", Kind = "engine", Width = 4, Height = 4,
+    Weight = 55, Value = 1500, Mesh = "mycars_engine_twin.mesh",
+    Watts = 16000,
+    Sound = new EngineSoundDefinition(2200, 9500) { Kind = EngineKind.TwoStrokeTwin },
+};
+
+static readonly ComponentDefinition Paddles = new("mycars-tyres-paddles")
+{
+    Name = "Sand paddles", Kind = "tyres", Width = 4, Height = 4, Weight = 80, Mesh = "mycars_wheel_paddle.mesh",
+    // What it does to any vehicle: less steering lock, and a fifth more of what holds it back at speed.
+    Apply = d => d with { MaxSteer = d.MaxSteer * 0.85f, Resistance = d.Resistance * 1.2f },
+};
+
+// A bench for any vehicle with a 6 by 4 bay: two seats, placed by each vehicle's slot.
+static readonly ComponentDefinition Bench = new("mycars-bay-bench")
+{
+    Name = "Bench seat", Kind = "bay", Width = 6, Height = 4, Weight = 40, Mesh = "mycars_bench.mesh",
+    Seats = [new SeatDefinition(new Vector3(-3, 0, 0)), new SeatDefinition(new Vector3(3, 0, 0))],
+};
+
+static VehicleDefinition Buggy() => new("mycars-buggy")
+{
+    Mass = 400,                                                   // the chassis alone
+    Power = VehiclePower.Engine(0),                               // its engines are components
+    DesignLoad = 100,
+    Resistance = 0.05f,                                           // fitted: about 90 km/h on the twin's 16 kW; more power, more speed
+    Slots =
+    [
+        new SlotDefinition("engine")
+        {
+            Name = "Engine", Kind = "engine", Width = 4, Height = 4, Required = true, Stock = Twin,
+            Mount = new Vector3(0, 2, -10),                       // where the engine's mesh is drawn
+        },
+        new SlotDefinition("bay")
+        {
+            Name = "Bay", Kind = "bay", Width = 6, Height = 4,
+            // A shared bench knows nothing of this car: here are its seats and its mesh on it.
+            Adapt = bench => bench.Id != Bench.Id ? bench : bench with
+            {
+                Parts = [new VehiclePart("mycars_buggy_bench.mesh")],
+                Seats = [new SeatDefinition(new Vector3(-3, -4, -8)) { Name = "Rear right" }, new SeatDefinition(new Vector3(3, -4, -8)) { Name = "Rear left" }],
+            },
+        },
+        new SlotDefinition("tyres")
+        {
+            Name = "Tires", Kind = "tyres", Width = 4, Height = 4, Required = true, Stock = RoadTyres,
+            Draws = false,                                        // shown as the wheels instead
+            Empty = SlotDefinition.NoWheels,                      // without tyres it lies on its frame
+            Fit = (d, tyres) => d with { Wheels = [.. d.Wheels.Select(w => w with { Mesh = tyres.Mesh })] },
+        },
+    ],
+    // ...
+};
+```
+
+- **What fits where.** A slot takes a component of its `Kind` and exactly its size in cells (at most 12 by 20), nothing else decides; `Refuses` adds a rule of your own. So a component fits every vehicle with such a slot, another mod's too.
+- **What a vehicle needs.** A vehicle with a `Required` slot empty is inoperable: it is boarded, loaded, struck and repaired as ever, but its engine does not start and a move order is refused with what it lacks. `Empty` says what it is like meanwhile. One that has everything but whose top speed as fitted is none (`Powerless`: a component takes more power than the engine gives, or a rotor does not lift what is fitted) is refused a move order too, and its window says that it has not enough power for what is fitted.
+- **What a component does.** Its `Weight` is added to the chassis' `Mass` and its `Watts` to the power (several engines add up, and the most powerful one's `Sound` is heard); `Seats` and `Inventory` are more seats after the vehicle's own and the storage. Anything else is `Apply` (any vehicle) and the slot's `Fit` (this vehicle only: its wheel meshes for these tyres).
+- **What a slot makes of it.** A component that fits other vehicles too can't know where its seats are on yours or what it looks like there: the slot's `Adapt` returns the component as your vehicle has it (its `Parts`, its `Seats` with their places, names and turrets; as many seats as it has), and the vehicle is made with that.
+- **The top speed** is set last and is one figure for the window, the planners and the drivers (`TopSpeeds.Of`). An engine's is worked out of the installed power: on wheels against the rolling of the laden weight (`Mass` and `DesignLoad`, the tyres' rolling on dirt) and your `Resistance`, a figure of the chassis that you fit so the stock engine gives the stock speed (for a speed v in units per second: 100 times the watts, less rolling times mass times 98.1 times v, over v cubed); on water against the hull's `Drag`; under a rotor from what hovering with the laden weight leaves, against `Resistance` (none when it does not take off with that weight, by the rule its pilot checks the real weight with, `FlightDefinition.TakesOff`: give a helicopter the `DesignLoad` it is meant to carry, since a fit that does not lift it stays down however little is aboard); under gas from the propeller's push against `Drag`. A heavier component makes a car and a helicopter slower, and a component gears a vehicle through those figures (`Resistance`, the hull's drag), not through `TopSpeed`. A speed worked out under 1 unit per second is none. A wheeled vehicle or a rotor craft without a `Resistance`, and anything driven by muscle, keeps the `TopSpeed` you give it.
+- **How it looks.** The component's `Mesh` is drawn at the slot's `Mount` (or its `Parts`, in the mount's space), thrown by the blast that destroys the vehicle and gone from the wreck. The same mesh is the item's on the ground.
+- **Its icon.** Ship a picture of it as `icons/<component id>.png` in your mod's folder (transparent background, 50 pixels a cell of its footprint) and that is its icon. Without one the game draws the icon from the `Mesh`: `Icon` frames it (by default the mesh's origin is the middle of the picture), with one material, the mesh's first, so a mesh of several materials or one made far from its origin is better shipped as a picture.
+- **Registering.** `vehicles.AddComponent(component)` in `Initialize` for every component (a slot's `Stock` one is known without). The items' records are made in the data phase, which the engine gives only to your own entry type: implement `IModDataPhase` and call `VehicleComponents.AddRecords(context, components)` from `EditData`, with the same definitions (keep them in static fields: the entry is not initialized yet). A component's `PickerCategory` and `PickerSubCategory` are where the debug menu's item picker lists it (names of your own, shown as given, so translate them yourself): `VehicleComponents.AddPickerCategories(context, components)` in `Initialize` hands them to the game.
+- **In play.** A new vehicle has each slot's `Stock` component. Components are ordinary items: carried, dropped, traded and given as any other (the dev console's `give "<component id or name>"`, the debug menu's item picker: under Items, Other, or where you list them, see Registering). They are changed in the vehicle window, opened from the vehicle's menu (Vehicle info): each slot there is an item slot, so a component is dragged in and out as in any inventory, and one dropped on a taken slot swaps with what is in it. The character that moves it must sit in the vehicle or stand within 3 m of its box. A component of another kind or size is refused with a message, nothing goes in or out while the vehicle moves, and a wreck keeps what it had. The console does the same without the window: `vehicle install <vehicle> <slot> <component>` takes the item from the selected character's inventory (`ground` at the end: from the ground; what was in the slot goes to that character), `vehicle remove <vehicle> <slot>` gives it back (onto the ground beside the vehicle when it has no room), `vehicle slots <vehicle>` lists them.
+- **The vehicle window.** On its left is the vehicle's doll: `VehicleDefinition.Picture`, a PNG of the vehicle seen from above (nose up, its right side on the right, transparent background, light lines: the panel behind it is the game's parchment), and every slot in a box of its own under its name, drawn with cells half the game's size. The window does what the definition says:
+  - `SlotDefinition.Point` is the slot's install point, where its part is on the picture: 0 to 1 from the picture's left and from its top. `VehicleDefinition.OnPicture(size, x, z)` gives it for a point of the vehicle when the picture covers `size` units of its space round its origin.
+  - `SlotDefinition.Box` is where the middle of the slot's box stands, measured the same way, so under 0 or over 1 it stands beside the picture. Without it the box is centred on the install point; a slot with neither goes into a row under the picture. A box that does not cover its install point gets a leader line from it, with a mark at the point.
+  - `VehicleDefinition.PictureSize` is the picture's long side in pixels of the interface at scale 1. Without it the picture is as high as the figures beside it, and no wider than 320. A box is its slot (12.5 pixels a cell) under a caption 20 high, 6 round both, and at least as wide as its name, so a larger picture gives the boxes more room on it.
+  - One safety net, whatever you give: no two boxes come nearer than 6 pixels and nothing leaves the window (the doll is at most 760 by 860, less on a small screen). Boxes that meet are moved apart, each pair by half of what they overlap, along the direction they overlap the least; a box that reaches out is moved back in; boxes that stand clear are never moved. When that can't be done, and without a picture, all boxes are shown in rows, in the slots' order.
+
+  ```csharp
+  static readonly Vector2 Top = new(24, 50);                      // what the picture covers of the buggy: 2.4 by 5 m
+  // ...
+  Picture = Path.Combine(context.Folder, "mycars_buggy_top.png"),
+  Slots =
+  [
+      // Over the engine, at the back.
+      new SlotDefinition("engine") { /* ... */ Point = VehicleDefinition.OnPicture(Top, 0, -19) },
+      // The part is at the rear right wheel, its box stands to the right of the picture: a leader line joins them.
+      new SlotDefinition("tyres") { /* ... */ Point = VehicleDefinition.OnPicture(Top, 11, -16), Box = VehicleDefinition.OnPicture(Top, 22, -16) },
+  ],
+  ```
+
+  A required slot that is empty has its name and its frame in red, and the right side lists every slot with what is in it. A vehicle without slots shows its picture and its figures only.
+- **For your own code.** What is installed is what lies in the vehicle's components inventory, a container (`VehicleComponents.Key`) with one section per slot named by the slot's id (so a slot can't be called `main` or `backpack_content`); the vehicle follows it at once, however an item got there, also in the paused game. `VehicleSystem.Refusal` answers whether an item may go into a slot and why not, and a `VehicleSnapshot` has the `Slots` with their contents, `Operable` and `Missing`.
+
 ## What a vehicle can have
 All of it is set on `VehicleDefinition` and the records it holds; their doc comments in `src/VehicleFramework/Vehicles/VehicleDefinition.cs` are the reference.
 
 | What | Where | Notes |
 |---|---|---|
+| Components | `Slots`, `Resistance`, `Picture`, `PictureSize` | See [Components](#components): engines, tyres, bodies and other parts as items in slots, changed in the vehicle window |
 | Kind of vehicle | `Medium` | `Ground` on `Wheels`, `Water` on a `Hull` (`WaterHull`), `Air` with a `Flight` definition: a helicopter's rotor, or `Flight.Gas` for an airship (level, pushed and turned by propellers, `RotorDrive`) |
-| Handling | `Power`, `TopSpeed`, `Braking`, `Drag`, `MaxSteer`, `CentreOfMass`, `Ground` | `Ground` is the tyres' grip and rolling on each kind of ground. Wheels that carry unequal parts of the weight say so (`WheelDefinition.Share`): their springs, brakes and drive are sized by it |
+| Handling | `Power`, `TopSpeed`, `Resistance`, `Braking`, `Drag`, `MaxSteer`, `CentreOfMass`, `Ground` | `Ground` is the tyres' grip and rolling on each kind of ground. An engine's top speed is worked out of its power (`TopSpeeds`): `TopSpeed` counts for muscle power and for a wheeled vehicle or a rotor craft that gives no `Resistance`. Wheels that carry unequal parts of the weight say so (`WheelDefinition.Share`): their springs, brakes and drive are sized by it |
 | Body | `Size`, `Boxes`, `Parts`, `MassSize` | `Boxes` are more solid boxes (a cabin, a sidecar; the ways planned keep clear of the widest); `Parts` are the meshes, and a part can move (`Motion`: steering wheel, propeller, fan). `MassSize` is the box the mass is spread over when that is not the main box |
 | Two wheels | `Balance` | A vehicle on wheels in one line (a motorcycle), which needs only two: its rider keeps it upright and leans it into turns, its steering follows its lean, and pushed too far off its balance (`BalanceDefinition.Hold`) it tips; past `FallTilt` it is down, its riders thrown and hurt by its speed. It lies there until somebody takes a seat, which stands it up. Left by its rider it stays upright |
 | Seats | `Seats` | Order of boarding, one driver; held in or open (`Secured`: an open seat's rider can be thrown out, struck over the side and strike back; a held one only shoots), pose (`Clip`, `MovingClip`), facing (`Yaw`), a forward lean (`Pitch`), a turret (`Turret`), a walking seat for carts (`Walks`) |
 | Hand power | `VehiclePower.Manual` | Driven by the rider's strength: a kayak, a cart |
 | Cargo | `Inventory`, `DesignLoad` | Load changes how it drives and how deep a hull floats |
-| Attachments | `Attachments`, `Points` | Swappable bodies on one or several points: seats, cargo, turrets, with their own meshes and mass. One may change the rest of the vehicle while it is fitted (`AttachmentDefinition.Apply`, a function from the definition to a changed one, as an option's): a sidecar adds its wheel and box, moves the centre of mass and takes the `Balance` away |
-| Parts to pick | `Options` | Up to six slots with choices (engines, tyres, suspensions, a cabin); a choice is a function from the definition to a changed one: other wheels (their size and place too), a seat held in instead of open, more meshes |
 | Skid steering | `Skid` | Steered by its sides' drive instead of turning wheels (a tracked vehicle): it turns on the spot, its driver and the planners know it, and every turn scrubs its wheels sideways (`SkidSteering.Scrub`). Keep the wheels on the ground no longer apart front to back than about twice their gauge, or it can't turn |
 | Tracks | `WheelDefinition.Track` | A track unit drawn in a wheel's place: a frame that steers but does not roll, a belt of links running round its wheels. On the ground it is still a wheel. A long belt runs over several of the vehicle's wheels (`TrackWheel.Rides`) and bends with their suspension: those wheels are its physics, and need no mesh of their own |
 | Decks and ramps | `Deck`, `Ramp`, `Mounts` | People, vehicles and buildings carried on a vehicle; in the air the ramp stays up and the deck closed |
@@ -136,7 +228,7 @@ Besides definitions:
 - Units are the game's: 10 to a metre, so speeds are in units per second (km/h divided by 0.36). Vehicle space is x across, y up, z forward, with the origin at the middle of the physics box. Seats are given by where the rider's feet go.
 - Ids of vehicles and names of meshes, materials and textures share one namespace with the game and every other mod. Give yours a prefix of your own.
 - A wheel's mesh is centred on its axle, which runs along x; `Mirrored` turns it for the other side.
-- A vehicle given bigger wheels by an option is lifted by what they add, so it does not start inside the ground. Wheels set wider than its boxes stand outside what the planners keep clear.
-- Saves keep vehicles by their definition's id, and the ids of the attachment and options fitted. A vehicle whose mod is gone is dropped from the save when it loads; renaming an id loses the vehicles that had it.
-- An option or attachment that changes the body (its boxes, its centre of mass) changes it at once: the body is shaped again where it stands.
+- A vehicle given bigger wheels by a component is lifted by what they add, so it does not start inside the ground. Wheels set wider than its boxes stand outside what the planners keep clear.
+- Saves keep vehicles by their definition's id, with the component in each slot by its id. A vehicle whose mod is gone is dropped from the save when it loads; renaming an id loses the vehicles that had it, and a component whose id is gone leaves its slot empty.
+- A component that changes the body (its boxes, its centre of mass, its wheels) changes it at once: the body is shaped again where it stands.
 - Balance against what exists: MadBeep's vehicles are a reference for masses, powers and health.

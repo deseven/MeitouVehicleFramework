@@ -15,8 +15,11 @@ msgstr "{1}翻倒时无法乘坐。"
 msgid "{1} is broken and needs repair."
 msgstr "{1}已损坏，需要修理。"
 
-msgid "{1} kg (base {2}, load {3})"
-msgstr "{1} 千克（基础 {2}，载重 {3}）"
+msgid "{1} kg"
+msgstr "{1} 千克"
+
+msgid "chassis {1}, parts {2}, load {3}"
+msgstr "底盘 {1}，部件 {2}，载重 {3}"
 
 msgid "{1} kW ({2} hp)"
 msgstr "{1} 千瓦（{2} 马力）"
@@ -32,9 +35,6 @@ msgstr "{1} / {2}，已损坏"
 
 msgid "{1} x {2}, {3} items"
 msgstr "{1} x {2}，{3} 件物品"
-
-msgid "Attachment"
-msgstr "附件"
 
 msgid "Exit vehicle"
 msgstr "下车"
@@ -264,3 +264,36 @@ msgstr "知道了"
 
 msgid "Feedback is welcome: on the Steam Workshop page, in the repository's issues or on the MeitouClient Discord."
 msgstr "欢迎反馈：可在 Steam 创意工坊页面、仓库的 issue 或 MeitouClient 的 Discord 上留言。"
+
+msgid "{1} can't move without: {2}."
+msgstr "{1}无法移动，缺少：{2}。"
+
+msgid "{1} can't move: not enough power for what is fitted."
+msgstr "{1}无法移动：动力不足以带动所装的部件。"
+
+msgid "A wreck's components can't be changed."
+msgstr "残骸的部件无法更换。"
+
+msgid "Components can't be changed while the vehicle is moving."
+msgstr "载具移动时无法更换部件。"
+
+msgid "Empty"
+msgstr "空"
+
+msgid "Missing"
+msgstr "缺失"
+
+msgid "N/A"
+msgstr "不适用"
+
+msgid "That component doesn't fit this slot."
+msgstr "该部件不适合这个槽位。"
+
+msgid "That is not a vehicle component."
+msgstr "那不是载具部件。"
+
+msgid "The vehicle has no such slot."
+msgstr "该载具没有这个槽位。"
+
+msgid "The vehicle is gone."
+msgstr "载具已不存在。"

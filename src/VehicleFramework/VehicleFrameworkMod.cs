@@ -21,6 +21,13 @@ public sealed class VehicleFrameworkMod : IMod
 
     public IReadOnlyDictionary<string, VehicleDefinition> Definitions => _definitions;
 
+    /// <summary>
+    /// The registered components by id (their items' records).
+    /// </summary>
+    readonly Dictionary<string, ComponentDefinition> _components = [with(StringComparer.Ordinal)];
+
+    public IReadOnlyDictionary<string, ComponentDefinition> Components => _components;
+
     readonly List<IVehicleListener> _listeners = [];
 
     /// <summary>
@@ -80,6 +87,20 @@ public sealed class VehicleFrameworkMod : IMod
     }
 
     /// <summary>
+    /// A component vehicles' slots take: an item of its record's id installed in a slot of its kind and size is this component,
+    /// in any mod's vehicle. Called from a mod's <see cref="IMod.Initialize"/>; the mod makes the item's record in its data phase
+    /// (<see cref="VehicleComponents.AddRecords"/>). A slot's stock component need not be added. One that cannot be built, or whose
+    /// id is registered already, throws (refusing that mod).
+    /// </summary>
+    public void AddComponent(ComponentDefinition component)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        if (component.Problem() is { } problem) throw new ArgumentException($"Component '{component.Id}': {problem}", nameof(component));
+        if (!_components.TryAdd(component.Id, component))
+            throw new InvalidOperationException($"The component '{component.Id}' is registered already.");
+    }
+
+    /// <summary>
     /// A world's vehicle system, over the definitions registered by then; none in a world without movement (its riders' seats need it).
     /// </summary>
     VehicleSystem? Build(SystemBuildContext build, RngPurpose crashRolls)
@@ -87,7 +108,7 @@ public sealed class VehicleFrameworkMod : IMod
         if (build.Find<Movement.MovementSystem>() is null) return null;
 
         var o = build.Options;
-        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes, o.SynchronousPaths, build.Data, crashRolls, _listeners);
+        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes, o.SynchronousPaths, build.Data, crashRolls, _listeners, _components);
     }
 }
 

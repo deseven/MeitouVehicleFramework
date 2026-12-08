@@ -144,9 +144,9 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         var position = before is null ? now.Position : Interp.Lerp(before.Position, now.Position, alpha);
         var rotation = before is null ? now.Rotation : Quaternion.Slerp(before.Rotation, now.Rotation, alpha);
         var definition = now.Definition;
-        // A wreck is bare: its attachments, rotors and wheels are gone (BlastDebris throws them). They stay in its list, shrunk to
+        // A wreck is bare: its components, rotors and wheels are gone (BlastDebris throws them). They stay in its list, shrunk to
         // nothing: the engine makes a key's meshes again when its list changes, and what is made again fades in, the whole hull with it.
-        var gone = now.Destroyed ? definition.Fitted.Values.SelectMany(a => a.Parts).ToHashSet() : null;
+        var gone = now.Destroyed ? definition.ComponentParts.ToHashSet() : null;
         for (int i = 0; i < definition.Parts.Count; i++)
         {
             var part = definition.Parts[i];

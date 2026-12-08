@@ -179,7 +179,14 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         bool drives = v.Definition.Drives(seat.Seat);
         bool steering = command is MoveOrder or StopCommand;
         bool led = steering && who.Any(v.DrivenBy);   // one who drives it is told the same: the others stay as they are
-        if (drives && command is MoveOrder)
+        if (drives && command is MoveOrder && !v.Definition.Operable)
+        {
+            // It goes nowhere, and its driver keeps the seat.
+            var d = v.Definition;
+            world.Post(Texts.Tr("{1} can't move without: {2}.", d.Text(d.Name), string.Join(", ", d.Missing.Select(s => d.Text(s.Name.Length > 0 ? s.Name : s.Id)))));
+        }
+        else if (drives && command is MoveOrder && v.Definition.Powerless) world.Post(VehicleSystem.PowerlessText(v.Definition));
+        else if (drives && command is MoveOrder)
         {
             if (!moved.Contains(v)) moved.Add(v);   // several of a team told at once
         }

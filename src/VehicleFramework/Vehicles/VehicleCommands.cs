@@ -133,22 +133,37 @@ public sealed record TiltVehicle(VehicleId Vehicle, float Degrees, float Seconds
 public sealed record ReadVehicleNotice(int Number) : SimCommand, IPausedCommand;
 
 /// <summary>
-/// Makes <see cref="Choice"/> in the option slot <see cref="Slot"/> of a vehicle (the vehicle info window's dropdowns):
-/// <see cref="VehicleOptions"/>. Taken while paused too, so a save made then keeps it.
+/// Installs a component into <see cref="Slot"/> of a vehicle: the item leaves <see cref="Character"/>'s inventory (the first of
+/// record <see cref="Item"/> there, in its bag too), or the ground (<see cref="GroundItem"/>) when no character is named, for the
+/// slot. Refused, with a message, when the slot does not take it now (<see cref="VehicleSystem.Refusal"/>). It asks nobody to
+/// walk anywhere: reach is the caller's to check. Taken while paused too, so a save made then keeps it.
 /// </summary>
-public sealed record ConfigureVehicle(VehicleId Vehicle, string Slot, string Choice) : SimCommand, IPausedCommand;
-
-/// <summary>
-/// Fits <see cref="Attachment"/> (an attachment's id; null: none) to a vehicle at its attachment point <see cref="Point"/> (null: the point
-/// that has such an attachment, the first one for none) (the vehicle info window): <see cref="VehicleAttachments"/>.
-/// Taken while paused too, so a save made then keeps it.
-/// </summary>
-public sealed record AttachVehicle(VehicleId Vehicle, string? Attachment) : SimCommand, IPausedCommand
+public sealed record InstallComponent(VehicleId Vehicle, string Slot) : SimCommand, IPausedCommand
 {
     /// <summary>
-    /// The attachment point's id (<see cref="AttachmentPoint.Id"/>).
+    /// Whose inventory the item comes from (none: from the ground).
     /// </summary>
-    public string? Point { get; init; }
+    public CharacterId Character { get; init; } = CharacterId.None;
+    /// <summary>
+    /// The component's id (its item's record), for one from an inventory.
+    /// </summary>
+    public string Item { get; init; } = "";
+    /// <summary>
+    /// The lying item's id (<c>World.GroundItems</c>), for one from the ground.
+    /// </summary>
+    public int GroundItem { get; init; } = -1;
+}
+
+/// <summary>
+/// Takes the component out of <see cref="Slot"/> of a vehicle: into <see cref="Character"/>'s inventory when it has room, else
+/// (or with no character named) onto the ground beside the vehicle. Not from a wreck or a vehicle under way. Taken while paused too.
+/// </summary>
+public sealed record RemoveComponent(VehicleId Vehicle, string Slot) : SimCommand, IPausedCommand
+{
+    /// <summary>
+    /// Who gets the item (none: it is laid beside the vehicle).
+    /// </summary>
+    public CharacterId Character { get; init; } = CharacterId.None;
 }
 
 /// <summary>

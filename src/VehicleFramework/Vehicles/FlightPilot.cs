@@ -95,14 +95,6 @@ internal static class FlightPilot
     /// </summary>
     const float SightTall = SeenOver;
     /// <summary>
-    /// The least lift over its weight and the least climb (units per second) it takes off with.
-    /// </summary>
-    const float LiftMargin = 1.04f, LeastClimb = 4;
-    /// <summary>
-    /// The share of its fastest climb that is climb enough for one whose fastest is slow.
-    /// </summary>
-    const float LeastClimbShare = 0.25f;
-    /// <summary>
     /// An airship holding over a point: how far off it (units) it turns its nose or its tail to it, and the speed asked (units per
     /// second) from which its nose follows the way asked on a leg.
     /// </summary>
@@ -210,7 +202,7 @@ internal static class FlightPilot
         else if (f.Airborne) f.Power = MathF.Max(0, f.Power - PowerLoss * dt);
         bool failing = v.Broken && (gas is null ? f.Power >= PowerLeast : !v.Destroyed)
             && f.Phase is not (FlightPhase.Parked or FlightPhase.Spool or FlightPhase.Falling);
-        bool crewed = !v.Driver.IsNone && (!v.Broken || failing);
+        bool crewed = !v.Driver.IsNone && v.Definition.Operable && (!v.Broken || failing);
         bool turning = crewed && f.Phase is not (FlightPhase.Parked or FlightPhase.Falling);
         // Falling, the air keeps it turning longer.
         float down = f.Phase == FlightPhase.Falling ? FallSpool : SpoolDown;
@@ -397,7 +389,7 @@ internal static class FlightPilot
 
         var flight = v.Definition.Flight!;
         float watts = v.Definition.Power.Watts;
-        if (flight.Lifts(watts) < v.Mass * VehiclePhysics.Gravity * LiftMargin || flight.Climb(watts, v.Mass) < Least(flight))
+        if (!flight.TakesOff(watts, v.Mass))
         {
             Tell(world, v, Texts.Tr("{1} is too heavy to take off.", v.Definition.Text(v.Definition.Name)));
             v.Route.Set(null);
@@ -819,12 +811,7 @@ internal static class FlightPilot
     /// <summary>
     /// How fast it climbs as loaded (units per second; a little at least, so one at its limit still gets over the ground).
     /// </summary>
-    static float ClimbRate(Vehicle v) => MathF.Max(Least(v.Definition.Flight!), v.Definition.Flight!.Climb(v.Definition.Power.Watts, v.Mass));
-
-    /// <summary>
-    /// The least climb it takes off with and counts on (units per second): <see cref="LeastClimb"/>, less for one that never climbs fast.
-    /// </summary>
-    static float Least(FlightDefinition flight) => MathF.Min(LeastClimb, LeastClimbShare * flight.MaxClimb);
+    static float ClimbRate(Vehicle v) => MathF.Max(v.Definition.Flight!.LeastClimbRate, v.Definition.Flight!.Climb(v.Definition.Power.Watts, v.Mass));
 
     /// <summary>
     /// The height its origin needs over the ground it is over and has ahead along <paramref name="way"/> (<see cref="LookSeconds"/> of

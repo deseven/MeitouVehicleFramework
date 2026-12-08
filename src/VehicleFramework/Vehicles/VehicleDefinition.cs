@@ -583,6 +583,13 @@ public sealed record EngineSoundDefinition(float IdleRpm, float MaxRpm)
     /// How far it is heard (units; full at the vehicle, falling linearly to silence there): a big engine carries farther.
     /// </summary>
     public float Reach { get; init; } = 1000;
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    internal string? Problem() => IdleRpm > 0 && MaxRpm > IdleRpm && Reach > 0 && Enum.IsDefined(Kind)
+        ? null
+        : "An engine sound needs a positive idle rpm under its top rpm, a positive reach and a known kind.";
 }
 
 /// <summary>
@@ -680,59 +687,275 @@ public sealed record ExhaustSmoke
 }
 
 /// <summary>
-/// An attachment a vehicle may take at an attachment point: its name, its meshes, its mass, the seats it adds after
-/// the vehicle's own, and the inventory it gives the vehicle instead of the vehicle's own (null: the vehicle's).
+/// A component: a real item of the game (an ITEM record of the id <paramref name="Id"/>, made from this definition by
+/// <see cref="VehicleComponents.AddRecords"/> in its mod's data phase) that is installed into a vehicle's <see cref="SlotDefinition"/>
+/// of its <see cref="Kind"/> and footprint: an engine, a set of tyres, a body for a bay. It fits every vehicle that has
+/// such a slot. What it does to the vehicle is data where that is common (its weight is added to the mass, an engine's
+/// <see cref="Watts"/> to the power, its seats after the vehicle's own) and <see cref="Apply"/> where it is not; what only one
+/// chassis knows of it (which wheel meshes these tyres give it) is its slot's (<see cref="SlotDefinition.Fit"/>).
 /// </summary>
-/// <param name="Id">Its id among the vehicle's attachments.</param>
-public sealed record AttachmentDefinition(string Id)
+/// <param name="Id">The item record's string id, with the mod's own prefix: the component is known by it everywhere (a save, a slot's
+/// contents).</param>
+public sealed record ComponentDefinition(string Id)
 {
     /// <summary>
-    /// The name the interface shows (the mod's own text, not translated).
+    /// The largest footprint (cells): the game's biggest backpack.
+    /// </summary>
+    public const int MaxWidth = 12, MaxHeight = 20;
+
+    /// <summary>
+    /// The item's name (English, translated through <see cref="Translate"/>), and its description.
     /// </summary>
     public string Name { get; init; } = "";
+    public string Description { get; init; } = "";
     /// <summary>
-    /// Its mass in kilograms, added to the vehicle's while it is fitted.
+    /// What it is: a word of the mod's (<c>engine</c>, <c>tyres</c>). A slot takes the components of its own kind.
     /// </summary>
-    public float Mass { get; init; }
+    public string Kind { get; init; } = "";
     /// <summary>
-    /// Its meshes, drawn with the body.
+    /// Its footprint in inventory cells, which is also the size of the slot it fits (exactly).
     /// </summary>
-    public IReadOnlyList<VehiclePart> Parts { get; init; } = [];
+    public int Width { get; init; } = 1;
+    public int Height { get; init; } = 1;
     /// <summary>
-    /// The seats it adds, after the vehicle's own.
+    /// Its weight in kilograms: the item's, and what it adds to the vehicle's mass while it is installed.
+    /// </summary>
+    public float Weight { get; init; }
+    /// <summary>
+    /// The item's value (the game's money).
+    /// </summary>
+    public int Value { get; init; }
+    /// <summary>
+    /// Its own mesh: the item's on the ground and in its icon, what a blast throws, and what is drawn at its slot's mount (its origin
+    /// there) unless <see cref="Parts"/> or the slot say otherwise. Null: nothing shows.
+    /// </summary>
+    public string? Mesh { get; init; }
+    /// <summary>
+    /// What is drawn on the vehicle in place of <see cref="Mesh"/> (null: that mesh at the mount), in the mount's space.
+    /// </summary>
+    public IReadOnlyList<VehiclePart>? Parts { get; init; }
+    /// <summary>
+    /// How the icon's camera looks at the mesh when the game draws the icon (null: <see cref="ComponentIcon"/>'s defaults, the
+    /// mesh's origin in the middle of the picture). A component whose mod ships a picture of it
+    /// (<see cref="VehicleComponents.AddRecords"/>) shows that instead.
+    /// </summary>
+    public ComponentIcon? Icon { get; init; }
+    /// <summary>
+    /// Where the debug menu's item picker lists the item: a category and a sub-category of the mod's own naming, shown as
+    /// given (the mod translates them; no category: where the game puts such an item), handed to the game by
+    /// <see cref="VehicleComponents.AddPickerCategories"/>.
+    /// </summary>
+    public string PickerCategory { get; init; } = "";
+    public string PickerSubCategory { get; init; } = "";
+    /// <summary>
+    /// An engine's power at the wheels, in watts (0: no engine). The engines of a vehicle add up.
+    /// </summary>
+    public float Watts { get; init; }
+    /// <summary>
+    /// How the vehicle's engine sounds with it (null: as the vehicle's own). Of several components with a sound, the one with the
+    /// most <see cref="Watts"/> is heard (the first of equals).
+    /// </summary>
+    public EngineSoundDefinition? Sound { get; init; }
+    /// <summary>
+    /// The seats it adds after the vehicle's own, in the mount's space; none is a driver's.
     /// </summary>
     public IReadOnlyList<SeatDefinition> Seats { get; init; } = [];
     /// <summary>
-    /// The inventory it gives the vehicle (null: the vehicle's own).
+    /// The inventory it gives the vehicle instead of the vehicle's own (null: the vehicle's); of several, the first slot's.
     /// </summary>
     public InventoryDefinition? Inventory { get; init; }
     /// <summary>
-    /// What else it changes of the vehicle while it is fitted (null: nothing): given the definition with its seats, meshes, mass and
-    /// inventory added, before the options' choices. A sidecar adds its wheel and its box, moves the centre of mass and takes the
-    /// <see cref="VehicleDefinition.Balance"/> away. It leaves the seats, the attachments and the options as they are.
+    /// What else it changes of any vehicle it is installed in (null: nothing): given the definition with every component's data
+    /// applied, the slots in their order. It keeps the medium and the seats' count. The top speed is set last
+    /// (<see cref="TopSpeeds"/>): where it is worked out of the power, a component changes it through what it is worked out of
+    /// (the mass, the power, the <see cref="VehicleDefinition.Resistance"/>, a hull's drag).
     /// </summary>
     public Func<VehicleDefinition, VehicleDefinition>? Apply { get; init; }
+    /// <summary>
+    /// The mod's translations of its texts (null: shown as written), as <see cref="VehicleDefinition.Translate"/>.
+    /// </summary>
+    public Func<string, string>? Translate { get; init; }
+    /// <summary>
+    /// <paramref name="english"/> in the player's language (<see cref="Translate"/>), else as written.
+    /// </summary>
+    public string Text(string english) => english.Length > 0 && Translate?.Invoke(english) is { Length: > 0 } text ? text : english;
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    public string? Problem()
+    {
+        if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Kind)) return "A component needs an id and a kind.";
+        if (Width is < 1 or > MaxWidth || Height is < 1 or > MaxHeight) return $"A component's footprint is 1 to {MaxWidth} wide and 1 to {MaxHeight} high.";
+        if (!(Weight >= 0) || !float.IsFinite(Weight) || Value < 0 || !(Watts >= 0)) return "A component's weight, value and power cannot be negative.";
+        if (Seats.Any(s => s.Driver)) return "A component's seat cannot be the driver's.";
+        if (Seats.Any(s => s.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building) || s.Walks && s.Turret is not null))
+            return "A turret seat needs its turret's building and does not walk.";
+        if (Inventory is { } grid && !(grid.Width > 0 && grid.Height > 0)) return "An inventory needs a positive width and height.";
+        if (Sound is { } sound && sound.Problem() is { } soundProblem) return soundProblem;
+
+        return null;
+    }
 }
 
 /// <summary>
-/// One of a vehicle's attachment points: a place that takes one of its attachments at a time, or none.
+/// How a component's icon is rendered from its mesh, as the game's item records say it (<c>icon zoom</c>, <c>icon offset H</c> and so on):
+/// the camera stands 5 units off for each unit of <see cref="Zoom"/> and sees about 4 units of height for each, and the mesh's
+/// origin is moved <see cref="OffsetH"/> across and <see cref="OffsetV"/> up from the picture's middle.
 /// </summary>
-/// <param name="Id">Its id among the vehicle's points (a save names it).</param>
-public sealed record AttachmentPoint(string Id)
+public sealed record ComponentIcon
+{
+    public float Zoom { get; init; } = 2.7f;
+    public float OffsetH { get; init; }
+    public float OffsetV { get; init; }
+    public float Pitch { get; init; }
+    public float Yaw { get; init; } = 90;
+    public float Roll { get; init; }
+}
+
+/// <summary>
+/// A place on a vehicle that takes one component: its <see cref="Kind"/> and its size in inventory cells are the whole rule of what
+/// fits (the component's must be the same; <see cref="Refuses"/> adds a rule of the mod's own). A vehicle works only with every
+/// <see cref="Required"/> slot filled. A new vehicle has each slot's <see cref="Stock"/> component.
+/// </summary>
+/// <param name="Id">Its id among the vehicle's slots: a save names it, and it is the name of its section in the vehicle's components
+/// inventory.</param>
+public sealed record SlotDefinition(string Id)
 {
     /// <summary>
-    /// The name the interface shows (the mod's own text, not translated; empty: "Attachment").
+    /// The name the interface shows (English, translated through <see cref="VehicleDefinition.Translate"/>; empty: the id).
     /// </summary>
     public string Name { get; init; } = "";
     /// <summary>
-    /// The attachments it may take.
+    /// The kind of component it takes (<see cref="ComponentDefinition.Kind"/>).
     /// </summary>
-    public IReadOnlyList<AttachmentDefinition> Attachments { get; init; } = [];
+    public string Kind { get; init; } = "";
     /// <summary>
-    /// Whether it is never empty: it has its first attachment wherever none is named (a new vehicle, an old save, a fit of none), and the
-    /// interface offers no None for it.
+    /// Its size in inventory cells: the footprint of the components it takes.
+    /// </summary>
+    public int Width { get; init; } = 1;
+    public int Height { get; init; } = 1;
+    /// <summary>
+    /// Whether the vehicle is inoperable without a component here (<see cref="VehicleDefinition.Operable"/>).
     /// </summary>
     public bool Required { get; init; }
+    /// <summary>
+    /// The component a new vehicle has here (null: the slot starts empty).
+    /// </summary>
+    public ComponentDefinition? Stock { get; init; }
+    /// <summary>
+    /// Where its component sits in the vehicle's space and how it is turned there: its mesh's origin, the origin of its seats and
+    /// parts, and where a blast throws it from.
+    /// </summary>
+    public Vector3 Mount { get; init; }
+    public Quaternion Rotation { get; init; } = Quaternion.Identity;
+    /// <summary>
+    /// Whether the component's mesh is drawn at the mount (false: <see cref="Fit"/> shows it its own way: as the wheels, as a
+    /// turning rotor).
+    /// </summary>
+    public bool Draws { get; init; } = true;
+    /// <summary>
+    /// The slot's install point: where its part is on the vehicle's picture (<see cref="VehicleDefinition.Picture"/>), 0 to 1
+    /// across from the picture's left and down from its top (<see cref="VehicleDefinition.OnPicture"/> gives it for a point of
+    /// the vehicle). The vehicle window centres the slot's box on it unless <see cref="Box"/> says where the box stands. Null
+    /// with no <see cref="Box"/>: the box is set out in a row under the picture.
+    /// </summary>
+    public Vector2? Point { get; init; }
+    /// <summary>
+    /// Where the middle of the slot's box stands in the vehicle window, measured as <see cref="Point"/> is, so it may lie beside
+    /// the picture (under 0 or over 1); null: on the install point. A box that does not cover its install point gets a leader
+    /// line from it. The window moves a box only to keep the boxes apart and inside it.
+    /// </summary>
+    public Vector2? Box { get; init; }
+    /// <summary>
+    /// The mod's own rule on top of kind and size (null: none): why this slot does not take the component (English, shown through
+    /// the vehicle's translations), or null when it does.
+    /// </summary>
+    public Func<ComponentDefinition, string?>? Refuses { get; init; }
+    /// <summary>
+    /// The component as this vehicle has it (null: as it is): a shared component knows nothing of the vehicles it fits, so the slot
+    /// gives it what it looks like here (<see cref="ComponentDefinition.Parts"/>) and where its seats are, each with its name and
+    /// its turret's place (<see cref="ComponentDefinition.Seats"/>, as many as it has). The vehicle is made with what this returns;
+    /// the component itself stays what is installed.
+    /// </summary>
+    public Func<ComponentDefinition, ComponentDefinition>? Adapt { get; init; }
+    /// <summary>
+    /// What a component here changes of this vehicle only (null: nothing), after the component's own <see cref="ComponentDefinition.Apply"/>:
+    /// the wheel meshes a set of tyres gives this chassis, the box its rotor sweeps.
+    /// </summary>
+    public Func<VehicleDefinition, ComponentDefinition, VehicleDefinition>? Fit { get; init; }
+    /// <summary>
+    /// What the vehicle is like while the slot is empty (null: as the mod defined it): <see cref="NoWheels"/> for the tyres' and the
+    /// suspension's.
+    /// </summary>
+    public Func<VehicleDefinition, VehicleDefinition>? Empty { get; init; }
+
+    /// <summary>
+    /// For <see cref="Empty"/>: the vehicle without its wheels (nor what needs them: a drivetrain, a balance, skid steering). It
+    /// rests on its body.
+    /// </summary>
+    public static VehicleDefinition NoWheels(VehicleDefinition d) => d with { Wheels = [], Drivetrain = null, Balance = null, Skid = null };
+
+    /// <summary>
+    /// Whether <paramref name="component"/> is of this slot's kind and size.
+    /// </summary>
+    public bool Fits(ComponentDefinition component) =>
+        component.Kind == Kind && component.Width == Width && component.Height == Height;
+
+    /// <summary>
+    /// The turn of the mount about the vehicle's up (radians from its forward toward +x): what a seat's facing is turned by.
+    /// </summary>
+    float Yaw
+    {
+        get
+        {
+            var forward = Vector3.Transform(Vector3.UnitZ, Rotation);
+            return MathF.Atan2(forward.X, forward.Z);
+        }
+    }
+
+    internal Vector3 Place(Vector3 local) => Mount + Vector3.Transform(local, Rotation);
+
+    /// <summary>
+    /// A component's part, from the mount's space into the vehicle's.
+    /// </summary>
+    internal VehiclePart Place(VehiclePart part) => Mount == Vector3.Zero && Rotation.IsIdentity ? part : part with
+    {
+        Offset = Place(part.Offset),
+        Rotation = Rotation * part.Rotation,
+        Motion = part.Motion is { } motion
+            ? motion with { Pivot = Place(motion.Pivot), Axis = Vector3.Transform(motion.Axis, Rotation), Slide = Vector3.Transform(motion.Slide, Rotation) }
+            : null,
+    };
+
+    /// <summary>
+    /// A component's seat, from the mount's space into the vehicle's.
+    /// </summary>
+    internal SeatDefinition Place(SeatDefinition seat) => Mount == Vector3.Zero && Rotation.IsIdentity ? seat : seat with
+    {
+        Position = Place(seat.Position),
+        Yaw = seat.Yaw + Yaw,
+        Exit = seat.Exit is { } exit ? Place(exit) : null,
+        Turret = seat.Turret is { } turret ? turret with { Position = Place(turret.Position), Yaw = turret.Yaw + Yaw } : null,
+    };
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    internal string? Problem()
+    {
+        if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Kind)) return "A slot needs an id and a kind.";
+        if (Id is "main" or "backpack_content") return $"A slot can't have the id '{Id}': it is one of the game's own inventory sections.";
+        if (Width is < 1 or > ComponentDefinition.MaxWidth || Height is < 1 or > ComponentDefinition.MaxHeight)
+            return $"A slot is 1 to {ComponentDefinition.MaxWidth} cells wide and 1 to {ComponentDefinition.MaxHeight} high.";
+        if (!(Rotation.LengthSquared() > 0) || !float.IsFinite(Mount.LengthSquared())) return "A slot's mount needs a finite place and a turn.";
+        if (Point is { } point && !float.IsFinite(point.LengthSquared()) || Box is { } box && !float.IsFinite(box.LengthSquared()))
+            return "A slot's install point and its box need finite places on the picture.";
+        if (Stock is not { } stock) return null;
+        if (stock.Problem() is { } problem) return $"The slot '{Id}' stock component '{stock.Id}': {problem}";
+
+        return Fits(stock) && Refuses?.Invoke(stock) is null ? null : $"The slot '{Id}' does not take its stock component '{stock.Id}'.";
+    }
 }
 
 /// <summary>
@@ -834,41 +1057,6 @@ public sealed record CrashDefinition
     /// How long a rider thrown out of an open seat (<see cref="SeatDefinition.Secured"/>) is down (s): its ragdoll tumbles on, then it gets up.
     /// </summary>
     public float ThrownSeconds { get; init; } = 5;
-}
-
-/// <summary>
-/// A part of a vehicle the player picks one of in its Vehicle info window: the mod decides what the slots are (an engine, its
-/// suspension, its tyres) and what each choice does. A new vehicle gets each slot's first choice.
-/// </summary>
-/// <param name="Id">The slot's id (saved with the vehicle).</param>
-public sealed record OptionSlot(string Id)
-{
-    /// <summary>
-    /// The name the info window shows (the mod's own text, not translated).
-    /// </summary>
-    public string Name { get; init; } = "";
-    /// <summary>
-    /// The choices, the first a new vehicle's.
-    /// </summary>
-    public IReadOnlyList<VehicleOption> Choices { get; init; } = [];
-}
-
-/// <summary>
-/// One choice of an <see cref="OptionSlot"/>: what it does to the vehicle's definition, applied after its attachment, the slots in their order (the
-/// mass, power, top speed, engine sound, wheels, ground response and so on, as the mod sees fit: the wheels' size and place too, and what a seat
-/// is like, a held one for an open one; it must keep the seats' and the wheels' count and the size).
-/// </summary>
-/// <param name="Id">The choice's id (saved with the vehicle).</param>
-public sealed record VehicleOption(string Id)
-{
-    /// <summary>
-    /// The name the info window shows (the mod's own text, not translated).
-    /// </summary>
-    public string Name { get; init; } = "";
-    /// <summary>
-    /// The definition with this choice made (null: as it is).
-    /// </summary>
-    public Func<VehicleDefinition, VehicleDefinition>? Apply { get; init; }
 }
 
 /// <summary>
@@ -1178,7 +1366,8 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public Vector3? MassSize { get; init; }
     /// <summary>
-    /// The empty vehicle's mass in kilograms (its parts and attachment included); its riders, deck passengers and inventory are its load on top.
+    /// The empty vehicle's mass in kilograms: as the mod gives it, the chassis alone; as a vehicle has it (<see cref="WithInstalled"/>),
+    /// with the weight of every installed component. Its riders, deck passengers and inventory are its load on top.
     /// </summary>
     public float Mass { get; init; } = 800;
     /// <summary>
@@ -1211,7 +1400,7 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public IReadOnlyList<SeatDefinition> Seats { get; init; } = [];
     /// <summary>
-    /// The drive power.
+    /// The drive power. An engine's watts here are the chassis' own (0 for one whose engines are components: theirs are added).
     /// </summary>
     public VehiclePower Power { get; init; } = new();
     /// <summary>
@@ -1227,7 +1416,9 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public BalanceDefinition? Balance { get; init; }
     /// <summary>
-    /// The fastest the driver goes (units per second; 10 units a metre).
+    /// The fastest the driver goes (units per second; 10 units a metre). As a vehicle has it, it is worked out of its power where
+    /// <see cref="TopSpeeds"/> says so (an engine against its <see cref="Resistance"/>, a hull's or an airship's drag), and what
+    /// is given here counts for the others.
     /// </summary>
     public float TopSpeed { get; init; } = 160;
     /// <summary>
@@ -1285,8 +1476,8 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public Func<int, Audio.IOneShot>? BreakVoice { get; init; }
     /// <summary>
-    /// The mod's translations of this vehicle's texts (null: shown as written): its name and its seats', attachments', points',
-    /// slots' and options' names are written in English and looked up here, as the mod's <c>ModContext.Tr</c> does from its catalogs.
+    /// The mod's translations of this vehicle's texts (null: shown as written): its name and its seats' and slots' names are written
+    /// in English and looked up here, as the mod's <c>ModContext.Tr</c> does from its catalogs.
     /// </summary>
     public Func<string, string>? Translate { get; init; }
     /// <summary>
@@ -1343,136 +1534,166 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float WreckFireSize { get; init; } = 6;
     /// <summary>
-    /// The attachments its one attachment point may take (none: it has no such point). A vehicle with several
-    /// points names them in <see cref="Points"/> instead.
+    /// Its slots, each for one component (none: the vehicle is whole as it is, a hand cart). The cabin and the body are the
+    /// vehicle's own, never components.
     /// </summary>
-    public IReadOnlyList<AttachmentDefinition> Attachments { get; init; } = [];
+    public IReadOnlyList<SlotDefinition> Slots { get; init; } = [];
     /// <summary>
-    /// The most attachment points a definition may have (the info window's lines).
+    /// The picture its slots are laid out on in the vehicle window (<see cref="SlotDefinition.Point"/>): a PNG file's full
+    /// path (one in the mod's folder), the vehicle seen from above with its nose up and its right side on the right, on a
+    /// transparent background, drawn light on the window's panel (null: none, the slots are shown in rows).
     /// </summary>
-    public const int MaxPoints = 3;
+    public string? Picture { get; init; }
     /// <summary>
-    /// Its attachment points when it has more than one, each taking one of its own attachments (instead of
-    /// <see cref="Attachments"/>, at most <see cref="MaxPoints"/>).
+    /// The picture's long side in the vehicle window, in layout pixels (0: as high as the figures beside it and no wider than
+    /// 320). The slots' boxes keep their size, so a larger picture gives them more room on it.
     /// </summary>
-    public IReadOnlyList<AttachmentPoint> Points { get; init; } = [];
-    /// <summary>
-    /// Every attachment point: <see cref="Points"/>, or the one of <see cref="Attachments"/> (its id empty), or none.
-    /// </summary>
-    public IReadOnlyList<AttachmentPoint> AttachmentPoints =>
-        Points.Count > 0 ? Points : Attachments.Count > 0 ? [new AttachmentPoint("") { Attachments = Attachments }] : [];
-    /// <summary>
-    /// The attachment at each point this definition was made with, by point id (<see cref="WithFitted"/>; empty: none, the definition as the
-    /// mod gave it).
-    /// </summary>
-    public IReadOnlyDictionary<string, AttachmentDefinition> Fitted { get; init; } = new Dictionary<string, AttachmentDefinition>();
-    /// <summary>
-    /// The attachment at its first point (null: none).
-    /// </summary>
-    public AttachmentDefinition? Attached => Bare.AttachmentPoints is [var first, ..] ? Fitted.GetValueOrDefault(first.Id) : null;
+    public float PictureSize { get; init; }
 
     /// <summary>
-    /// The most option slots a definition may have (the info window's lines).
+    /// Where the vehicle's point <paramref name="x"/> across and <paramref name="z"/> forward lies on a picture that covers
+    /// <paramref name="size"/> of its space (its width and its length in units), centred on its origin: 0 to 1 from the
+    /// picture's left and from its top, as <see cref="SlotDefinition.Point"/> and <see cref="SlotDefinition.Box"/> take it.
     /// </summary>
-    public const int MaxOptionSlots = 6;
+    public static Vector2 OnPicture(Vector2 size, float x, float z) => new(0.5f + x / size.X, 0.5f - z / size.Y);
     /// <summary>
-    /// The parts the player picks in the info window (none: no choices).
+    /// What takes an engine's power at speed besides rolling or hovering, as <see cref="Drag"/> is given (kg per unit: the force at
+    /// a speed is this times its square), for the top speed alone: a wheeled vehicle's and a rotor craft's top speed is worked
+    /// out of the installed power with it (<see cref="TopSpeeds"/>). 0: <see cref="TopSpeed"/> as given. It is a figure to tune
+    /// a chassis' speed with, apart from the drag its body really meets.
     /// </summary>
-    public IReadOnlyList<OptionSlot> Options { get; init; } = [];
+    public float Resistance { get; init; }
     /// <summary>
-    /// The choice made in each slot, by slot id (<see cref="With(AttachmentDefinition?, IReadOnlyDictionary{string, string})"/>; empty: the
+    /// The component in each slot this definition was made with, by slot id (<see cref="WithInstalled"/>; empty: none, or the
     /// definition as the mod gave it).
     /// </summary>
-    public IReadOnlyDictionary<string, string> Chosen { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyDictionary<string, ComponentDefinition> Installed { get; init; } = new Dictionary<string, ComponentDefinition>();
+    /// <summary>
+    /// The required slots that are empty (<see cref="WithInstalled"/>).
+    /// </summary>
+    public IReadOnlyList<SlotDefinition> Missing { get; init; } = [];
+    /// <summary>
+    /// Whether it works: no required slot is empty. One that does not is still a vehicle (its seats and its storage are used, it
+    /// is struck and repaired), but it takes no drive: its engine does not start and it goes nowhere.
+    /// </summary>
+    public bool Operable => Missing.Count == 0;
+    /// <summary>
+    /// Whether its engine makes no way with what is fitted: it works (<see cref="Operable"/>) but its top speed is none
+    /// (<see cref="TopSpeeds.Of"/>: what the components take leaves no power, or a rotor that does not lift what is fitted with the
+    /// <see cref="DesignLoad"/>). Its engine runs, and it takes no move order.
+    /// </summary>
+    public bool Powerless => Operable && Power.Source == PowerSource.Engine && !(TopSpeed > 0);
+    /// <summary>
+    /// The installed components' parts among <see cref="Parts"/>: gone from a wreck.
+    /// </summary>
+    public IReadOnlyList<VehiclePart> ComponentParts { get; init; } = [];
+    /// <summary>
+    /// What a blast throws of the installed components: <see cref="ComponentParts"/>, and the own mesh of each one that is not
+    /// drawn at its mount, from there.
+    /// </summary>
+    public IReadOnlyList<VehiclePart> Debris { get; init; } = [];
 
     /// <summary>
-    /// This definition with <paramref name="attachment"/> at its first point (null: none), its other points and its choices kept.
+    /// Why <paramref name="slot"/> does not take <paramref name="component"/> (English), or null when it does: its kind and size,
+    /// then the slot's own rule. The whole rule of what fits where, whatever the vehicle's state (<see cref="VehicleSystem.Refusal"/>
+    /// adds that).
     /// </summary>
-    public VehicleDefinition With(AttachmentDefinition? attachment) =>
-        WithAttachment(Bare.AttachmentPoints is [var first, ..] ? first.Id : "", attachment);
+    public static string? Refusal(SlotDefinition slot, ComponentDefinition component) =>
+        !slot.Fits(component) ? "That component doesn't fit this slot." : slot.Refuses?.Invoke(component);
 
     /// <summary>
-    /// This definition with <paramref name="attachment"/> (one of the point's; null: none) at the point <paramref name="point"/>, its other
-    /// points and its choices kept.
+    /// The definition with each slot's stock component: a new vehicle's.
     /// </summary>
-    public VehicleDefinition WithAttachment(string point, AttachmentDefinition? attachment)
+    public VehicleDefinition Stocked =>
+        WithInstalled(Bare.Slots.Where(s => s.Stock is not null).ToDictionary(s => s.Id, s => s.Stock!));
+
+    /// <summary>
+    /// This definition with <paramref name="component"/> in <paramref name="slot"/> (null: empty), the other slots kept.
+    /// </summary>
+    public VehicleDefinition With(string slot, ComponentDefinition? component)
     {
-        var fitted = new Dictionary<string, AttachmentDefinition>(Fitted);
-        if (attachment is null) fitted.Remove(point);
-        else fitted[point] = attachment;
-        return WithFitted(fitted, Chosen);
+        var installed = new Dictionary<string, ComponentDefinition>(Installed);
+        if (component is null) installed.Remove(slot);
+        else installed[slot] = component;
+        return WithInstalled(installed);
     }
 
     /// <summary>
-    /// This definition with <paramref name="choice"/> made in slot <paramref name="slot"/> (an unknown one: the slot's first), its attachments and
-    /// other choices kept.
+    /// The definition as a vehicle has it: made from the mod's (<see cref="Bare"/>) with the component of each slot in
+    /// <paramref name="installed"/> (by slot id; a slot not named, or named with what it does not take: empty). First what the
+    /// components are (each as its slot has it, <see cref="SlotDefinition.Adapt"/>), the slots in their order: their weights
+    /// added to the mass, their <see cref="ComponentDefinition.Watts"/> to the power, the most powerful one's engine sound, their
+    /// seats after the vehicle's own, their meshes at the mounts, and the first inventory instead of the vehicle's. Then what
+    /// they do, again in the slots' order: each component's <see cref="ComponentDefinition.Apply"/> and its slot's
+    /// <see cref="SlotDefinition.Fit"/>, or an empty slot's <see cref="SlotDefinition.Empty"/>. Last the top speed
+    /// (<see cref="TopSpeeds.Of"/>).
     /// </summary>
-    public VehicleDefinition With(string slot, string choice) => WithFitted(Fitted, new Dictionary<string, string>(Chosen) { [slot] = choice });
-
-    /// <summary>
-    /// The definition as a vehicle has it, with <paramref name="attachment"/> at its first point (null: none): <see cref="WithFitted"/>.
-    /// </summary>
-    public VehicleDefinition With(AttachmentDefinition? attachment, IReadOnlyDictionary<string, string> chosen) =>
-        WithFitted(attachment is not null && Bare.AttachmentPoints is [var first, ..]
-            ? new Dictionary<string, AttachmentDefinition> { [first.Id] = attachment }
-            : [], chosen);
-
-    /// <summary>
-    /// The definition as a vehicle has it: made from the mod's (<see cref="Bare"/>) with each point's attachment in <paramref name="fitted"/>
-    /// (by point id; a point not named: none; in the points' order their seats after the vehicle's own, their meshes with the body's, their
-    /// masses added, and the first one's inventory that has one instead of the vehicle's), then each slot's choice in
-    /// <paramref name="chosen"/> (a slot not named or an unknown choice: its first) applied in the slots' order.
-    /// </summary>
-    public VehicleDefinition WithFitted(IReadOnlyDictionary<string, AttachmentDefinition> fitted, IReadOnlyDictionary<string, string> chosen)
+    public VehicleDefinition WithInstalled(IReadOnlyDictionary<string, ComponentDefinition> installed)
     {
         var bare = Bare;
         var d = bare;
-        var kept = new Dictionary<string, AttachmentDefinition>();
+        var kept = new Dictionary<string, ComponentDefinition>();
+        var made = new Dictionary<string, ComponentDefinition>();
+        var missing = new List<SlotDefinition>();
+        var drawn = new List<VehiclePart>();
+        var debris = new List<VehiclePart>();
         bool grid = false;
-        foreach (var point in bare.AttachmentPoints)
+        float loudest = -1;
+        foreach (var slot in bare.Slots)
         {
-            if (!fitted.TryGetValue(point.Id, out var attachment))
+            if (!installed.TryGetValue(slot.Id, out var given) || Refusal(slot, given) is not null)
             {
-                if (!point.Required) continue;
-
-                attachment = point.Attachments[0];
+                if (slot.Required) missing.Add(slot);
+                continue;
             }
 
-            kept[point.Id] = attachment;
+            kept[slot.Id] = given;
+            var component = made[slot.Id] = slot.Adapt?.Invoke(given) ?? given;
+            bool heard = component.Sound is not null && component.Watts > loudest;
+            if (heard) loudest = component.Watts;
+            VehiclePart[] own = component.Mesh is { } mesh ? [slot.Place(new VehiclePart(mesh))] : [];
+            VehiclePart[] parts = !slot.Draws ? [] : component.Parts is { } shown ? [.. shown.Select(slot.Place)] : own;
+            drawn.AddRange(parts);
+            debris.AddRange(slot.Draws ? parts : own);
             d = d with
             {
-                Seats = [.. d.Seats, .. attachment.Seats],
-                Parts = [.. d.Parts, .. attachment.Parts],
-                Inventory = grid ? d.Inventory : attachment.Inventory ?? bare.Inventory,
-                Mass = d.Mass + attachment.Mass,
+                Seats = [.. d.Seats, .. component.Seats.Select(slot.Place)],
+                Parts = [.. d.Parts, .. parts],
+                Inventory = grid ? d.Inventory : component.Inventory ?? bare.Inventory,
+                Mass = d.Mass + component.Weight,
+                Power = component.Watts > 0 && d.Power.Source == PowerSource.Engine ? d.Power with { Watts = d.Power.Watts + component.Watts } : d.Power,
+                EngineSound = heard ? component.Sound : d.EngineSound,
             };
-            if (attachment.Apply is { } change) d = change(d);
-            grid |= attachment.Inventory is not null;
+            grid |= component.Inventory is not null;
         }
 
-        var made = new Dictionary<string, string>();
-        foreach (var slot in bare.Options)
+        foreach (var slot in bare.Slots)
         {
-            var choice = Pick(slot, chosen);
-            made[slot.Id] = choice.Id;
-            if (choice.Apply is { } apply) d = apply(d);
+            if (!made.TryGetValue(slot.Id, out var component))
+            {
+                if (slot.Empty is { } empty) d = empty(d);
+                continue;
+            }
+
+            if (component.Apply is { } apply) d = apply(d);
+            if (slot.Fit is { } fit) d = fit(d, component);
         }
 
-        return d with { Fitted = kept, Chosen = made, Plain = bare };
+        return d with { TopSpeed = TopSpeeds.Of(d), Installed = kept, Missing = missing, ComponentParts = drawn, Debris = debris, Plain = bare };
     }
 
     /// <summary>
-    /// The first seat of the attachment at <paramref name="point"/> among this definition's seats (the vehicle's own, then each point's in the
-    /// points' order), and how many it has.
+    /// The first seat of the component in <paramref name="slot"/> among this definition's seats (the vehicle's own, then each
+    /// slot's in the slots' order), and how many it has.
     /// </summary>
-    public (int First, int Count) SeatsOf(string point)
+    public (int First, int Count) SeatsOf(string slot)
     {
         var bare = Bare;
         int first = bare.Seats.Count;
-        foreach (var p in bare.AttachmentPoints)
+        foreach (var s in bare.Slots)
         {
-            int count = Fitted.TryGetValue(p.Id, out var attachment) ? attachment.Seats.Count : 0;
-            if (p.Id == point) return (first, count);
+            int count = Installed.TryGetValue(s.Id, out var component) ? component.Seats.Count : 0;
+            if (s.Id == slot) return (first, count);
 
             first += count;
         }
@@ -1481,13 +1702,7 @@ public sealed record VehicleDefinition(string Id)
     }
 
     /// <summary>
-    /// The choice of <paramref name="slot"/> named in <paramref name="chosen"/>, else its first.
-    /// </summary>
-    static VehicleOption Pick(OptionSlot slot, IReadOnlyDictionary<string, string> chosen) =>
-        chosen.TryGetValue(slot.Id, out var id) && slot.Choices.FirstOrDefault(c => c.Id == id) is { } named ? named : slot.Choices[0];
-
-    /// <summary>
-    /// The definition as the mod gave it, without attachment or choices (itself when it was not made with any).
+    /// The definition as the mod gave it, without components (itself when it was not made with any).
     /// </summary>
     public VehicleDefinition Bare => Plain ?? this;
 
@@ -1551,21 +1766,52 @@ public sealed record VehicleDefinition(string Id)
     }
 
     /// <summary>
-    /// What is wrong with the definition, or null when it can be built.
+    /// What is wrong with the definition, or null when it can be built. The mod's own (<see cref="Bare"/>) is checked as a new
+    /// vehicle has it (<see cref="Stocked"/>) and with every slot empty; one made with components, as it is.
     /// </summary>
     public string? Problem()
     {
         if (string.IsNullOrWhiteSpace(Id)) return "A vehicle needs an id.";
+        if (Plain is not null) return FitProblem();
+        if (SlotProblem() is { } slotProblem) return slotProblem;
+        if (!(Resistance >= 0) || !float.IsFinite(Resistance)) return "The resistance cannot be negative.";
+        if (!(PictureSize >= 0) || !float.IsFinite(PictureSize)) return "The picture's size cannot be negative.";
+        if (Slots.Count == 0) return WithInstalled(Installed).FitProblem();
+        if (Stocked.FitProblem() is { } stocked) return $"With its stock components: {stocked}";
+
+        return WithInstalled(new Dictionary<string, ComponentDefinition>()).FitProblem() is { } empty ? $"With every slot empty: {empty}" : null;
+    }
+
+    /// <summary>
+    /// What is wrong with the slots, or null.
+    /// </summary>
+    string? SlotProblem()
+    {
+        if (Slots.Any(s => string.IsNullOrWhiteSpace(s.Id)) || Slots.DistinctBy(s => s.Id).Count() != Slots.Count)
+            return "Every slot needs an id of its own.";
+
+        return Slots.Select(s => s.Problem()).FirstOrDefault(p => p is not null);
+    }
+
+    /// <summary>
+    /// What is wrong with the definition as a vehicle would have it (<see cref="WithInstalled"/>), or null: every one can be
+    /// built, and one that is operable can be driven.
+    /// </summary>
+    internal string? FitProblem()
+    {
+        var bare = Bare;
+        if (Medium != bare.Medium) return "A component may not change the medium.";
         if (Seats.Count(s => s.Driver) != 1) return "Exactly one seat must be the driver's.";
+        if (Seats.Count != bare.Seats.Count + bare.Slots.Sum(s => Installed.TryGetValue(s.Id, out var c) ? c.Seats.Count : 0))
+            return "A component may add only its own seats.";
         if (!(Mass > 0) || !(Size.X > 0 && Size.Y > 0 && Size.Z > 0)) return "The mass and the size must be positive.";
+        if (Size != bare.Size) return "A component may not change the body's size.";
         if (MassSize is { } spread && !(spread.X > 0 && spread.Y > 0 && spread.Z > 0)) return "The box the mass is spread over must have a positive size.";
-        if (Power.Source == PowerSource.Engine ? !(Power.Watts > 0) : !(Power.Efficiency > 0)) return "The power must be positive.";
         if (Ramp is { } ramp && !(ramp.Width > 0 && ramp.Length > 0 && ramp.Seconds > 0)) return "A ramp needs a positive width, length and time.";
         if (Ramp is { } r && (!(r.Kneel >= 0) || r.Slides && !(r.Lowered > 0) || r.Gate is { } g && !(g.Height > 0 && g.Thickness > 0 && g.Sink > 0)))
             return "A ramp's kneel cannot be negative, a sliding one needs a positive steepest angle, and a gate a positive height, thickness and sink.";
         if (DeckProblem() is { } deckProblem) return deckProblem;
-        if (AttachmentProblem() is { } attachmentProblem) return attachmentProblem;
-        if (OptionProblem() is { } optionProblem) return optionProblem;
+        if (EquipmentProblem() is { } equipmentProblem) return equipmentProblem;
         if (Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))) return "Every body box needs a positive size.";
         if (Wheels.Select(w => w.Track?.Problem()).FirstOrDefault(p => p is not null) is { } trackProblem) return trackProblem;
         if (Wheels.Any(w => w.Track is { } t && t.Wheels.Any(r => r.Rides is { } k && (k < 0 || k >= Wheels.Count)))) return "A track's wheel rides a wheel the vehicle has not.";
@@ -1576,12 +1822,14 @@ public sealed record VehicleDefinition(string Id)
               && Crashes.VerticalShare >= 0))
             return "A crash definition needs a positive least jolt and break speed, a full rider jolt above the rider's least, "
                 + "and no negative damage.";
+        if (Operable && (Power.Source == PowerSource.Engine ? !(Power.Watts > 0) : !(Power.Efficiency > 0))) return "The power must be positive.";
 
         return Medium switch
         {
             VehicleMedium.Water => WaterProblem(),
             VehicleMedium.Air => AirProblem(),
-            _ => GroundProblem(),
+            // Without a required component it may stand on no wheels at all.
+            _ => !Operable && Wheels.Count == 0 ? null : GroundProblem(),
         };
     }
 
@@ -1623,41 +1871,13 @@ public sealed record VehicleDefinition(string Id)
     }
 
     /// <summary>
-    /// What is wrong with the option slots, or null.
+    /// What is wrong with the inventory, the sounds, the exhaust and the seats' turrets, or null.
     /// </summary>
-    string? OptionProblem()
+    string? EquipmentProblem()
     {
-        if (Options.Count > MaxOptionSlots) return $"At most {MaxOptionSlots} option slots (the info window's).";
-        if (Options.Any(o => string.IsNullOrWhiteSpace(o.Id)) || Options.DistinctBy(o => o.Id).Count() != Options.Count)
-            return "Every option slot needs an id of its own.";
-        if (Options.Any(o => o.Choices.Count == 0)) return "Every option slot needs a choice.";
-
-        bool distinct = Options.All(o => o.Choices.All(c => !string.IsNullOrWhiteSpace(c.Id)) && o.Choices.DistinctBy(c => c.Id).Count() == o.Choices.Count);
-        return distinct ? null : "Every choice of a slot needs an id of its own.";
-    }
-
-    /// <summary>
-    /// What is wrong with the inventory and the attachments, or null.
-    /// </summary>
-    string? AttachmentProblem()
-    {
-        static bool Bad(InventoryDefinition? grid) => grid is { } g && !(g.Width > 0 && g.Height > 0);
-
-        if (Points.Count > 0 && Attachments.Count > 0) return "A vehicle with attachment points lists its attachments in them.";
-        if (Points.Count > MaxPoints) return $"A vehicle has at most {MaxPoints} attachment points.";
-        if (Points.Any(p => string.IsNullOrWhiteSpace(p.Id) || p.Attachments.Count == 0) || Points.DistinctBy(p => p.Id).Count() != Points.Count)
-            return "Every attachment point needs an id of its own and an attachment to take.";
-
-        var attachments = AttachmentPoints.SelectMany(p => p.Attachments).ToList();
-        if (Bad(Inventory) || attachments.Any(a => Bad(a.Inventory))) return "An inventory needs a positive width and height.";
-        if (attachments.Any(a => string.IsNullOrWhiteSpace(a.Id))
-            || AttachmentPoints.Any(p => p.Attachments.DistinctBy(a => a.Id).Count() != p.Attachments.Count))
-            return "Every attachment needs an id of its own at its point.";
-        if (attachments.Any(a => a.Seats.Any(s => s.Driver))) return "An attachment's seat cannot be the driver's.";
-        if (attachments.Any(a => !(a.Mass >= 0)) || !(DesignLoad >= 0)) return "An attachment's mass and the design load cannot be negative.";
-        if (ApplyProblem() is { } applyProblem) return applyProblem;
-        if (EngineSound is { } engine && !(engine.IdleRpm > 0 && engine.MaxRpm > engine.IdleRpm && engine.Reach > 0 && Enum.IsDefined(engine.Kind)))
-            return "An engine sound needs a positive idle rpm under its top rpm, a positive reach and a known kind.";
+        if (Inventory is { } grid && !(grid.Width > 0 && grid.Height > 0)) return "An inventory needs a positive width and height.";
+        if (!(DesignLoad >= 0)) return "The design load cannot be negative.";
+        if (EngineSound?.Problem() is { } soundProblem) return soundProblem;
         if (Horn is { } horn && !(horn.Pitch is > 20 and < 4000 && horn.Interval is >= 1 and <= 4 && horn.Harmonics is >= 1 and <= 32 && horn.Reach > 0))
             return "A horn needs a pitch from 20 to 4000 Hz, an interval from 1 to 4, 1 to 32 harmonics and a positive reach.";
         if (Exhausts.Any(p => !(p.Direction.LengthSquared() > 0) || !float.IsFinite(p.Position.LengthSquared())))
@@ -1665,43 +1885,8 @@ public sealed record VehicleDefinition(string Id)
         if (Smoke is { } s && !(s.IdleSize > 0 && s.FullSize > 0 && s.Idle is >= 0 and <= 1 && s.Puff >= 0
                 && s.Tint.X is >= 0 and <= 4 && s.Tint.Y is >= 0 and <= 4 && s.Tint.Z is >= 0 and <= 4))
             return "An exhaust smoke needs positive sizes, an idle density from 0 to 1, a puff of 0 or more and a tint from 0 to 4.";
-
-        var seats = Seats.Concat(attachments.SelectMany(a => a.Seats));
-        if (seats.Any(s => s.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building))) return "A turret seat needs its turret's building.";
-        if (seats.Any(s => s.Walks && s.Turret is not null)) return "A walking seat has no turret.";
-
-        return null;
-    }
-
-    /// <summary>
-    /// What is wrong with the vehicle as an attachment's <see cref="AttachmentDefinition.Apply"/> leaves it, or null: the seats as they
-    /// were, the same medium, and wheels, boxes or a hull that can be built.
-    /// </summary>
-    string? ApplyProblem()
-    {
-        var bare = Bare;
-        foreach (var point in bare.AttachmentPoints)
-        {
-            foreach (var attachment in point.Attachments)
-            {
-                if (attachment.Apply is null) continue;
-
-                var made = bare.WithFitted(new Dictionary<string, AttachmentDefinition> { [point.Id] = attachment }, new Dictionary<string, string>());
-                if (made.Medium != bare.Medium || made.Seats.Count != bare.Seats.Count + attachment.Seats.Count || made.Seats.Count(s => s.Driver) != 1)
-                    return $"The attachment '{attachment.Id}' may not change the medium or the seats.";
-                if (!(made.Mass > 0) || made.Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))
-                    || made.MassSize is { } spread && !(spread.X > 0 && spread.Y > 0 && spread.Z > 0))
-                    return $"The attachment '{attachment.Id}' leaves a mass or a box that is not positive.";
-
-                string? problem = made.Medium switch
-                {
-                    VehicleMedium.Water => made.WaterProblem(),
-                    VehicleMedium.Air => made.AirProblem(),
-                    _ => made.GroundProblem(),
-                };
-                if (problem is not null) return $"With the attachment '{attachment.Id}': {problem}";
-            }
-        }
+        if (Seats.Any(seat => seat.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building))) return "A turret seat needs its turret's building.";
+        if (Seats.Any(seat => seat.Walks && seat.Turret is not null)) return "A walking seat has no turret.";
 
         return null;
     }
@@ -1851,6 +2036,24 @@ public sealed record FlightDefinition
         float radius = RotorRadius / Metre, area = MathF.PI * radius * radius, weight = mass * G;
         return weight * MathF.Sqrt(weight / (2 * Air * area)) / Efficiency;
     }
+
+    /// <summary>
+    /// The least lift over its weight and the least climb (units per second) it takes off with, and the share of its fastest climb
+    /// that is climb enough for one whose fastest is slow.
+    /// </summary>
+    const float LiftMargin = 1.04f, LeastClimb = 4, LeastClimbShare = 0.25f;
+
+    /// <summary>
+    /// The least climb it takes off with and counts on (units per second).
+    /// </summary>
+    public float LeastClimbRate => MathF.Min(LeastClimb, LeastClimbShare * MaxClimb);
+
+    /// <summary>
+    /// Whether it leaves the ground with <paramref name="mass"/> kilograms on <paramref name="watts"/>: lift to spare over the
+    /// weight and the least climb. The one rule for the pilot (with the mass it has) and for the top speed (with the mass it is
+    /// fitted for), so one that takes off always makes way.
+    /// </summary>
+    public bool TakesOff(float watts, float mass) => Lifts(watts) >= mass * G * Metre * LiftMargin && Climb(watts, mass) >= LeastClimbRate;
 
     /// <summary>
     /// How fast it climbs with <paramref name="mass"/> kilograms on <paramref name="watts"/> (units per second): the power left over

@@ -1,0 +1,238 @@
+using System.Numerics;
+using Meitou.Simulation.Items;
+
+namespace VehicleFramework.Vehicles;
+
+/// <summary>
+/// A vehicle fitted to its components: whenever what lies in its components inventory is not what its definition was made with
+/// (<see cref="Sync"/>, each tick and after every command that moves a component), it takes its bare definition with those
+/// (<see cref="VehicleDefinition.WithInstalled"/>), its body the new shape and mass, its wheels and its stance; the riders of seats
+/// it no longer has get out and what its storage no longer holds is dropped beside it. What does not belong in a slot is put out
+/// beside the vehicle. Serial phases.
+/// </summary>
+internal static class VehicleFitting
+{
+    /// <summary>
+    /// Why <paramref name="item"/> may not go into <paramref name="slot"/> of <paramref name="v"/> now (in the player's language),
+    /// or null when it may: the one rule for every way a component is installed.
+    /// </summary>
+    public static string? Refusal(VehicleSystem system, Vehicle v, string slot, ItemInstance item)
+    {
+        if (Locked(v) is { } locked) return locked;
+        if (v.Definition.Bare.Slots.FirstOrDefault(s => s.Id == slot) is not { } place) return Texts.Tr("The vehicle has no such slot.");
+        if (!system.Components.TryGetValue(item.Record, out var component)) return Texts.Tr("That is not a vehicle component.");
+        if (!place.Fits(component)) return Texts.Tr("That component doesn't fit this slot.");
+
+        return place.Refuses?.Invoke(component) is { } why ? v.Definition.Text(why) : null;
+    }
+
+    /// <summary>
+    /// Why nothing of <paramref name="v"/> may be installed or removed now, or null: a wreck's components are gone with it, and
+    /// nothing is changed on a vehicle under way.
+    /// </summary>
+    public static string? Locked(Vehicle v) =>
+        v.Destroyed ? Texts.Tr("A wreck's components can't be changed.")
+        : VehicleExits.Moving(v) ? Texts.Tr("Components can't be changed while the vehicle is moving.")
+        : null;
+
+    /// <summary>
+    /// An <see cref="InstallComponent"/>: the item leaves the character's inventory or the ground for the slot, and what was in
+    /// the slot goes where a removed one does; the player is told why when it may not.
+    /// </summary>
+    public static void Install(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, InstallComponent order)
+    {
+        Inventory? from = null;
+        ItemInstance? item;
+        if (order.Character.IsNone) item = world.GroundItems.Find(order.GroundItem)?.Item;
+        else
+        {
+            from = world.Characters.TryResolveNext(order.Character, out int slot) ? world.Characters.Cold(slot)?.Inventory : null;
+            item = from?.All().FirstOrDefault(i => i.Record == order.Item);
+        }
+
+        if (item is null) return;
+        if (Refusal(system, v, order.Slot, item) is { } why)
+        {
+            world.Post(why);
+            return;
+        }
+
+        if (from is not null) from.Remove(item);
+        else world.GroundItems.Take(order.GroundItem);
+        if (VehicleComponents.In(v.Components, order.Slot) is { } old) TakeOut(world, v, old, from);
+        VehicleComponents.Put(v.Components, order.Slot, item);
+        Sync(world, system, physics, v);
+    }
+
+    /// <summary>
+    /// Takes <paramref name="item"/> out of <paramref name="v"/>'s components: into <paramref name="to"/> when it has room, else
+    /// onto the ground beside the vehicle.
+    /// </summary>
+    static void TakeOut(World world, Vehicle v, ItemInstance item, Inventory? to)
+    {
+        v.Components.Items.Remove(item);
+        item.Section = "main";
+        if (to?.Add(item) != true) world.GroundItems.Drop(item, VehicleComponents.Beside(world, v, 0), 0);
+    }
+
+    /// <summary>
+    /// A <see cref="RemoveComponent"/>: the slot's component goes to the character's inventory when it has room, else onto the
+    /// ground beside the vehicle.
+    /// </summary>
+    public static void Remove(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, RemoveComponent order)
+    {
+        if (VehicleComponents.In(v.Components, order.Slot) is not { } item) return;
+        if (Locked(v) is { } why)
+        {
+            world.Post(why);
+            return;
+        }
+
+        TakeOut(world, v, item, world.Characters.TryResolveNext(order.Character, out int slot) ? world.Characters.Cold(slot)?.Inventory : null);
+        Sync(world, system, physics, v);
+    }
+
+    /// <summary>
+    /// A new vehicle's components: each slot's stock one, as a new item.
+    /// </summary>
+    public static void Stock(VehicleSystem system, Vehicle v)
+    {
+        foreach (var slot in v.Definition.Bare.Slots)
+            if (slot.Stock is { } stock) VehicleComponents.Put(v.Components, slot.Id, VehicleComponents.Item(system.Data?.Items, stock));
+    }
+
+    /// <summary>
+    /// Fits <paramref name="v"/> to what lies in its components inventory, when that is not what it is fitted with. An item that
+    /// is in no slot's section, is no component, does not fit its slot or is a slot's second is put out beside the vehicle first.
+    /// A wreck stays as it was destroyed.
+    /// </summary>
+    public static void Sync(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v)
+    {
+        if (v.Destroyed) return;
+
+        var bare = v.Definition.Bare;
+        if (bare.Slots.Count == 0 && v.Components.Items.Count == 0) return;
+
+        var found = new Dictionary<string, ComponentDefinition>();
+        int out_ = 0;
+        foreach (var item in v.Components.Items.ToArray())
+        {
+            var slot = bare.Slots.FirstOrDefault(s => s.Id == item.Section);
+            if (slot is not null && !found.ContainsKey(slot.Id) && system.Components.TryGetValue(item.Record, out var component)
+                && VehicleDefinition.Refusal(slot, component) is null)
+            {
+                found[slot.Id] = component;
+                continue;
+            }
+
+            PutOut(world, v, item, out_++);
+        }
+
+        var now = v.Definition.Installed;
+        if (found.Count == now.Count && found.All(f => now.TryGetValue(f.Key, out var has) && has.Id == f.Value.Id)) return;
+
+        var next = bare.WithInstalled(found);
+        if (next.FitProblem() is { } problem)
+        {
+            // A combination that cannot be built: what is new of it goes out again, and the vehicle stays as it was.
+            Console.Error.WriteLine($"vehicles  {bare.Id}#{v.Id.Value} cannot take its components: {problem}");
+            foreach (var (slot, component) in found)
+                if (!(now.TryGetValue(slot, out var has) && has.Id == component.Id) && VehicleComponents.In(v.Components, slot) is { } item)
+                    PutOut(world, v, item, out_++);
+
+            return;
+        }
+
+        Unseat(world, v, FirstChanged(v.Definition, next));
+        bool worked = v.Definition.Operable && !v.Definition.Powerless;
+        Refit(physics, v, next);
+        VehicleInventories.Refit(world, v);
+        if (worked && (!next.Operable || next.Powerless)) system.Stopped(v);
+    }
+
+    static void PutOut(World world, Vehicle v, ItemInstance item, int k)
+    {
+        v.Components.Items.Remove(item);
+        item.Section = "main";
+        world.GroundItems.Drop(item, VehicleComponents.Beside(world, v, k), 0);
+    }
+
+    /// <summary>
+    /// The first seat that is not the same in <paramref name="next"/> as in <paramref name="was"/>: the riders from there on have
+    /// lost their seats or had them moved.
+    /// </summary>
+    static int FirstChanged(VehicleDefinition was, VehicleDefinition next)
+    {
+        int same = 0;
+        while (same < was.Seats.Count && same < next.Seats.Count && was.Seats[same] == next.Seats[same]) same++;
+
+        return same;
+    }
+
+    /// <summary>
+    /// The riders of <paramref name="v"/>'s seats from <paramref name="kept"/> on get out.
+    /// </summary>
+    static void Unseat(World world, Vehicle v, int kept)
+    {
+        for (int seat = kept; seat < v.Riders.Length; seat++)
+        {
+            if (!world.Characters.TryResolveNext(v.Riders[seat], out int slot)) continue;
+
+            VehicleRiders.Leave(world, v, seat, slot);
+        }
+    }
+
+    /// <summary>
+    /// Gives <paramref name="v"/> the definition <paramref name="next"/> (other components): its body's shape, mass and centre of
+    /// mass, its wheels, and its stance. One that no longer balances is no longer down as a balanced one is: it lies overturned as
+    /// any other.
+    /// </summary>
+    internal static void Refit(VehiclePhysics physics, Vehicle v, VehicleDefinition next)
+    {
+        float stood = Stance(v.Definition);
+        bool grounded = v.Definition.Medium != VehicleMedium.Water && (v.Wheels.Length == 0 || v.Wheels.Any(w => w.Grounded));
+        v.Redefine(next);
+        physics.Reshape(v.Body, next, v.Position);
+        if (next.Balance is null) v.Down = false;
+        if (grounded && v.Carrier is null) Raise(physics, v, Stance(next) - stood);
+        Settle(physics, v);
+    }
+
+    /// <summary>
+    /// How high a definition's origin stands over level ground at rest (units): its wheels' radius and rest drop under their mounts, the
+    /// lowest wheel's; without wheels, on its body's underside.
+    /// </summary>
+    internal static float Stance(VehicleDefinition d) =>
+        d.Wheels.Count == 0 ? d.Size.Y / 2 : d.Wheels.Max(w => w.Radius + w.Travel * (1 - w.Rest) - w.Mount.Y);
+
+    /// <summary>
+    /// Lifts the body by <paramref name="rise"/> along its own up when its new wheels reach further down (bigger ones, a lift, wheels
+    /// where it had none): left where it stood, they started inside the ground and their bump stops threw the vehicle. One that now
+    /// stands lower drops by itself.
+    /// </summary>
+    static void Raise(VehiclePhysics physics, Vehicle v, float rise)
+    {
+        if (!(rise > 0)) return;
+
+        var up = Vector3.Transform(Vector3.UnitY, v.Rotation) * rise;
+        v.Position += up;
+        physics.Simulation.Bodies[v.Body].Pose.Position += up;
+    }
+
+    /// <summary>
+    /// After a new definition: the body's mass and inertia its (a held body, kinematic, takes them when it is let go), each wheel's compression
+    /// within its travel, and its still count restarted, so a parked vehicle is let go for <see cref="VehicleSystem.ParkTicks"/> and settles
+    /// on its new suspension and mass before it parks again.
+    /// </summary>
+    static void Settle(VehiclePhysics physics, Vehicle v)
+    {
+        if (!v.Held)
+        {
+            physics.Simulation.Bodies[v.Body].SetLocalInertia(VehiclePhysics.InertiaOf(v.Definition, v.Mass));
+            v.BodyMass = v.Mass;
+        }
+        for (int w = 0; w < v.Wheels.Length; w++)
+            v.Wheels[w].Compression = MathF.Min(v.Wheels[w].Compression, v.Definition.Wheels[w].Travel);
+        v.StillTicks = 0;
+    }
+}

@@ -7,23 +7,20 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its <c>IModSaveData</c>): a JSON object with the number of the
 /// last notice read and the list of the vehicles (a save from before the notices' number is that list alone), each with its definition, pose, riders (by lasting id, seated again at the first step once they are in
-/// the world), ramp, damage, attachment, option choices, how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
+/// the world), ramp, damage, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section), how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
 /// they are taken aboard again where they stand.
 /// </summary>
 static class VehicleSave
 {
-    sealed record Entry(string Definition, float[] Pose, string[] Riders, bool RampDown, float Damage, string? Attachment, string? Items)
+    sealed record Entry(string Definition, float[] Pose, string[] Riders, bool RampDown, float Damage, string? Items)
     {
         /// <summary>
-        /// Its choice in each option slot, by slot id (null in a save from before them: the first ones).
+        /// Its component in each slot, by slot id (null in a save from before the components), and its components inventory as
+        /// the engine's container save writes it.
         /// </summary>
-        public Dictionary<string, string>? Options { get; init; }
+        public Dictionary<string, string>? Components { get; init; }
+        public string? ComponentItems { get; init; }
         public bool LightsOff { get; init; }
-        /// <summary>
-        /// Its attachment at each point, by point id (null in a save from before the points: <see cref="Attachment"/>
-        /// is the first point's, which is still written for it).
-        /// </summary>
-        public Dictionary<string, string>? Attachments { get; init; }
         /// <summary>
         /// An air vehicle's mode (<see cref="FlightMode"/>'s number) and whether it was in the air.
         /// </summary>
@@ -45,6 +42,11 @@ static class VehicleSave
     }
 
     /// <summary>
+    /// How far from 1 a saved rotation's squared length may be to count as a turn.
+    /// </summary>
+    const float UnitSlack = 1e-5f;
+
+    /// <summary>
     /// The file as written: the last notice read and the vehicles.
     /// </summary>
     sealed record File(int Notice, List<Entry> Vehicles);
@@ -58,12 +60,12 @@ static class VehicleSave
     {
         var entries = vehicles.Select(v => new Entry(v.Definition,
             [v.Position.X, v.Position.Y, v.Position.Z, v.Rotation.X, v.Rotation.Y, v.Rotation.Z, v.Rotation.W],
-            [.. v.Riders.Select(r => r.ToString())], v.RampDown, v.Damage, v.Attachment,
+            [.. v.Riders.Select(r => r.ToString())], v.RampDown, v.Damage,
             v.Inventory is { } inventory ? Locks.ContainerSave.Write(inventory) : null)
         {
-            Options = v.Options is { Count: > 0 } options ? [with(options)] : null,
+            Components = v.Components is { } components ? [with(components)] : null,
+            ComponentItems = v.ComponentItems,
             LightsOff = v.LightsOff,
-            Attachments = v.Attachments is { Count: > 0 } fitted ? [with(fitted)] : null,
             FlightMode = (int)v.FlightMode,
             Flying = v.Flying,
             SeatJobs = v.SeatJobs is { } jobs && jobs.Any(j => !j.IsNone) ? [.. jobs.Select(j => j.ToString())] : null,
@@ -95,13 +97,14 @@ static class VehicleSave
         {
             if (e.Pose is not { Length: 7 } p || e.Definition is null || e.Riders is null) continue;
 
-            var rotation = Quaternion.Normalize(new Quaternion(p[3], p[4], p[5], p[6]));
+            // One that is a turn already is taken as written: made unit again it could differ in its last bit from the body it was saved from.
+            var written = new Quaternion(p[3], p[4], p[5], p[6]);
+            var rotation = MathF.Abs(written.LengthSquared() - 1) < UnitSlack ? written : Quaternion.Normalize(written);
             var riders = e.Riders.Select(Rider).ToArray();
             yield return (new SavedVehicle(e.Definition, new Vector3(p[0], p[1], p[2]), rotation, riders, e.RampDown, e.Damage)
             {
-                Attachment = e.Attachment,
-                Attachments = e.Attachments,
-                Options = e.Options,
+                Components = e.Components,
+                ComponentItems = e.ComponentItems,
                 LightsOff = e.LightsOff,
                 FlightMode = e.FlightMode == (int)FlightMode.Hover ? FlightMode.Hover : FlightMode.Land,
                 Flying = e.Flying,

@@ -7,7 +7,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// What a blast tears off a vehicle. The first blast throws its wheels, its attachments' meshes, its
+/// What a blast tears off a vehicle. The first blast throws its wheels, its components' meshes, its
 /// rotors and the buildings that stood on its deck (<see cref="VehicleSnapshot.Blown"/>); every blast throws scrap (the game's iron
 /// plates and bars, <see cref="MostScrap"/> a vehicle and <see cref="MostScrapInAll"/> in all). Each piece flies from where it was,
 /// tumbling, falls on the ground sampled round the blast (<see cref="BlastFloor"/>; through water to the bed, slowly), bounces,
@@ -100,7 +100,7 @@ sealed class BlastDebris(ModContext mod)
         if (v.BlastTick == v.WreckedTick)
         {
             Wheels(v, wreck, rng);
-            Attachments(v, wreck, rng);
+            Components(v, wreck, rng);
             Rotors(v, wreck, rng);
             foreach (var site in v.Blown)
                 wreck.Pieces.Add(Thrown(v, rng, new Piece { Building = site.Record, At = site.Position, Turn = site.Rotation, Radius = BuildingRadius, Upright = true }, BuildingThrowSize));
@@ -154,11 +154,11 @@ sealed class BlastDebris(ModContext mod)
     }
 
     /// <summary>
-    /// The meshes of its attachments, each about its own middle.
+    /// The meshes of its installed components, each about its own middle.
     /// </summary>
-    void Attachments(VehicleSnapshot v, Wreck wreck, Random rng)
+    void Components(VehicleSnapshot v, Wreck wreck, Random rng)
     {
-        foreach (var part in v.Definition.Fitted.Values.SelectMany(a => a.Parts))
+        foreach (var part in v.Definition.Debris)
         {
             var (centre, half) = _sizes.Of(part.Mesh);
             var turn = v.Rotation * part.Rotation;
