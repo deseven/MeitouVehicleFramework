@@ -68,9 +68,9 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     const float IdleSpeed = 3;
 
     /// <summary>
-    /// The ground's costs (null until the first ground search).
+    /// The ground's costs by what the vehicles get over (made at the first ground search of each).
     /// </summary>
-    GroundMap? _map;
+    readonly Dictionary<GroundMap.Reach, GroundMap> _maps = [];
     /// <summary>
     /// The terrain's coarse costs for the plans' far searches (null until the first plan).
     /// </summary>
@@ -79,7 +79,26 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// <summary>
     /// The ground's costs, made when first asked for.
     /// </summary>
-    public GroundMap Map => _map ??= GroundMap.Latest = new GroundMap(Terrain, buildings, Kinds);
+    public GroundMap Map => MapFor(GroundMap.Reach.Least);
+
+    /// <summary>
+    /// The ground's costs for what <paramref name="v"/> gets over; in a convoy, what all its members do.
+    /// </summary>
+    public GroundMap MapFor(Vehicle v, IReadOnlyList<Vehicle> vehicles)
+    {
+        var reach = GroundMap.Reach.Of(v.Definition);
+        if (v.Convoy != 0)
+            foreach (var other in vehicles)
+                if (other != v && other.Convoy == v.Convoy && other.Definition.Medium == VehicleMedium.Ground) reach = reach.With(GroundMap.Reach.Of(other.Definition));
+
+        return MapFor(reach);
+    }
+
+    GroundMap MapFor(GroundMap.Reach reach)
+    {
+        if (!_maps.TryGetValue(reach, out var map)) _maps[reach] = map = new GroundMap(Terrain, buildings, Kinds, reach);
+        return GroundMap.Latest = map;
+    }
 
     /// <summary>
     /// The terrain at full resolution for the searches (made when first asked for): the game's heightmap, or without it (a world
@@ -104,10 +123,12 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     readonly Dictionary<long, (IReadOnlyList<System.Numerics.Vector3> Path, int From)> _rejoins = [];
 
     /// <summary>
-    /// How far off its path a vehicle may be before it searches its way back onto it (units, and seconds of its speed more), how far along
-    /// the path it joins it again, the least time between two such searches (s), and how many may fail in a row before the order ends.
+    /// How far off its path a vehicle may be before it searches its way back onto it (units, at least half its length, and seconds of its
+    /// speed more), how far along the path it joins it again (units, at least two turning radii, no farther than a near search reaches), the
+    /// least time between two such searches (s), and how many may fail in a row before the order ends. A 30 m truck turning 65 m wide was
+    /// off a fixed 8 m all the time and joined 50 m on, inside its own turn: it looped round its start for 14 minutes.
     /// </summary>
-    const float OffPath = 80, OffPathSeconds = 0.3f, RejoinAhead = 500, RejoinGap = 0.5f;
+    const float OffPath = 80, OffPathSeconds = 0.3f, RejoinAhead = 500, RejoinTurns = 2, RejoinGap = 0.5f;
     const int MaxRejoinFails = 4;
     FullTerrain? _terrain;
 
@@ -191,7 +212,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         if (_coarseMap is null) RouteTrace.Write($"roads {(Roads is { } known ? known.Count : -1)} (-1: none known)");
 
         var coarse = _coarseMap ??= CoarsePaths.Latest = new CoarsePaths.Map(Terrain, Kinds);
-        var fine = Map;
+        var fine = MapFor(v, vehicles);
         // A convoy's way is its widest member's, and where it ends there is room for all of them.
         float halfWidth = v.Definition.HalfWidth, area = 0;
         foreach (var other in vehicles)
@@ -270,19 +291,22 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// <summary>
     /// Keeps <paramref name="v"/> on its planned path: when it is off it by more than <see cref="OffPath"/> (a bump, a spin) or backed
     /// off something (<see cref="VehicleRoute.Rejoin"/>), a near search to the path's point <see cref="RejoinAhead"/> on, whose way then
-    /// leads into the rest of the path. The path past that point never changes.
+    /// leads into the rest of the path. The path past that point never changes. Not while it backs a leg of a turn in several points: it is
+    /// off the path on purpose then, and a search from a vehicle backing turns freely (a truck got paths it could not drive, one after another).
     /// </summary>
     void Rejoin(Vehicle v, System.Numerics.Vector3 goal, IReadOnlyList<Vehicle> vehicles, long tick)
     {
         var route = v.Route;
-        if (route.Path.Count < 2 || route.Request != 0 || route.Reversing > 0 || route.SinceAsk < RejoinGap) return;
+        if (route.Path.Count < 2 || route.Request != 0 || route.Reversing > 0 || route.Swing > 0 || route.SinceAsk < RejoinGap) return;
 
         var at = Flat(v.Position);
         int next = Math.Min(route.Next, route.Path.Count - 1);
-        if (!route.Rejoin && Off(route.Path, next, at) <= OffPath + MathF.Abs(v.Speed) * OffPathSeconds) return;
+        var d = v.Definition;
+        float off = MathF.Max(OffPath, d.Size.Z / 2) + MathF.Abs(v.Speed) * OffPathSeconds;
+        if (!route.Rejoin && Off(route.Path, next, at) <= off) return;
 
         // The point to join at, and the first of the path's points past it.
-        float reach = RejoinAhead;
+        float reach = Math.Clamp(RejoinTurns * VehicleDriver.TurningCircle(d), RejoinAhead, GroundPaths.Reach);
         var from = at;
         int join = next;
         var target = route.Path[^1];
@@ -305,7 +329,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         bool last = join >= route.Path.Count;
         var ask = new GroundPaths.Ask(v.Position, forward, target, last, null, v.Definition.HalfWidth, VehicleDriver.TurnRadius(v, goal),
             Blocks(v, vehicles, tick)) { Climb = ClimbLimits.Of(v, vehicles), Roads = Roads };
-        var map = Map;
+        var map = MapFor(v, vehicles);
         long id = -Interlocked.Increment(ref _waterIds);
         (route.Asked, route.SinceAsk, route.Request, route.NearTarget) = (goal, 0, id, target);
         _rejoins[id] = (route.Path, join);
@@ -396,7 +420,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         var ask = new GroundPaths.Ask(v.Position, forward, target, false, null, v.Definition.HalfWidth, VehicleDriver.TurnRadius(v, target),
             Blocks(v, vehicles, tick)) { Climb = ClimbLimits.Of(v, vehicles), Roads = Roads };
 
-        var map = Map;
+        var map = MapFor(v, vehicles);
         long id = -Interlocked.Increment(ref _waterIds);
         (route.Asked, route.SinceAsk, route.Request, route.NearTarget) = (route.Goal, 0, id, target);
         void Search()
@@ -578,7 +602,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// </summary>
     public void Answer(IReadOnlyList<Vehicle> vehicles)
     {
-        _map?.Refresh();
+        foreach (var map in _maps.Values) map.Refresh();
 
         while (_water.TryDequeue(out var water)) Take(vehicles, water.Id, water.Points);
         while (_near.TryDequeue(out var near))
@@ -592,7 +616,8 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         }
 
         // The collision kept for the plans goes once none is in the works.
-        if (planned && !vehicles.Any(v => v.Route.PlanRequest != 0)) _map?.PlansDone();
+        if (planned && !vehicles.Any(v => v.Route.PlanRequest != 0))
+            foreach (var map in _maps.Values) map.PlansDone();
 
         // A plan the player called off: its vehicle's order ends, without a word.
         if (PlanProgress.Latest is { Cancelled: true } off)

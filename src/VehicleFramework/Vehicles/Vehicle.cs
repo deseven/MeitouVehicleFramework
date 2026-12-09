@@ -448,9 +448,13 @@ internal sealed class VehicleRoute
     /// </summary>
     public float Stuck;
     /// <summary>
-    /// Seconds left of backing off after getting stuck.
+    /// Seconds left of backing off after getting stuck, at most.
     /// </summary>
     public float Reversing;
+    /// <summary>
+    /// How far it has still to go getting away after getting stuck (units).
+    /// </summary>
+    public float EscapeLeft;
     /// <summary>
     /// Path searches asked again for this goal after getting stuck.
     /// </summary>
@@ -565,6 +569,10 @@ internal sealed class VehicleRoute
     /// Seconds left of the backing leg of a turn in several points (<see cref="VehicleDriver"/>: no room for a loop to a way behind it).
     /// </summary>
     public float Swing;
+    /// <summary>
+    /// How far that leg has still to back (units).
+    /// </summary>
+    public float SwingLeft;
     /// <summary>
     /// Near searches in a row whose way turned off the one it drives (<see cref="VehiclePaths"/>: not taken until they agree).
     /// </summary>

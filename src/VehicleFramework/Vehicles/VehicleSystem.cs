@@ -592,7 +592,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         }
 
         v.Aground = aground;
-        var map = v.Definition.Medium == VehicleMedium.Ground ? _paths!.Map : null;
+        var map = v.Definition.Medium == VehicleMedium.Ground ? _paths!.MapFor(v, _vehicles) : null;
         if (v.Definition.Powerless && (v.Route.Goal is not null || v.Route.Final is not null)) Refuse(world, v);
         bool runs = VehicleEngines.Step(world, v);
         v.Input = v.Flight is not null ? FlightPilot.Fly(world, this, _physics, v, world.TickSeconds)

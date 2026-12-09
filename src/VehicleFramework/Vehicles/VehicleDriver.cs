@@ -41,9 +41,10 @@ internal static class VehicleDriver
     /// </summary>
     const float LoopRough = 4 * GroundMap.Unit;
     /// <summary>
-    /// The longest backing leg of a turn in several points (seconds), and its speed (units per second).
+    /// The backing leg of a turn in several points: how far it goes, a share of the body's length and at least the least (units), the
+    /// seconds it may take, those plus the way at half its speed, and its speed (units per second). A fixed 2 s backed a 30 m truck a metre or two.
     /// </summary>
-    const float SwingSeconds = 2, SwingSpeed = 20;
+    const float SwingShare = 0.5f, LeastSwing = 30, SwingSeconds = 2, SwingSpeed = 20;
     /// <summary>
     /// The speed under which a pushing vehicle counts as not getting anywhere (units per second), and the seconds of that before it backs off.
     /// </summary>
@@ -58,9 +59,10 @@ internal static class VehicleDriver
     /// </summary>
     const float BlockAhead = 6, BlockRound = 6, Unstuck = 300;
     /// <summary>
-    /// Seconds a stuck vehicle spends getting away.
+    /// How far a stuck vehicle gets away: a share of its body's length, at least the least (units); and the seconds it may take, those
+    /// plus the way at half <see cref="BackingSpeed"/>. A fixed 2 s took a 30 m truck 2.5 m off the bush it was stuck on, too little to turn.
     /// </summary>
-    const float ReverseSeconds = 2;
+    const float EscapeShare = 0.5f, LeastEscape = 40, ReverseSeconds = 2;
     /// <summary>
     /// The stuck tries after which the driver gives the goal up.
     /// </summary>
@@ -321,11 +323,27 @@ internal static class VehicleDriver
         if (speed < -StuckSpeed) return new DriveInput(0, 1, steer);
 
         // The top's band only with room to stop for the point from there: nearer, it eases off as it does for any other speed.
-        float throttle = Math.Clamp((wanted - speed) * Gain(hull, wanted >= d.TopSpeed && StopSpeed(v, far, way) >= d.TopSpeed), 0, 1);
+        float hold = wanted > StuckSpeed ? Climbing(v, speed, way) : 0;
+        float throttle = Math.Clamp(hold + (wanted - speed) * Gain(hull, wanted >= d.TopSpeed && StopSpeed(v, far, way) >= d.TopSpeed), 0, 1);
         float brake = hull ? Math.Clamp((speed - wanted - SlopeBand) * BrakeGain, 0, 1) : Brake(v, speed, wanted, way);
         route.Stall = MathF.Abs(v.Speed) < StuckSpeed && wanted > StuckSpeed && brake <= 0 ? route.Stall + dt : 0;
         throttle = MathF.Max(throttle, MathF.Min(1, route.Stall * StallGain));
         return new DriveInput(brake > 0 ? 0 : way * throttle, brake, steer);
+    }
+
+    /// <summary>
+    /// The throttle that holds a ground vehicle's speed up the grade it faces the way it goes (0 level or downhill): the grade's pull on its
+    /// mass over the drive's push at that speed (<see cref="TopSpeeds.PullSpeed"/> at least). On the speed it lacks alone, a 39 t truck
+    /// with a 3 m/s pull speed crawled up 5° at 0.5 m/s and stalled at 9°.
+    /// </summary>
+    static float Climbing(Vehicle v, float speed, float way)
+    {
+        var d = v.Definition;
+        float grade = v.Forward.Y * way;
+        if (d.Medium != VehicleMedium.Ground || !(v.Watts > 0) || grade <= 0) return 0;
+
+        float push = v.Watts * VehicleDynamics.UnitsPerWatt / MathF.Max(MathF.Abs(speed), TopSpeeds.PullSpeed(d));
+        return Math.Clamp(v.Mass * VehiclePhysics.Gravity * grade / push, 0, 1);
     }
 
     /// <summary>
@@ -514,14 +532,15 @@ internal static class VehicleDriver
         float length = along.Length();
         if (length < 1) return true;
 
+        // Lanes a cell apart at most: three lines across a wide body let a tree between them through.
         var side = new Vector2(along.Y, -along.X) / length * half;
-        int steps = (int)MathF.Ceiling(length / (GroundMap.Cell / 2));
+        int steps = (int)MathF.Ceiling(length / (GroundMap.Cell / 2)), lanes = Math.Max(1, (int)MathF.Ceiling(half / GroundMap.Cell));
         for (int i = 1; i <= steps; i++)
         {
             var p = a + along * (i / (float)steps);
-            for (int s = -1; s <= 1; s++)
+            for (int s = -lanes; s <= lanes; s++)
             {
-                var q = p + side * s;
+                var q = p + side * (s / (float)lanes);
                 if (map.TryAt(q.X, q.Y, out byte cost) && cost == GroundMap.Closed) return false;
             }
         }
@@ -566,34 +585,49 @@ internal static class VehicleDriver
     /// <summary>
     /// Whether the driver turns round in several points: a way that goes on behind it (the aim more than
     /// <see cref="BackAngle"/> off the nose, the goal farther than it backs up to) where the loop at full lock round to it has no room
-    /// (<see cref="LoopRoom"/>) starts a backing leg of <see cref="SwingSeconds"/> (a car in a hollow drove that loop in circles); the leg ends
-    /// early once the aim is within a right angle of the nose, and the driver goes on ahead.
+    /// (<see cref="LoopRoom"/>) starts a backing leg (<see cref="SwingShare"/>) (a car in a hollow drove that loop in circles), and so does
+    /// a path's next point more than a right angle off inside that loop (a long truck circled round it for good); the leg ends early once
+    /// the aim is within a right angle of the nose and that point outside the loop, and the driver goes on ahead.
     /// </summary>
-    static bool Swings(Vehicle v, VehicleRoute route, float angle, float left, GroundMap? map)
+    internal static bool Swings(Vehicle v, VehicleRoute route, float angle, float left, GroundMap? map)
     {
         if (route.Swing > 0) return true;
         if (route.Forced != 0 || route.Backing || map is null || v.Definition.Hull is { Beaches: true } || v.Definition.Skid is not null) return false;
-        if (MathF.Abs(angle) <= BackAngle || left < BackLengths * v.Definition.Size.Z) return false;
-        if (LoopRoom(v, map, MathF.Sign(angle))) return false;
+        if (MathF.Abs(angle) <= MathF.PI / 2 || left < BackLengths * v.Definition.Size.Z) return false;
+        bool within = WithinLoop(v, Flat(route.Path[route.Next]), MathF.Sign(angle));
+        if (!within && (MathF.Abs(angle) <= BackAngle || LoopRoom(v, map, MathF.Sign(angle)))) return false;
 
-        route.Swing = SwingSeconds;
+        route.SwingLeft = MathF.Max(LeastSwing, SwingShare * v.Definition.Size.Z);
+        route.Swing = SwingSeconds + route.SwingLeft / (SwingSpeed / 2);
         return true;
     }
 
     /// <summary>
     /// The backing leg of a turn in several points: full lock away from the aim while backing (the nose swings toward it), no faster than
-    /// <see cref="SwingSpeed"/>, braking first while it still rolls ahead; over once the aim is within a right angle of the nose or its time is up.
+    /// <see cref="SwingSpeed"/>, braking first while it still rolls ahead; over once the aim is within a right angle of the nose and the path's
+    /// next point outside the loop toward it (<see cref="WithinLoop"/>), or its way or its time is up.
     /// </summary>
-    static DriveInput Swing(Vehicle v, VehicleRoute route, float angle, float dt)
+    internal static DriveInput Swing(Vehicle v, VehicleRoute route, float angle, float dt)
     {
         route.Swing -= dt;
-        if (MathF.Abs(angle) < MathF.PI / 2) route.Swing = 0;
+        if (v.Speed < 0) route.SwingLeft += v.Speed * dt;
+        if (MathF.Abs(angle) < MathF.PI / 2 && !WithinLoop(v, Flat(route.Path[route.Next]), MathF.Sign(angle)) || route.SwingLeft <= 0) route.Swing = 0;
 
         float steer = -MathF.Sign(angle);
         if (v.Speed > StuckSpeed) return new DriveInput(0, 1, steer);
 
         float throttle = -Math.Clamp((SwingSpeed + v.Speed) * SpeedGain * 2, 0, 1);
         return new DriveInput(throttle, 0, steer);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="point"/> lies inside the loop at full lock toward <paramref name="side"/>.
+    /// </summary>
+    static bool WithinLoop(Vehicle v, Vector2 point, float side)
+    {
+        float radius = TurningCircle(v.Definition);
+        var forward = Vector2.Normalize(Flat(v.Forward) + new Vector2(0, 1e-6f));
+        return Vector2.Distance(point, Flat(v.Position) + new Vector2(forward.Y, -forward.X) * (side * radius)) < radius;
     }
 
     /// <summary>
@@ -895,17 +929,22 @@ internal static class VehicleDriver
         var ahead = Vector2.Normalize(Flat(v.Forward) + new Vector2(0, 1e-6f)) * way;
         float round = d.HalfWidth + BlockRound;
         if (route.Forced == 0) route.Blocked = (at + ahead * (d.Size.Z / 2 + BlockAhead + round / 2), round);
-        (route.Reversing, route.Escape, route.Backing) = (ReverseSeconds, -way, false);
+        route.EscapeLeft = MathF.Max(LeastEscape, EscapeShare * d.Size.Z);
+        (route.Reversing, route.Escape, route.Backing) = (ReverseSeconds + route.EscapeLeft / (BackingSpeed / 2), -way, false);
     }
 
     /// <summary>
-    /// Gets away from what it got stuck on, the other way of its push (back when it pushed ahead, ahead when it backed), its wheels turned so the
-    /// nose swings toward the aim on odd tries and away from it on even ones, no faster than <see cref="BackingSpeed"/> (braking past it: down a
-    /// slope a fixed throttle ran away); at the end the path is asked again from where the vehicle got to.
+    /// Gets away from what it got stuck on (<see cref="VehicleRoute.EscapeLeft"/>, or until its time is up), the other way of its push (back
+    /// when it pushed ahead, ahead when it backed), its wheels turned so the nose swings toward the aim on odd tries and away from it on even
+    /// ones, no faster than <see cref="BackingSpeed"/> (braking past it: down a slope a fixed throttle ran away); at the end the path is asked
+    /// again from where the vehicle got to.
     /// </summary>
     static DriveInput BackOff(Vehicle v, VehicleRoute route, float dt)
     {
         route.Reversing -= dt;
+        route.EscapeLeft -= MathF.Abs(v.Speed) * dt;
+        if (route.EscapeLeft <= 0) route.Reversing = 0;
+
         var toward = route.Path.Count > 0 ? route.Path[route.Next] : route.Goal ?? v.Position;
         var (angle, _) = Pursuit(v, Flat(v.Position), Flat(toward));
         // Backed off: a planned path is got back onto round the spot (VehiclePaths.Rejoin); any other is asked for again from here.

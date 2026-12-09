@@ -230,6 +230,7 @@ Besides definitions:
 - Ids of vehicles and names of meshes, materials and textures share one namespace with the game and every other mod. Give yours a prefix of your own.
 - A wheel's mesh is centred on its axle, which runs along x; `Mirrored` turns it for the other side.
 - A vehicle given bigger wheels by a component is lifted by what they add, so it does not start inside the ground. Wheels set wider than its boxes stand outside what the planners keep clear.
+- The planners and the driver go by what a ground vehicle gets over, worked out of its definition: a step of most of its biggest wheel's radius, a ridge as high as its belly stands over its wheels' contact (measured over half its wheelbase), and an obstacle no lower than its tallest box. A big truck crosses rougher ground than a buggy and keeps out from under low branches; vehicles sent together plan for what all of them get over.
 - Saves keep vehicles by their definition's id, with the component in each slot by its id. A vehicle whose mod is gone is dropped from the save when it loads; renaming an id loses the vehicles that had it, and a component whose id is gone leaves its slot empty.
 - A component that changes the body (its boxes, its centre of mass, its wheels) changes it at once: the body is shaped again where it stands.
 - Balance against what exists: MadBeep's vehicles are a reference for masses, powers and health.

@@ -12,8 +12,53 @@ namespace VehicleFramework.Vehicles;
 /// collision, safe on any thread; a block whose collision is still being read is worked out without it, at least <see cref="UnknownCost"/>
 /// a cell, and not kept.
 /// </summary>
-internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironment? statics, GroundKinds? types = null)
+internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironment? statics, GroundKinds? types = null, GroundMap.Reach? reach = null)
 {
+    /// <summary>
+    /// What a vehicle's wheels and body get over and under: the most a cell's ground may rise across it (units: a step its wheels climb),
+    /// how high a ridge may stand under its body (units) and the half span it is measured over (cells: half its wheelbase), and how high
+    /// over the ground the collision it drives into reaches (units: its body's top). The least, every vehicle's, is a 30° slope,
+    /// <see cref="LeastClearance"/> over <see cref="RidgeSpan"/> and <see cref="Top"/>; a big one gets over more and stands taller
+    /// (<see cref="Of"/>), and has a map of its own. Its clearance over a short span alone sent a 39 t truck with 24 m between its axles
+    /// onto a bank its belly wedged on, and the least top let a 7 m tall one under a tree's crown.
+    /// </summary>
+    public readonly record struct Reach(float Step, float Clearance, int Span, float Height)
+    {
+        public static readonly Reach Least = new(Steep * Cell, LeastClearance, RidgeSpan, Top);
+
+        /// <summary>
+        /// The share of its biggest wheel's radius a vehicle climbs as a step, and the step the reaches are rounded to (units: few maps).
+        /// </summary>
+        const float StepShare = 0.6f, Round = 1;
+
+        /// <summary>
+        /// What <paramref name="d"/> gets over: a step of <see cref="StepShare"/> of its biggest wheel's radius and a ridge as high as its body
+        /// stands over its wheels' contact, no less than <see cref="Least"/>.
+        /// </summary>
+        public static Reach Of(VehicleDefinition d)
+        {
+            if (d.Wheels.Count == 0) return Least;
+
+            float radius = d.Wheels.Max(w => w.Radius), contact = d.Wheels.Min(w => w.Mount.Y - w.Radius - w.Travel * w.Rest);
+            float step = MathF.Floor(StepShare * radius / Round) * Round, clearance = MathF.Floor((-d.Size.Y / 2 - contact) / Round) * Round;
+            float wheelbase = d.Wheels.Max(w => w.Mount.Z) - d.Wheels.Min(w => w.Mount.Z);
+            float top = d.Boxes.Select(b => b.Centre.Y + b.Size.Y / 2).Append(d.Size.Y / 2).Max();
+            float height = MathF.Max(Least.Height, MathF.Ceiling((top - contact) / Round) * Round);
+            var reach = Least with { Step = MathF.Max(Least.Step, step), Height = height };
+            if (clearance <= Least.Clearance) return reach;
+
+            return reach with { Clearance = clearance, Span = Math.Max(RidgeSpan, (int)(wheelbase / 2 / Cell)) };
+        }
+
+        /// <summary>
+        /// What both get over.
+        /// </summary>
+        public Reach With(Reach other) =>
+            new(MathF.Min(Step, other.Step), MathF.Min(Clearance, other.Clearance), Math.Max(Span, other.Span), MathF.Max(Height, other.Height));
+    }
+
+    readonly Reach _reach = reach ?? Reach.Least;
+
     /// <summary>
     /// A cell's edge (units).
     /// </summary>
@@ -62,7 +107,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// cell: a car took a gap between rocks onto a ridge and hung on it with its rear wheels in the air.
     /// </summary>
     const int RidgeSpan = 2;
-    const float Clearance = 5;
+    const float LeastClearance = 5;
     /// <summary>
     /// What open ground costs while its collision is still being read (<see cref="Unit"/>s): searches prefer ground they know, and a vehicle
     /// crosses it slowly until the rocks and wrecks there are known (a car planned through a scrap field at speed before it was read).
@@ -213,12 +258,12 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
     Block BuildNow(int bx, int bz, out bool kept)
     {
-        // The corners, and BendSpan more round the block for the bend.
-        const int Wide = Side + 1 + 2 * BendSpan;
+        // The corners, and more round the block for the bend and the ridge.
+        int margin = Math.Max(BendSpan, _reach.Span), wide = Side + 1 + 2 * margin;
         float x0 = (bx << Shift) * Cell, z0 = (bz << Shift) * Cell;
-        Span<float> heights = stackalloc float[Wide * Wide];
-        for (int k = 0; k < Wide; k++)
-            for (int i = 0; i < Wide; i++) heights[k * Wide + i] = Ground(x0 + (i - BendSpan) * Cell, z0 + (k - BendSpan) * Cell);
+        Span<float> heights = stackalloc float[wide * wide];
+        for (int k = 0; k < wide; k++)
+            for (int i = 0; i < wide; i++) heights[k * wide + i] = Ground(x0 + (i - margin) * Cell, z0 + (k - margin) * Cell);
 
         var block = new byte[Side * Side];
         var grounds = new float[Side * Side];
@@ -227,16 +272,16 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         {
             for (int i = 0; i < Side; i++)
             {
-                int corner = (k + BendSpan) * Wide + i + BendSpan;
-                float a = heights[corner], b = heights[corner + 1], c = heights[corner + Wide], d = heights[corner + Wide + 1];
+                int corner = (k + margin) * wide + i + margin;
+                float a = heights[corner], b = heights[corner + 1], c = heights[corner + wide], d = heights[corner + wide + 1];
                 grounds[k * Side + i] = (a + b + c + d) / 4;
                 float rise = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(d - c)), MathF.Max(MathF.Abs(c - a), MathF.Abs(d - b)));
-                float bend = MathF.Max(MathF.Max(Bend(heights, corner, Wide), Bend(heights, corner + 1, Wide)),
-                    MathF.Max(Bend(heights, corner + Wide, Wide), Bend(heights, corner + Wide + 1, Wide)));
+                float bend = MathF.Max(MathF.Max(Bend(heights, corner, wide), Bend(heights, corner + 1, wide)),
+                    MathF.Max(Bend(heights, corner + wide, wide), Bend(heights, corner + wide + 1, wide)));
                 float depth = WorldWater.Height - Ground(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell);
-                float ridge = MathF.Max(MathF.Max(Ridge(heights, corner, Wide), Ridge(heights, corner + 1, Wide)),
-                    MathF.Max(Ridge(heights, corner + Wide, Wide), Ridge(heights, corner + Wide + 1, Wide)));
-                block[k * Side + i] = ridge > Clearance ? Closed : Cost(rise / Cell, depth, bend);
+                float ridge = MathF.Max(MathF.Max(Ridge(heights, corner, wide, _reach.Span), Ridge(heights, corner + 1, wide, _reach.Span)),
+                    MathF.Max(Ridge(heights, corner + wide, wide, _reach.Span), Ridge(heights, corner + wide + 1, wide, _reach.Span)));
+                block[k * Side + i] = ridge > _reach.Clearance || rise > _reach.Step ? Closed : Cost(MathF.Min(rise / Cell, Steep), depth, bend);
                 kinds[k * Side + i] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, depth);
             }
         }
@@ -288,14 +333,14 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     }
 
     /// <summary>
-    /// How far the ground at a corner of the heights stands above the line between the ground <see cref="RidgeSpan"/> cells each way, the most
+    /// How far the ground at a corner of the heights stands above the line between the ground <paramref name="span"/> cells each way, the most
     /// of along X and along Z (units; 0 or less: not a ridge).
     /// </summary>
-    static float Ridge(ReadOnlySpan<float> heights, int at, int wide)
+    static float Ridge(ReadOnlySpan<float> heights, int at, int wide, int span)
     {
         float h = heights[at];
-        float alongX = h - (heights[at - RidgeSpan] + heights[at + RidgeSpan]) / 2;
-        float alongZ = h - (heights[at - RidgeSpan * wide] + heights[at + RidgeSpan * wide]) / 2;
+        float alongX = h - (heights[at - span] + heights[at + span]) / 2;
+        float alongZ = h - (heights[at - span * wide] + heights[at + span * wide]) / 2;
         return MathF.Max(alongX, alongZ);
     }
 
@@ -341,7 +386,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
         PlanClock.Stop(PlanClock.Work.Collision, clock);
 
-        var extent = new Vector3(Cell / 2, (Top - Step) / 2, Cell / 2);
+        var extent = new Vector3(Cell / 2, (_reach.Height - Step) / 2, Cell / 2);
         for (int t = 0; t + 2 < triangles.Count; t += 3)
         {
             var (a, b, c) = (triangles[t], triangles[t + 1], triangles[t + 2]);
@@ -362,7 +407,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 {
                     if (block[k * Side + i] == Closed) continue;
 
-                    var centre = new Vector3(x0 + (i + 0.5f) * Cell, grounds[k * Side + i] + (Step + Top) / 2, z0 + (k + 0.5f) * Cell);
+                    var centre = new Vector3(x0 + (i + 0.5f) * Cell, grounds[k * Side + i] + (Step + _reach.Height) / 2, z0 + (k + 0.5f) * Cell);
                     if (WaterPaths.Grid.TriangleOverlapsBox(a - centre, b - centre, c - centre, extent)) block[k * Side + i] = Closed;
                 }
             }
