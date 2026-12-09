@@ -280,11 +280,11 @@ msgstr "Les composants d'une épave ne peuvent pas être changés."
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "Les composants ne peuvent pas être changés pendant que le véhicule roule."
 
-msgid "Empty"
-msgstr "Vide"
+msgid "Not installed"
+msgstr "Non installé"
 
-msgid "Missing"
-msgstr "Manquant"
+msgid "Back"
+msgstr "Retour"
 
 msgid "N/A"
 msgstr "N/D"

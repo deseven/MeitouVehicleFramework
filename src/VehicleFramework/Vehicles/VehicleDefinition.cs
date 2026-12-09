@@ -1649,8 +1649,8 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public string? Picture { get; init; }
     /// <summary>
-    /// The picture's long side in the vehicle window, in layout pixels (0: as high as the figures beside it and no wider than
-    /// 320). The slots' boxes keep their size, so a larger picture gives them more room on it.
+    /// The picture's long side in the vehicle window, in layout pixels (0: one and a half times as high as the figures beside it
+    /// and no wider than 480). The slots' boxes keep their size, so a larger picture gives them more room on it.
     /// </summary>
     public float PictureSize { get; init; }
 

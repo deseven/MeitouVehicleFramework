@@ -280,11 +280,11 @@ msgstr "Die Komponenten eines Wracks können nicht geändert werden."
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "Komponenten können nicht geändert werden, während das Fahrzeug fährt."
 
-msgid "Empty"
-msgstr "Leer"
+msgid "Not installed"
+msgstr "Nicht eingebaut"
 
-msgid "Missing"
-msgstr "Fehlt"
+msgid "Back"
+msgstr "Zurück"
 
 msgid "N/A"
 msgstr "k. A."

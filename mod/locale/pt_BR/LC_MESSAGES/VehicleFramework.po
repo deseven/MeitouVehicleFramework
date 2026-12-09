@@ -280,11 +280,11 @@ msgstr "Os componentes de um destroço não podem ser trocados."
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "Os componentes não podem ser trocados enquanto o veículo está em movimento."
 
-msgid "Empty"
-msgstr "Vazio"
+msgid "Not installed"
+msgstr "Não instalado"
 
-msgid "Missing"
-msgstr "Faltando"
+msgid "Back"
+msgstr "Voltar"
 
 msgid "N/A"
 msgstr "N/D"

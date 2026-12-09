@@ -280,11 +280,11 @@ msgstr "Los componentes de unos restos no se pueden cambiar."
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "Los componentes no se pueden cambiar mientras el vehículo se mueve."
 
-msgid "Empty"
-msgstr "Vacío"
+msgid "Not installed"
+msgstr "No instalado"
 
-msgid "Missing"
-msgstr "Falta"
+msgid "Back"
+msgstr "Atrás"
 
 msgid "N/A"
 msgstr "N/D"

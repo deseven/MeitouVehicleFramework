@@ -109,11 +109,22 @@ static class VehicleDoll
     }
 
     /// <summary>
-    /// The leader line of a box that does not stand over its slot's install point <paramref name="point"/>: from the point to the
-    /// nearest place on the box's edge. Null when the box covers the point.
+    /// The leader line of a box that does not stand over its slot's install point <paramref name="point"/>: from the point toward
+    /// <paramref name="aim"/>, a place inside the box, up to where it meets the box's edge, so it looks drawn from there. Null when
+    /// the box covers the point.
     /// </summary>
-    internal static (Vector2 From, Vector2 To)? Leader(Vector2 point, DollBox box) =>
-        box.Holds(point) ? null : (point, new Vector2(Math.Clamp(point.X, box.X, box.Right), Math.Clamp(point.Y, box.Y, box.Bottom)));
+    internal static (Vector2 From, Vector2 To)? Leader(Vector2 point, DollBox box, Vector2 aim)
+    {
+        if (box.Holds(point)) return null;
+
+        // Where the way to the aim enters the box: the latest of its entries across each pair of edges.
+        var way = aim - point;
+        float enter = 0;
+        if (way.X != 0) enter = MathF.Max(enter, ((way.X > 0 ? box.X : box.Right) - point.X) / way.X);
+        if (way.Y != 0) enter = MathF.Max(enter, ((way.Y > 0 ? box.Y : box.Bottom) - point.Y) / way.Y);
+
+        return (point, point + way * Math.Clamp(enter, 0, 1));
+    }
 
     static DollBox Moved(DollBox b, Vector2 by) => b with { X = b.X + by.X, Y = b.Y + by.Y };
 

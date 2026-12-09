@@ -280,11 +280,11 @@ msgstr "残骸の部品は変更できません。"
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "車両が動いている間は部品を変更できません。"
 
-msgid "Empty"
-msgstr "空き"
-
-msgid "Missing"
+msgid "Not installed"
 msgstr "未装着"
+
+msgid "Back"
+msgstr "戻る"
 
 msgid "N/A"
 msgstr "なし"

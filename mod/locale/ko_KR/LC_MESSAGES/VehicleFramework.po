@@ -280,11 +280,11 @@ msgstr "잔해의 부품은 바꿀 수 없습니다."
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "차량이 움직이는 동안에는 부품을 바꿀 수 없습니다."
 
-msgid "Empty"
-msgstr "비어 있음"
+msgid "Not installed"
+msgstr "장착 안 됨"
 
-msgid "Missing"
-msgstr "없음(필수)"
+msgid "Back"
+msgstr "뒤로"
 
 msgid "N/A"
 msgstr "해당 없음"

@@ -4,10 +4,11 @@ using Meitou.Data.Ui;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicle window's widgets (<see cref="VehicleWindow"/>): the doll's panel with the picture and the slots' boxes, each
-/// with its caption, on the left; rows of a name and a value, a warning and a line per slot on the right. All of them lie in
-/// one area that fills the window, and the window places each one by its name at every drawing and hides the spare ones, so
-/// the layout itself gives no positions.
+/// The vehicle window's widgets (<see cref="VehicleWindow"/>): on the left the doll's panel with the picture and the slots'
+/// blocks (a button named after its slot and the slot's state under it, right on the parchment), or an open slot's view (a back button, the
+/// slot's name and the captions of its component's own slots); rows of a name and a value and a warning on the right. All of
+/// them lie in one area that fills the window, and the window places each one by its name at every drawing and hides the spare
+/// ones, so the layout itself gives no positions.
 /// </summary>
 static class VehicleWindowLayout
 {
@@ -20,13 +21,13 @@ static class VehicleWindowLayout
     /// </summary>
     internal const string Area = "Area";
 
-    internal const string Doll = "Doll", Picture = "Picture", Warning = "Warning";
+    internal const string Doll = "Doll", Picture = "Picture", Warning = "Warning", Back = "Back", Title = "Title";
 
     /// <summary>
-    /// The rows of a name and a value, the lines of a slot and what is in it (the first ones of a vehicle with more), and the
-    /// slots' boxes (a vehicle with more shows the rest bare).
+    /// The rows of a name and a value, the slots' blocks and the captions of an open slot's component's own slots (a vehicle
+    /// with more shows the first ones).
     /// </summary>
-    internal const int Rows = 9, Lines = 16, Boxes = 24;
+    internal const int Rows = 9, Blocks = 24, Fittings = 8;
 
     /// <summary>
     /// What the game's window template takes of a window round its inside, in template pixels: the borders, and the caption
@@ -37,40 +38,46 @@ static class VehicleWindowLayout
     internal const string LightInk = "0.894737 0.860072 0.811019", DimInk = "0.62 0.58 0.52", BadInk = "0.93 0.36 0.27";
 
     /// <summary>
-    /// A box's caption: the font of the game's own captions over its equipment slots, in an ink a little lighter than theirs
-    /// (0.33 0.28 0.24), which is hard to read at a glance.
+    /// The inks of a slot's state on the doll's parchment: what is installed, an empty slot, and an empty slot the vehicle can't
+    /// move without.
     /// </summary>
-    internal const string CaptionFont = "Kenshi_PaintedTextFont_Medium", CaptionInk = "0.52 0.46 0.39";
+    internal const string ParchmentInk = "0.13 0.1 0.08", ParchmentDimInk = "0.27 0.24 0.21", ParchmentBadInk = "0.7 0.16 0.1";
 
     /// <summary>
-    /// The skin of a slot's box.
+    /// A caption on the doll's parchment: the font of the game's own captions over its equipment slots, in an ink a little darker
+    /// than theirs (0.33 0.28 0.24), which is hard to read at a glance.
     /// </summary>
-    const string BoxSkin = "Kenshi_FloatingPanelThinSkin";
+    internal const string CaptionFont = "Kenshi_PaintedTextFont_Medium", CaptionInk = "0.24 0.2 0.17";
+
+    /// <summary>
+    /// The buttons' skin: the game's plain one.
+    /// </summary>
+    const string ButtonSkin = "Kenshi_Button1";
 
     internal static string Name(int row) => "Name" + N(row);
 
     internal static string Value(int row) => "Value" + N(row);
 
-    internal static string LineLabel(int line) => "LineLabel" + N(line);
+    /// <summary>
+    /// The button of shown slot number <paramref name="block"/>, and the slot's state under it.
+    /// </summary>
+    internal static string Button(int block) => "Button" + N(block);
+
+    internal static string Status(int block) => "Status" + N(block);
 
     /// <summary>
-    /// What is in line <paramref name="line"/>'s slot.
+    /// The caption over the open slot's component's own slot number <paramref name="fitting"/>.
     /// </summary>
-    internal static string LineValue(int line) => "LineValue" + N(line);
-
-    /// <summary>
-    /// The box of shown slot number <paramref name="box"/>, and the caption in it.
-    /// </summary>
-    internal static string Box(int box) => "Box" + N(box);
-
-    internal static string Caption(int box) => "Caption" + N(box);
+    internal static string Fitting(int fitting) => "Fitting" + N(fitting);
 
     internal static MyGuiLayout Build()
     {
-        var boxes = string.Join('\n', Enumerable.Range(0, Boxes).Select(m => $"""<Widget type="Widget" skin="{BoxSkin}" position_real="0 0 0.1 0.1" name="{Box(m)}"/>"""));
-        var captions = string.Join('\n', Enumerable.Range(0, Boxes).Select(m => Label(Caption(m), CaptionInk, font: CaptionFont, align: "Center")));
+        var blocks = string.Join('\n', Enumerable.Range(0, Blocks).Select(m => $"""
+            {ButtonWidget(Button(m))}
+            {Label(Status(m), LightInk, align: "Center")}
+            """));
+        var fittings = string.Join('\n', Enumerable.Range(0, Fittings).Select(f => Label(Fitting(f), CaptionInk, font: CaptionFont, align: "Center")));
         var rows = string.Join('\n', Enumerable.Range(0, Rows).Select(r => Label(Name(r), DimInk) + "\n" + Label(Value(r), LightInk)));
-        var lines = string.Join('\n', Enumerable.Range(0, Lines).Select(l => Label(LineLabel(l), DimInk) + "\n" + Label(LineValue(l), LightInk)));
         return MyGuiReader.ParseLayout($"""
             <MyGUI type="Layout">
               <Widget type="Window" skin="Kenshi_WindowCX" position_real="0 0 0.4 0.4" layer="Window" name="{Root}">
@@ -78,16 +85,19 @@ static class VehicleWindowLayout
                 <Widget type="Widget" skin="PanelEmpty" position_real="0 0 1 1" name="{Area}">
                   <Widget type="Widget" skin="Kenshi_GenericTextBoxSkin" position_real="0 0 0.5 1" name="{Doll}"/>
                   {Image(Picture)}
-                  {boxes}
-                  {captions}
+                  {blocks}
+                  {ButtonWidget(Back)}
+                  {Label(Title, CaptionInk, font: CaptionFont, align: "Center")}
+                  {fittings}
                   {rows}
                   {Label(Warning, BadInk, wrap: true)}
-                  {lines}
                 </Widget>
               </Widget>
             </MyGUI>
             """);
     }
+
+    static string ButtonWidget(string name) => $"""<Widget type="Button" skin="{ButtonSkin}" position_real="0 0 0.1 0.1" name="{name}"/>""";
 
     static string Image(string name) => $"""<Widget type="ImageBox" skin="ImageBox" position_real="0 0 0.1 0.1" name="{name}"/>""";
 

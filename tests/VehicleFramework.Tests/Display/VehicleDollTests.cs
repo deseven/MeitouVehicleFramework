@@ -50,30 +50,62 @@ public class VehicleDollTests
         {
             AssertNear(On(picture, slots[i].Point!.Value), Middle(layout.Slots[i]));
             AssertNear(On(picture, slots[i].Point!.Value), layout.Points[i]!.Value);
-            Assert.Null(VehicleDoll.Leader(layout.Points[i]!.Value, layout.Slots[i]));
+            Assert.Null(VehicleDoll.Leader(layout.Points[i]!.Value, layout.Slots[i], Middle(layout.Slots[i])));
         }
     }
 
     [Fact]
-    public void AComponentsOwnSlotsStandInItsBoxInARowOfSmallerCells()
+    public void EverySlotHasABlockOfOneSizeWhateverIsInstalled()
     {
-        const float cell = 20;
         var bare = Simulation.TestVehicles.CarDefinition;
         var tuned = bare.WithInstalled(new Dictionary<string, Vehicles.ComponentDefinition> { [Simulation.TestVehicles.EngineSlot] = Simulation.TestVehicles.TunedEngine });
-        float[] Captions(Vehicles.VehicleDefinition d) => [.. d.Bare.Slots.Select(_ => 10f)];
+        float width = VehicleWindow.Block([10, 400]);
 
-        var plain = VehicleWindow.Doll(bare, bare.AllSlots, Captions(bare), cell, 300, s_room)!;
-        var fitted = VehicleWindow.Doll(tuned, tuned.AllSlots, Captions(tuned), cell, 300, s_room)!;
-        var (row, size) = VehicleWindow.Fitted(tuned.AllSlots, Simulation.TestVehicles.EngineSlot, cell);
+        var plain = VehicleWindow.Doll(bare, bare.Bare.Slots, width, 300, s_room)!;
+        var fitted = VehicleWindow.Doll(tuned, tuned.Bare.Slots, width, 300, s_room)!;
 
-        // Only the vehicle's own slots have boxes; the engine's grows by its row, the others stay as they were.
-        Assert.Equal(bare.Slots.Count, fitted.Slots.Count);
-        int engine = bare.Slots.ToList().FindIndex(s => s.Id == Simulation.TestVehicles.EngineSlot);
-        Assert.True(fitted.Slots[engine].Height > plain.Slots[engine].Height + size.Y - 0.01f);
-        Assert.True(fitted.Slots[engine].Width >= size.X);
-        Assert.Equal([Simulation.TestVehicles.UpgradeSlot1, Simulation.TestVehicles.UpgradeSlot2], row.Select(r => r.Slot.Id));
-        Assert.True(size.Y < cell * row[0].Slot.Height);
-        Assert.True(row[0].At.X + row[0].Slot.Width * cell / 2 < row[1].At.X);
+        Assert.True(width > 400);
+        Assert.Equal(bare.Bare.Slots.Count, plain.Slots.Count);
+        Assert.Equal(plain.Slots, fitted.Slots);
+        Assert.All(plain.Slots, box => Assert.Equal((width, plain.Slots[0].Height), (box.Width, box.Height)));
+    }
+
+    [Fact]
+    public void AnOpenSlotIsAtTheGamesCellWithItsComponentsOwnSlotsInARowAtTheBottom()
+    {
+        const float cell = 25;
+        var tuned = Simulation.TestVehicles.CarDefinition.WithInstalled(new Dictionary<string, Vehicles.ComponentDefinition> { [Simulation.TestVehicles.EngineSlot] = Simulation.TestVehicles.TunedEngine });
+        var slot = tuned.AllSlots.Single(s => s.Id == Simulation.TestVehicles.EngineSlot);
+        Vehicles.SlotDefinition[] fittings = [.. tuned.AllSlots.Where(s => s.Host == slot.Id)];
+        var view = new Vector2(600, 700);
+
+        var layout = VehicleWindow.OpenView(slot, fittings, [.. fittings.Select(_ => 30f)], cell, view);
+
+        Assert.Equal(cell, layout.Cell);
+        Assert.Equal([Simulation.TestVehicles.UpgradeSlot1, Simulation.TestVehicles.UpgradeSlot2], fittings.Select(f => f.Id));
+        Assert.Equal(view.X / 2, layout.Cells.X + slot.Width * cell / 2, 0.01f);
+        float left = layout.Fittings[0].X, right = layout.Fittings[^1].Right, bottom = layout.Fittings.Max(f => f.Bottom);
+        Assert.Equal(view.X / 2, (left + right) / 2, 0.01f);
+        Assert.Equal(view.Y - VehicleDoll.Margin, bottom, 0.01f);
+        Assert.All(layout.Fittings, f => Assert.True(f.Y > layout.Cells.Y + slot.Height * cell));
+        Assert.True(layout.Fittings[0].Right < layout.Fittings[1].X);
+    }
+
+    [Fact]
+    public void AnOpenSlotTooLargeForItsViewIsMadeSmallerToFit()
+    {
+        const float cell = 25;
+        var tuned = Simulation.TestVehicles.CarDefinition.WithInstalled(new Dictionary<string, Vehicles.ComponentDefinition> { [Simulation.TestVehicles.EngineSlot] = Simulation.TestVehicles.TunedEngine });
+        var slot = tuned.AllSlots.Single(s => s.Id == Simulation.TestVehicles.EngineSlot);
+        Vehicles.SlotDefinition[] fittings = [.. tuned.AllSlots.Where(s => s.Host == slot.Id)];
+        // Room for the slot's cells at about half the game's cell.
+        var view = new Vector2(slot.Width * cell / 2 + 2 * VehicleDoll.Margin, 400);
+
+        var layout = VehicleWindow.OpenView(slot, fittings, [.. fittings.Select(_ => 1f)], cell, view);
+
+        Assert.True(layout.Cell < cell && layout.Cell >= cell / 4);
+        Assert.True(layout.Cells.X >= VehicleDoll.Margin - 0.01f && layout.Cells.X + slot.Width * layout.Cell <= view.X - VehicleDoll.Margin + 0.01f);
+        Assert.All(layout.Fittings, f => Assert.True(f.X >= -0.01f && f.Right <= view.X + 0.01f && f.Bottom <= view.Y + 0.01f));
     }
 
     [Fact]
@@ -92,11 +124,13 @@ public class VehicleDollTests
         }
 
         Assert.True(layout.Slots[0].X > picture.Right && layout.Slots[1].Right < picture.X);
-        var (from, to) = Assert.NotNull(VehicleDoll.Leader(layout.Points[0]!.Value, layout.Slots[0]));
+        var aim = Middle(layout.Slots[0]) + new Vector2(0, -20);
+        var (from, to) = Assert.NotNull(VehicleDoll.Leader(layout.Points[0]!.Value, layout.Slots[0], aim));
         AssertNear(layout.Points[0]!.Value, from);
-        // Straight across to the box's nearest edge.
-        AssertNear(new Vector2(layout.Slots[0].X, from.Y), to);
-        Assert.Null(VehicleDoll.Leader(layout.Points[2]!.Value, layout.Slots[2]));
+        // Toward the aim, ending on the box's edge.
+        Assert.Equal(layout.Slots[0].X, to.X, 0.01f);
+        Assert.True(MathF.Abs((to.X - from.X) * (aim.Y - from.Y) - (to.Y - from.Y) * (aim.X - from.X)) < 0.1f, $"{to} is off the way from {from} to {aim}");
+        Assert.Null(VehicleDoll.Leader(layout.Points[2]!.Value, layout.Slots[2], Middle(layout.Slots[2])));
     }
 
     [Fact]

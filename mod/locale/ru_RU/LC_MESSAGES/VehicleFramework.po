@@ -280,11 +280,11 @@ msgstr "Компоненты остова нельзя менять."
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "Компоненты нельзя менять, пока транспорт движется."
 
-msgid "Empty"
-msgstr "Пусто"
+msgid "Not installed"
+msgstr "Не установлено"
 
-msgid "Missing"
-msgstr "Отсутствует"
+msgid "Back"
+msgstr "Назад"
 
 msgid "N/A"
 msgstr "Н/Д"

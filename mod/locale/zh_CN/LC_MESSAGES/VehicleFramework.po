@@ -280,11 +280,11 @@ msgstr "残骸的部件无法更换。"
 msgid "Components can't be changed while the vehicle is moving."
 msgstr "载具移动时无法更换部件。"
 
-msgid "Empty"
-msgstr "空"
+msgid "Not installed"
+msgstr "未安装"
 
-msgid "Missing"
-msgstr "缺失"
+msgid "Back"
+msgstr "返回"
 
 msgid "N/A"
 msgstr "不适用"
