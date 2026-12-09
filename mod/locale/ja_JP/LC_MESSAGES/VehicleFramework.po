@@ -309,3 +309,15 @@ msgstr "この車両にそのスロットはありません。"
 
 msgid "The vehicle is gone."
 msgstr "車両がもうありません。"
+
+msgid "By power"
+msgstr "出力による"
+
+msgid "By gearbox"
+msgstr "変速機による"
+
+msgid "Drag"
+msgstr "抵抗"
+
+msgid "{1} (limit)"
+msgstr "{1}（上限）"

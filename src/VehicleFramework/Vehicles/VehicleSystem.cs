@@ -74,6 +74,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     readonly IGroundTypes _ground;
     readonly List<Vehicle> _vehicles = [];
     VehiclePhysics? _physics;
+
+    /// <summary>
+    /// The vehicles' physics scene, for the tests (none before the first vehicle).
+    /// </summary>
+    internal VehiclePhysics? Scene => _physics;
+
     VehiclePaths? _paths;
     /// <summary>
     /// Whether the path searches answer at once (the determinism tests).
@@ -1126,12 +1132,18 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// Whether the solver left a body with a pose or a velocity that is no number: its speed then reached for every ground tile of the world
-    /// and the tick never ended (a car crawling over rocks hung the game).
+    /// Whether the solver left a body with a pose or a velocity that is no number, or a speed or spin no vehicle comes near (three vehicles
+    /// squeezed together flew off at millions of units a second): its speed then reached for every ground tile of the world and the tick
+    /// never ended (a car crawling over rocks hung the game).
     /// </summary>
     static bool Blown(BepuPhysics.BodyReference body) =>
         !float.IsFinite(body.Pose.Position.LengthSquared()) || !float.IsFinite(body.Pose.Orientation.LengthSquared())
-        || !float.IsFinite(body.Velocity.Linear.LengthSquared()) || !float.IsFinite(body.Velocity.Angular.LengthSquared());
+        || !(body.Velocity.Linear.LengthSquared() < BlownSpeed * BlownSpeed) || !(body.Velocity.Angular.LengthSquared() < BlownSpin * BlownSpin);
+
+    /// <summary>
+    /// The speed (units a second, 1 km/s) and spin (radians a second) past which a body counts as broken by the solver (<see cref="Blown"/>).
+    /// </summary>
+    const float BlownSpeed = 10000, BlownSpin = 200;
 
     /// <summary>
     /// Puts a body the solver broke (<see cref="Blown"/>) back where the vehicle was a tick ago, standing still, and logs what it had.

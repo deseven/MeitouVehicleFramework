@@ -309,3 +309,15 @@ msgstr "Le véhicule n'a pas cet emplacement."
 
 msgid "The vehicle is gone."
 msgstr "Le véhicule n'est plus là."
+
+msgid "By power"
+msgstr "Par la puissance"
+
+msgid "By gearbox"
+msgstr "Par la boîte"
+
+msgid "Drag"
+msgstr "Traînée"
+
+msgid "{1} (limit)"
+msgstr "{1} (limite)"

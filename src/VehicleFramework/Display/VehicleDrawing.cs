@@ -65,9 +65,9 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
     readonly record struct Piece(string Mesh, float Scale, Quaternion Turn, Vector3 Origin)
     {
         /// <summary>
-        /// Its stretch along its own z (a ramp's plate made longer).
+        /// Its stretch along its own axes, on top of <see cref="Scale"/> (a ramp's plate made longer, a wheel's mesh made to its size).
         /// </summary>
-        public float Stretch { get; init; } = 1;
+        public Vector3 Stretch { get; init; } = Vector3.One;
     }
 
     readonly Dictionary<VehicleId, VehicleSnapshot> _before = [];
@@ -175,7 +175,8 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             var view = before is null || before.Wheels.Length <= w ? now.Wheels[w] : Mix(before.Wheels[w], now.Wheels[w], alpha);
             var (centre, turn) = WheelPose(definition.Wheels[w], view);
             if (definition.Wheels[w].Track is { } track) Track(now, before, alpha, w, track, view, position, rotation);
-            else if (definition.Wheels[w].Mesh is { } mesh) _pieces.Add(new Piece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)));
+            else if (definition.Wheels[w].Mesh is { } mesh)
+                _pieces.Add(new Piece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)) { Stretch = definition.Wheels[w].MeshScale });
             // No axle to a wheel that is not drawn as one: it stands for something else (a long belt's road wheel, those who pull a cart).
             bool drawn = definition.Wheels[w] is { Mesh: not null } or { Track.Long: false };
             if (drivetrain is not null && drawn) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
@@ -190,7 +191,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             if (ramp.Mesh is { } plate)
             {
                 var (origin, turn, length) = ramp.Plate(lowered, now.RampFit);
-                _pieces.Add(new Piece(plate, 1, rotation * turn, position + Vector3.Transform(origin, rotation)) { Stretch = length / ramp.Length });
+                _pieces.Add(new Piece(plate, 1, rotation * turn, position + Vector3.Transform(origin, rotation)) { Stretch = new Vector3(1, 1, length / ramp.Length) });
             }
 
             if (ramp.Gate is { Mesh: { } gate } && ramp.GateAt(lowered) is { } at)
@@ -255,9 +256,13 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         var (centre, turn) = WheelPose(wheel, view with { Spin = 0 });
         var hub = position + Vector3.Transform(centre, rotation);
         var facing = rotation * turn;
-        if (wheel.Mesh is { } frame) _pieces.Add(new Piece(frame, 1, facing, hub));
-        TrackBelt.Pieces(track, travel, wheel.Mirrored, _unit);
-        foreach (var (mesh, own, at) in _unit) _pieces.Add(new Piece(mesh, 1, facing * own, hub + Vector3.Transform(at, facing)));
+        // A wheel's mesh size scales its whole unit: the belt is laid out as modelled and drawn at the wheel's scale (y and z alike, so
+        // the scale and the turns about the axle commute).
+        var stretch = wheel.MeshScale;
+        if (wheel.Mesh is { } frame) _pieces.Add(new Piece(frame, 1, facing, hub) { Stretch = stretch });
+        TrackBelt.Pieces(track, travel / stretch.Y, wheel.Mirrored, _unit);
+        foreach (var (mesh, own, at) in _unit)
+            _pieces.Add(new Piece(mesh, 1, facing * own, hub + Vector3.Transform(at * stretch, facing)) { Stretch = stretch });
     }
 
     /// <summary>
@@ -405,7 +410,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             : Quaternion.Normalize(new Quaternion(Vector3.Cross(Vector3.UnitZ, along), 1 + along.Z));
         _pieces.Add(new Piece(drivetrain.Mesh, drivetrain.Radius, rotation * turn, position + Vector3.Transform(from, rotation))
         {
-            Stretch = length / drivetrain.Radius,
+            Stretch = new Vector3(1, 1, length / drivetrain.Radius),
         });
     }
 
@@ -453,7 +458,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         _meshes.Clear();
         foreach (var p in _pieces)
         {
-            var scale = Matrix4x4.CreateScale(p.Scale, p.Scale, p.Scale * p.Stretch);
+            var scale = Matrix4x4.CreateScale(p.Scale * p.Stretch);
             _meshes.Add(new ModMesh(p.Mesh, scale * Matrix4x4.CreateFromQuaternion(p.Turn) * Matrix4x4.CreateTranslation(p.Origin)));
         }
 

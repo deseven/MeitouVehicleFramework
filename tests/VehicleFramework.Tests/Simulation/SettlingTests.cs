@@ -116,4 +116,24 @@ public class SettlingTests
         Assert.True(Up(v) > 0.999f, $"tilted: up {Up(v)}");
         Assert.All(v.Wheels, w => Assert.True(w.Grounded));
     }
+
+    [Fact]
+    public void ABodyTheSolverFlingsAwayIsPutBackStill()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.Car);
+        sim.RunSeconds(3);
+        var rest = sim.Get(id).Position;
+
+        var body = sim.Vehicles.Scene!.Simulation.Bodies[sim.Get(id).Body];
+        body.Awake = true;
+        body.Velocity.Linear = new Vector3(3e6f, 1e6f, 0);
+        sim.Run(1);
+
+        var v = sim.Get(id);
+        Assert.True(Vector3.Distance(rest, v.Position) < 1, $"the car is at {v.Position}, it rested at {rest}");
+        Assert.True(v.Velocity.Length() < 1, $"the car moves at {v.Velocity}");
+        sim.RunSeconds(1);
+        Assert.True(Vector3.Distance(rest, sim.Get(id).Position) < 1);
+    }
 }

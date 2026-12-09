@@ -309,3 +309,15 @@ msgstr "У транспорта нет такого слота."
 
 msgid "The vehicle is gone."
 msgstr "Транспорта больше нет."
+
+msgid "By power"
+msgstr "По мощности"
+
+msgid "By gearbox"
+msgstr "По КПП"
+
+msgid "Drag"
+msgstr "Сопротивление"
+
+msgid "{1} (limit)"
+msgstr "{1} (предел)"

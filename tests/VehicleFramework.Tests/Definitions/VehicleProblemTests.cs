@@ -28,6 +28,8 @@ public class VehicleProblemTests
         { "no driven wheel", d => d with { Wheels = [.. d.Wheels.Select(w => w with { Driven = false })] } },
         { "wheel without travel", d => d with { Wheels = [.. d.Wheels.Select(w => w with { Travel = 0 })] } },
         { "wheel without a share of the weight", d => d with { Wheels = [.. d.Wheels.Select(w => w with { Share = 0 })] } },
+        { "wheel mesh without a size", d => d with { Wheels = [.. d.Wheels.Select(w => w with { MeshSize = new Vector2(0, 3) })] } },
+        { "wheel mesh of an endless width", d => d with { Wheels = [.. d.Wheels.Select(w => w with { MeshSize = new Vector2(5, float.PositiveInfinity) })] } },
         { "balance that falls before its largest lean", d => d with { Balance = new BalanceDefinition { MaxLean = 1, FallTilt = 0.8f } } },
         { "balance steered by its sides", d => d with { Balance = new BalanceDefinition(), Skid = new SkidSteering() } },
         { "stock component that leaves two wheels", d => d with

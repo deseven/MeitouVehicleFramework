@@ -238,6 +238,16 @@ public sealed record WheelDefinition(Vector3 Mount, float Radius)
     /// </summary>
     public string? Mesh { get; init; }
     /// <summary>
+    /// The radius (X) and the width along its axle (Y) the <see cref="Mesh"/> was modelled at (units): it is then drawn scaled to the
+    /// wheel's <see cref="Radius"/> and <see cref="TreadWidth"/>, so one mesh serves wheels of any size. Null: drawn as modelled. A
+    /// <see cref="Track"/> unit (not a long belt) is scaled with it as a whole: its wheels, belt and links as modelled for that size.
+    /// </summary>
+    public Vector2? MeshSize { get; init; }
+    /// <summary>
+    /// The scale the <see cref="Mesh"/> is drawn at along its own axes (<see cref="MeshSize"/>).
+    /// </summary>
+    internal Vector3 MeshScale => MeshSize is { } size ? new Vector3(TreadWidth / size.Y, Radius / size.X, Radius / size.X) : Vector3.One;
+    /// <summary>
     /// Whether the mesh is mirrored across its x (a wheel on the left side of a mesh made for the right).
     /// </summary>
     public bool Mirrored { get; init; }
@@ -2015,6 +2025,8 @@ public sealed record VehicleDefinition(string Id)
         if (DeckProblem() is { } deckProblem) return deckProblem;
         if (EquipmentProblem() is { } equipmentProblem) return equipmentProblem;
         if (Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))) return "Every body box needs a positive size.";
+        if (Wheels.Any(w => w.MeshSize is { } m && !(m.X > 0 && m.Y > 0 && float.IsFinite(m.X) && float.IsFinite(m.Y))))
+            return "A wheel's mesh size must be positive.";
         if (Wheels.Select(w => w.Track?.Problem()).FirstOrDefault(p => p is not null) is { } trackProblem) return trackProblem;
         if (Wheels.Any(w => w.Track is { } t && t.Wheels.Any(r => r.Rides is { } k && (k < 0 || k >= Wheels.Count)))) return "A track's wheel rides a wheel the vehicle has not.";
         if (Skid is { } skid && !(skid.TurnRate > 0 && skid.Scrub is >= 0 and <= 1)) return "Skid steering needs a positive turn rate and a scrub from 0 to 1.";

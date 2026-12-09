@@ -309,3 +309,15 @@ msgstr "이 차량에는 그런 슬롯이 없습니다."
 
 msgid "The vehicle is gone."
 msgstr "차량이 더 이상 없습니다."
+
+msgid "By power"
+msgstr "출력 기준"
+
+msgid "By gearbox"
+msgstr "변속기 기준"
+
+msgid "Drag"
+msgstr "저항"
+
+msgid "{1} (limit)"
+msgstr "{1} (한계)"

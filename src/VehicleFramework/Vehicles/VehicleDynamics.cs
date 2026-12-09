@@ -223,7 +223,7 @@ internal static class VehicleDynamics
         (state.Compression, state.Grounded) = (compression, true);
 
         var normal = Vector3.Normalize(Vector3.Dot(hit.Normal, frame.Up) < 0 ? -hit.Normal : hit.Normal);
-        var point = hit.Point;
+        var point = HitPoint(hit.Point, mount + frame.Up * (lift - hit.T), normal, wheel.Radius, width);
         // A leaning wheel touches at its middle, as a tyre round in section does: the swept cylinder's edge, half a tread off to the
         // low side, held a leaning body up by its width.
         if (definition.Balance is not null)
@@ -267,6 +267,17 @@ internal static class VehicleDynamics
     /// The fastest the spring compresses or extends as its damper feels it (units per second; 3 m/s, about the most a damper moves).
     /// </summary>
     const float MaxRate = 30;
+
+    /// <summary>
+    /// Where a wheel's sweep touched: the point the sweep reports, or, when that lies beyond what the cylinder (its middle at
+    /// <paramref name="centre"/> where it stopped) reaches, its nearest point toward the hit. The physics' sweep of a cylinder met a wall
+    /// at its start and gave a point 10^12 units away; the wheel's load put there spun the body at billions of radians a second.
+    /// </summary>
+    internal static Vector3 HitPoint(Vector3 reported, Vector3 centre, Vector3 normal, float radius, float width)
+    {
+        float reach = radius + width;
+        return Vector3.DistanceSquared(reported, centre) <= reach * reach ? reported : centre - normal * radius;
+    }
 
     /// <summary>
     /// The bump stop's force past the wheel's travel (Meitou's): <see cref="BumpStiffness"/> times the spring's stiffness on the overshoot, damped

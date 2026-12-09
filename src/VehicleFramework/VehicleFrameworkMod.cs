@@ -109,7 +109,7 @@ public sealed class VehicleFrameworkMod : IMod
         if (build.Find<Movement.MovementSystem>() is null) return null;
 
         var o = build.Options;
-        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes, o.SynchronousPaths, build.Data, crashRolls, _listeners, _components);
+        return new VehicleSystem(_definitions, o.RagdollEnvironment, AshGround.Over(o.GroundTypes), o.SynchronousPaths, build.Data, crashRolls, _listeners, _components);
     }
 }
 

@@ -42,6 +42,18 @@ The framework patches the engine only where the engine has no mod API for what i
 
 **Engine integration (proposal).** A host-thread `ModContext.PressGround(stamp)` (or a smaller public record: centre, direction, length, width, depth, kind) that queues a mark through the host's own `Press`, so it takes the engine's checks (the biome layer's `GroundSoftness`, the height over the terrain, the water line, cut rooms) and is dropped while the switch is off. Inert without a mod using it.
 
+## Ash ground
+
+**Code:** `src/VehicleFramework/Vehicles/AshGround.cs`, wrapped round the world's ground types in `VehicleFrameworkMod.Build`. Not a Harmony patch: a read of the engine's internals.
+
+**Why.** The game data's BIOMES records give the Ashlands' floor (and some gravels and cracked layers elsewhere) ground type 9, past the nine `GroundType` has. The engine's ground types for mods (`HostGroundTypes`) answer it with none, which the vehicles took for dirt, so a tyre's ash grip held only on the Ashlands' slopes (type 7, `Snow`).
+
+**What.** Where the engine answers none, the framework asks the engine's ground map (`GroundSurfaces.At`, public, the one the engine's answer reads) for the raw type, and takes 9 as `GroundType.Snow` (ash). The map is reached through `HostGroundTypes`' host and database fields, the host's `Sound` field and its `GroundSurfacesOf`. Game data only: deterministic, the same in every run and on every thread.
+
+**Safety.** The fields and the method are looked up by type and name and checked once; any mismatch logs `the Ashlands count as dirt for the vehicles: <reason>` and the engine's ground types are used as they are. A fault in a lookup turns it off for the session. A world with other ground types (the headless check's, the tests') is not wrapped.
+
+**Engine integration (proposal).** A `GroundType` value for the game's type 9 (named after what the game uses it for), given to mods by `IGroundTypes` like the other nine. Inert for the stock game: nothing in it reads a mod's ground types.
+
 ## Route map
 
 **Code:** `src/VehicleFramework/Display/UiPatches.cs`, installed from `VehicleDisplay.Register`; used by `Display/RouteMap.cs` and, for the turned pictures, `Display/MapRoutes.cs` (the routes on the game's world map, through `Display/RouteLines.cs`).

@@ -32,7 +32,8 @@ public sealed class GroundResponse
 
     /// <summary>
     /// Road tyres: soft sand costs the most, concrete and metal floors roll freely. The original's Mud and Snow are mostly dry ground: its biomes
-    /// type cracked mud flats, tar flats and gritty mud rock as Mud and ash as Snow, so they hold as hard earth and ash.
+    /// type cracked mud flats, tar flats and gritty mud rock as Mud and ash slopes as Snow (the Ashlands' floor, its type 9, is taken as Snow too:
+    /// <see cref="AshGround"/>), so they hold as hard earth and ash.
     /// </summary>
     public static GroundResponse Default { get; } = new(
     [

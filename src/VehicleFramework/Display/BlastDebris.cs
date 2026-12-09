@@ -144,6 +144,7 @@ sealed class BlastDebris(ModContext mod)
             wreck.Pieces.Add(Thrown(v, rng, new Piece
             {
                 Mesh = mesh,
+                Shape = Matrix4x4.CreateScale(wheel.MeshScale),
                 At = v.World(centre),
                 Turn = v.Rotation * turn,
                 Flat = Vector3.UnitX,

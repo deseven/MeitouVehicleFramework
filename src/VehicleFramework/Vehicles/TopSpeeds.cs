@@ -53,11 +53,33 @@ public static class TopSpeeds
             case VehicleMedium.Air when d.Flight is { } flight:
                 return d.Resistance > 0 ? Rotor(flight, d.Resistance, watts, laden) : d.TopSpeed;
             default:
-                float rolling = (d.Ground ?? GroundResponse.Default)[GroundType.Dirt].Rolling;
-                if (!Climbs(d.LeastClimb, rolling, watts, PullSpeed(d), laden)) return 0;
-                return MathF.Min(d.Resistance > 0 ? Ground(rolling, d.Resistance, watts, laden) : d.TopSpeed, d.Gearing?.TopSpeed ?? float.PositiveInfinity);
+                if (d.Resistance > 0) return OnWheels(d)?.Speed ?? 0;
+                if (!Climbs(d.LeastClimb, Rolling(d), watts, PullSpeed(d), laden)) return 0;
+                return MathF.Min(d.TopSpeed, d.Gearing?.TopSpeed ?? float.PositiveInfinity);
         }
     }
+
+    /// <summary>
+    /// What the top speed of a ground vehicle with an engine and a <see cref="VehicleDefinition.Resistance"/> is made of (the one
+    /// <see cref="Of"/> takes), or null for any other or one that makes no way as fitted.
+    /// </summary>
+    public static GroundLimits? Limits(VehicleDefinition d) => d.Medium == VehicleMedium.Ground ? OnWheels(d) : null;
+
+    static GroundLimits? OnWheels(VehicleDefinition d)
+    {
+        if (d.Power.Source != PowerSource.Engine || !(d.Resistance > 0)) return null;
+
+        float watts = d.Power.Watts, laden = d.Mass + d.DesignLoad, rolling = Rolling(d), bare = d.Bare.Resistance;
+        if (!Climbs(d.LeastClimb, rolling, watts, PullSpeed(d), laden)) return null;
+
+        var limits = new GroundLimits(Ground(rolling, d.Resistance, watts, laden), d.Gearing?.TopSpeed, bare > 0 ? d.Resistance / bare : 1);
+        return limits.Speed >= Least ? limits : null;
+    }
+
+    /// <summary>
+    /// The share of a ground vehicle's weight its rolling takes on dirt, the ground its top speed is worked out on.
+    /// </summary>
+    static float Rolling(VehicleDefinition d) => (d.Ground ?? GroundResponse.Default)[GroundType.Dirt].Rolling;
 
     /// <summary>
     /// A ground vehicle's speed under which its drive no longer grows as power over speed (units per second): its gearing's, else
@@ -131,4 +153,22 @@ public static class TopSpeeds
         float standing = MathF.Sqrt(flight.Push(watts, 0) / drag);
         return flight.Push(watts, standing) * 1.0001f >= drag * standing * standing ? standing : MathF.Cbrt(flight.Efficiency * watts * UnitsPerWatt / drag);
     }
+}
+
+/// <summary>
+/// What a ground vehicle's top speed is made of (<see cref="TopSpeeds.Limits"/>): speeds in units per second.
+/// </summary>
+/// <param name="Power">What its power alone gives against its rolling and its resistance, laden with its design load.</param>
+/// <param name="Gearbox">Its gearing's top speed (<see cref="Gearing.TopSpeed"/>), or null without gearing.</param>
+/// <param name="Drag">Its <see cref="VehicleDefinition.Resistance"/> as fitted over the bare chassis' (1: as the chassis has it).</param>
+public sealed record GroundLimits(float Power, float? Gearbox, float Drag)
+{
+    /// <summary>
+    /// Whether the gearing, not the power, sets the top speed.
+    /// </summary>
+    public bool ByGearbox => Gearbox < Power;
+    /// <summary>
+    /// The top speed: the lower of the two.
+    /// </summary>
+    public float Speed => ByGearbox ? Gearbox!.Value : Power;
 }

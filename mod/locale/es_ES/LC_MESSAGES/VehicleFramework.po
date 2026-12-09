@@ -309,3 +309,15 @@ msgstr "El vehículo no tiene esa ranura."
 
 msgid "The vehicle is gone."
 msgstr "El vehículo ya no está."
+
+msgid "By power"
+msgstr "Por potencia"
+
+msgid "By gearbox"
+msgstr "Por caja de cambios"
+
+msgid "Drag"
+msgstr "Resistencia"
+
+msgid "{1} (limit)"
+msgstr "{1} (límite)"

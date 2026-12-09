@@ -192,4 +192,56 @@ public class TopSpeedTests
 
         Assert.Equal(77, cart.Stocked.TopSpeed);
     }
+
+    /// <summary>
+    /// The window's breakdown and the figure are one computation: they never disagree.
+    /// </summary>
+    [Fact]
+    public void AGroundVehiclesLimitsGiveItsTopSpeed()
+    {
+        var car = Car();
+        float free = Top(car, 40000);
+        foreach (var d in (VehicleDefinition[])[car, car with { Gearing = new Gearing { TopSpeed = free / 2 } }, car with { Gearing = new Gearing { TopSpeed = free * 2 } }])
+            foreach (float watts in Powers)
+            {
+                var powered = d with { Power = VehiclePower.Engine(watts) };
+                Assert.Equal(TopSpeeds.Of(powered), TopSpeeds.Limits(powered)?.Speed ?? 0);
+            }
+
+        Assert.Null(TopSpeeds.Limits(TestVehicles.Boat()));
+        Assert.Null(TopSpeeds.Limits(Helicopter()));
+        Assert.Null(TopSpeeds.Limits(car with { Resistance = 0, TopSpeed = 50 }));
+        Assert.Null(TopSpeeds.Limits(car with { Power = VehiclePower.Engine(1) }));
+    }
+
+    [Fact]
+    public void TheLimitsSayWhetherThePowerOrTheGearboxSetsTheTopSpeed()
+    {
+        var car = Car();
+        float free = Top(car, 40000);
+        var engined = car with { Power = VehiclePower.Engine(40000) };
+
+        var geared = TopSpeeds.Limits(engined with { Gearing = new Gearing { TopSpeed = free / 2 } })!;
+        Assert.True(geared.ByGearbox);
+        Assert.Equal(free / 2, geared.Speed);
+        Assert.Equal(free, geared.Power);
+
+        var powered = TopSpeeds.Limits(engined with { Gearing = new Gearing { TopSpeed = free * 2 } })!;
+        Assert.False(powered.ByGearbox);
+        Assert.Equal(free, powered.Speed);
+
+        var plain = TopSpeeds.Limits(engined)!;
+        Assert.False(plain.ByGearbox);
+        Assert.Null(plain.Gearbox);
+    }
+
+    [Fact]
+    public void TheDragIsTheFittedResistanceOverTheChassis()
+    {
+        var car = Car();
+        var body = TestVehicles.Component("body", "body", 50, made => made with { Resistance = made.Resistance * 2.4f });
+
+        Assert.Equal(1, TopSpeeds.Limits(car.Stocked)!.Drag);
+        Assert.Equal(2.4f, TopSpeeds.Limits((car with { Slots = [.. car.Slots, TestVehicles.Slot("body", "body", body)] }).Stocked)!.Drag, 0.0001f);
+    }
 }

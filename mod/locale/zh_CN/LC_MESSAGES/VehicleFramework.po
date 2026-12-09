@@ -309,3 +309,15 @@ msgstr "该载具没有这个槽位。"
 
 msgid "The vehicle is gone."
 msgstr "载具已不存在。"
+
+msgid "By power"
+msgstr "按功率"
+
+msgid "By gearbox"
+msgstr "按变速箱"
+
+msgid "Drag"
+msgstr "阻力"
+
+msgid "{1} (limit)"
+msgstr "{1}（上限）"

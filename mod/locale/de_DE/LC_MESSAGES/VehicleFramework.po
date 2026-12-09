@@ -309,3 +309,15 @@ msgstr "Das Fahrzeug hat keinen solchen Steckplatz."
 
 msgid "The vehicle is gone."
 msgstr "Das Fahrzeug ist nicht mehr da."
+
+msgid "By power"
+msgstr "Durch Leistung"
+
+msgid "By gearbox"
+msgstr "Durch Getriebe"
+
+msgid "Drag"
+msgstr "Widerstand"
+
+msgid "{1} (limit)"
+msgstr "{1} (Grenze)"

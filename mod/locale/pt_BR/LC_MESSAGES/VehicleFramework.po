@@ -309,3 +309,15 @@ msgstr "O veículo não tem esse encaixe."
 
 msgid "The vehicle is gone."
 msgstr "O veículo não está mais lá."
+
+msgid "By power"
+msgstr "Pela potência"
+
+msgid "By gearbox"
+msgstr "Pelo câmbio"
+
+msgid "Drag"
+msgstr "Arrasto"
+
+msgid "{1} (limit)"
+msgstr "{1} (limite)"
