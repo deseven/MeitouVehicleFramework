@@ -330,3 +330,24 @@ msgstr "Сопротивление"
 
 msgid "{1} (limit)"
 msgstr "{1} (предел)"
+
+msgid "Electricity"
+msgstr "Электричество"
+
+msgid "Generator load"
+msgstr "Нагрузка генератора"
+
+msgid "Without power"
+msgstr "Без питания"
+
+msgid "lights"
+msgstr "фары"
+
+msgid "turrets: {1}"
+msgstr "турели: {1}"
+
+msgid "Generates"
+msgstr "Вырабатывает"
+
+msgid "buildings: {1}"
+msgstr "постройки: {1}"

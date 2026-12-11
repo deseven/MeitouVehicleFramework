@@ -292,6 +292,35 @@ static class TestVehicles
         Seats = [new SeatDefinition(new Vector3(0, 2, 4)) { Name = "Pilot", Driver = true }],
     };
 
+    /// <summary>
+    /// A car with a generator and lamps that draw (<see cref="PoweredDefinition"/>), and what goes on its rack: two gunners' seats,
+    /// each a mount for the turret in its slot; a turret that draws electricity and one that draws none.
+    /// </summary>
+    public const string Powered = "test-powered";
+    public const float Generated = 4, LampDraw = 1, HarpoonDraw = 3;
+    public static readonly ComponentDefinition GeneratorEngine = WeakEngine with { Id = "test-engine-generator", Generates = Generated };
+    public static readonly ComponentDefinition Harpoon = new("test-harpoon") { Name = "Harpoon", Kind = "turret", Weight = 60, Turret = new TurretGun("harpoon") { Draw = HarpoonDraw } };
+    public static readonly ComponentDefinition Crossbow = new("test-crossbow") { Name = "Crossbow", Kind = "turret", Weight = 30, Turret = new TurretGun("crossbow") };
+    public static readonly ComponentDefinition GunRack = new("test-gunrack")
+    {
+        Name = "Gun rack", Kind = "rack", Width = 4, Height = 2, Weight = 50,
+        Slots = [new SlotDefinition("gun-1") { Kind = "turret" }, new SlotDefinition("gun-2") { Kind = "turret" }],
+        Seats =
+        [
+            new SeatDefinition(new Vector3(-3, -2, -9)) { Secured = false, Turret = TurretSeat.Mount("gun-1", new Vector3(-3, 2, -11), MathF.PI) },
+            new SeatDefinition(new Vector3(3, -2, -9)) { Secured = false, Turret = TurretSeat.Mount("gun-2", new Vector3(3, 2, -11), MathF.PI) },
+        ],
+    };
+    public static readonly string GunSlot1 = SlotDefinition.FittedId(RackSlot, "gun-1"), GunSlot2 = SlotDefinition.FittedId(RackSlot, "gun-2");
+    public const int Gunner1 = 2, Gunner2 = 3;
+
+    public static VehicleDefinition PoweredDefinition { get; } = CarDefinition with
+    {
+        Id = Powered, Name = "Powered car",
+        Lights = [new VehicleLight(new Vector3(-3, 0, 12), Vector3.UnitZ) { Draw = LampDraw }, new VehicleLight(new Vector3(3, 0, 12), Vector3.UnitZ) { Draw = LampDraw }],
+        Slots = [Engines(GeneratorEngine), WheelSets, new SlotDefinition(RackSlot) { Name = "Rack", Kind = "rack", Width = 4, Height = 2 }],
+    };
+
     public static IReadOnlyDictionary<string, VehicleDefinition> All { get; } = new Dictionary<string, VehicleDefinition>
     {
         [Car] = CarDefinition,
@@ -310,7 +339,7 @@ static class TestVehicles
     /// The components that are no slot's stock one.
     /// </summary>
     public static IReadOnlyDictionary<string, ComponentDefinition> Components { get; } =
-        new[] { StrongEngine, HugeEngine, BigWheels, MoreWheels, Rack, Sidecar, TunedEngine, OtherTunedEngine, Boost, Filter }.ToDictionary(c => c.Id);
+        new[] { StrongEngine, HugeEngine, BigWheels, MoreWheels, Rack, Sidecar, TunedEngine, OtherTunedEngine, Boost, Filter, GunRack, Harpoon, Crossbow }.ToDictionary(c => c.Id);
 
     /// <summary>
     /// <see cref="All"/> without <paramref name="id"/> (a mod that is no longer there).

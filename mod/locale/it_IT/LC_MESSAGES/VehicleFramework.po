@@ -330,3 +330,24 @@ msgstr "Resistenza"
 
 msgid "{1} (limit)"
 msgstr "{1} (limite)"
+
+msgid "Electricity"
+msgstr "Elettricità"
+
+msgid "Generator load"
+msgstr "Carico del generatore"
+
+msgid "Without power"
+msgstr "Senza corrente"
+
+msgid "lights"
+msgstr "luci"
+
+msgid "turrets: {1}"
+msgstr "torrette: {1}"
+
+msgid "Generates"
+msgstr "Genera"
+
+msgid "buildings: {1}"
+msgstr "edifici: {1}"

@@ -651,7 +651,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             }
         }
         VehicleRamps.Move(world, v, world.TickSeconds);
-        if (v.Definition.Medium == VehicleMedium.Water) v.Attainable = HullDynamics.Attainable(v.Definition, v.Watts);
 
         bool aground = Aground(world, v);
         if (aground && !v.Aground && v.Route.Goal is not null && !v.Route.Steering)
@@ -669,6 +668,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var map = v.Definition.Medium == VehicleMedium.Ground ? _paths!.MapFor(v, _vehicles) : null;
         if (v.Definition.Powerless && (v.Route.Goal is not null || v.Route.Final is not null)) Refuse(world, v);
         bool runs = VehicleEngines.Step(world, v);
+        VehicleElectrics.Step(world, v, runs, Night(world));
+        if (v.Definition.Medium == VehicleMedium.Water) v.Attainable = HullDynamics.Attainable(v.Definition, v.Watts);
         v.Input = v.Flight is not null ? FlightPilot.Fly(world, this, _physics, v, world.TickSeconds)
             : v.Driver.IsNone || v.Broken || !v.Definition.Operable || !runs || !VehicleRamps.Up(v) ? DriveInput.Hold : VehicleDriver.Drive(v, world.TickSeconds, map);
         if (v.Route.Goal is null && v.Route.Final is not null) VehicleDeckRoutes.Plan(this, v);   // a stage ended: the next one
@@ -1054,7 +1055,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             if (seated && !down && cold!.InCombat && table.Next[slot].Task == (byte)Movement.CharacterTask.Attack && !VehicleRiders.MayFight(world, cold))
                 Ai.TaskStart.Stand(table, slot);
 
-            bool gunner = place.Turret is not null && !v.Passive[s];
+            bool gunner = v.Mans(s);
             // One whose list has a job to do elsewhere (not its seat's) gets out for it as for a fight, once it may.
             bool called = seated && !down && cold!.Running is { Source: Ai.TaskSource.Job, Implicit: false } job && job.Row != VehicleSeatJobs.Type;
             bool leaves = seated && !down && (called || cold!.InCombat && !gunner) && VehicleExits.MayLeave(world, v, s, ordered: false);
@@ -1430,6 +1431,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Legs = v.Walk is { } walk && v.Definition.Walker is { } walker ? [.. walk.Legs.Select((l, i) => i < walker.Legs.Count ? WalkerDynamics.View(walker.Legs[i], l) : new LegView(l.Foot, l.Yaw, l.Normal, l.Planted))] : [],
             EngineOn = v.EngineOn,
             EngineAge = v.EngineOn && world is { } now ? (now.Tick - v.EngineStarted) * now.TickSeconds : 0,
+            ElectricAsked = v.ElectricAsked,
+            ElectricLoad = v.ElectricLoad,
+            LampsDead = v.LampsDead,
+            DeckDead = v.DeckDead,
+            Dead = [.. v.Dead],
             Burning = v.Destroyed ? (world?.Tick ?? 0) < v.BurnUntil : v.Broken,
             Items = v.Inventories.Sum(i => i.Items.Count),
             Load = v.Load,
@@ -1507,6 +1513,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 ComponentItems = Locks.ContainerSave.Write(v.Components),
                 Inventories = v.Inventories,
                 LightsOff = v.LightsOff,
+                Engine = v.EngineOn || v.EngineIdle > 0
+                    ? [v.EngineOn ? 1 : 0, (int)Math.Min(int.MaxValue, (_world?.Tick ?? v.EngineStarted) - v.EngineStarted), v.EngineIdle, v.Driver.IsNone ? 0 : 1]
+                    : null,
                 FlightMode = v.Flight?.Mode ?? FlightMode.Land,
                 Flying = v.Flight is { Flown: true },
                 SeatJobs = v.JobsWaiting ?? (_world is { } w ? SeatJobs.Holders(w, v) : null),
@@ -1587,6 +1596,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         v.Destroyed = saved.Damage >= d.Health;
         if (v.Destroyed) v.Inventories = [];
         v.LightsOff = saved.LightsOff;
+        if (saved.Engine is { Length: 4 } engine && !v.Broken)
+            (v.EngineOn, v.EngineStarted, v.EngineIdle, v.EngineResumed) = (engine[0] != 0, (_world?.Tick ?? 0) - Math.Max(0, engine[1]), Math.Max(0, engine[2]), engine[3] != 0);
         v.Down = saved.Down && d.Balance is not null;
         v.JobsWaiting = saved.SeatJobs;
         if (v.Flight is { } flight)
@@ -1679,6 +1690,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Broken);
             hasher.Add(v.Destroyed);
             hasher.Add(v.EngineOn);
+            hasher.Add(v.EngineIdle);
             hasher.Add(v.Route.Goal ?? Vector3.Zero);
             hasher.Add(v.Route.Next);
             if (v.Definition.Balance is not null) hasher.Add(v.Down);

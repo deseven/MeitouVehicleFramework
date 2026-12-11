@@ -478,11 +478,34 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
                 : d.Power.Watts > 0 ? Power(d.Power.Watts) : Texts.Tr("N/A")),
             (Texts.Tr("Top speed"), walks ? "-" : d.Operable ? bind.SpeedText(d.TopSpeed) : Texts.Tr("N/A")),
             .. !walks && d.Operable && TopSpeeds.Limits(d) is { } limits ? Limited(limits, bind) : [],
+            .. Electricity(v),
             (Texts.Tr("Speed"), bind.SpeedText(MathF.Abs(v.Speed))),
             (Texts.Tr("RPM"), Rpm(v, revs)),
             (Texts.Tr("Seats"), Texts.Tr("{1} of {2} taken", taken, d.Seats.Count)),
             (Texts.Tr("Storage"), Storage(v)),
         ];
+    }
+
+    /// <summary>
+    /// A vehicle's electricity, for one that makes or draws any: what its generator makes now of the most it can, the drive power
+    /// that takes, and what goes without (<see cref="VehicleElectrics"/>).
+    /// </summary>
+    static IEnumerable<(string Name, string Value)> Electricity(VehicleSnapshot v)
+    {
+        var d = v.Definition;
+        float most = d.Power.Source == PowerSource.Engine ? d.Power.Generates : 0;
+        if (!(most > 0) && !(VehicleElectrics.LampDraw(d) > 0) && !d.Seats.Any(s => s.Turret is { Draw: > 0 })) yield break;
+
+        yield return (Texts.Tr("Electricity"), Texts.Tr("{1} of {2}", N(v.ElectricLoad), N(most)));
+        if (most > 0) yield return (Texts.Tr("Generator load"), Power(v.ElectricLoad * d.Power.UnitWatts));
+        int turrets = v.Dead.Count(dead => dead);
+        string[] without =
+        [
+            .. v.LampsDead ? [Texts.Tr("lights")] : Array.Empty<string>(),
+            .. turrets > 0 ? [Texts.Tr("turrets: {1}", turrets)] : Array.Empty<string>(),
+            .. v.DeckDead > 0 ? [Texts.Tr("buildings: {1}", v.DeckDead)] : Array.Empty<string>(),
+        ];
+        if (without.Length > 0) yield return (Texts.Tr("Without power"), string.Join(", ", without));
     }
 
     /// <summary>

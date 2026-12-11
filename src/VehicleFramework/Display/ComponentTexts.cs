@@ -59,12 +59,14 @@ sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
     }
 
     /// <summary>
-    /// What the component is, as rows of a label and a value: an engine's power, the seats, turrets and storage it brings, a gearbox's top speed, then the
+    /// What the component is, as rows of a label and a value: an engine's power and what its generator makes, a turret's draw, the seats, turrets and storage it brings, a gearbox's top speed, then the
     /// mod's own <see cref="ComponentDefinition.Details"/>.
     /// </summary>
     internal static IEnumerable<(string Label, string Value)> Figures(ComponentDefinition component)
     {
         if (component.Watts > 0) yield return (Texts.Tr("Power"), VehicleWindow.Power(component.Watts));
+        if (component.Generates > 0) yield return (Texts.Tr("Generates"), component.Generates.ToString("0.#", CultureInfo.InvariantCulture));
+        if (component.Turret is { Draw: > 0 } gun) yield return (Texts.Tr("Electricity"), gun.Draw.ToString("0.#", CultureInfo.InvariantCulture));
         int turrets = component.Seats.Count(s => s.Turret is not null);
         if (component.Seats.Count > turrets) yield return (Texts.Tr("Seats"), (component.Seats.Count - turrets).ToString(CultureInfo.InvariantCulture));
         if (turrets > 0) yield return (Texts.Tr("Turrets"), turrets.ToString(CultureInfo.InvariantCulture));

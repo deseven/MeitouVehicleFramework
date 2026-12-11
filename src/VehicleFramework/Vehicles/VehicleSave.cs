@@ -27,6 +27,11 @@ static class VehicleSave
         public string?[]? MoreItems { get; init; }
         public bool LightsOff { get; init; }
         /// <summary>
+        /// Its engine (null: off and not idling): whether it ran, the ticks since its last start began, the ticks it had idled and
+        /// whether it had a driver.
+        /// </summary>
+        public int[]? Engine { get; init; }
+        /// <summary>
         /// An air vehicle's mode (<see cref="FlightMode"/>'s number) and whether it was in the air.
         /// </summary>
         public int FlightMode { get; init; }
@@ -73,6 +78,7 @@ static class VehicleSave
             Components = v.Components is { } components ? [with(components)] : null,
             ComponentItems = v.ComponentItems,
             LightsOff = v.LightsOff,
+            Engine = v.Engine,
             FlightMode = (int)v.FlightMode,
             Flying = v.Flying,
             SeatJobs = v.SeatJobs is { } jobs && jobs.Any(j => !j.IsNone) ? [.. jobs.Select(j => j.ToString())] : null,
@@ -115,6 +121,7 @@ static class VehicleSave
                 ComponentItems = e.ComponentItems,
                 MoreItems = e.MoreItems,
                 LightsOff = e.LightsOff,
+                Engine = e.Engine,
                 FlightMode = e.FlightMode == (int)FlightMode.Hover ? FlightMode.Hover : FlightMode.Land,
                 Flying = e.Flying,
                 SeatJobs = e.SeatJobs?.Select(Rider).ToArray(),

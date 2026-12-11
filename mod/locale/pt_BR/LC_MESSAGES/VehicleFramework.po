@@ -330,3 +330,24 @@ msgstr "Arrasto"
 
 msgid "{1} (limit)"
 msgstr "{1} (limite)"
+
+msgid "Electricity"
+msgstr "Eletricidade"
+
+msgid "Generator load"
+msgstr "Carga do gerador"
+
+msgid "Without power"
+msgstr "Sem energia"
+
+msgid "lights"
+msgstr "luzes"
+
+msgid "turrets: {1}"
+msgstr "torres: {1}"
+
+msgid "Generates"
+msgstr "Gera"
+
+msgid "buildings: {1}"
+msgstr "construções: {1}"

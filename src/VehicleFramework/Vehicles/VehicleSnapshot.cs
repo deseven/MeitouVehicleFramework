@@ -126,7 +126,7 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// <summary>
     /// Its lights may shine: it has some, they are on auto, its driver sits in it and it is not broken (the night is the renderer's rule).
     /// </summary>
-    public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && HasDriver;
+    public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && HasDriver && !LampsDead;
     /// <summary>
     /// Whether somebody drives it from a seat that does (<see cref="VehicleDefinition.Drives"/>: its driver's, or any of a walking team's; not one
     /// who is <see cref="Passive"/> there).
@@ -167,6 +167,15 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public bool EngineOn { get; init; }
     public float EngineAge { get; init; }
+    /// <summary>
+    /// The electricity asked for aboard and what its generator makes of that now (units, <see cref="VehicleElectrics"/>), whether
+    /// its lamps ask and get none, the seats whose turret does and how many of its deck's buildings do.
+    /// </summary>
+    public int DeckDead { get; init; }
+    public float ElectricAsked { get; init; }
+    public float ElectricLoad { get; init; }
+    public bool LampsDead { get; init; }
+    public bool[] Dead { get; init; } = [];
     /// <summary>
     /// Whether it is a hull lying on the ground, standing: its menu offers Recover.
     /// </summary>
@@ -373,6 +382,11 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// A walker's legs and gait (<see cref="WalkerSave"/>; null: none, or one from an older save: it stands on its feet where it is).
     /// </summary>
     public float[]? Walk { get; init; }
+    /// <summary>
+    /// Its engine (null: off and not idling, or an older save): whether it ran, the ticks since its last start began, the ticks it
+    /// had idled and whether it had a driver (<see cref="VehicleEngines"/>).
+    /// </summary>
+    public int[]? Engine { get; init; }
     /// <summary>
     /// Its lights are switched off.
     /// </summary>

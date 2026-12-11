@@ -330,3 +330,24 @@ msgstr "阻力"
 
 msgid "{1} (limit)"
 msgstr "{1}（上限）"
+
+msgid "Electricity"
+msgstr "电力"
+
+msgid "Generator load"
+msgstr "发电机负载"
+
+msgid "Without power"
+msgstr "无电力"
+
+msgid "lights"
+msgstr "车灯"
+
+msgid "turrets: {1}"
+msgstr "炮塔：{1}"
+
+msgid "Generates"
+msgstr "发电量"
+
+msgid "buildings: {1}"
+msgstr "建筑：{1}"

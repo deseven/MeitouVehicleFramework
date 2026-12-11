@@ -85,6 +85,15 @@ public sealed record VehiclePower
     /// The share of a driver's work that reaches the wheels (a bicycle about 0.95, a hand cart less).
     /// </summary>
     public float Efficiency { get; init; } = 0.9f;
+    /// <summary>
+    /// The most electricity an engine's generator makes while the engine runs, in the game's power units (a generator building's
+    /// <c>power output</c>; 0: none). The engines of a vehicle add up. It makes only what is drawn (<see cref="VehicleElectrics"/>).
+    /// </summary>
+    public float Generates { get; init; }
+    /// <summary>
+    /// The drive power each unit of electricity made takes from the engine (watts).
+    /// </summary>
+    public float UnitWatts { get; init; } = 1000;
 
     /// <summary>
     /// An engine of <paramref name="watts"/>.
@@ -543,7 +552,8 @@ public sealed record SeatDefinition(Vector3 Position)
     /// </summary>
     public Vector3? Exit { get; init; }
     /// <summary>
-    /// The turret its rider mans (null: an ordinary seat).
+    /// The turret its rider mans (null: an ordinary seat). One with a <see cref="TurretSeat.Slot"/> is a mount: the vehicle's seat
+    /// has the turret installed there, and is an ordinary seat while the slot is empty.
     /// </summary>
     public TurretSeat? Turret { get; init; }
     /// <summary>
@@ -554,15 +564,33 @@ public sealed record SeatDefinition(Vector3 Position)
 }
 
 /// <summary>
-/// A turret a seat's rider mans: the BUILDING record whose <c>gun turret</c> it is (a turret that needs no power:
-/// the vehicle has none), drawn and aimed from <paramref name="Position"/> of the vehicle's space facing <paramref name="Yaw"/> (radians from its
-/// forward toward +x). Not a building: no job takes it, only its seat's rider.
+/// A turret a seat's rider mans: the BUILDING record whose <c>gun turret</c> it is, drawn and aimed from <paramref name="Position"/>
+/// of the vehicle's space facing <paramref name="Yaw"/> (radians from its forward toward +x). Not a building: no job takes it, only
+/// its seat's rider. One that draws electricity (<see cref="Draw"/>) is manned only while the vehicle supplies it
+/// (<see cref="VehicleElectrics"/>); without, its seat is an ordinary one.
 /// </summary>
-/// <param name="Building">The turret's BUILDING record id (its gun and its parts' meshes).</param>
+/// <param name="Building">The turret's BUILDING record id (its gun and its parts' meshes); empty for a mount (<see cref="Slot"/>),
+/// which takes it from what is installed.</param>
 /// <param name="Position">Where the turret stands, in the vehicle's space.</param>
 /// <param name="Yaw">The way it faces at rest.</param>
 public sealed record TurretSeat(string Building, Vector3 Position, float Yaw)
 {
+    /// <summary>
+    /// A mount (null: a fixed turret): the id of the slot of this seat's own component (<see cref="ComponentDefinition.Slots"/>)
+    /// whose installed turret (<see cref="ComponentDefinition.Turret"/>) stands here.
+    /// </summary>
+    public string? Slot { get; init; }
+    /// <summary>
+    /// The electricity it draws while it is manned, in the game's power units (a turret building's <c>power output</c>, positive; 0: none).
+    /// </summary>
+    public float Draw { get; init; }
+
+    /// <summary>
+    /// A mount at <paramref name="position"/> facing <paramref name="yaw"/> for the turret installed in <paramref name="slot"/> of
+    /// the seat's component.
+    /// </summary>
+    public static TurretSeat Mount(string slot, Vector3 position, float yaw) => new("", position, yaw) { Slot = slot };
+
     /// <summary>
     /// The prefix of a vehicle turret's key; no building id has it.
     /// </summary>
@@ -579,6 +607,12 @@ public sealed record TurretSeat(string Building, Vector3 Position, float Yaw)
     /// Whether <paramref name="key"/> is a vehicle turret's.
     /// </summary>
     public static bool IsKey(string key) => key.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    internal string? Problem() =>
+        string.IsNullOrWhiteSpace(Building) && string.IsNullOrWhiteSpace(Slot) || !(Draw >= 0) ? "A turret seat needs its turret's building or its slot, and no negative draw." : null;
 }
 
 /// <summary>
@@ -822,6 +856,14 @@ public sealed record ComponentDefinition(string Id)
     /// </summary>
     public Gearing? Gearing { get; init; }
     /// <summary>
+    /// The most electricity an engine's generator makes (<see cref="VehiclePower.Generates"/>; 0: none). The engines of a vehicle add up.
+    /// </summary>
+    public float Generates { get; init; }
+    /// <summary>
+    /// The turret it is (null: none): installed in a slot a seat's mount names (<see cref="TurretSeat.Slot"/>), that seat's rider mans it.
+    /// </summary>
+    public TurretGun? Turret { get; init; }
+    /// <summary>
     /// The seats it adds after the vehicle's own, in the mount's space; none is a driver's.
     /// </summary>
     public IReadOnlyList<SeatDefinition> Seats { get; init; } = [];
@@ -877,10 +919,13 @@ public sealed record ComponentDefinition(string Id)
     {
         if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Kind)) return "A component needs an id and a kind.";
         if (Width is < 1 or > MaxWidth || Height is < 1 or > MaxHeight) return $"A component's footprint is 1 to {MaxWidth} wide and 1 to {MaxHeight} high.";
-        if (!(Weight >= 0) || !float.IsFinite(Weight) || Value < 0 || !(Watts >= 0)) return "A component's weight, value and power cannot be negative.";
+        if (!(Weight >= 0) || !float.IsFinite(Weight) || Value < 0 || !(Watts >= 0) || !(Generates >= 0))
+            return "A component's weight, value, power and electricity cannot be negative.";
         if (Seats.Any(s => s.Driver)) return "A component's seat cannot be the driver's.";
-        if (Seats.Any(s => s.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building) || s.Walks && s.Turret is not null))
-            return "A turret seat needs its turret's building and does not walk.";
+        if (Seats.Any(s => s.Turret is { } turret && turret.Problem() is not null || s.Walks && s.Turret is not null))
+            return "A turret seat needs its turret's building or its slot, no negative draw, and does not walk.";
+        if (Seats.Any(s => s.Turret is { Slot: { } mount } && Slots.All(own => own.Id != mount))) return "A turret mount's slot is one of its component's own.";
+        if (Turret is { } gun && (string.IsNullOrWhiteSpace(gun.Building) || !(gun.Draw >= 0))) return "A turret needs its building and no negative draw.";
         if (Inventory?.Problem() is { } inventoryProblem) return inventoryProblem;
         if (Sound is { } sound && sound.Problem() is { } soundProblem) return soundProblem;
 
@@ -898,6 +943,16 @@ public sealed record ComponentDefinition(string Id)
 
         return Slots.Select(s => s.Problem()).FirstOrDefault(p => p is not null);
     }
+}
+
+/// <summary>
+/// What makes a component a turret (<see cref="ComponentDefinition.Turret"/>): the BUILDING record whose <c>gun turret</c> it is
+/// and the electricity it draws while it is manned (<see cref="TurretSeat.Draw"/>).
+/// </summary>
+/// <param name="Building">The turret's BUILDING record id.</param>
+public sealed record TurretGun(string Building)
+{
+    public float Draw { get; init; }
 }
 
 /// <summary>
@@ -1457,12 +1512,18 @@ public sealed record VehicleLight(Vector3 Position, Vector3 Direction)
     /// How the light falls off from the core to the edge (1 linear, above 1 soft, below 1 hard).
     /// </summary>
     public float Falloff { get; init; } = 1;
+    /// <summary>
+    /// The electricity it draws while it shines, in the game's power units (a lamp building's <c>power output</c>, positive; 0: none,
+    /// an oil lantern). A vehicle's lamps that draw any shine only while its engine supplies them (<see cref="VehicleElectrics"/>).
+    /// </summary>
+    public float Draw { get; init; }
 
     /// <summary>
     /// What is wrong with it, or null.
     /// </summary>
     internal string? Problem() =>
         !(Direction.LengthSquared() > 0) ? "A light needs a direction."
+        : !(Draw >= 0) ? "A light's draw cannot be negative."
         : !(Radius > 0 && Brightness >= 0 && Falloff > 0) ? "A light needs a positive radius and falloff and no negative brightness."
         : !(Inner >= 0 && Outer > 0 && Inner <= Outer && Outer < MathF.PI) ? "A light's cones must be between 0 and 180 degrees, its core inside its edge."
         : null;
@@ -1886,11 +1947,13 @@ public sealed record VehicleDefinition(string Id)
             debris.AddRange(slot.Draws ? parts : own);
             d = d with
             {
-                Seats = [.. d.Seats, .. component.Seats.Select(slot.Place)],
+                Seats = [.. d.Seats, .. component.Seats.Select(seat => slot.Place(Mounted(slot, seat, kept)))],
                 Parts = [.. d.Parts, .. parts],
                 Inventory = grid ? d.Inventory : component.Inventory ?? bare.Inventory,
                 Mass = d.Mass + component.Weight,
-                Power = component.Watts > 0 && d.Power.Source == PowerSource.Engine ? d.Power with { Watts = d.Power.Watts + component.Watts } : d.Power,
+                Power = component.Watts > 0 && d.Power.Source == PowerSource.Engine
+                    ? d.Power with { Watts = d.Power.Watts + component.Watts, Generates = d.Power.Generates + component.Generates }
+                    : d.Power,
                 EngineSound = heard ? component.Sound : d.EngineSound,
                 Gearing = component.Gearing ?? d.Gearing,
             };
@@ -1914,6 +1977,23 @@ public sealed record VehicleDefinition(string Id)
         return d with
         {
             TopSpeed = TopSpeeds.Of(d), Installed = kept, Fittings = fittings, Missing = missing, ComponentParts = drawn, Debris = debris, Plain = bare,
+        };
+    }
+
+    /// <summary>
+    /// <paramref name="seat"/> of the component in <paramref name="slot"/> with the turret its mount has (<see cref="TurretSeat.Slot"/>):
+    /// the one installed in that slot of the component among <paramref name="kept"/>, or none (an ordinary seat) while it is empty
+    /// or holds no turret. A seat without a mount stays as it is.
+    /// </summary>
+    static SeatDefinition Mounted(SlotDefinition slot, SeatDefinition seat, IReadOnlyDictionary<string, ComponentDefinition> kept)
+    {
+        if (seat.Turret is not { Slot: { } mount } turret) return seat;
+
+        return seat with
+        {
+            Turret = kept.GetValueOrDefault(SlotDefinition.FittedId(slot.Id, mount))?.Turret is { } gun
+                ? turret with { Building = gun.Building, Draw = gun.Draw }
+                : null,
         };
     }
 
@@ -2074,6 +2154,7 @@ public sealed record VehicleDefinition(string Id)
             return "A crash definition needs a positive least jolt and break speed, a full rider jolt above the rider's least, "
                 + "and no negative damage.";
         if (Operable && (Power.Source == PowerSource.Engine ? !(Power.Watts > 0) : !(Power.Efficiency > 0))) return "The power must be positive.";
+        if (!(Power.Generates >= 0) || !(Power.UnitWatts >= 0)) return "A generator's output and its cost cannot be negative.";
 
         return Medium switch
         {
@@ -2136,7 +2217,9 @@ public sealed record VehicleDefinition(string Id)
         if (Smoke is { } s && !(s.IdleSize > 0 && s.FullSize > 0 && s.Idle is >= 0 and <= 1 && s.Puff >= 0
                 && s.Tint.X is >= 0 and <= 4 && s.Tint.Y is >= 0 and <= 4 && s.Tint.Z is >= 0 and <= 4))
             return "An exhaust smoke needs positive sizes, an idle density from 0 to 1, a puff of 0 or more and a tint from 0 to 4.";
-        if (Seats.Any(seat => seat.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building))) return "A turret seat needs its turret's building.";
+        // A component's mount has its turret by now (Mounted), or none: one left without a building is the chassis' own.
+        if (Seats.Any(seat => seat.Turret is { } turret && (string.IsNullOrWhiteSpace(turret.Building) || !(turret.Draw >= 0))))
+            return "A turret seat needs its turret's building and no negative draw; only a component's seat is a mount.";
         if (Seats.Any(seat => seat.Walks && seat.Turret is not null)) return "A walking seat has no turret.";
 
         return null;

@@ -61,13 +61,15 @@ static class VehicleConsole
         string ramp = v.Definition.Ramp is null ? "" : $" ramp {(v.RampDown ? "down" : "up")} {v.RampLowered:0.00} x{v.RampFit:0.00}";
         string health = $" health {v.Health:0.00}{(v.Destroyed ? " destroyed" : v.Broken ? " broken" : "")}{(v.Down ? " down" : "")}{(v.Recoverable ? " recoverable" : "")}";
         if (v.Stranded) health += " stranded";
-        if (v.Definition.EngineSound is not null) health += " engine " + (!v.EngineOn ? "off" : v.EngineAge < VehicleEngines.StartSeconds ? "starting" : "on");
+        if (v.Definition.EngineSound is not null) health += " engine " + (!v.EngineOn ? "off" : v.EngineAge < VehicleEngines.StartFor(v.Definition) ? "starting" : "on");
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
         health += $" up {up.X:0.00},{up.Y:0.00},{up.Z:0.00}";
         health += $" mass {v.Definition.Mass + v.Load:0} load {v.Load:0}";
         if (v.Slots.Count > 0) health += " components " + string.Join(',', v.Slots.Select(s => s.Slot.Id + "=" + (s.Component?.Id ?? "-")));
         if (!v.Operable) health += " inoperable";
         if (v.Definition.Powerless) health += " powerless";
+        if (v.Definition.Power.Generates > 0 || v.ElectricAsked > 0)
+            health += string.Create(CultureInfo.InvariantCulture, $" electricity {v.ElectricLoad:0.#}/{v.Definition.Power.Generates:0.#} asked {v.ElectricAsked:0.#}");
         if (v.Definition.Lights.Count > 0) health += " lights " + (v.LightsOff ? "off" : v.LightsLit ? "lit" : "auto");
         if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {(grid.Count > 1 ? $"{grid.Count}x" : "")}{grid.Width}x{grid.Height}";
         if (v.HornTick >= 0) health += $" horn {v.HornTick}";

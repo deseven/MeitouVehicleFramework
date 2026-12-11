@@ -84,6 +84,11 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public bool[] Passive { get; private set; } = new bool[definition.Seats.Count];
     /// <summary>
+    /// The seats whose turret asks for electricity and gets none (<see cref="VehicleElectrics"/>, found again every tick): not
+    /// manned, the seat an ordinary one meanwhile. Not saved.
+    /// </summary>
+    public bool[] Dead { get; private set; } = new bool[definition.Seats.Count];
+    /// <summary>
     /// The seats whose rider has the framework's weather immunity now (<see cref="VehicleShelter"/>). Not saved: given again after a load.
     /// </summary>
     public bool[] Sheltering { get; private set; } = new bool[definition.Seats.Count];
@@ -112,12 +117,13 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
         int keep = Math.Min(Riders.Length, next.Seats.Count);
         var riders = Enumerable.Repeat(CharacterId.None, next.Seats.Count).ToArray();
         var seated = new long[next.Seats.Count];
-        bool[] passive = new bool[next.Seats.Count], sheltering = new bool[next.Seats.Count];
+        bool[] passive = new bool[next.Seats.Count], sheltering = new bool[next.Seats.Count], dead = new bool[next.Seats.Count];
         Array.Copy(Riders, riders, keep);
         Array.Copy(SeatedAt, seated, keep);
         Array.Copy(Passive, passive, keep);
         Array.Copy(Sheltering, sheltering, keep);
-        (Definition, Riders, SeatedAt, Passive, Sheltering) = (next, riders, seated, passive, sheltering);
+        Array.Copy(Dead, dead, keep);
+        (Definition, Riders, SeatedAt, Passive, Sheltering, Dead) = (next, riders, seated, passive, sheltering, dead);
         if (next.Wheels.Count != Wheels.Length) Wheels = [.. next.Wheels.Select(w => new WheelState { Compression = w.Rest * w.Travel })];
         LoadKey = -1;
     }
@@ -181,12 +187,27 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     public long BurnUntil { get; set; }
     /// <summary>
     /// Whether its engine runs or is starting (<see cref="VehicleEngines"/>), the tick its last start began, the ticks it has idled with
-    /// nothing to do, and the driver it last had (a new one starts it). Not saved.
+    /// nothing to do (all saved), and the driver it last had (a new one starts it; not saved: <see cref="EngineResumed"/>).
     /// </summary>
     public bool EngineOn { get; set; }
     public long EngineStarted { get; set; }
     public int EngineIdle { get; set; }
     public CharacterId EngineDriver { get; set; } = CharacterId.None;
+    /// <summary>
+    /// Whether it was loaded with a driver in its seat: the first driver it then has is that one, not a new one.
+    /// </summary>
+    public bool EngineResumed { get; set; }
+    /// <summary>
+    /// Whether its engine drives it now: running, its start over (<see cref="VehicleEngines.Step"/>'s answer at the last tick).
+    /// </summary>
+    public bool EngineRuns { get; set; }
+    /// <summary>
+    /// The electricity asked for aboard and what its generator makes of that now (units, <see cref="VehicleElectrics"/>), and
+    /// whether its lamps ask and get none, and how many of its deck's buildings do. Found again every tick.
+    /// </summary>
+    public float ElectricAsked, ElectricLoad;
+    public bool LampsDead;
+    public int DeckDead;
     /// <summary>
     /// The ids of the buildings it carries on its deck (<see cref="VehicleCargo"/>).
     /// </summary>
@@ -387,6 +408,13 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
             return CharacterId.None;
         }
     }
+
+    /// <summary>
+    /// Whether the rider of <paramref name="seat"/> mans a turret there now: the seat has one, its rider acts
+    /// (not <see cref="Passive"/>) and the turret has the electricity it draws (not <see cref="Dead"/>).
+    /// </summary>
+    public bool Mans(int seat) =>
+        seat >= 0 && seat < Riders.Length && Definition.Seats[seat].Turret is not null && !Riders[seat].IsNone && !Passive[seat] && !Dead[seat];
 
     /// <summary>
     /// Whether <paramref name="seat"/> has a rider who drives from it: a seat that drives (<see cref="VehicleDefinition.Drives"/>), its rider

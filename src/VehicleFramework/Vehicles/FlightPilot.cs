@@ -384,8 +384,8 @@ internal static class FlightPilot
     {
         if (v.Route.Goal is null) return;
 
-        // Not with its ramp down: it waits for it, as a ground vehicle does.
-        if (!VehicleRamps.Up(v)) return;
+        // Not with its ramp down: it waits for it, as a ground vehicle does. Nor before its engine has started.
+        if (!VehicleRamps.Up(v) || !v.EngineRuns) return;
 
         var flight = v.Definition.Flight!;
         float watts = v.Definition.Power.Watts;

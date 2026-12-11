@@ -27,7 +27,7 @@ static class VehicleWindowLayout
     /// The rows of a name and a value, the slots' blocks and the captions of an open slot's component's own slots (a vehicle
     /// with more shows the first ones).
     /// </summary>
-    internal const int Rows = 13, Blocks = 24, Fittings = 8;
+    internal const int Rows = 16, Blocks = 24, Fittings = 8;
 
     /// <summary>
     /// What the game's window template takes of a window round its inside, in template pixels: the borders, and the caption

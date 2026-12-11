@@ -24,7 +24,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - Decks and ramps: vehicles and characters carried on other vehicles, buildings on a deck
 
 ### Crew and cargo
-- Seats for drivers, passengers and gunners, turret seats, seats held as jobs (a seat's menu row chosen with Shift held, as the game's jobs are given)
+- Seats for drivers, passengers and gunners, turret mounts that take any turret as a part and are plain seats without one, seats held as jobs (a seat's menu row chosen with Shift held, as the game's jobs are given)
 - The injured carried out: a character carrying somebody, a person or an animal, awake or not, puts it in a seat from the vehicle's menu; one who is down stays seated (in an open seat only until a hard bump or a steep tilt) and may come to on the way
 - Animals ride in the seats that take them (open ones by default) and drive nothing; a closed seat keeps the weather off its rider
 - Inventory (a big one split into several grids, each opened on its own), weight and load that change how a vehicle drives
@@ -37,6 +37,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Look and sound
 - Synthesized engine, rotor, horn, break and explosion sounds, no samples needed
 - Lights, exhaust smoke, wakes, debris
+- Electricity: a running engine's generator powers the lamps, the manned turrets and the buildings on a deck at the cost of some drive power; what it can't supply is switched off, lamps last, and the vehicle's window shows it. Only the driver starts and stops the engine, and one left running stays so
 - A vehicle's own menu and window (a picture of the vehicle with its slots, and its figures), translated into the game's languages
 - The routes of the vehicles under way drawn on the world map
 

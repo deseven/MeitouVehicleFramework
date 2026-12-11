@@ -59,7 +59,7 @@ internal static class FlightDynamics
             return;
         }
 
-        float most = flight.Thrust(v.Definition.Power.Watts * f.Power) * f.Rotor * f.Rotor;
+        float most = flight.Thrust(v.Watts * f.Power) * f.Rotor * f.Rotor;
         if (!f.Flown)
         {
             if (f.Phase == FlightPhase.Falling) Fall(body, up, weight, most, f.Rotor, dt);
@@ -123,7 +123,7 @@ internal static class FlightDynamics
             return;
         }
 
-        float most = flight.Lifts(v.Definition.Power.Watts);
+        float most = flight.Lifts(v.Watts);
         float rise = Math.Clamp((f.Rise - velocity.Y) * RiseGain, -RiseShare * VehiclePhysics.Gravity, RiseShare * VehiclePhysics.Gravity);
         float lift = Math.Clamp(mass * (VehiclePhysics.Gravity + rise), 0, most);
         body.ApplyImpulse(Vector3.UnitY * (lift * dt), Vector3.Zero);
@@ -137,7 +137,7 @@ internal static class FlightDynamics
         {
             // Toward the speed asked along its nose, and against the drag that holds it back at the speed it has.
             float wanted = Vector2.Dot(f.Velocity, new Vector2(nose.X, nose.Z));
-            float push = flight.Push(v.Definition.Power.Watts, MathF.Abs(along));
+            float push = flight.Push(v.Watts, MathF.Abs(along));
             float force = Math.Clamp(mass * (wanted - along) * VelocityGain + v.Definition.Drag * MathF.Abs(along) * along, -Astern * push, push);
             body.ApplyImpulse(nose * (force * dt), Vector3.Zero);
             f.Thrust = force / push;

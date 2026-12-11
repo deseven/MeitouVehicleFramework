@@ -64,7 +64,7 @@ internal static class VehicleRiders
     /// <summary>
     /// Whether <paramref name="cold"/> may fight where it is. One who drives a vehicle that keeps it busy (<see cref="Driven"/>) does not,
     /// with any weapon: it fights once the vehicle stands, as the others do. One shut in a held seat (<see cref="ShutIn"/>) of a vehicle too
-    /// fast to get out of fights only with a crossbow it may shoot (the ranged order; a turret's gunner has its turret): it strikes nobody
+    /// fast to get out of fights only with a crossbow it may shoot (the ranged order; one who mans a turret has that, <see cref="Vehicle.Mans"/>): it strikes nobody
     /// from there and cannot get out to. Everyone else may: on foot, in an open seat, a walker, and any rider of a standing vehicle, who gets
     /// out for it (<see cref="VehicleExits.MayLeave"/>). Only reads: any thread outside the vehicles' own step.
     /// </summary>
@@ -75,7 +75,7 @@ internal static class VehicleRiders
         if (v.Steers(seat.Seat) && Driven(v)) return false;
         if (!place.Secured || !VehicleExits.Moving(v)) return true;
 
-        return place.Turret is not null || cold.Fighter?.Crossbow is not null && Player.Orders.RangedMode(cold);
+        return v.Mans(seat.Seat) || cold.Fighter?.Crossbow is not null && Player.Orders.RangedMode(cold);
     }
 
     /// <summary>
@@ -360,11 +360,14 @@ internal static class VehicleRiders
     static void Aim(CharacterCold cold, Vehicle v, int seat)
     {
         if (v.Definition.Seats[seat].Turret is not { } turret) return;
-        if (v.Passive[seat])
+        if (!v.Mans(seat))
         {
             cold.CarriedTurret = null;
             return;
         }
+
+        // Another turret in its slot since it was manned: the new one's.
+        if (cold.CarriedTurret is { } old && old.Building != turret.Building) cold.CarriedTurret = null;
 
         var manned = cold.CarriedTurret ??= new CarriedTurret(TurretSeat.Key(v.Id, seat), turret.Building);
         manned.Position = v.Position + Vector3.Transform(turret.Position, v.Rotation);

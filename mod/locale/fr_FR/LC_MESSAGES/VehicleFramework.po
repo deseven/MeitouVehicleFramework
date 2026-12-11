@@ -330,3 +330,24 @@ msgstr "Traînée"
 
 msgid "{1} (limit)"
 msgstr "{1} (limite)"
+
+msgid "Electricity"
+msgstr "Électricité"
+
+msgid "Generator load"
+msgstr "Charge du générateur"
+
+msgid "Without power"
+msgstr "Sans courant"
+
+msgid "lights"
+msgstr "phares"
+
+msgid "turrets: {1}"
+msgstr "tourelles : {1}"
+
+msgid "Generates"
+msgstr "Produit"
+
+msgid "buildings: {1}"
+msgstr "bâtiments : {1}"

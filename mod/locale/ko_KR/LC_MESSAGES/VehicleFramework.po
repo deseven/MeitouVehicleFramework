@@ -330,3 +330,24 @@ msgstr "저항"
 
 msgid "{1} (limit)"
 msgstr "{1} (한계)"
+
+msgid "Electricity"
+msgstr "전력"
+
+msgid "Generator load"
+msgstr "발전기 부하"
+
+msgid "Without power"
+msgstr "전력 없음"
+
+msgid "lights"
+msgstr "조명"
+
+msgid "turrets: {1}"
+msgstr "포탑: {1}"
+
+msgid "Generates"
+msgstr "발전량"
+
+msgid "buildings: {1}"
+msgstr "건물: {1}"
