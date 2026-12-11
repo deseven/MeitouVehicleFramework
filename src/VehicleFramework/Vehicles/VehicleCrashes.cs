@@ -13,8 +13,8 @@ namespace VehicleFramework.Vehicles;
 /// crash): the excess velocity change over the window costs the vehicle health as energy (half its mass times the excess squared, so a heavy
 /// body breaks at a smaller jolt) when its body itself touched something during it (through the wheels alone it takes none: they are no
 /// bodies, and the frame, tyres and suspension are built for it), and past its riders' least each rider and deck passenger rolls whether it is hurt (blunt damage over two parts) and each
-/// passenger standing whether it is knocked down, more likely and harder toward the full jolt. A rider the impact downs is thrown out over the
-/// body at the speed it had before it. A held, carried, broken (its hard stop is no crash) or tilt-tested body takes none. Serial phases.
+/// passenger standing whether it is knocked down, more likely and harder toward the full jolt. A rider the impact downs is thrown out of an
+/// open seat over the body at the speed it had before it and stays in a held one; one who was down already is thrown from an open seat by a lesser jolt too (<see cref="Shake"/>). A held, carried, broken (its hard stop is no crash) or tilt-tested body takes none. Serial phases.
 /// </summary>
 internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
 {
@@ -39,6 +39,10 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     /// How far past half the body's width (units) an air vehicle's thrown rider lands beside its seat.
     /// </summary>
     const float AirThrowClearance = 3;
+    /// <summary>
+    /// The chance that one who is down is thrown from an open seat by the least jolt the vehicle counts (it rises to certain at the riders' least).
+    /// </summary>
+    const float LimpChanceLeast = 0.25f;
 
     /// <summary>
     /// After the step: <paramref name="v"/>'s jolt this tick (<paramref name="velocity"/> its body's now, a standing walker's without its
@@ -113,6 +117,23 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
         }
 
         if (peak >= crash.RiderMinG) Jolt(world, v, (peak - crash.RiderMinG) / (crash.RiderFullG - crash.RiderMinG), before);
+        else if (crash.RiderMinG > crash.MinG) Shake(world, v, (peak - crash.MinG) / (crash.RiderMinG - crash.MinG), before);
+    }
+
+    /// <summary>
+    /// A jolt under the riders' least (<paramref name="share"/> 0 at the vehicle's least, 1 at theirs) hurts nobody, but may throw one who is
+    /// down out of an open seat: nothing holds it and it does not hold on (a chance of <see cref="LimpChanceLeast"/>, rising to certain).
+    /// </summary>
+    void Shake(World world, Vehicle v, float share, Vector3 before)
+    {
+        var table = world.Characters;
+        for (int s = 0; s < v.Riders.Length; s++)
+        {
+            if (v.Definition.Seats[s].Secured || !table.TryResolveNext(v.Riders[s], out int slot)) continue;
+            if (table.Cold(slot) is not { Medical.Incapacitated: true } cold) continue;
+
+            if (Roll(world, v.Riders[s], 3) < LimpChanceLeast + (1 - LimpChanceLeast) * Math.Clamp(share, 0, 1)) ThrowOut(world, v, s, slot, cold, before);
+        }
     }
 
     /// <summary>
@@ -127,8 +148,9 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
             if (!table.TryResolveNext(v.Riders[s], out int slot) || table.Cold(slot) is not { } cold) continue;
 
             Injure(world, v, slot, cold, share);
-            bool open = !v.Definition.Seats[s].Secured;
-            if (cold.Medical is { Incapacitated: true } || open && Roll(world, v.Riders[s], 3) < MathF.Min(1, share))
+            bool open = !v.Definition.Seats[s].Secured, down = cold.Medical is { Incapacitated: true };
+            // One who is down is thrown from an open seat and stays in a held one (where a seat keeps one who is down at all).
+            if (down && (open || !VehicleRiders.KeepsDown(v, s)) || open && Roll(world, v.Riders[s], 3) < MathF.Min(1, share))
                 ThrowOut(world, v, s, slot, cold, before);
         }
 
@@ -166,7 +188,7 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     }
 
     /// <summary>
-    /// A rider the jolt downed, or one in an open seat it threw (<see cref="SeatDefinition.Secured"/>, a chance of the jolt's share), leaves its seat
+    /// A rider in an open seat the jolt downed or threw (<see cref="SeatDefinition.Secured"/>, a chance of the jolt's share), leaves its seat
     /// over the body (its seat lifted by the body's height: not its exit beside it, which in a head-on hit lies against or in what was hit), down
     /// for <see cref="CrashDefinition.ThrownSeconds"/> at least, flung on at <paramref name="before"/> once its ragdoll starts.
     /// </summary>

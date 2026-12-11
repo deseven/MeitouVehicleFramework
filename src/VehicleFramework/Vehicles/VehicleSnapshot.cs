@@ -48,6 +48,10 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public LegView[] Legs { get; init; } = [];
     /// <summary>
+    /// The seats whose rider does nothing from them (an animal, one who is down), by seat; empty: none.
+    /// </summary>
+    public bool[] Passive { get; init; } = [];
+    /// <summary>
     /// The speed along its length (units per second, negative backwards).
     /// </summary>
     public float Speed { get; init; }
@@ -124,14 +128,15 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && HasDriver;
     /// <summary>
-    /// Whether somebody has a seat that drives it (<see cref="VehicleDefinition.Drives"/>: its driver's, or any of a walking team's).
+    /// Whether somebody drives it from a seat that does (<see cref="VehicleDefinition.Drives"/>: its driver's, or any of a walking team's; not one
+    /// who is <see cref="Passive"/> there).
     /// </summary>
     public bool HasDriver
     {
         get
         {
             for (int s = 0; s < Riders.Length; s++)
-                if (!Riders[s].IsNone && Definition.Drives(s)) return true;
+                if (!Riders[s].IsNone && Definition.Drives(s) && !(s < Passive.Length && Passive[s])) return true;
 
             return false;
         }
@@ -187,7 +192,7 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float Steer { get; init; }
     /// <summary>
-    /// How many items its inventory holds (0 without one).
+    /// How many items its inventories hold, all grids together (0 without one).
     /// </summary>
     public int Items { get; init; }
     /// <summary>
@@ -269,6 +274,11 @@ public sealed record VehicleSeat(VehicleId Vehicle, int Seat);
 public sealed record VehicleViews(IReadOnlyList<VehicleSnapshot> All)
 {
     /// <summary>
+    /// A world without vehicles, cheats or a notice read.
+    /// </summary>
+    internal static readonly VehicleViews None = new([]);
+
+    /// <summary>
     /// The cheats switched on (<see cref="VehicleCheat"/>).
     /// </summary>
     public IReadOnlySet<VehicleCheat> Cheats { get; init; } = new HashSet<VehicleCheat>();
@@ -294,6 +304,12 @@ public static class VehicleSnapshots
         /// The number of the framework's last notice read in this game (0: none).
         /// </summary>
         public int VehicleNoticeRead => snapshot.Extra<VehicleViews>()?.NoticeRead ?? 0;
+
+        /// <summary>
+        /// Whether the snapshot is of a tick the world published with the vehicles in it: false for a world just made or loaded, whose
+        /// snapshot does not tell what its save holds yet.
+        /// </summary>
+        public bool VehiclesPublished => snapshot.Extra<VehicleViews>() is not null;
 
         public bool VehicleCheatOn(VehicleCheat cheat) => snapshot.Extra<VehicleViews>()?.Cheats.Contains(cheat) ?? false;
     }
@@ -329,9 +345,13 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public string? ComponentItems { get; init; }
     /// <summary>
-    /// Its inventory (null: none).
+    /// Its inventories, one a grid (none: no storage); written.
     /// </summary>
-    public Items.Inventory? Inventory { get; init; }
+    public IReadOnlyList<Items.Inventory> Inventories { get; init; } = [];
+    /// <summary>
+    /// The items of its inventory's further grids as the save has them (null: one grid or none); read, the first grid's beside it.
+    /// </summary>
+    public string?[]? MoreItems { get; init; }
     /// <summary>
     /// Who holds each seat as a job, by seat (null: nobody).
     /// </summary>

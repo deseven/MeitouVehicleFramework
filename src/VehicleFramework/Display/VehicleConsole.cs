@@ -25,17 +25,19 @@ static class VehicleConsole
     /// </summary>
     const float TipLift = 10, UnitsPerMetre = 10;
 
-    const string Usage = "vehicle board <vehicle> [seat] | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
+    const string Usage = "vehicle board <vehicle> [seat] | vehicle put <vehicle> <seat> | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
         + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle slots <vehicle> | vehicle install <vehicle> <slot> <component> [ground] | vehicle remove <vehicle> <slot> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
         + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle shove <vehicle> <m/s> [degrees] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle info <vehicle>";
 
     internal static void Register(ModContext mod, VehicleWindow info)
     {
         mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
-            + "wheels on the ground of all and how many spin, its riders, how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch), "
+            + "wheels on the ground of all and how many spin, its riders (~: one who does nothing from its seat, an animal or one who is down), how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch), "
             + "health (0..1, broken, down, flipped), its up, its mass and load (kg), its components by slot (and whether it is inoperable), its inventory's items and size and the tick its horn last sounded (read-only)", List);
         mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
-            + "first to seat [seat] (from 0) when given, as a right click on it does; leave: the selected characters get out; ramp: the ramp goes "
+            + "first to seat [seat] (from 0) when given, as a right click on it does; put: the first selected character that carries somebody puts it in "
+            + "that seat, as its menu row does; job: the first selected character holds that seat as a job, as its row chosen with Shift does; engineer: "
+            + "the selected characters take the Engineer job, as Repair chosen with Shift does; leave: the selected characters get out; ramp: the ramp goes "
             + "down or up, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; damage (a test): it "
             + "takes that damage; break (a test): it takes the damage that breaks it; slots (read-only): its slots with their kind, size and component, and what it lacks to work; install: the component of that id goes from the first selected character's inventory (with ground: the nearest such item lying on the ground) into that slot; remove: the slot's component goes to the first selected character's inventory, or beside the vehicle; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
             + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; shove (a test): a blow that changes its speed by that much, ahead or [degrees] to the right of its heading; wheels "
@@ -53,7 +55,7 @@ static class VehicleConsole
         string goal = v.Goal is { } g ? $"{g.X:0},{g.Z:0}" : "none";
         if (v.Column is not null) goal += " column " + v.Column;
         if (v.SpeedCap < 1e6f) goal += string.Create(CultureInfo.InvariantCulture, $" cap {v.SpeedCap:0}");
-        string riders = string.Join(' ', v.Riders.Select(r => r.IsNone ? "-" : $"c:{r.Slot}.{r.Generation}"));
+        string riders = string.Join(' ', v.Riders.Select((r, s) => r.IsNone ? "-" : $"c:{r.Slot}.{r.Generation}{(s < v.Passive.Length && v.Passive[s] ? "~" : "")}"));
         int grounded = v.Wheels.Count(w => w.Grounded);
         int spinning = v.Wheels.Count(w => w.Spinning);
         string ramp = v.Definition.Ramp is null ? "" : $" ramp {(v.RampDown ? "down" : "up")} {v.RampLowered:0.00} x{v.RampFit:0.00}";
@@ -67,7 +69,7 @@ static class VehicleConsole
         if (!v.Operable) health += " inoperable";
         if (v.Definition.Powerless) health += " powerless";
         if (v.Definition.Lights.Count > 0) health += " lights " + (v.LightsOff ? "off" : v.LightsLit ? "lit" : "auto");
-        if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {grid.Width}x{grid.Height}";
+        if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {(grid.Count > 1 ? $"{grid.Count}x" : "")}{grid.Width}x{grid.Height}";
         if (v.HornTick >= 0) health += $" horn {v.HornTick}";
         if (v.Flight is { } flight)
             health += string.Create(CultureInfo.InvariantCulture, $" flight {flight.Phase} mode {flight.Mode} rotor {flight.Rotor:0.00} lift {flight.Lift:0.00} above {flight.Above:0}");
@@ -104,7 +106,9 @@ static class VehicleConsole
                 (new RampOrder(v, a[2] == "down") { Tick = c.Tick }, "ramp " + a[2] + " issued"),
             "job" when a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is >= 0 and var seat =>
                 (new SeatJobOrder([], v, (int)seat) { Tick = c.Tick }, "seat job issued"),
-            "engineer" when VehicleDebug.Allowed() && a.Count == 1 => (new EngineerJobTest([]) { Tick = c.Tick }, "engineer job issued"),
+            "put" when a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is >= 0 and var seat =>
+                (new SeatBodyOrder([], v, (int)seat) { Tick = c.Tick }, "put issued"),
+            "engineer" when a.Count == 1 => (new EngineerJobOrder([]) { Tick = c.Tick }, "engineer job issued"),
             "repair" when a.Count == 2 && Id(a, 1) is { } v => (new RepairVehicleOrder([], v) { Tick = c.Tick }, "repair issued"),
             "damage" when VehicleDebug.Allowed() && a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is > 0 and var amount =>
                 (new DamageVehicle(v, amount) { Tick = c.Tick }, "damage issued"),

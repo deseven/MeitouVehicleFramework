@@ -196,8 +196,8 @@ msgstr "Конвой остановился: {1} выбросило из {2}."
 msgid "{1} was thrown from {2}: it stopped."
 msgstr "{1} выбросило из {2}: транспорт остановился."
 
-msgid "Job: {1}"
-msgstr "Работа: {1}"
+msgid "Put in: {1}"
+msgstr "Посадить: {1}"
 
 msgid "{1}: {2}, {3}"
 msgstr "{1}: {2}, {3}"
@@ -294,6 +294,15 @@ msgstr "Турели"
 
 msgid "{1} x {2}"
 msgstr "{1} × {2}"
+
+msgid "Inventory {1}"
+msgstr "Инвентарь {1}"
+
+msgid "{1} x ({2} x {3})"
+msgstr "{1} × ({2} × {3})"
+
+msgid "{1} x ({2} x {3}), {4} items"
+msgstr "{1} x ({2} x {3}), предметов: {4}"
 
 msgid "Fits:"
 msgstr "Подходит для:"

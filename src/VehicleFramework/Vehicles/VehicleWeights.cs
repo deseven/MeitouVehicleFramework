@@ -64,12 +64,13 @@ internal static class VehicleWeights
     }
 
     /// <summary>
-    /// The load now: every rider's and deck passenger's weight, the inventory's items, and each carried vehicle's mass (its load as last
+    /// The load now: every rider's and deck passenger's weight, the items in each of its inventories, and each carried vehicle's mass (its load as last
     /// counted).
     /// </summary>
     static float Count(World world, Vehicle v, IReadOnlyList<Vehicle> all)
     {
-        float load = v.Inventory?.ContentWeight() ?? 0;
+        float load = 0;
+        foreach (var inventory in v.Inventories) load += inventory.ContentWeight();
         for (int s = 0; s < v.Riders.Length; s++)
             if (!v.Definition.Seats[s].Walks) load += Person(world, v.Riders[s]);   // a walker carries itself
         foreach (var a in v.Aboard) load += Person(world, a);

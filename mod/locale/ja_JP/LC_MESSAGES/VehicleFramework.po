@@ -196,8 +196,8 @@ msgstr "車列が停止した：{1}が{2}から投げ出された。"
 msgid "{1} was thrown from {2}: it stopped."
 msgstr "{1}が{2}から投げ出された：乗り物は停止した。"
 
-msgid "Job: {1}"
-msgstr "仕事：{1}"
+msgid "Put in: {1}"
+msgstr "乗せる：{1}"
 
 msgid "{1}: {2}, {3}"
 msgstr "{1}：{2}、{3}"
@@ -294,6 +294,15 @@ msgstr "砲塔"
 
 msgid "{1} x {2}"
 msgstr "{1} × {2}"
+
+msgid "Inventory {1}"
+msgstr "インベントリ{1}"
+
+msgid "{1} x ({2} x {3})"
+msgstr "{1} × ({2} × {3})"
+
+msgid "{1} x ({2} x {3}), {4} items"
+msgstr "{1} x ({2} x {3})、アイテム{4}個"
 
 msgid "Fits:"
 msgstr "対応車両:"

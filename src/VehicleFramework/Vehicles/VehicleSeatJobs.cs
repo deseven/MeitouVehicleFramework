@@ -6,7 +6,7 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A seat held as a job (engine choice): a job of the framework's own type in the character's list
-/// (<see cref="SeatJobOrder"/>, the vehicle menu's rows with Shift held), its target the seat (<see cref="Key"/>, the job's site). The
+/// (<see cref="SeatJobOrder"/>, a seat's row of the vehicle menu chosen with Shift held), its target the seat (<see cref="Key"/>, the job's site). The
 /// game's chooser runs it as any job: while the character sits in its seat the job runs; out of it (a fight, an order, a job higher in
 /// its list) the job can run again once those are over, and the character walks back and sits down. A seat is one character's job: giving
 /// it takes it from who had it. The chooser's contributor (<see cref="Ai.IJobSource"/>); serial phases.
@@ -76,6 +76,7 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
         foreach (var id in who)
         {
             if (!table.TryResolveNext(id, out int slot) || !table.Next[slot].Alive || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+            if (!VehicleRiders.Takes(v, seat, cold)) continue;
 
             string key = Key(vehicle, seat);
             Take(world, key, slot);
@@ -143,6 +144,7 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
         if (cold.Riding is { } seated && seated.Vehicle == v.Id && seated.Seat == post.Seat) return Ai.DecisionCheck.Runs;
         if (!VehicleRiders.Usable(v) || post.Seat >= v.Riders.Length) return Ai.DecisionCheck.No("its vehicle can't be boarded");
         if (!v.Riders[post.Seat].IsNone) return Ai.DecisionCheck.No("its seat is taken");
+        if (!VehicleRiders.Takes(v, post.Seat, cold)) return Ai.DecisionCheck.No("its seat takes no animal");
         if (!Able(world, slot, cold, v)) return Ai.DecisionCheck.No("it can't get to its seat now");
 
         var id = table.IdOf(slot);

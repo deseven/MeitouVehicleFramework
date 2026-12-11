@@ -27,7 +27,7 @@ sealed class SimWorld : IDisposable
     /// A new world, or one loaded from <paramref name="save"/> (what <see cref="Save"/> wrote).
     /// </summary>
     public SimWorld(IReadOnlyList<IVehicleListener>? listeners = null, IReadOnlyDictionary<string, VehicleDefinition>? definitions = null, float? lakeBed = null,
-        byte[]? save = null)
+        byte[]? save = null, bool carrying = false)
     {
         definitions ??= TestVehicles.All;
         foreach (var d in definitions.Values) Assert.Null(d.Problem());
@@ -37,7 +37,11 @@ sealed class SimWorld : IDisposable
         Vehicles = new VehicleSystem(definitions, new TerrainEnvironment(Walk), null, synchronousPaths: true, data: null, RngPurpose.Spawn, listeners,
             TestVehicles.Components);
         var movement = new MovementSystem(new PathService(Walk, synchronous: true));
-        World = new World(new WorldSettings { Threads = 1, PublishSnapshots = false }, Walk, [new Meitou.Simulation.Player.PlayerSystem(), _serial, movement, Vehicles]);
+        // The game's carrying only where a test asks for it (a body put in a seat).
+        Meitou.Simulation.ITickSystem[] systems = carrying
+            ? [new Meitou.Simulation.Player.PlayerSystem(), _serial, movement, new Meitou.Simulation.Carrying.CarrySystem(Meitou.Data.Gameplay.GameConstants.Default, Meitou.Simulation.Bodies.BodyOptions.Default), Vehicles]
+            : [new Meitou.Simulation.Player.PlayerSystem(), _serial, movement, Vehicles];
+        World = new World(new WorldSettings { Threads = 1, PublishSnapshots = false }, Walk, systems);
         if (save is not null)
         {
             using var stream = new MemoryStream(save);

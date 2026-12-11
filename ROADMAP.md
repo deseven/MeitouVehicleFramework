@@ -5,10 +5,10 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Three physics models: ground vehicles on wheels or tracks (steered by their wheels or by their sides' drive, turning on the spot; on two wheels, balanced by their riders), water vehicles on hulls, air vehicles on rotors or gas
 - Direct control, move orders with global pathfinding, formations (columns on the ground and at sea, wedges in the air) and obstacle avoidance
 - Two means of propulsion: combustion engines and muscle power (paddled, pushed and pulled vehicles, driven by their crew's strength)
-- Seats and crew: drivers, passengers, gunners at mounted turrets, walking seats for those who push or pull
+- Seats and crew: drivers, passengers, gunners at mounted turrets, walking seats for those who push or pull; animals and those who are down as passengers, put in by whoever carries them; seats out of the weather
 - Vehicle jobs for the characters: a seat held as a job, repairs through the Engineer job
 - Carrier decks and ramps: characters, other vehicles and buildable objects carried on a vehicle
-- Cargo: inventories, and weight that changes how a vehicle drives, floats and flies
+- Cargo: inventories (one grid or several), and weight that changes how a vehicle drives, floats and flies; some of a destroyed vehicle's cargo thrown out round its wreck
 - Damage: crashes, running characters over, fights round and against a vehicle, broken and destroyed states, repairs, explosions and wrecks
 - Sound and effects: synthesized engines, rotors, horns, breakdowns and explosions; lights, exhaust smoke, wakes, tyre tracks and walkers' footprints
 - Interface: a vehicle's menu and window, translated into nine languages; the routes of the vehicles under way on the world map

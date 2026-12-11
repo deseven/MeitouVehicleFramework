@@ -24,13 +24,15 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - Decks and ramps: vehicles and characters carried on other vehicles, buildings on a deck
 
 ### Crew and cargo
-- Seats for drivers, passengers and gunners, turret seats, seats held as jobs
-- Inventory, weight and load that change how a vehicle drives
+- Seats for drivers, passengers and gunners, turret seats, seats held as jobs (a seat's menu row chosen with Shift held, as the game's jobs are given)
+- The injured carried out: a character carrying somebody, a person or an animal, awake or not, puts it in a seat from the vehicle's menu; one who is down stays seated (in an open seat only until a hard bump or a steep tilt) and may come to on the way
+- Animals ride in the seats that take them (open ones by default) and drive nothing; a closed seat keeps the weather off its rider
+- Inventory (a big one split into several grids, each opened on its own), weight and load that change how a vehicle drives
 - Components: a vehicle is a chassis with slots, and its engine, tyres, bodies and other parts are real items installed in them, each with a weight and a size; a vehicle missing a part it needs does not drive, nor does one whose engine is too weak for what is fitted (it says which), and one part fits every vehicle with such a slot (a part's tooltip names them, with its figures: power, seats, storage and what it changes). A part may have slots of its own (an engine's upgrades), which go with it. A gearbox caps a ground vehicle's top speed and sets how hard it pulls from rest and up a slope. The vehicle's window shows whether its power or its gearbox limits its top speed. Parts are changed by drag and drop in the vehicle's window
 
 ### Damage
 - Crashes, hitting characters, fights round and against a vehicle
-- Health, breaking down, repairs (the game's Engineer job included), explosions and wrecks
+- Health, breaking down, repairs (the game's Engineer job included, given by Repair chosen with Shift held), explosions and wrecks; a destroyed vehicle's cargo is mostly lost, but some light goods are thrown out and lie round the wreck
 
 ### Look and sound
 - Synthesized engine, rotor, horn, break and explosion sounds, no samples needed

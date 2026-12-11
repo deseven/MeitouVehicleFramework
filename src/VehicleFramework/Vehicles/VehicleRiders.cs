@@ -38,6 +38,17 @@ internal static class VehicleRiders
     public static bool Upturned(Vehicle v) => Vector3.Transform(Vector3.UnitY, v.Rotation).Y < 0;
 
     /// <summary>
+    /// The tilt past which one who is down falls out of an open seat (degrees from upright; the planners keep to slopes well under it).
+    /// </summary>
+    public const float LimpTilt = 45;
+    static readonly float LimpUp = MathF.Cos(LimpTilt * MathF.PI / 180);
+
+    /// <summary>
+    /// Whether <paramref name="v"/> is tilted past <see cref="LimpTilt"/>.
+    /// </summary>
+    public static bool Tilted(Vehicle v) => Vector3.Transform(Vector3.UnitY, v.Rotation).Y < LimpUp;
+
+    /// <summary>
     /// Whether <paramref name="cold"/> sits shut in: in a held seat (<see cref="SeatDefinition.Secured"/>, not a walking one), where nobody
     /// strikes it and it strikes nobody. Only reads: any thread outside the vehicles' own step.
     /// </summary>
@@ -61,7 +72,7 @@ internal static class VehicleRiders
     {
         if (cold.Riding is not { } seat || world.SystemOf<VehicleSystem>()?.Find(seat.Vehicle) is not { } v) return true;
         if (seat.Seat >= v.Definition.Seats.Count || v.Definition.Seats[seat.Seat] is not { Walks: false } place) return true;
-        if (v.Definition.Drives(seat.Seat) && Driven(v)) return false;
+        if (v.Steers(seat.Seat) && Driven(v)) return false;
         if (!place.Secured || !VehicleExits.Moving(v)) return true;
 
         return place.Turret is not null || cold.Fighter?.Crossbow is not null && Player.Orders.RangedMode(cold);
@@ -74,6 +85,53 @@ internal static class VehicleRiders
         world.Characters.Next[slot].Alive
         && world.Characters.Cold(slot) is { Riding: null, IsImprisoned: false, CarriedBy.IsNone: true, Carrying.IsNone: true } cold
         && cold.InSomething == Locks.HeldState.None && cold.Medical is not { Incapacitated: true };
+
+    /// <summary>
+    /// Whether the character in <paramref name="slot"/> may be put in a seat by another (<see cref="SeatBodyOrder"/>) or by a save: alive, awake
+    /// or not, in no seat and not locked up or in a bed (a save's rider who was down still rests, <see cref="Rest"/>); who carries it is the
+    /// caller's to look at.
+    /// </summary>
+    public static bool CanBePut(World world, int slot) =>
+        world.Characters.Next[slot].Alive
+        && world.Characters.Cold(slot) is { Riding: null, IsImprisoned: false, Medical: not { Dead: true } } cold
+        && (cold.InSomething == Locks.HeldState.None || Resting(cold));
+
+    /// <summary>
+    /// Whether <paramref name="cold"/> rests as a seat's downed rider does: in the engine's bed state with no bed.
+    /// </summary>
+    static bool Resting(CharacterCold cold) => cold is { InSomething: Locks.HeldState.Bed, InWhat: null };
+
+    /// <summary>
+    /// One who is down in a seat rests there as the engine's bed occupant does (<paramref name="on"/>; off: no more): the engine makes every
+    /// other downed character a ragdoll, which falls out of its seat, and poses one in a bed by its held clip, which is the seat's. It is
+    /// in no bed (<c>InWhat</c> stays null), so the engine's own way out of a bed (an order, somebody lifting it) only clears the state.
+    /// </summary>
+    public static void Rest(CharacterCold cold, bool on)
+    {
+        if (on && cold.InSomething == Locks.HeldState.None) cold.InSomething = Locks.HeldState.Bed;
+        else if (!on && Resting(cold)) cold.InSomething = Locks.HeldState.None;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="cold"/> is an animal: it has only the seats that take one (<see cref="SeatDefinition.Animals"/>) and does nothing from them.
+    /// </summary>
+    public static bool Animal(CharacterCold cold) => Meitou.Simulation.Factions.SquadRegistry.IsAnimal(cold);
+
+    /// <summary>
+    /// Whether <paramref name="seat"/> of <paramref name="v"/> takes <paramref name="cold"/>: any seat a person, an animal only one for animals.
+    /// </summary>
+    public static bool Takes(Vehicle v, int seat, CharacterCold cold) => !Animal(cold) || v.Definition.Seats[seat].Animals;
+
+    /// <summary>
+    /// Whether <paramref name="cold"/> does anything from a seat (drives, mans its turret, paddles): a person who is not down.
+    /// </summary>
+    public static bool Acts(CharacterCold cold) => !Animal(cold) && cold.Medical is not { Incapacitated: true };
+
+    /// <summary>
+    /// Whether a rider who is down stays in <paramref name="seat"/> of <paramref name="v"/>: in any seat but a walking one, which holds
+    /// nobody (<see cref="Rest"/>).
+    /// </summary>
+    public static bool KeepsDown(Vehicle v, int seat) => !v.Definition.Seats[seat].Walks;
 
     /// <summary>
     /// Seats the character in <paramref name="slot"/> in seat <paramref name="seat"/> of <paramref name="v"/>: a balanced one that lies fallen is
@@ -90,7 +148,9 @@ internal static class VehicleRiders
         Player.PlayerOrders.Stop(world, slot, cold);
         v.Riders[seat] = table.IdOf(slot);
         v.SeatedAt[seat] = world.Tick;
+        v.Passive[seat] = !Acts(cold);
         Hold(cold, v, seat);
+        Rest(cold, cold.Medical is { Incapacitated: true } && KeepsDown(v, seat));
         Keep(world, v, seat, slot);
         if (tell) Listeners(world)?.Boarded(world, v.Id, v.Riders[seat], seat);
     }
@@ -122,6 +182,7 @@ internal static class VehicleRiders
     /// </summary>
     static void Release(CharacterCold cold)
     {
+        Rest(cold, false);
         cold.SetMod<VehicleSeat>(null);
         cold.ModHold = null;
         cold.ModClip = null;
@@ -145,6 +206,8 @@ internal static class VehicleRiders
     {
         var rider = v.Riders[seat];
         v.Riders[seat] = CharacterId.None;
+        v.Passive[seat] = false;
+        VehicleShelter.Set(world, v, seat, slot < 0 ? CharacterId.None : rider, false);
         world.SystemOf<VehicleSystem>()?.SeatJobs.Left(world, rider);
         if (v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);   // the last who drove it
         if (slot < 0 || world.Characters.Cold(slot) is not { } cold) return rider;
@@ -188,6 +251,8 @@ internal static class VehicleRiders
 
         int from = riding.Seat;
         v.Riders[from] = CharacterId.None;
+        (v.Passive[seat], v.Passive[from]) = (v.Passive[from], false);
+        VehicleShelter.Set(world, v, from, world.Characters.IdOf(slot), false);
         if (v.Definition.Drives(from) && !v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);
         v.Riders[seat] = world.Characters.IdOf(slot);
         v.SeatedAt[seat] = v.SeatedAt[from];
@@ -290,11 +355,16 @@ internal static class VehicleRiders
 
     /// <summary>
     /// A turret seat's turret put where the vehicle has it now (<see cref="TurretSeat"/>), keyed by the vehicle and the seat, as its rider's to
-    /// man; nothing for an ordinary seat.
+    /// man; nothing for an ordinary seat, and none for a rider who does nothing there (<see cref="Vehicle.Passive"/>).
     /// </summary>
     static void Aim(CharacterCold cold, Vehicle v, int seat)
     {
         if (v.Definition.Seats[seat].Turret is not { } turret) return;
+        if (v.Passive[seat])
+        {
+            cold.CarriedTurret = null;
+            return;
+        }
 
         var manned = cold.CarriedTurret ??= new CarriedTurret(TurretSeat.Key(v.Id, seat), turret.Building);
         manned.Position = v.Position + Vector3.Transform(turret.Position, v.Rotation);

@@ -532,8 +532,15 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     {
         if (v.Definition.Inventory is not { } grid || v.Destroyed) return Texts.Tr("None");
 
-        return Texts.Tr("{1} x {2}, {3} items", grid.Width, grid.Height, v.Items);
+        return grid.Count > 1 ? Texts.Tr("{1} x ({2} x {3}), {4} items", grid.Count, grid.Width, grid.Height, v.Items)
+            : Texts.Tr("{1} x {2}, {3} items", grid.Width, grid.Height, v.Items);
     }
+
+    /// <summary>
+    /// A storage's size: its grid's, and how many grids of that size when there are several.
+    /// </summary>
+    internal static string Grids(InventoryDefinition grid) =>
+        grid.Count > 1 ? Texts.Tr("{1} x ({2} x {3})", grid.Count, grid.Width, grid.Height) : Texts.Tr("{1} x {2}", grid.Width, grid.Height);
 
     static string SlotName(VehicleDefinition d, SlotDefinition slot) => slot.Name.Length > 0 ? d.Text(slot.Name) : slot.Id;
 

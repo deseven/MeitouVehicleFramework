@@ -11,6 +11,7 @@ public class VehicleProblemTests
         Assert.Null(TestVehicles.Car().Problem());
         Assert.Null(TestVehicles.Boat().Problem());
         Assert.Null(TestVehicles.Helicopter().Problem());
+        Assert.Null((TestVehicles.Car() with { Inventory = new InventoryDefinition(32, 32) { Count = 2 } }).Problem());
     }
 
     public static TheoryData<string, Func<VehicleDefinition, VehicleDefinition>> BrokenCars => new()
@@ -91,6 +92,13 @@ public class VehicleProblemTests
                 Seats = [.. d.Seats, new SeatDefinition(Vector3.Zero) { Turret = new TurretSeat("", Vector3.Zero, 0) }],
             } },
         { "no crash tolerance", d => d with { Crashes = new CrashDefinition { MinG = 0 } } },
+        { "inventory without a width", d => d with { Inventory = new InventoryDefinition(0, 4) } },
+        { "inventory of no grids", d => d with { Inventory = new InventoryDefinition(4, 4) { Count = 0 } } },
+        { "inventory of too many grids", d => d with { Inventory = new InventoryDefinition(4, 4) { Count = InventoryDefinition.MostGrids + 1 } } },
+        { "stock component with an inventory of no grids", d => d with
+            {
+                Slots = [TestVehicles.Slot("tyres", "tyres", TestVehicles.Component("a", "tyres") with { Inventory = new InventoryDefinition(4, 4) { Count = 0 } })],
+            } },
     };
 
     [Theory]

@@ -8,10 +8,11 @@ The framework has no vehicles of its own: it is the base that vehicle mods are b
 ## What it does
 - Ground, water and air vehicles, each with its own physics, motorcycles that lean and fall among them, and walking machines on legs (experimental) that crush who gets under their feet and kick or trip over other vehicles
 - Move orders with pathfinding and convoys, or direct control with a held right button
-- Seats for drivers, passengers and turret gunners; seats can be given as jobs
+- Seats for drivers, passengers and turret gunners; seats can be given as jobs (Shift with a seat's row)
+- The injured and animals can be carried to a seat and driven away; closed seats keep the weather out
 - Decks and ramps that carry characters, other vehicles and buildings
 - Cargo, and vehicles built from parts that are real items
-- Crashes, damage, repairs through the Engineer job, explosions and wrecks
+- Crashes, damage, repairs through the Engineer job, explosions and wrecks; some of a destroyed vehicle's light cargo survives, thrown out round the wreck
 - Synthesized engine sounds, lights, smoke, wakes, tyre tracks and walkers' footprints
 
 ## Limitations of the preview

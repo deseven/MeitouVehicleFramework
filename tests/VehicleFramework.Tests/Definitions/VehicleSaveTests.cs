@@ -52,6 +52,47 @@ public class VehicleSaveTests
         Assert.True(read.Flying);
     }
 
+    static Meitou.Simulation.Items.Inventory Holding(string record)
+    {
+        var grid = new Meitou.Simulation.Items.Inventory(4, 4);
+        Assert.True(grid.Add(new Meitou.Simulation.Items.ItemInstance { Record = record, Width = 1, Height = 1 }));
+        return grid;
+    }
+
+    [Fact]
+    public void EveryGridsItemsAreSavedEachInItsOwnPlace()
+    {
+        using var stream = new MemoryStream();
+
+        VehicleSave.Write(stream, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0)
+        {
+            Inventories = [Holding("test-first"), Holding("test-second"), new Meitou.Simulation.Items.Inventory(4, 4)],
+        }]);
+        stream.Position = 0;
+        var (read, items) = Assert.Single(VehicleSave.Read(stream).Vehicles);
+
+        Assert.Contains("test-first", items);
+        var more = Assert.IsType<string?[]>(read.MoreItems);
+        Assert.Equal(2, more.Length);
+        Assert.Contains("test-second", more[0]);
+        Assert.Null(more[1]);
+    }
+
+    [Fact]
+    public void AOneGridStorageIsSavedAsBeforeTheGrids()
+    {
+        using var stream = new MemoryStream();
+
+        VehicleSave.Write(stream, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0) { Inventories = [Holding("test-first")] }]);
+        string json = Encoding.UTF8.GetString(stream.ToArray());
+        stream.Position = 0;
+        var (read, items) = Assert.Single(VehicleSave.Read(stream).Vehicles);
+
+        Assert.Contains("test-first", items);
+        Assert.Null(read.MoreItems);
+        Assert.Contains("\"MoreItems\":null", json);
+    }
+
     [Fact]
     public void AVehicleWithoutComponentsIsReadBackWithNoneAndOneFromBeforeThemWithoutTheField()
     {
@@ -93,6 +134,7 @@ public class VehicleSaveTests
         Assert.True(read.LightsOff);
         Assert.Equal(FlightMode.Hover, read.FlightMode);
         Assert.True(read.Flying);
+        Assert.Null(read.MoreItems);
     }
 
     [Fact]

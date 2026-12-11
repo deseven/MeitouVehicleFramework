@@ -10,7 +10,7 @@ namespace VehicleFramework.Vehicles;
 /// a move order to a driver becomes its vehicle's goal and goes no further for it; any other order makes a rider get out first and then carry it out
 /// (once it may get out, <see cref="VehicleExits"/>);
 /// a <see cref="BoardOrder"/> sends its characters walking to the vehicle, and each takes a free seat once it gets there; a
-/// <see cref="LeaveVehicleOrder"/> only gets its riders out. An order to a passenger of a closed deck walks it on the deck or is dropped
+/// <see cref="LeaveVehicleOrder"/> only gets its riders out; a <see cref="SeatBodyOrder"/> sends one who carries somebody to put it in a seat. An order to a passenger of a closed deck walks it on the deck or is dropped
 /// (<see cref="VehicleDecks.Order"/>); a board order seats it at once.
 /// </summary>
 internal sealed class VehicleOrders(VehicleSystem vehicles)
@@ -24,7 +24,10 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     /// </summary>
     const float WalkGap = 5;
 
-    readonly record struct Boarding(CharacterId Character, VehicleId Vehicle, int Seat);
+    /// <summary>
+    /// A walk to a seat; <paramref name="Puts"/>: the walker puts the one it carries in the seat and stays out.
+    /// </summary>
+    readonly record struct Boarding(CharacterId Character, VehicleId Vehicle, int Seat, bool Puts = false);
 
     /// <summary>
     /// The characters on their way to a seat, in order of their orders.
@@ -78,11 +81,18 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
             return null;
         }
 
-        if (command is EngineerJobTest engineer)
+        if (command is SeatBodyOrder put)
+        {
+            changed = true;
+            StartPutting(world, Recipients(world, put.Characters), put.Vehicle, put.Seat);
+            return null;
+        }
+
+        if (command is EngineerJobOrder engineer)
         {
             changed = true;
             foreach (var id in Recipients(world, engineer.Characters))
-                if (world.Characters.TryResolveNext(id, out int slot) && world.Characters.Cold(slot) is { } cold)
+                if (world.Characters.TryResolveNext(id, out int slot) && world.Characters.Next[slot].Alive && world.Characters.Cold(slot) is { IsPlayer: true } cold)
                     Production.PermaJobs.Give(cold, TaskType.JobBuilder, Production.PermaJob.Untargeted(TaskType.JobBuilder));
             return null;
         }
@@ -131,6 +141,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         var table = world.Characters;
         var riding = table.TryResolveNext(id, out int slot) ? table.Cold(slot)?.Riding : null;
         var v = riding is { } r ? vehicles.Find(r.Vehicle) : null;
+        if (v is not null && table.Cold(slot) is { Medical.Incapacitated: true }) return;   // one who is down is carried out, not told
 
         // Out of one in the air at once, as told: the rider falls (and with nobody at its controls, so does the vehicle).
         // Not off a deck: its rider waits for the landing, as for any other order.
@@ -173,10 +184,17 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         if (world.Characters.Cold(slot)?.Riding is not { } seat) return;
         if (vehicles.Find(seat.Vehicle) is not { } v) return;
 
-        // Its own vehicle's inventory is opened from the seat: the order goes on, the rider stays.
-        if (command is Items.OpenContainerOrder open && open.Fixture == VehicleInventories.Key(v.Id)) return;
+        // One who is down in its seat does nothing with an order, and stays.
+        if (world.Characters.Cold(slot) is { Medical.Incapacitated: true })
+        {
+            driven.Add(id);
+            return;
+        }
 
-        bool drives = v.Definition.Drives(seat.Seat);
+        // Its own vehicle's inventory is opened from the seat: the order goes on, the rider stays.
+        if (command is Items.OpenContainerOrder open && VehicleInventories.Owner(open.Fixture) == v.Id) return;
+
+        bool drives = v.Steers(seat.Seat);
         bool steering = command is MoveOrder or StopCommand;
         bool led = steering && who.Any(v.DrivenBy);   // one who drives it is told the same: the others stay as they are
         if (drives && command is MoveOrder && !v.Definition.Operable)
@@ -223,7 +241,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         {
             if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
 
-            int asked = wanted >= 0 && wanted < v.Riders.Length && Free(v, wanted) ? wanted : -1;
+            int asked = wanted >= 0 && wanted < v.Riders.Length && Free(v, wanted) && VehicleRiders.Takes(v, wanted, cold) ? wanted : -1;
             wanted = -1;   // only the first character's choice
             if (cold.Riding is { } riding && riding.Vehicle == v.Id)
             {
@@ -233,7 +251,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
 
             if (cold.Riding is { } other && vehicles.Find(other.Vehicle) is { } old) VehicleRiders.Leave(world, old, other.Seat, slot);
             if (cold.Deck is { } place && place.Vehicle != v.Id) continue;   // a passenger of another deck stays on it
-            if (!VehicleRiders.CanSit(world, slot) || (asked >= 0 ? asked : FreeSeat(v)) is not (>= 0 and var seat)) continue;
+            if (!VehicleRiders.CanSit(world, slot) || (asked >= 0 ? asked : FreeSeat(v, cold)) is not (>= 0 and var seat)) continue;
 
             // A passenger of this deck sits down at once (its seats are on the deck).
             if (cold.Deck is not null)
@@ -250,14 +268,48 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     }
 
     /// <summary>
-    /// The first seat nobody sits in nor walks to, in the seats' order (-1: none).
+    /// The first seat nobody sits in nor walks to that takes <paramref name="cold"/>, in the seats' order (-1: none).
     /// </summary>
-    int FreeSeat(Vehicle v)
+    int FreeSeat(Vehicle v, CharacterCold cold)
     {
         for (int s = 0; s < v.Riders.Length; s++)
-            if (Free(v, s)) return s;
+            if (Free(v, s) && VehicleRiders.Takes(v, s, cold)) return s;
 
         return -1;
+    }
+
+    /// <summary>
+    /// The first of <paramref name="who"/> that carries somebody <paramref name="seat"/> takes walks to the vehicle with it, to put it there
+    /// (at once when it stands at the vehicle). Nobody is put in a broken or overturned vehicle, nor in a walking seat.
+    /// </summary>
+    void StartPutting(World world, IReadOnlyList<CharacterId> who, VehicleId vehicle, int seat)
+    {
+        if (vehicles.Find(vehicle) is not { } v || !VehicleRiders.Usable(v) || seat < 0 || seat >= v.Riders.Length || !Free(v, seat)) return;
+        if (v.Definition.Seats[seat].Walks) return;
+
+        var table = world.Characters;
+        foreach (var id in who)
+        {
+            if (!table.TryResolveNext(id, out int slot) || Carried(world, v, seat, slot) < 0) continue;
+
+            _boarding.RemoveAll(b => b.Character == id);
+            _boarding.Add(new Boarding(id, v.Id, seat, Puts: true));
+            if (!Near(table.Next[slot].Position, v)) world.GiveOrder(id, TaskType.MoveCusOrdered, point: WalkPoint(v, seat));
+            return;
+        }
+    }
+
+    /// <summary>
+    /// The slot of the one the character in <paramref name="slot"/> carries, when it can put it in <paramref name="seat"/> of
+    /// <paramref name="v"/> (-1: it is down itself, carries nobody, or nobody the seat takes).
+    /// </summary>
+    static int Carried(World world, Vehicle v, int seat, int slot)
+    {
+        var table = world.Characters;
+        if (!table.Next[slot].Alive || table.Cold(slot) is not { Riding: null, Carrying.IsNone: false, Medical: not { Incapacitated: true } } cold) return -1;
+        if (!table.TryResolveNext(cold.Carrying, out int body) || !VehicleRiders.CanBePut(world, body)) return -1;
+
+        return VehicleRiders.Takes(v, seat, table.Cold(body)!) ? body : -1;
     }
 
     bool Free(Vehicle v, int seat) => v.Riders[seat].IsNone && !_boarding.Any(b => b.Vehicle == v.Id && b.Seat == seat);
@@ -288,17 +340,34 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
             var b = _boarding[k];
             bool found = table.TryResolveNext(b.Character, out int slot);
             if (!found || vehicles.Find(b.Vehicle) is not { } v || !VehicleRiders.Usable(v) || b.Seat >= v.Riders.Length || !v.Riders[b.Seat].IsNone
-                || !VehicleRiders.CanSit(world, slot))
+                || !(b.Puts ? Carried(world, v, b.Seat, slot) >= 0 : VehicleRiders.CanSit(world, slot)))
             {
                 _boarding.RemoveAt(k);
                 continue;
             }
 
-            if (Near(table.Next[slot].Position, v)) VehicleRiders.Seat(world, v, b.Seat, slot);
+            if (Near(table.Next[slot].Position, v))
+            {
+                if (b.Puts) Put(world, v, b.Seat, slot);
+                else VehicleRiders.Seat(world, v, b.Seat, slot);
+            }
             else if (table.Cold(slot)!.Running is { Row: TaskType.MoveCusOrdered }) continue;
 
             _boarding.RemoveAt(k);
         }
+    }
+
+    /// <summary>
+    /// The character in <paramref name="slot"/> lets go of the one it carries, who is put in <paramref name="seat"/> of <paramref name="v"/>;
+    /// the carrier stops where it stands.
+    /// </summary>
+    static void Put(World world, Vehicle v, int seat, int slot)
+    {
+        int body = Carried(world, v, seat, slot);
+        if (body < 0 || world.SystemOf<Meitou.Simulation.Carrying.CarrySystem>() is not { } carry || !carry.LetGo(world, slot)) return;
+
+        Ai.TaskStart.Stand(world.Characters, slot);
+        VehicleRiders.Seat(world, v, seat, body);
     }
 
     /// <summary>
@@ -317,6 +386,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
             hasher.Add(b.Character);
             hasher.Add(b.Vehicle.Value);
             hasher.Add(b.Seat);
+            hasher.Add(b.Puts);
         }
     }
 }

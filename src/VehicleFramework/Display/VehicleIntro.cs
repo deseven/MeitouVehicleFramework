@@ -121,7 +121,8 @@ static class VehicleIntro
         });
         mod.AddFrame(frame =>
         {
-            if (frame.Snapshot.VehicleNoticeRead >= Latest) return;
+            // A world just loaded has published nothing yet: its snapshot would read as a game that never saw the notice.
+            if (!frame.Snapshot.VehiclesPublished || frame.Snapshot.VehicleNoticeRead >= Latest) return;
 
             if (!read)
             {

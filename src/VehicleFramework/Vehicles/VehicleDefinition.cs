@@ -523,6 +523,17 @@ public sealed record SeatDefinition(Vector3 Position)
     /// over the side and strikes back.
     /// </summary>
     public bool Secured { get; init; } = true;
+    readonly bool? _sheltered, _animals;
+    /// <summary>
+    /// Whether its rider is out of the weather (a closed cabin): no dust, acid rain, gas or fire reaches it while it sits here. As
+    /// <see cref="Secured"/> unless set.
+    /// </summary>
+    public bool Sheltered { get => _sheltered ?? Secured; init => _sheltered = value; }
+    /// <summary>
+    /// Whether an animal may have this seat: it gets in or is put in as anyone, but drives nothing and mans no turret from it. An open seat
+    /// takes one and a held one does not (not <see cref="Secured"/>), unless set.
+    /// </summary>
+    public bool Animals { get => _animals ?? !Secured; init => _animals = value; }
     /// <summary>
     /// The side a character gets in and out on (-1 left, 1 right).
     /// </summary>
@@ -571,17 +582,33 @@ public sealed record TurretSeat(string Building, Vector3 Position, float Yaw)
 }
 
 /// <summary>
-/// A vehicle's own item storage: a grid of <paramref name="Width"/> by <paramref name="Height"/> cells; without
-/// <see cref="Stacks"/> every item takes a cell of its own.
+/// A vehicle's own item storage: a grid of <paramref name="Width"/> by <paramref name="Height"/> cells, or <see cref="Count"/> such grids,
+/// each opened on its own; without <see cref="Stacks"/> every item takes a cell of its own.
 /// </summary>
 /// <param name="Width">The grid's width (cells).</param>
 /// <param name="Height">The grid's height (cells).</param>
 public sealed record InventoryDefinition(int Width, int Height)
 {
     /// <summary>
+    /// The most grids one storage has.
+    /// </summary>
+    public const int MostGrids = 8;
+
+    /// <summary>
     /// Whether items stack in it as in a storage box (false: one item a cell).
     /// </summary>
     public bool Stacks { get; init; } = true;
+    /// <summary>
+    /// How many separate grids of <see cref="Width"/> by <see cref="Height"/> it has (1 to <see cref="MostGrids"/>): a big storage split into
+    /// grids that each fit on a screen. Each is its own container (<see cref="VehicleInventories.Key(VehicleId, int)"/>).
+    /// </summary>
+    public int Count { get; init; } = 1;
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    internal string? Problem() =>
+        Width > 0 && Height > 0 && Count is >= 1 and <= MostGrids ? null : $"An inventory needs a positive width and height and 1 to {MostGrids} grids.";
 }
 
 /// <summary>
@@ -854,7 +881,7 @@ public sealed record ComponentDefinition(string Id)
         if (Seats.Any(s => s.Driver)) return "A component's seat cannot be the driver's.";
         if (Seats.Any(s => s.Turret is { } turret && string.IsNullOrWhiteSpace(turret.Building) || s.Walks && s.Turret is not null))
             return "A turret seat needs its turret's building and does not walk.";
-        if (Inventory is { } grid && !(grid.Width > 0 && grid.Height > 0)) return "An inventory needs a positive width and height.";
+        if (Inventory?.Problem() is { } inventoryProblem) return inventoryProblem;
         if (Sound is { } sound && sound.Problem() is { } soundProblem) return soundProblem;
 
         return SlotsProblem();
@@ -2099,7 +2126,7 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     string? EquipmentProblem()
     {
-        if (Inventory is { } grid && !(grid.Width > 0 && grid.Height > 0)) return "An inventory needs a positive width and height.";
+        if (Inventory?.Problem() is { } inventoryProblem) return inventoryProblem;
         if (!(DesignLoad >= 0)) return "The design load cannot be negative.";
         if (EngineSound?.Problem() is { } soundProblem) return soundProblem;
         if (Horn is { } horn && !(horn.Pitch is > 20 and < 4000 && horn.Interval is >= 1 and <= 4 && horn.Harmonics is >= 1 and <= 32 && horn.Reach > 0))

@@ -7,7 +7,8 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its <c>IModSaveData</c>): a JSON object with the number of the
 /// last notice read and the list of the vehicles (a save from before the notices' number is that list alone), each with its definition, pose, riders (by lasting id, seated again at the first step once they are in
-/// the world), ramp, damage, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section), how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format). Those on its deck and its cargo are not kept:
+/// the world), ramp, damage, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section), how it stood or moved (wheel compressions, velocity, parked) and its inventory's items (the engine's container format; a storage of several grids
+/// the first's there and the others' in <c>MoreItems</c>, absent with one). Those on its deck and its cargo are not kept:
 /// they are taken aboard again where they stand.
 /// </summary>
 static class VehicleSave
@@ -20,6 +21,10 @@ static class VehicleSave
         /// </summary>
         public Dictionary<string, string>? Components { get; init; }
         public string? ComponentItems { get; init; }
+        /// <summary>
+        /// The items of its further inventory grids, each as <see cref="Items"/> is written (null: one grid, or none holds anything).
+        /// </summary>
+        public string?[]? MoreItems { get; init; }
         public bool LightsOff { get; init; }
         /// <summary>
         /// An air vehicle's mode (<see cref="FlightMode"/>'s number) and whether it was in the air.
@@ -62,8 +67,9 @@ static class VehicleSave
         var entries = vehicles.Select(v => new Entry(v.Definition,
             [v.Position.X, v.Position.Y, v.Position.Z, v.Rotation.X, v.Rotation.Y, v.Rotation.Z, v.Rotation.W],
             [.. v.Riders.Select(r => r.ToString())], v.RampDown, v.Damage,
-            v.Inventory is { } inventory ? Locks.ContainerSave.Write(inventory) : null)
+            v.Inventories is [var first, ..] ? Locks.ContainerSave.Write(first) : null)
         {
+            MoreItems = v.Inventories.Skip(1).Any(g => g.Items.Count > 0) ? [.. v.Inventories.Skip(1).Select(g => Locks.ContainerSave.Write(g))] : null,
             Components = v.Components is { } components ? [with(components)] : null,
             ComponentItems = v.ComponentItems,
             LightsOff = v.LightsOff,
@@ -107,6 +113,7 @@ static class VehicleSave
             {
                 Components = e.Components,
                 ComponentItems = e.ComponentItems,
+                MoreItems = e.MoreItems,
                 LightsOff = e.LightsOff,
                 FlightMode = e.FlightMode == (int)FlightMode.Hover ? FlightMode.Hover : FlightMode.Land,
                 Flying = e.Flying,

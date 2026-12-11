@@ -7,7 +7,7 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The framework's dev tools for every registered vehicle: the <c>vehicle-</c> console commands and their rows in the
-/// debug menu's Mods section. Spawn puts an empty vehicle at the camera's target, recover moves one there, and the cheats
+/// debug menu's Mods section. Spawn puts an empty vehicle at the camera's target, recover moves one there, despawn takes one out for good, and the cheats
 /// (<see cref="VehicleCheat"/>) switch on and off.
 /// </summary>
 sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
@@ -24,7 +24,7 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
     internal void Register(ModContext mod)
     {
         mod.AddConsoleCommand("vehicle-debug", "vehicle-debug [on|off]", "the vehicles' test tools (the test keys, vehicle-spawn, "
-            + "vehicle-recover, the cheats, the vehicle command's damage, tip, launch and engineer) allowed or refused (off also ends the cheats); on at every start; "
+            + "vehicle-recover, vehicle-despawn, the cheats, the vehicle command's damage, tip and launch) allowed or refused (off also ends the cheats); on at every start; "
             + "without on or off it tells", c =>
             {
                 string told = VehicleDebug.Set(Word(c, "vehicle-debug [on|off]"));
@@ -39,6 +39,9 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
         mod.AddConsoleCommand("vehicle-recover", "vehicle-recover [vehicle]", "move the selected vehicle (or vehicle [vehicle], its number in "
             + "vehicles) upright to the nearest level spot round the middle of the camera's view (a boat to the nearest water); its riders stay "
             + "seated", c => VehicleDebug.Allowed() ? Recover(Word(c, "vehicle-recover [vehicle]"), c.Target, c.Tick, c.Enqueue) : "");
+        mod.AddConsoleCommand("vehicle-despawn", "vehicle-despawn [vehicle]", "take the selected vehicle (or vehicle [vehicle], its number in "
+            + "vehicles; a wreck too) out of the world for good, with its components and its storage's items (nothing is dropped); its riders "
+            + "get out beside it", c => VehicleDebug.Allowed() ? Despawn(Word(c, "vehicle-despawn [vehicle]"), c.Tick, c.Enqueue) : "");
         foreach (var (cheat, command, _, help) in Cheats)
         {
             string usage = command + " [on|off]";
@@ -48,6 +51,7 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
 
         mod.AddDebugCommand("Vehicles: spawn (id or name)", c => VehicleDebug.Allowed() ? Spawn(c.Field.Trim(), c.Target, c.Tick, c.Enqueue) : "", hasField: true);
         mod.AddDebugCommand("Vehicles: recover selected (or number)", c => VehicleDebug.Allowed() ? Recover(c.Field.Trim(), c.Target, c.Tick, c.Enqueue) : "", hasField: true);
+        mod.AddDebugCommand("Vehicles: despawn selected (or number)", c => VehicleDebug.Allowed() ? Despawn(c.Field.Trim(), c.Tick, c.Enqueue) : "", hasField: true);
         foreach (var (cheat, _, label, _) in Cheats) mod.AddDebugCommand(label, c => VehicleDebug.Allowed() ? Switch(cheat, c.Field.Trim(), c.Tick, c.Enqueue) : "");
     }
 
@@ -78,15 +82,33 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
     /// </summary>
     string Recover(string number, Vector3 target, long tick, Action<SimCommand> enqueue)
     {
+        var vehicle = Chosen(number);
+        enqueue(new RecoverVehicle(vehicle.Id) { At = target, Tick = tick });
+        return $"{vehicle.Definition.Name} ({vehicle.Id.Value}) to {Where(target)}";
+    }
+
+    /// <summary>
+    /// Despawn: the selected vehicle (or the one numbered <paramref name="number"/>) taken out of the world for good (<see cref="RemoveVehicle"/>:
+    /// its components and storage go with it); with none selected or no such vehicle it throws.
+    /// </summary>
+    string Despawn(string number, long tick, Action<SimCommand> enqueue)
+    {
+        var vehicle = Chosen(number);
+        enqueue(new RemoveVehicle(vehicle.Id) { Tick = tick });
+        return $"{vehicle.Definition.Name} ({vehicle.Id.Value}) despawned";
+    }
+
+    /// <summary>
+    /// The selected vehicle (empty <paramref name="number"/>) or the one of that number, as the last shown snapshot has it; throws when there is none.
+    /// </summary>
+    VehicleSnapshot Chosen(string number)
+    {
         VehicleId id;
         if (number.Length == 0) id = framework.SelectedVehicle ?? throw new ArgumentException("no vehicle selected: select one, or give its number (vehicles)");
         else if (int.TryParse(number, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)) id = new VehicleId(n);
         else throw new ArgumentException($"not a vehicle number: {number}");
 
-        if (display.Shown?.Vehicles.FirstOrDefault(v => v.Id == id) is not { } vehicle) throw new ArgumentException($"no vehicle {id.Value}");
-
-        enqueue(new RecoverVehicle(id) { At = target, Tick = tick });
-        return $"{vehicle.Definition.Name} ({id.Value}) to {Where(target)}";
+        return display.Shown?.Vehicles.FirstOrDefault(v => v.Id == id) ?? throw new ArgumentException($"no vehicle {id.Value}");
     }
 
     /// <summary>

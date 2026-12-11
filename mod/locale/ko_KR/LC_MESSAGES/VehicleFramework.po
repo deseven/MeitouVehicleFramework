@@ -196,8 +196,8 @@ msgstr "호송대가 멈췄습니다: {1}이(가) {2}에서 튕겨 나갔습니�
 msgid "{1} was thrown from {2}: it stopped."
 msgstr "{1}이(가) {2}에서 튕겨 나가 차량이 멈췄습니다."
 
-msgid "Job: {1}"
-msgstr "작업: {1}"
+msgid "Put in: {1}"
+msgstr "태우기: {1}"
 
 msgid "{1}: {2}, {3}"
 msgstr "{1}: {2}, {3}"
@@ -294,6 +294,15 @@ msgstr "포탑"
 
 msgid "{1} x {2}"
 msgstr "{1} × {2}"
+
+msgid "Inventory {1}"
+msgstr "인벤토리 {1}"
+
+msgid "{1} x ({2} x {3})"
+msgstr "{1} × ({2} × {3})"
+
+msgid "{1} x ({2} x {3}), {4} items"
+msgstr "{1} x ({2} x {3}), 아이템 {4}개"
 
 msgid "Fits:"
 msgstr "장착 가능:"

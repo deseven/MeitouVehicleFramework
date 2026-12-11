@@ -50,7 +50,7 @@ internal sealed class VehicleExits
     /// take the driver out of it).
     /// </summary>
     public static bool MayLeave(World world, Vehicle v, int seat, bool ordered) =>
-        !Moving(v) && (ordered || world.Tick - v.SeatedAt[seat] >= GraceSeconds / world.TickSeconds && !(v.Route.Steering && v.Definition.Drives(seat)));
+        !Moving(v) && (ordered || world.Tick - v.SeatedAt[seat] >= GraceSeconds / world.TickSeconds && !(v.Route.Steering && v.Steers(seat)));
 
     /// <summary>
     /// Holds <paramref name="character"/>, riding <paramref name="v"/>, by the player's order until it may get out (<see cref="MayLeave"/>), then
@@ -60,7 +60,7 @@ internal sealed class VehicleExits
     {
         Forget(character);
         bool drives = world.Characters.TryResolveNext(character, out int slot) && world.Characters.Cold(slot)?.Riding is { } seat
-            && v.Definition.Drives(seat.Seat);
+            && v.Steers(seat.Seat);
         _held.Add(new Held(character, v.Id, order, drives, world.Tick));
         if (drives)
         {

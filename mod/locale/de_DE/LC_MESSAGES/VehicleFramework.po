@@ -196,8 +196,8 @@ msgstr "Der Konvoi hat angehalten: {1} wurde von {2} geschleudert."
 msgid "{1} was thrown from {2}: it stopped."
 msgstr "{1} wurde von {2} geschleudert: Das Fahrzeug hat angehalten."
 
-msgid "Job: {1}"
-msgstr "Aufgabe: {1}"
+msgid "Put in: {1}"
+msgstr "Hineinsetzen: {1}"
 
 msgid "{1}: {2}, {3}"
 msgstr "{1}: {2}, {3}"
@@ -294,6 +294,15 @@ msgstr "Geschütze"
 
 msgid "{1} x {2}"
 msgstr "{1} × {2}"
+
+msgid "Inventory {1}"
+msgstr "Inventar {1}"
+
+msgid "{1} x ({2} x {3})"
+msgstr "{1} × ({2} × {3})"
+
+msgid "{1} x ({2} x {3}), {4} items"
+msgstr "{1} x ({2} x {3}), {4} Gegenstände"
 
 msgid "Fits:"
 msgstr "Passt in:"

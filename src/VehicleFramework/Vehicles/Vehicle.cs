@@ -79,9 +79,23 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public long[] SeatedAt { get; private set; } = new long[definition.Seats.Count];
     /// <summary>
-    /// Its own item storage (null: its definition gives none). Its items are saved with it.
+    /// The seats whose rider does nothing from them: an animal, or one who is down (<see cref="VehicleRiders.Acts"/>, found again every tick). It
+    /// drives nothing and mans no turret. Not saved.
     /// </summary>
-    public Items.Inventory? Inventory { get; set; } = VehicleInventories.Make(definition.Inventory);
+    public bool[] Passive { get; private set; } = new bool[definition.Seats.Count];
+    /// <summary>
+    /// The seats whose rider has the framework's weather immunity now (<see cref="VehicleShelter"/>). Not saved: given again after a load.
+    /// </summary>
+    public bool[] Sheltering { get; private set; } = new bool[definition.Seats.Count];
+    /// <summary>
+    /// Its own item storage, one inventory a grid (<see cref="InventoryDefinition.Count"/>; none: its definition gives none). Its items are
+    /// saved with it.
+    /// </summary>
+    public Items.Inventory[] Inventories { get; set; } = VehicleInventories.Make(definition.Inventory);
+    /// <summary>
+    /// The first of its <see cref="Inventories"/> (null: none).
+    /// </summary>
+    public Items.Inventory? Inventory => Inventories.Length > 0 ? Inventories[0] : null;
     /// <summary>
     /// Its installed components, as items: one section per slot, named by the slot's id (<see cref="VehicleComponents"/>). What
     /// is in it is what is installed; saved with it. A wreck keeps what it was destroyed with.
@@ -98,9 +112,12 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
         int keep = Math.Min(Riders.Length, next.Seats.Count);
         var riders = Enumerable.Repeat(CharacterId.None, next.Seats.Count).ToArray();
         var seated = new long[next.Seats.Count];
+        bool[] passive = new bool[next.Seats.Count], sheltering = new bool[next.Seats.Count];
         Array.Copy(Riders, riders, keep);
         Array.Copy(SeatedAt, seated, keep);
-        (Definition, Riders, SeatedAt) = (next, riders, seated);
+        Array.Copy(Passive, passive, keep);
+        Array.Copy(Sheltering, sheltering, keep);
+        (Definition, Riders, SeatedAt, Passive, Sheltering) = (next, riders, seated, passive, sheltering);
         if (next.Wheels.Count != Wheels.Length) Wheels = [.. next.Wheels.Select(w => new WheelState { Compression = w.Rest * w.Travel })];
         LoadKey = -1;
     }
@@ -338,6 +355,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public LastingId[]? JobsWaiting;
     /// <summary>
+    /// Saved storage items the storage has no room for now, put on the ground beside it at its first step (null: none).
+    /// </summary>
+    public List<Items.ItemInstance>? Spilled;
+    /// <summary>
     /// Ticks the vehicle has stood still with nobody taking it anywhere (it parks after <see cref="VehicleSystem.ParkTicks"/>).
     /// </summary>
     public int StillTicks;
@@ -350,27 +371,33 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     public int MovingAgainst;
 
     /// <summary>
-    /// The driver (none: the driver's seat is free).
+    /// The driver (none: nobody drives it: the driver's seat is free, or has one who does nothing there, <see cref="Passive"/>).
     /// </summary>
     public CharacterId Driver
     {
         get
         {
             if (Definition.DriverSeat is not (>= 0 and var seat)) return CharacterId.None;
-            if (!Riders[seat].IsNone) return Riders[seat];
+            if (Steers(seat)) return Riders[seat];
 
-            // With the driver's place empty, the first of the others who drive (a team's next puller).
+            // With nobody at the driver's place, the first of the others who drive (a team's next puller).
             for (int s = 0; s < Riders.Length; s++)
-                if (!Riders[s].IsNone && Definition.Drives(s)) return Riders[s];
+                if (Steers(s)) return Riders[s];
 
             return CharacterId.None;
         }
     }
 
     /// <summary>
-    /// Whether <paramref name="character"/> has a seat of this vehicle that drives it (<see cref="VehicleDefinition.Drives"/>).
+    /// Whether <paramref name="seat"/> has a rider who drives from it: a seat that drives (<see cref="VehicleDefinition.Drives"/>), its rider
+    /// not <see cref="Passive"/>.
     /// </summary>
-    public bool DrivenBy(CharacterId character) => !character.IsNone && Array.IndexOf(Riders, character) is >= 0 and var seat && Definition.Drives(seat);
+    public bool Steers(int seat) => seat >= 0 && seat < Riders.Length && !Riders[seat].IsNone && !Passive[seat] && Definition.Drives(seat);
+
+    /// <summary>
+    /// Whether <paramref name="character"/> drives this vehicle from its seat (<see cref="Steers"/>).
+    /// </summary>
+    public bool DrivenBy(CharacterId character) => !character.IsNone && Steers(Array.IndexOf(Riders, character));
 
     public Vector3 Forward => Vector3.Transform(Vector3.UnitZ, Rotation);
 

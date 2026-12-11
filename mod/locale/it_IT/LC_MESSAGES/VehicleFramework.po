@@ -196,8 +196,8 @@ msgstr "Il convoglio si è fermato: {1} è stato sbalzato da {2}."
 msgid "{1} was thrown from {2}: it stopped."
 msgstr "{1} è stato sbalzato da {2}: il veicolo si è fermato."
 
-msgid "Job: {1}"
-msgstr "Lavoro: {1}"
+msgid "Put in: {1}"
+msgstr "Metti in: {1}"
 
 msgid "{1}: {2}, {3}"
 msgstr "{1}: {2}, {3}"
@@ -294,6 +294,15 @@ msgstr "Torrette"
 
 msgid "{1} x {2}"
 msgstr "{1} × {2}"
+
+msgid "Inventory {1}"
+msgstr "Inventario {1}"
+
+msgid "{1} x ({2} x {3})"
+msgstr "{1} × ({2} × {3})"
+
+msgid "{1} x ({2} x {3}), {4} items"
+msgstr "{1} x ({2} x {3}), {4} oggetti"
 
 msgid "Fits:"
 msgstr "Si monta su:"
