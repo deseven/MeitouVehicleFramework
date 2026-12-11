@@ -3,8 +3,8 @@
   "id": "VehicleFramework",
   "apiVersion": 8,
   "version": "0.2.1",
-  // The first Meitou release with the carrier system.
-  "gameVersion": ">=0.25.0",
+  // The first Meitou release with extra work for game jobs, job row labels and turned pictures.
+  "gameVersion": ">=0.27.0",
   "assemblies": ["VehicleFramework.dll"],
   "entry": "VehicleFramework.VehicleFrameworkMod"
 }

@@ -59,7 +59,6 @@ sealed class VehicleDisplay(ModContext mod)
         VehicleLamps.Install(mod);
         TyreTracks.Install(mod);
         HullWakes.Install(mod);
-        JobLabels.Install(mod, () => Shown);
         mod.AddKeyAction("test-break", "Break vehicle (test, Shift; +Ctrl: in 5 s)", context => Test(context, destroy: false), Meitou.Game.Host.Input.Key.Z);
         mod.AddKeyAction("test-destroy", "Destroy vehicle (test, Shift; +Ctrl: in 5 s)", context => Test(context, destroy: true), Meitou.Game.Host.Input.Key.X);
     }

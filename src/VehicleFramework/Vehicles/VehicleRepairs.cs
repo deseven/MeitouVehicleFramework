@@ -9,10 +9,10 @@ namespace VehicleFramework.Vehicles;
 /// to the body's side (one on its deck or beside it already stays), and there it works (the medic clip, <see cref="CharacterCold.ModClip"/>)
 /// with its Engineering, taking damage off until the vehicle is whole; a broken one works again from <see cref="VehicleDefinition.BrokenAt"/>. A walker that stops elsewhere, gets another
 /// order or sits down gives up. A character with the game's Engineer job does the same by itself when the job finds no building work
-/// (<see cref="Wanted"/>, <see cref="StartJob"/>; <see cref="EngineerRepairs"/> asks them for the engine's job): the nearest standing,
+/// (the job's extra work, <see cref="Ai.ChooserRegistry.JobWork"/>: <see cref="CanRun"/>, <see cref="Start"/>): the nearest standing,
 /// damaged vehicle in the job's range, as the job's task. Not saved. Serial phases.
 /// </summary>
-internal sealed class VehicleRepairs(VehicleSystem vehicles)
+internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
 {
     /// <summary>
     /// The clip a repairer plays while it works: the medic's, as building plays.
@@ -50,10 +50,6 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
     /// The tick before which a character whose walk to a repair failed takes none up by its job.
     /// </summary>
     readonly Dictionary<CharacterId, long> _retry = [];
-    /// <summary>
-    /// The character (its slot) the Engineer job was last answered for with a repair, and the tick: its start is the framework's then.
-    /// </summary>
-    (int Slot, long Tick) _answered = (-1, -1);
 
     /// <summary>
     /// The repairers, in order of their orders.
@@ -178,38 +174,43 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
     }
 
     /// <summary>
-    /// Whether the Engineer job of the character in <paramref name="slot"/> has a vehicle to repair now (a pure read): its jobs on, on its
-    /// feet (or in a seat it may leave), not waiting after a failed walk, and a vehicle picked (<see cref="Pick"/>). Noted for
-    /// <see cref="StartJob"/>.
+    /// Whether the Engineer job <paramref name="k"/> of the character in <paramref name="slot"/> has a vehicle to repair now (asked only when the
+    /// game's own work for the job cannot run): on its feet (or in a seat it may leave), not waiting after a failed walk, and a vehicle picked
+    /// (<see cref="Pick"/>); it runs while the character's task is that repair already.
     /// </summary>
-    public bool Wanted(World world, int slot, CharacterCold cold)
+    public Ai.DecisionCheck CanRun(World world, int slot, int k)
     {
         var table = world.Characters;
-        if ((cold.Orders & Player.CharacterOrders.Jobs) == 0 || !table.Next[slot].Alive || cold.Medical is { Incapacitated: true }) return false;
-        if (!cold.CarriedBy.IsNone || !cold.Carrying.IsNone || cold.IsImprisoned || cold.InSomething != Locks.HeldState.None) return false;
-        if (_retry.TryGetValue(table.IdOf(slot), out long until) && world.Tick < until) return false;
+        var cold = table.Cold(slot)!;
+        if (cold.Jobs[k].Type != TaskType.JobBuilder) return Ai.DecisionCheck.No("not the Engineer job");
+        if (!table.Next[slot].Alive || cold.Medical is { Incapacitated: true }) return Ai.DecisionCheck.No("down");
+        if (!cold.CarriedBy.IsNone || !cold.Carrying.IsNone || cold.IsImprisoned || cold.InSomething != Locks.HeldState.None)
+            return Ai.DecisionCheck.No("carried, carrying or held");
+        if (_retry.TryGetValue(table.IdOf(slot), out long until) && world.Tick < until) return Ai.DecisionCheck.No("its walk to a vehicle failed just now");
         if (cold.Riding is { } seat && (vehicles.Find(seat.Vehicle) is not { } ridden || !VehicleExits.MayLeave(world, ridden, seat.Seat, ordered: false)))
-            return false;
-        if (Pick(world, slot, cold) is null) return false;
+            return Ai.DecisionCheck.No("it can't leave its seat now");
+        if (Pick(world, slot, cold) is null) return Ai.DecisionCheck.No("no vehicle to repair");
 
-        _answered = (slot, world.Tick);
-        return true;
+        return Repairing(table.IdOf(slot), cold, k) ? Ai.DecisionCheck.Runs : Ai.DecisionCheck.Run;
     }
 
     /// <summary>
-    /// Starts the Engineer job <paramref name="k"/> of the character in <paramref name="slot"/> as a repair, when <see cref="Wanted"/>
-    /// answered for it this tick: out of its seat, it walks to the vehicle's side as the job's task, or stands to its work there. False:
-    /// not the framework's start (the engine's own goes on).
+    /// Whether the character's task is its Engineer job <paramref name="k"/>'s repair.
     /// </summary>
-    public bool StartJob(World world, int slot, int k)
-    {
-        if (_answered != (slot, world.Tick)) return false;
+    bool Repairing(CharacterId id, CharacterCold cold, int k) =>
+        _jobs.Exists(j => j.Character == id && j.Listed) && cold.Running is { Source: Ai.TaskSource.Job, Row: Row } run && run.Job == k;
 
+    /// <summary>
+    /// Starts the Engineer job <paramref name="k"/> of the character in <paramref name="slot"/> as a repair, after <see cref="CanRun"/>: out of its
+    /// seat, it walks to the vehicle's side as the job's task, or stands to its work there.
+    /// </summary>
+    public void Start(World world, int slot, int k)
+    {
         var table = world.Characters;
         var cold = table.Cold(slot)!;
         var id = table.IdOf(slot);
-        if (Pick(world, slot, cold) is not { } v) return true;
-        if (_jobs.Exists(j => j.Character == id && j.Vehicle == v.Id && j.Listed) && cold.Running is { Source: Ai.TaskSource.Job, Row: Row }) return true;
+        if (Pick(world, slot, cold) is not { } v) return;
+        if (_jobs.Exists(j => j.Character == id && j.Vehicle == v.Id && j.Listed) && cold.Running is { Source: Ai.TaskSource.Job, Row: Row }) return;
 
         Forget(id);
         if (cold.Riding is { } seat && vehicles.Find(seat.Vehicle) is { } ridden) VehicleRiders.Leave(world, ridden, seat.Seat, slot);
@@ -222,8 +223,6 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles)
             : new Ai.TaskRequest(Movement.CharacterTask.GoTo, Row, Ai.TaskSource.Job) { Job = k, Goal = new Vector2(to.X, to.Z) };
         if (Ai.TaskStart.Start(world, slot, request) == Ai.StartResult.Started) _jobs.Add(new Job(id, v.Id, Listed: true));
         else _retry[id] = world.Tick + (long)(RetrySeconds / world.TickSeconds);
-
-        return true;
     }
 
     /// <summary>

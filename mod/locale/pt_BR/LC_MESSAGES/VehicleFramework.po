@@ -199,8 +199,8 @@ msgstr "{1} foi arremessado de {2}: o veículo parou."
 msgid "Put in: {1}"
 msgstr "Colocar em: {1}"
 
-msgid "{1}: {2}, {3}"
-msgstr "{1}: {2}, {3}"
+msgid "{1}, {2}"
+msgstr "{1}, {2}"
 
 msgid "Vehicle seat"
 msgstr "Assento de veículo"

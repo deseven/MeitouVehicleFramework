@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Game.Ui;
@@ -8,7 +7,7 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// Lines on a map made of interface nodes: pieces of a picture of a horizontal line, each turned along its stretch
-/// (<see cref="UiPatches"/>; nothing is drawn while that patch is off). For the route plan's map (<see cref="RouteMap"/>) and the routes
+/// (<see cref="UiNode.ImageAngle"/>). For the route plan's map (<see cref="RouteMap"/>) and the routes
 /// on the game's own (<see cref="MapRoutes"/>). Host thread.
 /// </summary>
 static class RouteLines
@@ -40,11 +39,17 @@ static class RouteLines
         at.X >= view.X - Piece && at.Y >= view.Y - Piece && at.X <= view.X + view.Width + Piece && at.Y <= view.Y + view.Height + Piece;
 
     /// <summary>
-    /// A line along world points: picture pieces of <see cref="Piece"/> pixels, each turned along its stretch (<see cref="UiPatches"/>).
+    /// A piece's <see cref="UiNode.ImageAngle"/> for a stretch at <paramref name="angle"/>: never exactly 0, which sets no angle on the control
+    /// at all, so every piece's control is given its angle.
+    /// </summary>
+    static float Turned(float angle) => angle == 0 ? 1e-4f : angle;
+
+    /// <summary>
+    /// A line along world points: picture pieces of <see cref="Piece"/> pixels, each turned along its stretch.
     /// </summary>
     public static void Line(UiNode map, string id, Vector2[] world, Func<Vector2, Vector2> place, Vector4 colour, bool thick)
     {
-        if (world.Length < 2 || !UiPatches.Turns || s_lines is not { } lines) return;
+        if (world.Length < 2 || s_lines is not { } lines) return;
 
         var points = Smooth(world, place);
         var from = points[0];
@@ -64,7 +69,7 @@ static class RouteLines
                 map.Children.Add(new UiNode($"vehicle-routes-{id}-{piece++}", UiNodeKind.Image)
                 {
                     Image = thick ? lines.Thick : lines.Thin, Tint = colour, Pickable = false,
-                    Argument = UiPatches.Turn + (angle == 0 ? 1e-4f : angle).ToString("0.####", CultureInfo.InvariantCulture),
+                    ImageAngle = Turned(angle),
                     Placement = new UiPlacement(Piece, Piece, middle.X - Piece / 2, middle.Y - Piece / 2),
                 });
             }
@@ -82,7 +87,7 @@ static class RouteLines
     public static void Curve(UiNode map, string id, Vector2[] world, Func<Vector2, Vector2> place, Vector4 colour, bool thick, int most = MostDabs,
         UiRect? within = null)
     {
-        if (world.Length < 2 || !UiPatches.Turns || s_lines is not { } lines) return;
+        if (world.Length < 2 || s_lines is not { } lines) return;
 
         var points = Smooth(world, place, CurveApart, CurveRounds);
         float total = 0, shown = 0;
@@ -117,7 +122,7 @@ static class RouteLines
             map.Children.Add(new UiNode($"vehicle-routes-{id}-{piece++}", UiNodeKind.Image)
             {
                 Image = thick ? lines.Thick : lines.Thin, Tint = colour, Pickable = false,
-                Argument = UiPatches.Turn + (angle == 0 ? 1e-4f : angle).ToString("0.####", CultureInfo.InvariantCulture),
+                ImageAngle = Turned(angle),
                 Placement = new UiPlacement(dab, Piece, middle.X - dab / 2, middle.Y - Piece / 2),
             });
         }

@@ -62,13 +62,12 @@ public sealed class VehicleFrameworkMod : IMod
         ArgumentNullException.ThrowIfNull(context);
         Texts.Mod = context;
         context.AddTranslations(Id);
-        context.AddJobType(VehicleSeatJobs.Type, VehicleSeatJobs.Name);
+        context.AddJobType(VehicleSeatJobs.Type, VehicleSeatJobs.Name, job => JobLabels.Seat(job, _display?.Shown));
         context.AddJobType(VehicleRepairs.Row, VehicleRepairs.RowName);
         context.AddSystem("vehicles", build => Build(build, context.RngPurpose)!, SystemAnchor.AfterPart(StandardParts.Animation));
         context.AddSystem("vehicle-walkers", build => build.Find<Movement.MovementSystem>() is null ? null! : new VehicleWalkers(),
             SystemAnchor.Before(StandardParts.Animation));
         FoliagePosts.Install(context);
-        EngineerRepairs.Install(context);
         _display = new VehicleDisplay(context);
         _display.Register();
         new VehicleTools(this, _display).Register(context);

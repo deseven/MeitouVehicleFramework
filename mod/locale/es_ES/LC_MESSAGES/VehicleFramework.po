@@ -199,8 +199,8 @@ msgstr "{1} salió despedido de {2}: el vehículo se detuvo."
 msgid "Put in: {1}"
 msgstr "Colocar en: {1}"
 
-msgid "{1}: {2}, {3}"
-msgstr "{1}: {2}, {3}"
+msgid "{1}, {2}"
+msgstr "{1}, {2}"
 
 msgid "Vehicle seat"
 msgstr "Asiento de vehículo"

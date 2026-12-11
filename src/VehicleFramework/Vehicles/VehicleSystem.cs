@@ -157,6 +157,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     {
         ArgumentNullException.ThrowIfNull(chooser);
         chooser.Jobs(VehicleSeatJobs.Type, SeatJobs);
+        chooser.JobWork(Meitou.Data.Gameplay.Ai.TaskType.JobBuilder, Repairs);
     }
     internal VehicleSpaces Spaces { get; } = new();
     internal VehicleHorns Horns { get; }

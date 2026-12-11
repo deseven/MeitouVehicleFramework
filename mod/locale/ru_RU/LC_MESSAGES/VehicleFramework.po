@@ -199,8 +199,8 @@ msgstr "{1} выбросило из {2}: транспорт остановилс
 msgid "Put in: {1}"
 msgstr "Посадить: {1}"
 
-msgid "{1}: {2}, {3}"
-msgstr "{1}: {2}, {3}"
+msgid "{1}, {2}"
+msgstr "{1}, {2}"
 
 msgid "Vehicle seat"
 msgstr "Место в транспорте"

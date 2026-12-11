@@ -199,8 +199,8 @@ msgstr "{1}从{2}上被甩了出去：载具已停下。"
 msgid "Put in: {1}"
 msgstr "放入：{1}"
 
-msgid "{1}: {2}, {3}"
-msgstr "{1}：{2}，{3}"
+msgid "{1}, {2}"
+msgstr "{1}，{2}"
 
 msgid "Vehicle seat"
 msgstr "载具座位"

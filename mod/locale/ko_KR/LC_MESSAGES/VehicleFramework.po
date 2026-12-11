@@ -199,8 +199,8 @@ msgstr "{1}이(가) {2}에서 튕겨 나가 차량이 멈췄습니다."
 msgid "Put in: {1}"
 msgstr "태우기: {1}"
 
-msgid "{1}: {2}, {3}"
-msgstr "{1}: {2}, {3}"
+msgid "{1}, {2}"
+msgstr "{1}, {2}"
 
 msgid "Vehicle seat"
 msgstr "차량 좌석"

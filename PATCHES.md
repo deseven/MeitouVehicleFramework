@@ -56,19 +56,17 @@ The framework patches the engine only where the engine has no mod API for what i
 
 ## Route map
 
-**Code:** `src/VehicleFramework/Display/UiPatches.cs`, installed from `VehicleDisplay.Register`; used by `Display/RouteMap.cs` and, for the turned pictures, `Display/MapRoutes.cs` (the routes on the game's world map, through `Display/RouteLines.cs`).
+**Code:** `src/VehicleFramework/Display/UiPatches.cs`, installed from `VehicleDisplay.Register`; used by `Display/RouteMap.cs`.
 
-**Why.** While a vehicle's way is planned, the framework shows the game's map picture over the screen with the candidate routes drawn on it as lines, and nothing else of the interface. A mod's `UiNode` has panels and pictures only, laid out upright: no line, no turned picture. And nothing lets a mod hide the game's interface (the F7 switch).
+**Why.** While a vehicle's way is planned, the framework shows the game's map picture over the screen with the candidate routes drawn on it (pictures turned by the engine's `UiNode.ImageAngle`), and nothing else of the interface. Nothing lets a mod hide the game's interface (the F7 switch).
 
-**What.**
-- *Turned pictures.* A postfix on `UiHost.Control(UiNode, ...)` (private; it makes a node's drawn `UiControl`): for a picture node whose `Argument` starts with `vehicle-turn:` it adds the painter's `ImageAngle` property (radians clockwise about the box's middle, what the world map's camera marker uses). A route is a chain of 32 pixel square nodes, each showing a picture of a horizontal line turned along its stretch (`mod/ui/line3.png`, `line5.png`), tinted.
-- *Hidden interface.* A prefix on `AgentChannel.PollControl` (internal, called every frame) remembers the channel object; the map then sets its `InterfaceHidden` field (what F7 toggles) while it shows and puts back the value it had. The map's own node is drawn then as `ShowWithHudHidden` allows.
+**What.** A prefix on `AgentChannel.PollControl` (internal, called every frame) remembers the channel object; the map then sets its `InterfaceHidden` field (what F7 toggles) while it shows and puts back the value it had. The map's own node is drawn then as `ShowWithHudHidden` allows.
 
-**Safety.** Both are looked up by name and shape and checked before patching; a mismatch or an exception logs why (`the route map's lines are not available: ...`, `the route map does not hide the interface: ...`) and that part is off: no lines (the map and its marks still show), or the interface stays visible under the map. A fault inside the postfix turns the lines off for the session; a fault setting the field turns the hiding off. The game's own methods always run unchanged. If the map stops showing for any reason, the next frame puts the interface back.
+**Safety.** The method and the field are looked up by name and shape and checked before patching; a mismatch or an exception logs why (`the route map does not hide the interface: ...`) and the interface stays visible under the map. A fault setting the field turns the hiding off. The game's own method always runs unchanged. If the map stops showing for any reason, the next frame puts the interface back.
 
-**Observed** (2026-12-02, macOS, Metal, a 9 km plan): both patches apply; the map shows centred with grey and yellow route lines, the HUD is gone while it shows and back after it fades.
+**Observed** (2026-12-11, macOS, Metal, a plan across the map): the patch applies; the HUD is gone while the map shows, with the map picture and the turned route lines.
 
-**Engine integration (proposal).** `UiNode.ImageAngle` (an init property passed through as the painter's `ImageAngle`) for a mod's turned pictures, or a line node kind; and a host-thread switch on the mod's context to hide the game's interface while a mod shows a full-screen view of its own, counted per mod so two mods do not fight over it.
+**Engine integration (proposal).** A host-thread switch on the mod's context to hide the game's interface while a mod shows a full-screen view of its own, counted per mod so two mods do not fight over it.
 
 ## Hull wakes
 
@@ -81,33 +79,3 @@ The framework patches the engine only where the engine has no mod API for what i
 **Safety.** The host type, the single parameterless `UpdateWakes` on it or on `WaterWakes` (then also that class's one field holding the host), the host's `Gpu` field and that type's `Water` field (a `WaterRenderer`) are looked up by name and checked before patching; Harmony's patch info is checked after. Any mismatch or exception logs `the boats' waves are not available: <reason>` and no hull pushes the water. A fault inside the postfix turns it off for the session (`the hull wakes patch failed and is off`). `the hull wakes patch runs.` is logged on its first call. Display only: nothing in the simulation or the save changes, and with the switch off nothing is made or added.
 
 **Engine integration (proposal).** A host-thread `ModContext.PushWater(capsules)` that queues a body of a mod's own for the frame's wave field through the host's own update, dropped while the switch is off or no field exists. Inert without a mod using it.
-
-## Engineer job
-
-**Code:** `src/VehicleFramework/Vehicles/EngineerRepairs.cs`, installed from `VehicleFrameworkMod.Initialize`; the work is `VehicleRepairs`'.
-
-**Why.** Repairing vehicles should be work of the game's Engineer job, at that job's place in the character's list. The job (task type 125) is run by the production system's list jobs, whose finder (`ConstructionSystem.EngineerPick`) weighs building sites and doors only, and a mod can register a job contributor only for a type of its own (`ChooserRegistry.Jobs`).
-
-**What.** Two patches on `ProductionSystem` (simulation, serial):
-- a postfix on `Runnable(World, int slot, CharacterCold, int k)` (private; whether a list job may run now): for an Engineer job the engine cannot run, true while `VehicleRepairs.Wanted` has a vehicle for the character (which notes the character and the tick);
-- a prefix on `StartJob(World, int slot, int k)` (private): an Engineer job the framework answered for in that tick starts its repair (`VehicleRepairs.StartJob`: a walk or a stand of the framework's own row as the job's task) and the engine's start is skipped. The engine's own work always comes first: the postfix does nothing when the engine can run the job. Deterministic: the answer reads only the world and the framework's hashed state.
-
-**Safety.** Both methods are looked up by name, parameter types and names and return type before patching; Harmony's patch info is checked after. Any mismatch or exception logs `the engineer job does not repair vehicles: <reason>` and the job is the game's alone (repairs are still ordered from the vehicle's menu). A fault inside either patch turns both off for the session (`the engineer job patch failed and is off`). `the engineer job patch runs.` is logged the first time it lets a job run.
-
-**Observed** (2026-12-04, macOS, the flat ground of a coast save): both patches apply; a squad member given the Engineer job beside a Geep damaged by 35% took up "Repairing vehicle" within a second and mended it whole.
-
-**Engine integration (proposal).** Let a mod add work to a game job type: `ChooserRegistry.JobWork(type, IJobSource)`, a second contributor the chooser asks for a listed job of that type only when the game's own cannot run it. Inert without a mod using it: the stock game's jobs, saves and state hash are unchanged.
-
-## Job labels
-
-**Code:** `src/VehicleFramework/Display/JobLabels.cs`, installed from `VehicleDisplay.Register`.
-
-**Why.** A seat held as a job should read as its seat in the jobs list ("Vehicle seat: Mule, Driver"). The list names a mod's job by its type's registered name alone; the target after it is the game's to find (a building, a rock, a character).
-
-**What.** A postfix on `OrdersPanel.JobRowText(PermaJob)` (private, host thread; the row's text): for a job of the framework's seat type whose site names a vehicle in the snapshot on screen, the text gets that vehicle's name and the seat's. Display only.
-
-**Safety.** The type, the method by its parameter's type and name and its return type are checked before patching; Harmony's patch info is checked after. A mismatch or an exception logs `the seat jobs' rows do not name their seats: <reason>` and the rows read "Vehicle seat". A fault inside the postfix turns it off for the session. The game's own text is always made first.
-
-**Observed** (2026-12-04, macOS): the row read "Vehicle seat: Geep, Driver".
-
-**Engine integration (proposal).** A mod job's own row text: a `Func<PermaJob, string?>` beside the name in `AddJobType`, asked on the host thread for the part after the type's name.

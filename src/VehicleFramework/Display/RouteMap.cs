@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Content;
 using Meitou.Game.Ui;
 using Meitou.Modding;
 using VehicleFramework.Vehicles;
@@ -36,6 +37,15 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     static readonly Vector4 Probing = new(0.85f, 0.9f, 1, 0.35f);
     static readonly Vector4 Working = new(0.72f, 0.72f, 0.72f, 1), Rough = new(0.55f, 0.55f, 0.55f, 0.45f), Reached = new(1, 0.85f, 0.15f, 1),
         Failed = new(0.95f, 0.2f, 0.15f, 1), Taken = new(0.3f, 1, 0.3f, 1);
+
+    /// <summary>
+    /// The game's map picture, the overview map's (<c>data/gui/gfx/GUI_Map.dds</c> of the install); "" when it is not there (no picture under the
+    /// routes). Read in once on its first showing.
+    /// </summary>
+    static readonly Lazy<string> MapFile = new(() =>
+        GameInstall.Locate() is { } install && Path.Combine(install.DataDirectory, "gui", "gfx", "GUI_Map.dds") is var path && File.Exists(path)
+            ? path
+            : "");
 
     string _frame = "", _mark = "", _reading = "";
     Vector2 _low, _high;
@@ -111,7 +121,7 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         float u = (corner.X + Extent) / (2 * Extent), v = (corner.Y + Extent) / (2 * Extent), share = span / (2 * Extent);
         map.Children.Add(new UiNode("vehicle-routes-picture", UiNodeKind.Image)
         {
-            Argument = UiPatches.Map, Pickable = false, ImageCrop = UiImageCrop.Uv(u, v, u + share, v + share), Placement = new UiPlacement(side, side, FramePadding, FramePadding),
+            Image = MapFile.Value, Pickable = false, ImageCrop = UiImageCrop.Uv(u, v, u + share, v + share), Placement = new UiPlacement(side, side, FramePadding, FramePadding),
         });
 
         Vector2 Place(Vector2 world) => new Vector2(FramePadding) + (world - corner) / span * side;

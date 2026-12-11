@@ -199,8 +199,8 @@ msgstr "{1} a été éjecté de {2} : le véhicule s'est arrêté."
 msgid "Put in: {1}"
 msgstr "Installer : {1}"
 
-msgid "{1}: {2}, {3}"
-msgstr "{1} : {2}, {3}"
+msgid "{1}, {2}"
+msgstr "{1}, {2}"
 
 msgid "Vehicle seat"
 msgstr "Siège de véhicule"
