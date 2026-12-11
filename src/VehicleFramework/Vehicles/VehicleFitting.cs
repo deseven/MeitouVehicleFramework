@@ -193,29 +193,39 @@ internal static class VehicleFitting
     {
         float stood = Stance(v.Definition);
         bool grounded = v.Definition.Medium != VehicleMedium.Water && (v.Wheels.Length == 0 || v.Wheels.Any(w => w.Grounded));
+        // Legs put on or taken off: its gait starts anew, or ends, and one that stood on them comes down onto its body where it
+        // stood (left to drop from its legs' height, it crashed onto the ground).
+        bool walked = v.Definition.Walker is not null, walks = next.Walker is not null, stands = v.Walk is { Fallen: false, Toppling: false };
         v.Redefine(next);
         physics.Reshape(v.Body, next, v.Position);
         if (next.Balance is null) v.Down = false;
-        if (grounded && v.Carrier is null) Raise(physics, v, Stance(next) - stood);
+        if (walked != walks)
+        {
+            v.Limbs?.Remove(physics);
+            (v.Limbs, v.Walk) = (null, null);
+        }
+
+        float rise = Stance(next) - stood;
+        if (grounded && v.Carrier is null && (rise > 0 || walked && !walks && stands)) Raise(physics, v, rise);
         Settle(physics, v);
     }
 
     /// <summary>
     /// How high a definition's origin stands over level ground at rest (units): its wheels' radius and rest drop under their mounts, the
-    /// lowest wheel's; without wheels, on its body's underside.
+    /// lowest wheel's; without wheels, on the underside of its lowest box.
     /// </summary>
     internal static float Stance(VehicleDefinition d) =>
-        d.Wheels.Count == 0 ? d.Size.Y / 2 : d.Wheels.Max(w => w.Radius + w.Travel * (1 - w.Rest) - w.Mount.Y);
+        d.Walker is { } walker ? walker.Legs.Max(l => walker.HipHeight(l) - l.Hip.Y)
+        : d.Wheels.Count == 0 ? d.Boxes.Select(b => b.Size.Y / 2 - b.Centre.Y).Append(d.Size.Y / 2).Max()
+        : d.Wheels.Max(w => w.Radius + w.Travel * (1 - w.Rest) - w.Mount.Y);
 
     /// <summary>
-    /// Lifts the body by <paramref name="rise"/> along its own up when its new wheels reach further down (bigger ones, a lift, wheels
+    /// Moves the body by <paramref name="rise"/> along its own up: lifted when its new wheels reach further down (bigger ones, a lift, wheels
     /// where it had none): left where it stood, they started inside the ground and their bump stops threw the vehicle. One that now
     /// stands lower drops by itself.
     /// </summary>
     static void Raise(VehiclePhysics physics, Vehicle v, float rise)
     {
-        if (!(rise > 0)) return;
-
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation) * rise;
         v.Position += up;
         physics.Simulation.Bodies[v.Body].Pose.Position += up;

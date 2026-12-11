@@ -19,12 +19,12 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// how high a ridge may stand under its body (units) and the half span it is measured over (cells: half its wheelbase), and how high
     /// over the ground the collision it drives into reaches (units: its body's top). The least, every vehicle's, is a 30° slope,
     /// <see cref="LeastClearance"/> over <see cref="RidgeSpan"/> and <see cref="Top"/>; a big one gets over more and stands taller
-    /// (<see cref="Of"/>), and has a map of its own. Its clearance over a short span alone sent a 39 t truck with 24 m between its axles
+    /// (<see cref="Of"/>), and has a map of its own. Depth is the water it goes through (units; a walker's reaches to its hips). Its clearance over a short span alone sent a 39 t truck with 24 m between its axles
     /// onto a bank its belly wedged on, and the least top let a 7 m tall one under a tree's crown.
     /// </summary>
-    public readonly record struct Reach(float Step, float Clearance, int Span, float Height)
+    public readonly record struct Reach(float Step, float Clearance, int Span, float Height, float Depth)
     {
-        public static readonly Reach Least = new(Steep * Cell, LeastClearance, RidgeSpan, Top);
+        public static readonly Reach Least = new(Steep * Cell, LeastClearance, RidgeSpan, Top, Deep);
 
         /// <summary>
         /// The share of its biggest wheel's radius a vehicle climbs as a step, and the step the reaches are rounded to (units: few maps).
@@ -37,6 +37,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         /// </summary>
         public static Reach Of(VehicleDefinition d)
         {
+            if (d.Walker is { } walker) return Walking(d, walker);
             if (d.Wheels.Count == 0) return Least;
 
             float radius = d.Wheels.Max(w => w.Radius), contact = d.Wheels.Min(w => w.Mount.Y - w.Radius - w.Travel * w.Rest);
@@ -51,13 +52,33 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         }
 
         /// <summary>
+        /// What a walker gets over: a step of <see cref="StepShare"/> of what its feet are lifted, and a ridge as high as its body stands over
+        /// its soles over half its stride.
+        /// </summary>
+        static Reach Walking(VehicleDefinition d, WalkerDefinition walker)
+        {
+            float contact = walker.Legs.Min(l => l.Hip.Y - walker.HipHeight(l));
+            // Its feet hold a slope as steep as its ankles tilt: a cell's rise by that.
+            float step = MathF.Floor(MathF.Max(StepShare * walker.StepHeight, MathF.Tan(walker.AnkleTilt) * Cell) / Round) * Round, clearance = MathF.Floor((-d.Size.Y / 2 - contact) / Round) * Round;
+            float top = d.Boxes.Select(b => b.Centre.Y + b.Size.Y / 2).Append(d.Size.Y / 2).Max();
+            float height = MathF.Max(Least.Height, MathF.Ceiling((top - contact) / Round) * Round);
+            var reach = Least with { Step = MathF.Max(Least.Step, step), Height = height, Depth = Wading(d) };
+            if (clearance <= Least.Clearance) return reach;
+
+            return reach with { Clearance = clearance, Span = Math.Max(RidgeSpan, (int)(walker.Legs.Min(walker.Stride) / Cell)) };
+        }
+
+        /// <summary>
         /// What both get over.
         /// </summary>
         public Reach With(Reach other) =>
-            new(MathF.Min(Step, other.Step), MathF.Min(Clearance, other.Clearance), Math.Max(Span, other.Span), MathF.Max(Height, other.Height));
+            new(MathF.Min(Step, other.Step), MathF.Min(Clearance, other.Clearance), Math.Max(Span, other.Span), MathF.Max(Height, other.Height),
+                MathF.Min(Depth, other.Depth));
     }
 
     readonly Reach _reach = reach ?? Reach.Least;
+
+    public float Depth => _reach.Depth;
 
     /// <summary>
     /// A cell's edge (units).
@@ -92,7 +113,14 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// <summary>
     /// The water's depths that cost a little and much (units), their costs, and the depth that closes a cell.
     /// </summary>
-    const float Wade = 5, Deep = 12, ShallowCost = 2, WadeCost = 6;
+    internal const float Wade = 5, Deep = 12, ShallowCost = 2, WadeCost = 6;
+
+    /// <summary>
+    /// How deep the water a ground vehicle of <paramref name="d"/> goes through may be (units): a walker's up to its hips (the
+    /// lowest of them standing), any other's <see cref="Deep"/>. Deeper, the cells are closed to its plans.
+    /// </summary>
+    internal static float Wading(VehicleDefinition d) =>
+        d.Walker is { Legs.Count: > 0 } walker ? MathF.Max(Deep, MathF.Floor(walker.Legs.Min(walker.HipHeight))) : Deep;
     /// <summary>
     /// The ground's bend: the half span it is measured over (cells; about a wheelbase), the pull a crest may take off a
     /// body before it leaves the ground and a dip may put on its springs (shares of gravity), and the speed its cost is counted against (units
@@ -281,7 +309,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 float depth = WorldWater.Height - Ground(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell);
                 float ridge = MathF.Max(MathF.Max(Ridge(heights, corner, wide, _reach.Span), Ridge(heights, corner + 1, wide, _reach.Span)),
                     MathF.Max(Ridge(heights, corner + wide, wide, _reach.Span), Ridge(heights, corner + wide + 1, wide, _reach.Span)));
-                block[k * Side + i] = ridge > _reach.Clearance || rise > _reach.Step ? Closed : Cost(MathF.Min(rise / Cell, Steep), depth, bend);
+                block[k * Side + i] = ridge > _reach.Clearance || rise > _reach.Step ? Closed : Cost(MathF.Min(rise / Cell, Steep), depth, bend, _reach.Depth);
                 kinds[k * Side + i] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, depth);
             }
         }
@@ -347,13 +375,14 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// <summary>
     /// A cell's cost by its slope (rise over run), the depth of the water over it, and its bend's cost (<see cref="Bend"/>).
     /// </summary>
-    internal static byte Cost(float slope, float depth, float bend = 1)
+    internal static byte Cost(float slope, float depth, float bend = 1, float deep = Deep)
     {
-        if (slope > Steep || depth > Deep) return Closed;
+        if (slope > Steep || depth > deep) return Closed;
 
         float cost = slope <= Easy ? 1 : 1 + (slope - Easy) / (Steep - Easy) * (SteepCost - 1);
         cost = MathF.Max(cost, bend);
-        if (depth > 0) cost *= depth > Wade ? WadeCost : ShallowCost;
+        // One that wades deeper than a wheel (a walker) goes through all it may at the shallows' cost.
+        if (depth > 0) cost *= depth > Wade && deep <= Deep ? WadeCost : ShallowCost;
         return (byte)MathF.Min(Closed - 1, MathF.Round(cost * Unit));
     }
 

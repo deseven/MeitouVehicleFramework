@@ -203,6 +203,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     internal (BodyHandle Body, Vector3 Size)? Plate;
     /// <summary>
+    /// A fallen walker's legs in the physics scene (null: none now; made again from its <see cref="Walk"/>).
+    /// </summary>
+    internal WalkerLimbs? Limbs;
+    /// <summary>
     /// Its ramp's gate in the physics scene (<see cref="RampGate"/>; made with the first step).
     /// </summary>
     internal (BodyHandle Body, Vector3 Size)? Gate;
@@ -253,6 +257,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// An air vehicle's flight (null for the others).
     /// </summary>
     internal FlightState? Flight { get; } = definition.Medium == VehicleMedium.Air ? new FlightState() : null;
+    /// <summary>
+    /// A walker's legs and gait (null: no walker, or not stepped yet: <see cref="WalkerDynamics"/> stands it on its feet).
+    /// </summary>
+    internal WalkState? Walk { get; set; }
     /// <summary>
     /// Whether it is an air vehicle off the ground or about to be (<see cref="FlightState.Airborne"/>).
     /// </summary>

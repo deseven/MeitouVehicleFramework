@@ -23,7 +23,7 @@ internal static class VehicleRiders
     /// Whether <paramref name="v"/>'s seats can be used: not broken and not overturned; riders leave one that is not once
     /// it is slow, and nobody boards it until it is repaired or recovered. A balanced one that lies fallen can: taking a seat stands it up.
     /// </summary>
-    public static bool Usable(Vehicle v) => !v.Broken && (!Overturned(v) || v.Definition.Balance is not null);
+    public static bool Usable(Vehicle v) => !v.Broken && (!Overturned(v) || v.Definition.Balance is not null || v.Walk is { Fallen: true, Rises: true });
 
     /// <summary>
     /// Whether <paramref name="v"/> lies overturned: on its side or upside down (its up under <see cref="VehicleRecovery.UprightLeast"/>, the

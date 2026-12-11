@@ -10,7 +10,7 @@ namespace VehicleFramework.Tests.Simulation;
 static class TestVehicles
 {
     public const string Car = "test-car", Cart = "test-cart", Heli = "test-heli", WeakHeli = "test-weak-heli", Boat = "test-boat",
-        Airship = "test-airship", HeavyAirship = "test-heavy-airship", Crawler = "test-crawler", Bike = "test-bike";
+        Airship = "test-airship", HeavyAirship = "test-heavy-airship", Crawler = "test-crawler", Bike = "test-bike", Walker = "test-walker";
 
     /// <summary>
     /// The car's wheels: radius 3 at (+-6.3, -3, +-7.6), the rear ones driven, the front ones steering.
@@ -264,12 +264,41 @@ static class TestVehicles
 
     public const float BoatDraft = 1.5f;
 
+    /// <summary>
+    /// A walker on two legs: a 20 t body 3 m wide on legs of 4 m, the hips 1 m under its middle and 2 m apart.
+    /// </summary>
+    public static VehicleDefinition WalkerDefinition { get; } = new(Walker)
+    {
+        Name = "Walker",
+        Size = new Vector3(30, 20, 20),
+        Mass = 20000,
+        Health = 2000,
+        Power = VehiclePower.Engine(300000),
+        Resistance = 40,
+        Braking = 20,
+        Walker = new WalkerDefinition
+        {
+            Legs =
+            [
+                new LegDefinition(new Vector3(10, -10, 0)) { Sole = new Vector2(8, 14), Group = 0 },
+                new LegDefinition(new Vector3(-10, -10, 0)) { Sole = new Vector2(8, 14), Group = 1 },
+            ],
+            RunFrom = 30,
+            RunFull = 50,
+            RunSeconds = 0.6f,
+            // It lies where it falls: the tests of falling look at it there (one test gives it its getting up back).
+            RiseSeconds = 0,
+        },
+        Seats = [new SeatDefinition(new Vector3(0, 2, 4)) { Name = "Pilot", Driver = true }],
+    };
+
     public static IReadOnlyDictionary<string, VehicleDefinition> All { get; } = new Dictionary<string, VehicleDefinition>
     {
         [Car] = CarDefinition,
         [Cart] = CartDefinition,
         [Crawler] = CrawlerDefinition,
         [Bike] = BikeDefinition,
+        [Walker] = WalkerDefinition,
         [Heli] = HeliDefinition,
         [WeakHeli] = WeakHeliDefinition,
         [Boat] = BoatDefinition,

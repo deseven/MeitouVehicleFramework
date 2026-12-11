@@ -229,6 +229,36 @@ internal struct WheelSweep : ISweepHitHandler
 }
 
 /// <summary>
+/// A shape swept against the bodies of one vehicle (<see cref="VehiclePhysics.Meets"/>): the nearest hit, at 0 for one it is in already.
+/// </summary>
+internal struct BodySweep : ISweepHitHandler
+{
+    public CollidableProperty<VehicleTag> Tags;
+    public int Only;
+    public float T;
+    public Vector3 Point, Normal;
+
+    public readonly bool AllowTest(CollidableReference collidable) =>
+        collidable.Mobility != CollidableMobility.Static && Tags[collidable.BodyHandle].Owner == Only;
+
+    public readonly bool AllowTest(CollidableReference collidable, int childIndex) => true;
+
+    public void OnHit(ref float maximumT, float t, in Vector3 hitLocation, in Vector3 hitNormal, CollidableReference collidable)
+    {
+        if (t >= T) return;
+
+        (T, Point, Normal) = (t, hitLocation, hitNormal);
+        maximumT = t;
+    }
+
+    public void OnHitAtZeroT(ref float maximumT, CollidableReference collidable)
+    {
+        (T, Point, Normal) = (0, default, default);
+        maximumT = 0;
+    }
+}
+
+/// <summary>
 /// What a ray straight down meets first (<see cref="VehiclePhysics.Top"/>): its height, and whether it is another vehicle's body
 /// (<see cref="Vehicle"/> its id's value) or a static, a building's or the foliage's (<see cref="Building"/>) or the ground's.
 /// </summary>
@@ -352,6 +382,18 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
+    /// Adds a body of vehicle <paramref name="owner"/> besides its own (a fallen walker's leg bones): it touches the statics and the
+    /// other vehicles, not its vehicle's other bodies, and never sleeps.
+    /// </summary>
+    public BodyHandle AddPart(int owner, TypedIndex shape, RigidPose pose, BodyVelocity velocity, BodyInertia inertia)
+    {
+        var handle = Simulation.Bodies.Add(BodyDescription.CreateDynamic(pose, velocity, inertia, new CollidableDescription(shape, SpeculativeMargin),
+            new BodyActivityDescription(-1)));
+        _tags.Allocate(handle) = new VehicleTag { Owner = owner, Ghosts = int.MaxValue };
+        return handle;
+    }
+
+    /// <summary>
     /// The compound shape of a body for <paramref name="definition"/> (see <see cref="AddBody"/>), and the first of its children that
     /// touches only other vehicles (int.MaxValue: none).
     /// </summary>
@@ -446,6 +488,24 @@ internal sealed class VehiclePhysics : IDisposable
     public int OwnerOf(BodyHandle body) => _tags[body].Owner;
 
     /// <summary>
+    /// Marks <paramref name="body"/> as touched by vehicle <paramref name="vehicle"/>: a contact that is none of the scene's (a walker's
+    /// standing leg, <see cref="WalkerLegs"/>).
+    /// </summary>
+    public void Touch(BodyHandle body, int vehicle) => (_tags[body].Touched, _tags[body].TouchedVehicle) = (true, vehicle);
+
+    /// <summary>
+    /// Where a box of half size <paramref name="half"/> at <paramref name="pose"/>, moved along <paramref name="way"/> (a unit vector)
+    /// within <paramref name="length"/>, first meets a body of vehicle <paramref name="other"/>: how far, the point and the normal
+    /// there (how far 0 and no normal for one it is in already); null when it meets none.
+    /// </summary>
+    public (float Far, Vector3 Point, Vector3 Normal)? Meets(Vector3 half, RigidPose pose, Vector3 way, float length, int other)
+    {
+        var sweep = new BodySweep { T = float.MaxValue, Tags = _tags, Only = other };
+        Simulation.Sweep(new Box(half.X * 2, half.Y * 2, half.Z * 2), pose, new BodyVelocity(way), length, Pool, ref sweep);
+        return sweep.T <= length ? (sweep.T, sweep.Point, sweep.Normal) : null;
+    }
+
+    /// <summary>
     /// Sets the vehicle carrying <paramref name="body"/> on its deck (its id's value; 0: none).
     /// </summary>
     public void SetCarrier(BodyHandle body, int carrier) => _tags[body].Carrier = carrier;
@@ -490,6 +550,30 @@ internal sealed class VehiclePhysics : IDisposable
         return ray.Hit.Mobility == CollidableMobility.Static
             ? new TopHit(y, 0, Tiles.IsBuilding(ray.Hit.StaticHandle))
             : new TopHit(y, _tags[ray.Hit.BodyHandle].Owner, false);
+    }
+
+    /// <summary>
+    /// What vehicle <paramref name="owner"/> stands on at (<paramref name="x"/>, <paramref name="z"/>), being about
+    /// <paramref name="nearY"/> high: the topmost thing, or under a roof (an overhang, an arch: something over
+    /// <paramref name="nearY"/> with its underside over it too) what lies under that. Ground that simply stands higher has no
+    /// underside to look up at, and stays the topmost.
+    /// </summary>
+    public TopHit? Floor(float x, float z, float nearY, int owner)
+    {
+        if (Top(x, z, nearY, owner) is not { } top) return null;
+        if (top.Y <= nearY) return top;
+
+        var up = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        Simulation.RayCast(new Vector3(x, nearY, z), Vector3.UnitY, top.Y - nearY, ref up);
+        if (up.T == float.MaxValue) return top;
+
+        var down = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        Simulation.RayCast(new Vector3(x, nearY, z), -Vector3.UnitY, TopUnder, ref down);
+        if (down.T == float.MaxValue) return top;
+
+        return down.Hit.Mobility == CollidableMobility.Static
+            ? new TopHit(nearY - down.T, 0, Tiles.IsBuilding(down.Hit.StaticHandle))
+            : new TopHit(nearY - down.T, _tags[down.Hit.BodyHandle].Owner, false);
     }
 
     /// <summary>

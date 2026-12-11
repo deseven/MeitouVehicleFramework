@@ -32,12 +32,21 @@ public readonly record struct WheelView(float Steer, float Spin, float Drop)
 }
 
 /// <summary>
+/// A walker's foot as drawn: its sole's middle (world), its heading, its sole's up and whether it stands on the ground.
+/// </summary>
+public readonly record struct LegView(Vector3 Foot, float Yaw, Vector3 Normal, bool Planted, Vector3 Bend = default, GroundType Ground = default);
+
+/// <summary>
 /// A vehicle as a tick publishes it: its definition, where its origin is and how it is turned, its wheels in the
 /// definition's order and who sits in each seat (none for a free seat).
 /// </summary>
 public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition, Vector3 Position, Quaternion Rotation, WheelView[] Wheels,
     CharacterId[] Riders)
 {
+    /// <summary>
+    /// A walker's legs, in the definition's order (none for any other).
+    /// </summary>
+    public LegView[] Legs { get; init; } = [];
     /// <summary>
     /// The speed along its length (units per second, negative backwards).
     /// </summary>
@@ -215,7 +224,12 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// <summary>
     /// Whether its seats can be used: not broken and not overturned.
     /// </summary>
-    public bool Usable => !Broken && (Definition.Balance is not null || Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast);
+    public bool Usable => !Broken && (Definition.Balance is not null || Rises || Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast);
+
+    /// <summary>
+    /// Whether it is a fallen walker that could get up from how it lies: it is boarded as it lies.
+    /// </summary>
+    public bool Rises { get; init; }
 
     /// <summary>
     /// Whether its menu offers Recover (<see cref="VehicleSystem.Recoverable"/>).
@@ -335,6 +349,10 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// Whether a balanced vehicle lay fallen (<see cref="Vehicle.Down"/>).
     /// </summary>
     public bool Down { get; init; }
+    /// <summary>
+    /// A walker's legs and gait (<see cref="WalkerSave"/>; null: none, or one from an older save: it stands on its feet where it is).
+    /// </summary>
+    public float[]? Walk { get; init; }
     /// <summary>
     /// Its lights are switched off.
     /// </summary>

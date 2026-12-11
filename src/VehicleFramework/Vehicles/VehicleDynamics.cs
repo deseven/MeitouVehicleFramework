@@ -99,7 +99,7 @@ internal static class VehicleDynamics
             if (contact.Under is { } under) v.Under = physics.OwnerOf(under);
         }
 
-        body.ApplyImpulse(AirAndWater(definition, v.Mass, frame) * dt, Vector3.Zero);
+        body.ApplyImpulse(AirAndWater(definition, v.Mass, frame.Velocity.Linear, frame.Origin) * dt, Vector3.Zero);
         VehicleBalance.Step(v, body, input.Steer, dt);
     }
 
@@ -456,10 +456,9 @@ internal static class VehicleDynamics
     /// <summary>
     /// The air's drag on the body, and the water's when it is drowned.
     /// </summary>
-    static Vector3 AirAndWater(VehicleDefinition definition, float mass, in Frame frame)
+    internal static Vector3 AirAndWater(VehicleDefinition definition, float mass, Vector3 velocity, Vector3 origin)
     {
-        var velocity = frame.Velocity.Linear;
-        float drag = frame.Origin.Y < WorldWater.Height - DrownDepth ? mass : definition.Drag * velocity.Length();
+        float drag = origin.Y < WorldWater.Height - DrownDepth ? mass : definition.Drag * velocity.Length();
         return -velocity * drag;
     }
 }

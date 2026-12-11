@@ -31,6 +31,7 @@ sealed class VehicleDisplay(ModContext mod)
     VehicleRotorAudio Rotors => field ??= new VehicleRotorAudio(mod);
     VehicleHornAudio Horns => field ??= new VehicleHornAudio(mod);
     BlastEffects Blasts => field ??= new BlastEffects(mod);
+    StepSounds Steps => field ??= new StepSounds(mod);
     TyreTracks Tracks { get; } = new();
     readonly VehicleNav _nav = new(mod);
     /// <summary>
@@ -131,6 +132,7 @@ sealed class VehicleDisplay(ModContext mod)
         Horns.Update(frame);
         if (_fuses.Count > 0) Fuses(frame);
         Blasts.Update(frame);
+        Steps.Update(frame);
         Tracks.Update(frame);
         _nav.Update(frame.Snapshot);
         Info.Sync();

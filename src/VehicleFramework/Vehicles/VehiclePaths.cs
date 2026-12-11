@@ -75,6 +75,8 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// The terrain's coarse costs for the plans' far searches (null until the first plan).
     /// </summary>
     CoarsePaths.Map? _coarseMap;
+    readonly Dictionary<float, CoarsePaths.Map> _coarseMaps = [];
+    readonly Dictionary<float, TripPaths.Map> _worlds = [];
 
     /// <summary>
     /// The ground's costs, made when first asked for.
@@ -211,8 +213,11 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         (route.Path, route.Costs, route.Next, route.Stale, route.Request) = ([], [], 0, false, 0);
         if (_coarseMap is null) RouteTrace.Write($"roads {(Roads is { } known ? known.Count : -1)} (-1: none known)");
 
-        var coarse = _coarseMap ??= CoarsePaths.Latest = new CoarsePaths.Map(Terrain, Kinds);
         var fine = MapFor(v, vehicles);
+        // The far maps by the depth of water it (its convoy) goes through: one for all but walkers.
+        float deep = fine.Depth;
+        if (!_coarseMaps.TryGetValue(deep, out var coarse)) _coarseMaps[deep] = coarse = new CoarsePaths.Map(Terrain, Kinds, deep);
+        _coarseMap = CoarsePaths.Latest = coarse;
         // A convoy's way is its widest member's, and where it ends there is room for all of them.
         float halfWidth = v.Definition.HalfWidth, area = 0;
         foreach (var other in vehicles)
@@ -227,7 +232,8 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         var forward = Flat(v.Forward);
         forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitY;
-        var world = _world ??= new TripPaths.Map(Terrain, Kinds, Roads);
+        if (!_worlds.TryGetValue(deep, out var world)) _worlds[deep] = world = new TripPaths.Map(Terrain, Kinds, Roads, deep);
+        _world = world;
         var ask = new RoutePlanner.Ask(v.Position, forward, goal, halfWidth, VehicleDriver.TurnRadius(v, goal), ClimbLimits.Of(v, vehicles),
             Roads, Blocks(v, vehicles, tick)) { TopSpeed = v.Definition.TopSpeed, Length = v.Definition.Size.Z, Room = room, Circle = VehicleDriver.TurningCircle(v.Definition) };
 

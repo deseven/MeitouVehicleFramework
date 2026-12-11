@@ -157,7 +157,7 @@ internal sealed class VehicleCollisions(PopulationData? data)
     /// The vehicle's driver is taken for the hit character's attacker (<see cref="Combat.CombatSystem.ModBlow"/>); a vehicle without one blames
     /// nobody.
     /// </summary>
-    static void Blame(World world, Vehicle v, int slot, bool death)
+    internal static void Blame(World world, Vehicle v, int slot, bool death)
     {
         if (v.Driver.IsNone || !world.Characters.TryResolveNext(v.Driver, out int driver)) return;
 

@@ -23,11 +23,11 @@ static class VehicleConsole
     /// <summary>
     /// How far over the vehicle <c>tip</c> puts it (units).
     /// </summary>
-    const float TipLift = 10;
+    const float TipLift = 10, UnitsPerMetre = 10;
 
     const string Usage = "vehicle board <vehicle> [seat] | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down | vehicle repair <vehicle> | vehicle "
         + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle slots <vehicle> | vehicle install <vehicle> <slot> <component> [ground] | vehicle remove <vehicle> <slot> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
-        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle info <vehicle>";
+        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle shove <vehicle> <m/s> [degrees] | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle info <vehicle>";
 
     internal static void Register(ModContext mod, VehicleWindow info)
     {
@@ -38,7 +38,7 @@ static class VehicleConsole
             + "first to seat [seat] (from 0) when given, as a right click on it does; leave: the selected characters get out; ramp: the ramp goes "
             + "down or up, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; damage (a test): it "
             + "takes that damage; break (a test): it takes the damage that breaks it; slots (read-only): its slots with their kind, size and component, and what it lacks to work; install: the component of that id goes from the first selected character's inventory (with ground: the nearest such item lying on the ground) into that slot; remove: the slot's component goes to the first selected character's inventory, or beside the vehicle; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; recover: a flipped one back on its "
-            + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; wheels "
+            + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; shove (a test): a blow that changes its speed by that much, ahead or [degrees] to the right of its heading; wheels "
             + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; info: opens its window, as its menu row does", c => Order(c, info));
     }
 
@@ -123,6 +123,8 @@ static class VehicleConsole
             "recover" when a.Count == 2 && Id(a, 1) is { } v => (new RecoverVehicle(v) { Tick = c.Tick }, "recover issued"),
             "tip" when VehicleDebug.Allowed() && a.Count is 2 or 3 && Find(c, a) is { } v => (Tip(v, a.Count == 3 ? Num(a[2]) ?? DefaultTipDegrees : DefaultTipDegrees, c.Tick), "tip issued"),
             "launch" when VehicleDebug.Allowed() && Launch(c, a) is { } tilt => (tilt, "launch issued"),
+            "shove" when VehicleDebug.Allowed() && a.Count is 3 or 4 && Find(c, a) is { } v && Num(a[2]) is { } speed && (a.Count == 3 ? 0 : Num(a[3])) is { } degrees =>
+                (Shove(v, speed, degrees, c.Tick), "shove issued"),
             _ => ((SimCommand?)null, ""),
         };
 
@@ -328,6 +330,17 @@ static class VehicleConsole
     {
         var over = Quaternion.Normalize(v.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, degrees * MathF.PI / 180));
         return new PlaceVehicle(v.Id, v.Position + new Vector3(0, TipLift, 0), over) { Tick = tick };
+    }
+
+    /// <summary>
+    /// <c>shove</c>'s blow: <paramref name="speed"/> metres per second, <paramref name="degrees"/> to the right of the vehicle's heading.
+    /// </summary>
+    static ShoveVehicle Shove(VehicleSnapshot v, float speed, float degrees, long tick)
+    {
+        var forward = Vector3.Transform(Vector3.UnitZ, v.Rotation) with { Y = 0 };
+        forward = forward.LengthSquared() > 1e-6f ? Vector3.Normalize(forward) : Vector3.UnitZ;
+        var way = Vector3.Transform(forward, Quaternion.CreateFromAxisAngle(Vector3.UnitY, degrees * MathF.PI / 180));
+        return new ShoveVehicle(v.Id, way * (speed * UnitsPerMetre)) { Tick = tick };
     }
 
     /// <summary>

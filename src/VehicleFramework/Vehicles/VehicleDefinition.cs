@@ -1530,6 +1530,16 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public BalanceDefinition? Balance { get; init; }
     /// <summary>
+    /// Walks on legs instead of rolling on wheels (null: a vehicle on wheels or none). A walker has no wheels; its feet's grip and what
+    /// walking costs are its <see cref="Ground"/> (null: <see cref="WalkerDynamics.Feet"/>), and it turns on the spot as a skid-steered
+    /// vehicle does.
+    /// </summary>
+    public WalkerDefinition? Walker { get; init; }
+    /// <summary>
+    /// How it turns on the spot when it does (a skid-steered vehicle's sides, a walker's feet; null: by steering wheels).
+    /// </summary>
+    internal SkidSteering? Turning => Skid ?? (Walker is { } walker ? new SkidSteering { TurnRate = walker.TurnRate, Scrub = 0 } : null);
+    /// <summary>
     /// The fastest the driver goes (units per second; 10 units a metre). As a vehicle has it, it is worked out of its power where
     /// <see cref="TopSpeeds"/> says so (an engine against its <see cref="Resistance"/>, a hull's or an airship's drag), and what
     /// is given here counts for the others.
@@ -2110,6 +2120,12 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     string? GroundProblem()
     {
+        if (Walker is { } walker)
+        {
+            if (Wheels.Count > 0 || Balance is not null || Skid is not null || Drivetrain is not null) return "A walker has no wheels, balance, skid steering or drivetrain.";
+            return walker.Problem();
+        }
+
         if (Balance is null && Wheels.Count < 3) return "A ground vehicle needs at least three wheels.";
         if (Balance is not null && (Wheels.Count < 2 || Skid is not null)) return "A balanced vehicle needs at least two wheels and steers by them.";
         if (Balance?.Problem() is { } balanceProblem) return balanceProblem;

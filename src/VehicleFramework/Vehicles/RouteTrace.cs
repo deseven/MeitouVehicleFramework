@@ -45,7 +45,7 @@ internal static class RouteTrace
         string by = behind ? "turning-round" : wanted >= top ? "top" : wanted == bend ? "bend" : wanted == ground ? "ground" : wanted == corner ? "steering" : wanted == stop ? "stop" : "cap";
         static float Shown(float value) => MathF.Min(value, ShownMax);
         Write(string.Create(CultureInfo.InvariantCulture,
-            $"speed {Name(v)} at={At(v.Position)} speed={v.Speed:0} wanted={Shown(wanted):0} by={by} top={top:0} steering={Shown(corner):0} stop={Shown(stop):0} ground={Shown(ground):0} bend={Shown(bend):0} cap={Shown(cap):0} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * 180 / MathF.PI:0} on={(v.Wheels.Length > 0 ? v.Wheels[0].Ground.ToString() : "water")}"));
+            $"speed {Name(v)} at={At(v.Position)} speed={v.Speed:0} wanted={Shown(wanted):0} by={by} top={top:0} steering={Shown(corner):0} stop={Shown(stop):0} ground={Shown(ground):0} bend={Shown(bend):0} cap={Shown(cap):0} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * 180 / MathF.PI:0} on={(v.Wheels.Length > 0 ? v.Wheels[0].Ground.ToString() : v.Walk is { } walk ? walk.Legs[0].Ground.ToString() : "water")}"));
     }
 
     /// <summary>
@@ -61,6 +61,31 @@ internal static class RouteTrace
             wheels.Append(v.Wheels[w].Grounded ? (v.Wheels[w].Compression / v.Definition.Wheels[w].Travel).ToString("0.00", CultureInfo.InvariantCulture) : "-").Append(' ');
         Write(string.Create(CultureInfo.InvariantCulture,
             $"balance {Name(v)} tick={tick} at={At(v.Position)} y={v.Position.Y:0.0} speed={v.Speed:0} lean={VehicleBalance.Lean(v.Rotation) * Degree:0.0} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * Degree:0.0} throttle={v.Input.Throttle:0.00} brake={v.Input.Brake:0.00} steer={v.Input.Steer:0.00} turned={(v.Wheels.Length > 0 ? v.Wheels[0].Steer : 0):0.000} springs={wheels}touching={v.Touching} down={v.Down}"));
+    }
+
+    /// <summary>
+    /// A walker under way (<see cref="WalkerDefinition"/>), each tick: its body (position, heading, pitch and roll in degrees), its own
+    /// speed, the time since its last step started and its balance lost, then each leg: its thigh, shin, ankle's height and its sole's
+    /// reach ahead, its hip, its foot as drawn with its heading and its sole's up, and whether it stands and steps
+    /// (<c>tools/walkplot.py</c> draws it).
+    /// </summary>
+    public static void Walk(Vehicle v, WalkState walk, long tick)
+    {
+        const float Degree = 180 / MathF.PI;
+        var walker = v.Definition.Walker!;
+        var c = CultureInfo.InvariantCulture;
+        var text = new StringBuilder();
+        var side = Vector3.Transform(Vector3.UnitX, v.Rotation);
+        text.Append(c, $"walk {Name(v)} tick={tick} pos={v.Position.X:0.00},{v.Position.Y:0.00},{v.Position.Z:0.00} yaw={v.Yaw:0.0000} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * Degree:0.00} roll={MathF.Asin(Math.Clamp(side.Y, -1, 1)) * Degree:0.00} speed={walk.Speed:0.0} phase={walk.Phase:0.000} balance={walk.Balance:0.00} state={(walk.Fallen ? "down" : walk.Toppling ? "falling" : "up")}");
+        for (int i = 0; i < walk.Legs.Length && i < walker.Legs.Count; i++)
+        {
+            var leg = walker.Legs[i];
+            var view = WalkerDynamics.View(leg, walk.Legs[i]);
+            var hip = v.Position + Vector3.Transform(leg.Hip, v.Rotation);
+            text.Append(c, $" | {leg.Thigh:0.0} {leg.Shin:0.0} {leg.Ankle:0.0} {leg.SoleAhead:0.0} {leg.Sole.Y:0.0} {(int)leg.Knee} {hip.X:0.00} {hip.Y:0.00} {hip.Z:0.00} {view.Foot.X:0.00} {view.Foot.Y:0.00} {view.Foot.Z:0.00} {view.Yaw:0.0000} {view.Normal.X:0.000} {view.Normal.Y:0.000} {view.Normal.Z:0.000} {(view.Planted ? 1 : 0)} {(walk.Legs[i].Swings ? 1 : 0)}");
+        }
+
+        Write(text.ToString());
     }
 
     /// <summary>

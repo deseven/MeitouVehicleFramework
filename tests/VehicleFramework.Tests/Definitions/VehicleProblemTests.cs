@@ -142,6 +142,39 @@ public class VehicleProblemTests
         Assert.False(string.IsNullOrWhiteSpace(problem), wrong);
     }
 
+    static VehicleDefinition Walker => Simulation.TestVehicles.WalkerDefinition;
+
+    static VehicleDefinition WithLegs(VehicleDefinition d, Func<LegDefinition, LegDefinition> change) =>
+        d with { Walker = d.Walker! with { Legs = [.. d.Walker.Legs.Select(change)] } };
+
+    [Fact]
+    public void AValidWalkerHasNoProblem() => Assert.Null(Walker.Problem());
+
+    public static TheoryData<string, Func<VehicleDefinition, VehicleDefinition>> BrokenWalkers => new()
+    {
+        { "wheels", d => d with { Wheels = TestVehicles.Car().Wheels } },
+        { "skid steering", d => d with { Skid = new SkidSteering() } },
+        { "one leg", d => d with { Walker = d.Walker! with { Legs = [d.Walker.Legs[0]] } } },
+        { "all legs in one group", d => WithLegs(d, l => l with { Group = 0 }) },
+        { "a gap in the groups", d => WithLegs(d, l => l with { Group = l.Group * 2 }) },
+        { "a leg without a shin", d => WithLegs(d, l => l with { Shin = 0 }) },
+        { "a foot without a sole", d => WithLegs(d, l => l with { Sole = new Vector2(8, 0) }) },
+        { "a straight stand", d => d with { Walker = d.Walker! with { Stand = 1 } } },
+        { "no step time", d => d with { Walker = d.Walker! with { StepSeconds = 0 } } },
+        { "a fall tilt of a quarter turn", d => d with { Walker = d.Walker! with { FallTilt = MathF.PI / 2 } } },
+        { "no knock speed", d => d with { Walker = d.Walker! with { KnockSpeed = 0 } } },
+        { "no acceleration", d => d with { Walker = d.Walker! with { Acceleration = 0 } } },
+    };
+
+    [Theory]
+    [MemberData(nameof(BrokenWalkers))]
+    public void AWronglyMadeWalkerIsRefusedWithAMessage(string wrong, Func<VehicleDefinition, VehicleDefinition> spoil)
+    {
+        string? problem = spoil(Walker).Problem();
+
+        Assert.False(string.IsNullOrWhiteSpace(problem), wrong);
+    }
+
     [Fact]
     public void ADeckWithAPocketOnItsSideAndAMountOnThePocketIsValid()
     {

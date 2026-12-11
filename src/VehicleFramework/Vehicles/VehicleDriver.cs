@@ -299,7 +299,7 @@ internal static class VehicleDriver
             full = route.Backing ? d.TopSpeed * HelmAstern : d.TopSpeed;
             steer = Math.Clamp((route.Backing ? rear : angle) / HelmTurn, -1, 1) * (MathF.Abs(v.Speed) > 1 ? MathF.Sign(v.Speed) : way);
         }
-        else if (d.Skid is { } skid)
+        else if (d.Turning is { } skid)
         {
             full = route.Backing ? BackingSpeed : SkidSpeed(d, skid, angle);
             steer = SkidSteer(skid, route.Backing ? rear : angle);
@@ -592,7 +592,7 @@ internal static class VehicleDriver
     internal static bool Swings(Vehicle v, VehicleRoute route, float angle, float left, GroundMap? map)
     {
         if (route.Swing > 0) return true;
-        if (route.Forced != 0 || route.Backing || map is null || v.Definition.Hull is { Beaches: true } || v.Definition.Skid is not null) return false;
+        if (route.Forced != 0 || route.Backing || map is null || v.Definition.Hull is { Beaches: true } || v.Definition.Turning is not null) return false;
         if (MathF.Abs(angle) <= MathF.PI / 2 || left < BackLengths * v.Definition.Size.Z) return false;
         bool within = WithinLoop(v, Flat(route.Path[route.Next]), MathF.Sign(angle));
         if (!within && (MathF.Abs(angle) <= BackAngle || LoopRoom(v, map, MathF.Sign(angle)))) return false;
@@ -670,7 +670,7 @@ internal static class VehicleDriver
         bool behind = MathF.Abs(angle) > MathF.PI / 2;
         float steer = behind ? MathF.Sign(angle) : hull ? Math.Clamp(angle / HelmTurn, -1, 1) : Math.Clamp(turn / definition.MaxSteer, -1, 1);
         float corner = hull ? HullTurnSpeed(definition, angle) : CornerSpeed(definition, turn);
-        if (definition.Skid is { } skid) (steer, corner) = (SkidSteer(skid, angle), SkidSpeed(definition, skid, angle));
+        if (definition.Turning is { } skid) (steer, corner) = (SkidSteer(skid, angle), SkidSpeed(definition, skid, angle));
         float wanted = MathF.Min(MathF.Min(definition.TopSpeed, corner), StopSpeed(v, left, 1));
         wanted = MathF.Min(wanted, Anticipated(v, route, out float ground, out float bend));
         if (behind && !hull) wanted = MathF.Min(wanted, TurningSpeed);
@@ -712,7 +712,7 @@ internal static class VehicleDriver
         float distance = MathF.Max(Vector2.Distance(aim, at), 1);
         float turn = MathF.Atan(2 * Wheelbase(definition) * MathF.Sin(rear) / distance);
         float steer = definition.Medium == VehicleMedium.Water ? -Math.Clamp(rear / HelmTurn, -1, 1) : -Math.Clamp(turn / definition.MaxSteer, -1, 1);
-        if (definition.Skid is { } skid) steer = SkidSteer(skid, rear);
+        if (definition.Turning is { } skid) steer = SkidSteer(skid, rear);
         float wanted = MathF.Min(MathF.Min(BackingSpeed, StopSpeed(v, left, -1)), Cap(v));
 
         if (v.Speed > StuckSpeed) return new DriveInput(0, 1, steer);
@@ -742,7 +742,8 @@ internal static class VehicleDriver
         var from = Flat(v.Position);
         for (int k = route.Next; k < path.Count && far <= look; k++)
         {
-            byGround = MathF.Min(byGround, Reached(d.TopSpeed / MathF.Sqrt(MathF.Max(1, route.Costs[k])), braking, far));
+            // A walker's legs take a slope as it comes: its own power slows it there (WalkerDynamics.Drive).
+            if (d.Walker is null) byGround = MathF.Min(byGround, Reached(d.TopSpeed / MathF.Sqrt(MathF.Max(1, route.Costs[k])), braking, far));
             var to = Flat(path[k]);
             far += Vector2.Distance(from, to);
             if (k + 1 < path.Count && BendRadius(from, to, Flat(path[k + 1]), d.Size.Z) is { } radius)
@@ -877,7 +878,7 @@ internal static class VehicleDriver
     /// <summary>
     /// The radius of the tightest turn a vehicle of <paramref name="d"/> drives (units).
     /// </summary>
-    internal static float TurningCircle(VehicleDefinition d) => d.Skid is not null ? 0 : Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
+    internal static float TurningCircle(VehicleDefinition d) => d.Turning is not null ? 0 : Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
 
     /// <summary>
     /// The radius of the vehicle's tightest turn (units), for a search whose goal is too far to back up to (0: near enough, or it backs now:
@@ -886,7 +887,7 @@ internal static class VehicleDriver
     internal static float TurnRadius(Vehicle v, Vector3 goal)
     {
         var d = v.Definition;
-        if (d.Skid is not null || v.Route.Backing || v.Speed < -StuckSpeed || Vector2.Distance(Flat(v.Position), Flat(goal)) < BackLengths * d.Size.Z) return 0;
+        if (d.Turning is not null || v.Route.Backing || v.Speed < -StuckSpeed || Vector2.Distance(Flat(v.Position), Flat(goal)) < BackLengths * d.Size.Z) return 0;
 
         return Wheelbase(d) / MathF.Tan(MathF.Max(d.MaxSteer, MinLock));
     }
@@ -956,7 +957,7 @@ internal static class VehicleDriver
         float brake = Brake(v, speed, BackingSpeed, route.Escape);
         float throttle = brake > 0 ? 0 : BackOffThrottle * Math.Clamp((BackingSpeed - speed) * SpeedGain * 4, 0, 1);
         // A skid-steered one's steering is the nose's turn whichever way it goes.
-        return new DriveInput(throttle * route.Escape, brake, v.Definition.Skid is null ? swing * route.Escape : swing);
+        return new DriveInput(throttle * route.Escape, brake, v.Definition.Turning is null ? swing * route.Escape : swing);
     }
 
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);

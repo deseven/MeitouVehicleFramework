@@ -11,7 +11,7 @@ namespace VehicleFramework.Display;
 /// <summary>
 /// Tyre tracks in the game's ground trails (PATCHES.md "Tyre tracks"; Meitou's, drawn only with the <c>trails</c>
 /// switch on): each new snapshot, every grounded wheel on soft ground near the camera's target presses a furrow from where its contact was to
-/// where it is. The engine has no way for a mod to press the ground, so a Harmony postfix on the host's trail update hands the frame's
+/// where it is, and every foot of a walker that comes down there its sole's print. The engine has no way for a mod to press the ground, so a Harmony postfix on the host's trail update hands the frame's
 /// furrows to its trail renderer. Everything it needs of the engine is looked up by name and checked: when a piece is missing or the patch
 /// fails, no tracks are pressed and nothing else changes.
 /// </summary>
@@ -58,6 +58,10 @@ sealed class TyreTracks
 
     readonly Dictionary<(int Vehicle, int Wheel), Vector3> _last = [];
     /// <summary>
+    /// Which of each walker's feet stood at the last snapshot.
+    /// </summary>
+    readonly Dictionary<int, bool[]> _stood = [];
+    /// <summary>
     /// The snapshot last pressed from, and the world.
     /// </summary>
     WorldSnapshot? _pressed;
@@ -102,6 +106,7 @@ sealed class TyreTracks
         {
             (_world, _pressed) = (frame.WorldNumber, null);
             _last.Clear();
+            _stood.Clear();
             lock (Pending) Pending.Clear();
         }
 
@@ -115,7 +120,14 @@ sealed class TyreTracks
             foreach (var v in snapshot.Vehicles)
             {
                 var flat = new Vector2(v.Position.X - focus.X, v.Position.Z - focus.Z);
-                if (flat.LengthSquared() > (Reach + v.Definition.Radius) * (Reach + v.Definition.Radius)) continue;
+                if (flat.LengthSquared() > (Reach + v.Definition.Radius) * (Reach + v.Definition.Radius))
+                {
+                    _stood.Remove(v.Id.Value);
+                    continue;
+                }
+
+                if (v.Definition.Walker is { } walker && v.Legs.Length == walker.Legs.Count && !v.Down) Tread(v, walker);
+                else _stood.Remove(v.Id.Value);
 
                 for (int w = 0; w < v.Wheels.Length; w++) Roll(v, w);
             }
@@ -150,6 +162,29 @@ sealed class TyreTracks
     }
 
     /// <summary>
+    /// A walker's feet: each one that came down since the last snapshot presses its sole's print, as long and wide as the sole and
+    /// the way its toes point. One first seen stands and leaves none.
+    /// </summary>
+    void Tread(VehicleSnapshot v, WalkerDefinition walker)
+    {
+        bool known = _stood.TryGetValue(v.Id.Value, out var stood) && stood!.Length == v.Legs.Length;
+        if (!known) _stood[v.Id.Value] = stood = new bool[v.Legs.Length];
+        for (int i = 0; i < v.Legs.Length; i++)
+        {
+            var (view, leg) = (v.Legs[i], walker.Legs[i]);
+            bool landed = known && view.Planted && !stood![i];
+            stood![i] = view.Planted;
+            float soft = landed && view.Foot.Y > WorldWater.Height ? Softness(view.Ground) : 0;
+            if (soft <= 0 || Pending.Count >= MaxStamps) continue;
+
+            var along = new Vector2(MathF.Sin(view.Yaw), MathF.Cos(view.Yaw));
+            float depth = Math.Clamp((v.Definition.Mass + v.Load) / FullMass, LeastDepth, MostDepth) * soft;
+            var centre = new Vector2(view.Foot.X, view.Foot.Z) + along * leg.SoleAhead;
+            Pending.Add(new TrailStamp(centre, along, leg.Sole.Y, leg.Sole.X, depth, TrailKind.Press));
+        }
+    }
+
+    /// <summary>
     /// How soft a ground type is for a tyre (0: it leaves nothing): sand the most, the ash, the dry flats and dirt less; grass, rock, floors and
     /// decks not at all.
     /// </summary>
@@ -165,6 +200,7 @@ sealed class TyreTracks
     void Forget(IReadOnlyList<VehicleSnapshot> now)
     {
         foreach (var key in _last.Keys.Where(k => !now.Any(v => v.Id.Value == k.Vehicle)).ToArray()) _last.Remove(key);
+        foreach (int id in _stood.Keys.Where(k => !now.Any(v => v.Id.Value == k)).ToArray()) _stood.Remove(id);
     }
 
     /// <summary>

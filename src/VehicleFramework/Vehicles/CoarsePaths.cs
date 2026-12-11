@@ -33,9 +33,9 @@ internal static class CoarsePaths
     internal static Map? Latest;
 
     /// <summary>
-    /// The terrain's costs, worked out a block at a time and kept (one for all the vehicles; the terrain does not change).
+    /// The terrain's costs, worked out a block at a time and kept (one for all the vehicles that go through water as deep, <see cref="GroundMap.Wading"/>; the terrain does not change).
     /// </summary>
-    public sealed class Map(FullTerrain terrain, GroundKinds? types = null)
+    public sealed class Map(FullTerrain terrain, GroundKinds? types = null, float deep = GroundMap.Deep)
     {
         /// <summary>
         /// The ground's height: the terrain at full resolution (<see cref="FullTerrain"/>).
@@ -101,7 +101,7 @@ internal static class CoarsePaths
                     float toCorner = MathF.Max(MathF.Max(MathF.Abs(a - middle), MathF.Abs(b - middle)), MathF.Max(MathF.Abs(d - middle), MathF.Abs(e - middle)));
                     float edge = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(e - d)), MathF.Max(MathF.Abs(d - a), MathF.Abs(e - b)));
                     float slope = MathF.Max(toCorner / (Cell * 0.70710678f), edge / Cell);
-                    block.Costs[k * Side + i] = GroundMap.Cost(slope, WorldWater.Height - middle);
+                    block.Costs[k * Side + i] = GroundMap.Cost(slope, WorldWater.Height - middle, 1, deep);
                     block.Heights[k * Side + i] = middle;
 
                     var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x, z);

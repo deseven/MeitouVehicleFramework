@@ -10,14 +10,14 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Carrier decks and ramps: characters, other vehicles and buildable objects carried on a vehicle
 - Cargo: inventories, and weight that changes how a vehicle drives, floats and flies
 - Damage: crashes, running characters over, fights round and against a vehicle, broken and destroyed states, repairs, explosions and wrecks
-- Sound and effects: synthesized engines, rotors, horns, breakdowns and explosions; lights, exhaust smoke, wakes, tyre tracks
+- Sound and effects: synthesized engines, rotors, horns, breakdowns and explosions; lights, exhaust smoke, wakes, tyre tracks and walkers' footprints
 - Interface: a vehicle's menu and window, translated into nine languages; the routes of the vehicles under way on the world map
 - Saving and loading
 - For mod authors: definitions for everything above, events, moving parts, own engine tunings and own sounds, translations of a mod's texts, console and debug tools, traces with plots (see [USING_FRAMEWORK.md](USING_FRAMEWORK.md))
 - A test suite that runs without the game
 
 ## Phase II: what makes them run and fight (in progress)
-- More vehicle types and driving models: extending the existing capabilities with more cool stuff
+- More vehicle types and driving models: extending the existing capabilities with more cool stuff (in progress). Done: walkers on legs, an experimental hybrid model (carried on rails over the ground, a procedural walk and run by one rhythm for every speed, knees bending forward, backward or outward, two legs or more under the body or splayed round it, walking, trotting or crawling by their groups, staggered by blows, a balance meter drained by blows and bad footing, physical only when it falls, its legs then bodies hinged at hip and knee that give only a little, Recover, legs that strike the characters and vehicles in their way and crush what they stand on, feet kept out of each other's places by the room their legs have, steps that keep up with the ground at any speed, wading, footsteps, and getting up after a fall)
 - Electricity and fuel: vehicles that need to be fuelled or charged, and that run dry
 - More engine types and energy sources beyond combustion and muscle
 - Combat AI: crews that use their vehicle in a fight on their own (keeping range, bringing turrets to bear, pulling out when it breaks)

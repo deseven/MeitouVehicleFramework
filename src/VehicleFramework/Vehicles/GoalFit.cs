@@ -31,7 +31,8 @@ internal static class GoalFit
             var heights = new float[side * side];
             var types = new byte[side * side];
             map.Read(x0, z0, side, costs, heights, types);
-            var clear = Clearance(costs, heights, types, side, climb);
+            // One that wades (a walker) stands in the water its map leaves open.
+            var clear = Clearance(costs, heights, types, side, climb, map.Depth > GroundMap.Deep);
 
             // The fitting cell nearest the middle.
             int best = -1;
@@ -59,7 +60,7 @@ internal static class GoalFit
     /// Each cell's distance (cells) to the nearest ground a vehicle does not stand on: closed, costlier than <see cref="MostCost"/>,
     /// under water, or steeper than it drives up; the window's edge counts as such (what lies past it is not known).
     /// </summary>
-    static float[] Clearance(byte[] costs, float[] heights, byte[] types, int side, float[] climb)
+    static float[] Clearance(byte[] costs, float[] heights, byte[] types, int side, float[] climb, bool wades)
     {
         const float Far = 1e6f, Diagonal = 1.4142135f;
         var near = new float[side * side];
@@ -69,7 +70,7 @@ internal static class GoalFit
             {
                 int c = z * side + x;
                 bool edge = x == 0 || z == 0 || x == side - 1 || z == side - 1;
-                bool bad = edge || costs[c] == GroundMap.Closed || costs[c] / GroundMap.Unit > MostCost || types[c] == (byte)GroundType.Water;
+                bool bad = edge || costs[c] == GroundMap.Closed || costs[c] / GroundMap.Unit > MostCost || !wades && types[c] == (byte)GroundType.Water;
                 if (!bad)
                 {
                     float fallX = (heights[c + 1] - heights[c - 1]) / (2 * GroundMap.Cell), fallZ = (heights[c + side] - heights[c - side]) / (2 * GroundMap.Cell);

@@ -65,7 +65,7 @@ internal static class ClimbLimits
     /// </summary>
     public static float[] Of(VehicleDefinition d, float mass)
     {
-        var response = d.Ground ?? GroundResponse.Default;
+        var response = d.Ground ?? (d.Walker is null ? GroundResponse.Default : WalkerDynamics.Feet);
         float push = d.Power.WattsFor(Strength) * VehicleDynamics.UnitsPerWatt / (ClimbSpeed * mass * VehiclePhysics.Gravity);
         var limits = new float[GroundResponse.Count];
         for (int type = 0; type < limits.Length; type++)
@@ -113,6 +113,9 @@ internal static class ClimbLimits
     /// </summary>
     static bool Holds(VehicleDefinition d, GroundGrip ground, float grade)
     {
+        // A walker's feet stand on the slope with all its weight, as far as its soles lie flat on it.
+        if (d.Walker is { } walker) return grade <= MathF.Tan(walker.AnkleTilt) && ground.Grip >= grade;
+
         var centre = d.CentreOfMass;
         float height = centre.Y - d.Wheels.Min(w => w.Mount.Y - w.Radius - w.Travel * w.Rest);
         float count = d.Wheels.Count, sum = 0, squares = 0;

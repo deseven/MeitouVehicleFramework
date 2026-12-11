@@ -6,7 +6,7 @@ using VehicleFramework.Vehicles;
 // the fall back to idle. Usage: EngineSound [kind...|all|horn] [--turbo] [--idle rpm] [--max rpm] [--seconds pull] [--out folder].
 // "horn" renders a horn (horn.wav) instead: [--pitch hz] [--interval ratio] [--harmonics n], the defaults a car's.
 // "break" and "explosion" render a vehicle breaking down and blowing up (break-<seed>.wav, explosion-<seed>.wav): [--seed n] [--size x]
-// [--count n], n of them from the seed on.
+// [--count n], n of them from the seed on. "step" renders a walker's footstep the same way (step-<seed>.wav), with [--hard 0..1] for its speed.
 // "rotor" renders a helicopter's rotor (rotor.wav): its run-up, a hover, a pull at full lift and its run-down: [--blades n] [--rpm n]
 // [--name file] and its tone (RotorTone): [--thump-low hz] [--thump-high hz] [--thump x] [--slap x] [--slap-hz hz] [--rush x] [--decay x] [--punch octaves]
 // [--punch-seconds s] [--drive x] [--knock x] [--knock-hz hz] [--knock-decay x] [--rumble x] [--tail x] [--tail-hz hz] [--attack s] [--pulse x] [--pulse-hz hz] [--pulse-decay x] [--pulse-fall octaves] [--pulse-seconds s].
@@ -16,7 +16,8 @@ var kinds = new List<EngineKind>();
 string folder = "dist/enginesound";
 float? idle = null, max = null;
 float pull = 5;
-bool turbo = false, horn = false, rotor = false, breaking = false, explosion = false;
+bool turbo = false, horn = false, rotor = false, breaking = false, explosion = false, step = false;
+float hard = 0.5f;
 int seed = 1, count = 1;
 float size = 1;
 int blades = 3;
@@ -38,6 +39,8 @@ for (int i = 0; i < args.Length; i++)
         case "rotor": rotor = true; break;
         case "break": breaking = true; break;
         case "explosion": explosion = true; break;
+        case "step": step = true; break;
+        case "--hard": hard = float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
         case "--seed": seed = int.Parse(args[++i]); break;
         case "--count": count = int.Parse(args[++i]); break;
         case "--size": size = float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
@@ -92,12 +95,13 @@ if (horn)
     if (kinds.Count == 0) return 0;
 }
 
-if (breaking || explosion)
+if (breaking || explosion || step)
 {
     for (int n = seed; n < seed + count; n++)
     {
         if (breaking) Shot("break", n, BreakSynth.Seconds, new BreakSynth(Rate, n, size).Read);
         if (explosion) Shot("explosion", n, ExplosionSynth.Seconds, new ExplosionSynth(Rate, n, size).Read);
+        if (step) Shot("step", n, StepSynth.Seconds, new StepSynth(Rate, n, size, hard).Read);
     }
 
     if (kinds.Count == 0 && !rotor) return 0;

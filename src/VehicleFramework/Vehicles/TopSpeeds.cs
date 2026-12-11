@@ -55,7 +55,7 @@ public static class TopSpeeds
             default:
                 if (d.Resistance > 0) return OnWheels(d)?.Speed ?? 0;
                 if (!Climbs(d.LeastClimb, Rolling(d), watts, PullSpeed(d), laden)) return 0;
-                return MathF.Min(d.TopSpeed, d.Gearing?.TopSpeed ?? float.PositiveInfinity);
+                return MathF.Min(d.TopSpeed, Cap(d) ?? float.PositiveInfinity);
         }
     }
 
@@ -72,14 +72,23 @@ public static class TopSpeeds
         float watts = d.Power.Watts, laden = d.Mass + d.DesignLoad, rolling = Rolling(d), bare = d.Bare.Resistance;
         if (!Climbs(d.LeastClimb, rolling, watts, PullSpeed(d), laden)) return null;
 
-        var limits = new GroundLimits(Ground(rolling, d.Resistance, watts, laden), d.Gearing?.TopSpeed, bare > 0 ? d.Resistance / bare : 1);
+        var limits = new GroundLimits(Ground(rolling, d.Resistance, watts, laden), Cap(d), bare > 0 ? d.Resistance / bare : 1);
         return limits.Speed >= Least ? limits : null;
     }
 
     /// <summary>
+    /// What caps a ground vehicle's speed beyond its power: its gearing's top speed and a walker's pace, the lower (null: nothing).
+    /// </summary>
+    static float? Cap(VehicleDefinition d) => (d.Gearing?.TopSpeed, d.Walker?.Pace) switch
+    {
+        ({ } gears, { } pace) => MathF.Min(gears, pace),
+        var (gears, pace) => gears ?? pace,
+    };
+
+    /// <summary>
     /// The share of a ground vehicle's weight its rolling takes on dirt, the ground its top speed is worked out on.
     /// </summary>
-    static float Rolling(VehicleDefinition d) => (d.Ground ?? GroundResponse.Default)[GroundType.Dirt].Rolling;
+    static float Rolling(VehicleDefinition d) => (d.Ground ?? (d.Walker is null ? GroundResponse.Default : WalkerDynamics.Feet))[GroundType.Dirt].Rolling;
 
     /// <summary>
     /// A ground vehicle's speed under which its drive no longer grows as power over speed (units per second): its gearing's, else
@@ -159,7 +168,7 @@ public static class TopSpeeds
 /// What a ground vehicle's top speed is made of (<see cref="TopSpeeds.Limits"/>): speeds in units per second.
 /// </summary>
 /// <param name="Power">What its power alone gives against its rolling and its resistance, laden with its design load.</param>
-/// <param name="Gearbox">Its gearing's top speed (<see cref="Gearing.TopSpeed"/>), or null without gearing.</param>
+/// <param name="Gearbox">Its gearing's top speed (<see cref="Gearing.TopSpeed"/>) or a walker's pace (<see cref="WalkerDefinition.Pace"/>), the lower, or null without either.</param>
 /// <param name="Drag">Its <see cref="VehicleDefinition.Resistance"/> as fitted over the bare chassis' (1: as the chassis has it).</param>
 public sealed record GroundLimits(float Power, float? Gearbox, float Drag)
 {

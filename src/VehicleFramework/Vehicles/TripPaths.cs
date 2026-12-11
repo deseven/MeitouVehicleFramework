@@ -26,7 +26,7 @@ internal static class TripPaths
     /// costs more, the share of cliff and deep water that closes a cell, and the steepest ground any vehicle takes (rise over run).
     /// </summary>
     const int MaxExpansions = 4_000_000;
-    const float Lean = 1.2f, HardCost = 8, ClosedShare = 0.7f, Steep = 0.577f, Deep = 12;
+    const float Lean = 1.2f, HardCost = 8, ClosedShare = 0.7f, Steep = 0.577f;
     /// <summary>
     /// What a cell another candidate's way took costs more (<see cref="Find"/>'s <c>taken</c>): the candidates of one plan go different
     /// ways where the ground offers any.
@@ -74,7 +74,7 @@ internal static class TripPaths
     /// <summary>
     /// The world's cells, worked out as they are asked for and kept (the terrain does not change), and the cells its roads cross.
     /// </summary>
-    public sealed class Map(FullTerrain terrain, GroundKinds? types, RoadNetwork? roads)
+    public sealed class Map(FullTerrain terrain, GroundKinds? types, RoadNetwork? roads, float deep = GroundMap.Deep)
     {
         readonly ConcurrentDictionary<(int X, int Z), Info> _cells = new();
         readonly Lazy<HashSet<(int X, int Z)>> _roads = new(() => RoadCellsOf(roads));
@@ -105,7 +105,7 @@ internal static class TripPaths
                     int c = k * (Sub + 1) + i;
                     float a = heights[c], b = heights[c + 1], d = heights[c + Sub + 1], e = heights[c + Sub + 2];
                     float rise = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(e - d)), MathF.Max(MathF.Abs(d - a), MathF.Abs(e - b)));
-                    bool drowned = WorldWater.Height - (a + b + d + e) / 4 > Deep;
+                    bool drowned = WorldWater.Height - (a + b + d + e) / 4 > deep;
                     ulong slope = drowned ? 255UL : (ulong)MathF.Min(MaxSlope, rise / step * Scale);
                     int square = k * Sub + i;
                     if (square < 8) low |= slope << (8 * square);

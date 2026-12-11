@@ -11,7 +11,7 @@ public static class VehicleState
     /// <summary>
     /// The vehicle a carrier id names; null for another mod's carrier or none.
     /// </summary>
-    public static VehicleId? Vehicle(CarrierId carrier) => carrier.Owner == Owner ? new VehicleId(carrier.Number) : null;
+    public static VehicleId? Vehicle(CarrierId carrier) => carrier.Owner == Owner && carrier.Number > 0 ? new VehicleId(carrier.Number) : null;
 
     extension(VehicleId id)
     {

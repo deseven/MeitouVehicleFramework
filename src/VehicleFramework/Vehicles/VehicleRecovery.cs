@@ -74,7 +74,7 @@ internal static class VehicleRecovery
         return null;
     }
 
-    static bool Level(IWalkability walk, VehicleDefinition d, Vector3 p, float yaw)
+    internal static bool Level(IWalkability walk, VehicleDefinition d, Vector3 p, float yaw)
     {
         if (!walk.IsWalkable(p.X, p.Z) || walk.TerrainHeight(p.X, p.Z) < WorldWater.Height) return false;
 
@@ -88,6 +88,7 @@ internal static class VehicleRecovery
             (low, high) = (MathF.Min(low, y), MathF.Max(high, y));
         }
 
-        return high - low <= LevelShare * d.Size.Z;
+        // A walker stands on a slope half as steep as its soles hold: one that fell on a hillside found no spot as level as wheels need.
+        return high - low <= (d.Walker is { } walker ? MathF.Tan(walker.AnkleTilt / 2) : LevelShare) * d.Size.Z;
     }
 }

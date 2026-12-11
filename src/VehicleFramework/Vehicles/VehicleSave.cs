@@ -39,6 +39,7 @@ static class VehicleSave
         public int Still { get; init; }
         public bool Held { get; init; }
         public bool Down { get; init; }
+        public float[]? Walk { get; init; }
     }
 
     /// <summary>
@@ -74,6 +75,7 @@ static class VehicleSave
             Still = v.Still,
             Held = v.Held,
             Down = v.Down,
+            Walk = v.Walk,
         }).ToList();
         JsonSerializer.Serialize(stream, new File(noticeRead, entries));
     }
@@ -114,6 +116,7 @@ static class VehicleSave
                 Still = e.Still,
                 Held = e.Held,
                 Down = e.Down,
+                Walk = e.Walk,
             }, e.Items);
         }
     }

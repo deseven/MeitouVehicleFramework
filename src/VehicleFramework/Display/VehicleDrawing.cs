@@ -183,6 +183,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         }
 
         for (int k = bare; k < _pieces.Count && now.Destroyed; k++) _pieces[k] = new Piece(_pieces[k].Mesh, Gone, rotation, position);
+        if (definition.Walker is { } walker) Legs(walker, now, before, alpha, position, rotation);
 
         // The ramp's plate where its slide and tilt have it, a plate that only tilts made as long as its fit, and its gate.
         if (definition.Ramp is { } ramp)
@@ -202,6 +203,23 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
         }
 
         return (position, rotation);
+    }
+
+    /// <summary>
+    /// A walker's thighs, shins and feet from its hips to its feet between the two snapshots (<see cref="LegDrawing"/>).
+    /// </summary>
+    void Legs(WalkerDefinition walker, VehicleSnapshot now, VehicleSnapshot? before, float alpha, Vector3 position, Quaternion rotation)
+    {
+        for (int i = 0; i < walker.Legs.Count; i++)
+        {
+            var leg = walker.Legs[i];
+            var view = now.Legs.Length > i ? now.Legs[i] : LegDrawing.Standing(walker, leg, position, rotation);
+            if (before is { } then && then.Legs.Length > i) view = LegDrawing.Mix(then.Legs[i], view, alpha);
+            var pose = LegDrawing.Of(leg, view, position, rotation);
+            if (leg.ThighMesh is { } thigh) _pieces.Add(new Piece(thigh, 1, pose.Thigh, pose.Hip));
+            if (leg.ShinMesh is { } shin) _pieces.Add(new Piece(shin, 1, pose.Shin, pose.Knee));
+            if (leg.FootMesh is { } foot) _pieces.Add(new Piece(foot, 1, pose.Foot, pose.Ankle));
+        }
     }
 
     /// <summary>

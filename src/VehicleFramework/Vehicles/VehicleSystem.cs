@@ -88,6 +88,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     int _lastId;
     readonly VehicleCollisions _collisions;
     readonly VehicleCrashes _crashes;
+    readonly WalkerLegs _legs;
     readonly VehicleBlasts _blasts;
     readonly VehicleObstacles _obstacles = new();
     /// <summary>
@@ -124,6 +125,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Listeners = new VehicleListeners(this, listeners ?? []);
         _collisions = new VehicleCollisions(data);
         _crashes = new VehicleCrashes(data, crashRolls);
+        _legs = new WalkerLegs(data, crashRolls);
         _blasts = new VehicleBlasts(data, crashRolls);
         _definitions = definitions;
         _environment = environment;
@@ -205,6 +207,39 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
+    /// How long a fallen walker lies still before it gets up (seconds), the speed under which it lies still (units per second), and
+    /// how far over it may lie to get up at all (its up direction's height: past its side, on its back, it does not).
+    /// </summary>
+    const float RiseWait = 1.5f, LainSpeed = 3, RiseUpLeast = -0.3f;
+
+    /// <summary>
+    /// A fallen walker's getting up: whether it could from how it lies (not on its back, on ground level enough, working), and
+    /// with its driver aboard and lain still a while, the start of it (<see cref="WalkerDynamics.Rise"/>). One that loses its
+    /// driver or breaks while at it gives up and lies.
+    /// </summary>
+    void GetUp(World world, Vehicle v)
+    {
+        if (v.Walk is not { Fallen: true } walk || v.Definition.Walker is not { } walker) return;
+
+        bool works = walker.RiseSeconds > 0 && !v.Destroyed && !v.Broken && v.Carrier is null;
+        if (walk.Rise > 0)
+        {
+            walk.Rises = works;
+            v.StillTicks = 0;
+            if (!works || v.Driver.IsNone) walk.Rise = 0;
+            return;
+        }
+
+        float yaw = VehicleRecovery.Heading(v.Rotation);
+        walk.Rises = works && Vector3.Transform(Vector3.UnitY, v.Rotation).Y > RiseUpLeast && VehicleRecovery.Level(world.Walkability, v.Definition, v.Position, yaw);
+        walk.Lain = v.Velocity.LengthSquared() < LainSpeed * LainSpeed ? walk.Lain + world.TickSeconds : 0;
+        if (!walk.Rises || v.Driver.IsNone || walk.Lain < RiseWait || Placed(world, v.Definition, v.Position) is not { } origin) return;
+
+        Hold(v, false);
+        WalkerDynamics.Rise(v, _physics!, origin, yaw);
+    }
+
+    /// <summary>
     /// Stands a balanced vehicle that lies fallen up where it lies, facing its heading, still (taking a seat does it).
     /// </summary>
     internal void Raise(World world, Vehicle v)
@@ -217,6 +252,18 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// The turn a tilt test starts from: its heading's (level) when it gives one, else the vehicle's own.
     /// </summary>
     static Quaternion TiltTurn(TiltVehicle tilt, Vehicle v) => tilt.Yaw is { } yaw ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw) : v.Rotation;
+
+    /// <summary>
+    /// Changes the velocity of <paramref name="v"/>'s body by <paramref name="velocity"/> (a held body let go first; serial phases).
+    /// </summary>
+    void Shove(Vehicle v, Vector3 velocity)
+    {
+        Hold(v, false);
+        var body = _physics!.Simulation.Bodies[v.Body];
+        body.Velocity.Linear += velocity;
+        body.Awake = true;
+        v.StillTicks = 0;
+    }
 
     /// <summary>
     /// Sets vehicle <paramref name="v"/>'s body where <paramref name="place"/> puts it, moving as it says (a held body let go first, so it moves;
@@ -235,6 +282,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         (v.Position, v.Rotation, v.Speed, v.GroundSpeed, v.StillTicks, v.Velocity) = (place.Position, rotation, 0, flat.Length(), 0, place.Velocity);
         // Put upright, a balanced one that lay fallen stands again (one put down on its side falls as any, with its riders).
         if (!VehicleBalance.Fallen(v.Definition, rotation)) v.Down = false;
+        // A walker stands on its feet where it is put (one put down past its fall tilt lies).
+        if (v.Definition.Walker is not null) v.Walk = WalkerDynamics.Standing(v.Definition, place.Position, rotation);
         v.Crash.Clear();   // put there: no jolt
     }
 
@@ -296,8 +345,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             ground = terrain;
         }
 
-        // One without wheels (a required component missing) lies on its body.
-        return at with { Y = ground + (d.Wheels is [var wheel, ..] ? wheel.Radius + wheel.Travel * 0.5f - wheel.Mount.Y : d.Size.Y / 2) };
+        // One without wheels (a required component missing) lies on its body; a walker stands on its feet.
+        return at with { Y = ground + (d.Walker is not null || d.Wheels.Count == 0 ? VehicleFitting.Stance(d) : d.Wheels[0].Radius + d.Wheels[0].Travel * 0.5f - d.Wheels[0].Mount.Y) };
     }
 
     /// <summary>
@@ -321,7 +370,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Repairs.Forget(id);
         SeatJobs.Forget(id);
         _collisions.Forget(world.Tick, id);
+        _legs.Forget(world, id);
         VehicleObstacles.Remove(world, id);
+        v.Limbs?.Remove(_physics!);
         _physics!.RemoveBody(v.Body);
         if (v.Plate is { } plate) _physics.RemoveBody(plate.Body);
         if (v.Gate is { } gate) _physics.RemoveBody(gate.Body);
@@ -396,6 +447,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is DamageVehicle hit && Find(hit.Vehicle) is { } hurt && hit.Damage > 0) Hurt(world, hurt, hit.Damage);
             else if (command is RecoverVehicle recover && Find(recover.Vehicle) is { } flipped) Recover(world, flipped, recover.At);
             else if (command is PlaceVehicle place && Find(place.Vehicle) is { } placed) Place(placed, place);
+            else if (command is ShoveVehicle shove && Find(shove.Vehicle) is { } shoved) Shove(shoved, shove.Velocity);
             else if (command is InstallComponent install && Find(install.Vehicle) is { } fitted) VehicleFitting.Install(world, this, _physics!, fitted, install);
             else if (command is RemoveComponent strip && Find(strip.Vehicle) is { } stripped) VehicleFitting.Remove(world, this, _physics!, stripped, strip);
             else if (command is TiltVehicle tilt && Find(tilt.Vehicle) is { } tilted) tilted.Tilt = new VehicleTilt(tilt, tilted.Position, TiltTurn(tilt, tilted));
@@ -504,9 +556,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 if (!v.Held) StepOne(v, surfaces, v.Watts, dt, (world.Tick + step / (float)Steps) * world.TickSeconds);
 
             _physics!.Step(dt);
+            foreach (var v in _vehicles)
+                if (v.Limbs is { } limbs && v.Walk is { } walk) limbs.Follow(v, _physics, walk);
         }
 
         foreach (var v in _vehicles) _collisions.Step(world, v, _physics!);
+        foreach (var v in _vehicles) _legs.Step(world, this, v, _vehicles, _physics!);
         foreach (var v in _vehicles) Settle(world, v);
         foreach (var v in _vehicles) Flood(world, v);
         foreach (var v in _vehicles) Burn(world, v);
@@ -514,7 +569,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Falls.Step(world, _data);
         _obstacles.Step(world, _vehicles, _physics!);
         _physics!.Tiles.Sweep(world.Tick);
-        if (world.Tick % ForgetEveryTicks == 0) _collisions.Forget(world.Tick);
+        if (world.Tick % ForgetEveryTicks == 0)
+        {
+            _collisions.Forget(world.Tick);
+            _legs.Forget(world.Tick);
+        }
     }
 
     void StepOne(Vehicle v, VehicleDynamics.Surfaces surfaces, float watts, float dt, float time)
@@ -524,6 +583,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         if (v.Definition.Medium == VehicleMedium.Air) FlightDynamics.Step(v, _physics!, surfaces, dt, time);
         else if (v.Definition.Medium == VehicleMedium.Water) HullDynamics.Step(v, _physics!, v.Input, watts, dt, Afloat(v));
+        else if (v.Definition.Walker is not null) WalkerDynamics.Step(v, _physics!, surfaces, v.Input, watts, dt);
         else VehicleDynamics.Step(v, _physics!, surfaces, v.Input, watts, dt, _cheats.Contains(VehicleCheat.MaxGrip));
     }
 
@@ -553,6 +613,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         SeatWaiting(world, v);
         VehicleFitting.Sync(world, this, _physics!, v);
         Tip(world, v);
+        GetUp(world, v);
         CheckRiders(world, v);
         v.Watts = Watts(world, v);
         VehicleDecks.Gather(world, v);
@@ -607,7 +668,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         _paths!.Ask(v, _vehicles, world.Tick);
         if (v.Route.Failure != RouteFailure.None) GiveUp(world, v);
 
-        bool going = v.Route.Goal is not null && !v.Driver.IsNone || v.Airborne;
+        // A walker that has not set its feet down yet is not parked.
+        bool going = v.Route.Goal is not null && !v.Driver.IsNone || v.Airborne || v.Walk is { Settled: false };
         // A kneeling ramp on the move keeps the body free: held, it would not sink or rise on its springs.
         bool kneeling = v.Definition.Ramp is { Kneel: > 0 } && v.RampLowered is > 0 and < 1;
         v.StillTicks = going || kneeling || MathF.Abs(v.Speed) > MovingSpeed ? 0 : v.StillTicks + 1;
@@ -799,13 +861,27 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     const float FloodLeast = 1, FloodMost = 1000, FloodDeepest = 10;
 
     /// <summary>
+    /// The water's damage a second to a walker (or a body without wheels) whose whole body is just under it; deeper, it rises to
+    /// <see cref="FloodMost"/> at <see cref="FloodDeepest"/> of its body's heights over its top.
+    /// </summary>
+    const float CabinFlood = 30;
+
+    /// <summary>
     /// A ground vehicle in water deeper than its wheels are high takes the water's damage for the tick: the depth over its wheels' bottoms on
-    /// average, in their average diameters.
+    /// average, in their average diameters. A walker's legs stand in the water unharmed: it is hurt only with its body under.
     /// </summary>
     void Flood(World world, Vehicle v)
     {
         var d = v.Definition;
-        if (d.Medium != VehicleMedium.Ground || d.Wheels.Count == 0 || v.Destroyed) return;
+        if (d.Medium != VehicleMedium.Ground || v.Destroyed) return;
+
+        // One on legs, or lying on its body: only with its whole body under the water, by how far over its top the water stands.
+        if (d.Walker is not null || d.Wheels.Count == 0)
+        {
+            float over = WorldWater.Height - (v.Position.Y + MathF.Abs(Vector3.Transform(Vector3.UnitY, v.Rotation).Y) * d.Size.Y / 2);
+            if (over > 0) Hurt(world, v, (CabinFlood + (FloodMost - CabinFlood) * MathF.Min(1, over / (FloodDeepest * d.Size.Y))) * world.TickSeconds);
+            return;
+        }
 
         float depth = 0, diameter = 0;
         for (int w = 0; w < d.Wheels.Count; w++)
@@ -840,7 +916,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     {
         VehicleMedium.Water => Grounded(world, v) || VehicleRecovery.Tilted(v.Rotation, VehicleRecovery.GroundTilt),
         VehicleMedium.Air => !v.Airborne && VehicleRecovery.Tilted(v.Rotation, VehicleRecovery.AirTilt),
-        _ => v.Definition.Deck is null && VehicleRecovery.Tilted(v.Rotation, VehicleRecovery.GroundTilt),
+        _ => v.Definition.Deck is null && (VehicleRecovery.Tilted(v.Rotation, VehicleRecovery.GroundTilt) || v.Walk is { Fallen: true }),
     };
 
     /// <summary>
@@ -885,6 +961,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             (v.Kept, v.KeptAt) = (pause ? body.Velocity : null, tick);
             body.Velocity = default;
             body.BecomeKinematic();
+            // A fallen walker's legs wait as their state, without bodies; its step makes them again.
+            if (v.Limbs is { } limbs)
+            {
+                limbs.Remove(_physics);
+                v.Limbs = null;
+                if (!pause && v.Walk is { } walk)
+                    for (int i = 0; i < walk.Legs.Length; i++) (walk.Legs[i].UpperMotion, walk.Legs[i].LowerMotion) = (default, default);
+            }
         }
         else
         {
@@ -1118,8 +1202,11 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         var touch = _physics.TakeTouch(v.Body);
         v.Touching = touch.Touched;
-        _crashes.Step(world, this, v, body.Velocity.Linear, touch);
+        // A standing walker's bounce and sway are its gait's, not crashes: only what was done to it counts.
+        bool walking = v.Walk is { Toppling: false, Fallen: false };
+        _crashes.Step(world, this, v, walking ? body.Velocity.Linear - v.Walk!.Own : body.Velocity.Linear, touch, walking);
         if (RouteTrace.On && v.Definition.Balance is not null && !v.Held) RouteTrace.Balance(v, world.Tick);
+        if (RouteTrace.On && v.Walk is { } gait && !v.Held) RouteTrace.Walk(v, gait, world.Tick);
         VehicleRiders.Track(world, v);
 
         // Not the walkers: they are put at their places before the tick's animation (VehicleWalkers), so that it sees them move.
@@ -1303,7 +1390,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Destroyed = v.Destroyed,
             Stranded = world is { } sea && Stranded(sea, v),
             Recoverable = world is { } here && Recoverable(here, v),
+            Rises = v.Walk is { Fallen: true, Rises: true },
             Down = v.Down,
+            Legs = v.Walk is { } walk && v.Definition.Walker is { } walker ? [.. walk.Legs.Select((l, i) => i < walker.Legs.Count ? WalkerDynamics.View(walker.Legs[i], l) : new LegView(l.Foot, l.Yaw, l.Normal, l.Planted))] : [],
             EngineOn = v.EngineOn,
             EngineAge = v.EngineOn && world is { } now ? (now.Tick - v.EngineStarted) * now.TickSeconds : 0,
             Burning = v.Destroyed ? (world?.Tick ?? 0) < v.BurnUntil : v.Broken,
@@ -1383,6 +1472,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 Still = v.StillTicks,
                 Held = v.Held,
                 Down = v.Down,
+                Walk = v.Walk is { } walk ? WalkerSave.Write(walk) : null,
             };
         }
     }
@@ -1479,6 +1569,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 if (float.IsFinite(wheels[w])) v.Wheels[w].Compression = wheels[w];
 
         v.StillTicks = Math.Max(0, saved.Still);
+        if (v.Definition.Walker is { } walker && saved.Walk is { } walk) v.Walk = WalkerSave.Read(walk, walker.Legs.Count);
         if (saved.Held) Hold(v, true);
         else if (saved.Motion is { Length: 6 } m && m.All(float.IsFinite) && !v.Destroyed)
             _physics!.Simulation.Bodies[v.Body].Velocity = new BepuPhysics.BodyVelocity(new Vector3(m[0], m[1], m[2]), new Vector3(m[3], m[4], m[5]));
@@ -1535,6 +1626,36 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Route.Goal ?? Vector3.Zero);
             hasher.Add(v.Route.Next);
             if (v.Definition.Balance is not null) hasher.Add(v.Down);
+            if (v.Walk is { } walk)
+            {
+                hasher.Add(walk.Fallen);
+                hasher.Add(walk.Swinging);
+                hasher.Add(walk.Phase);
+                hasher.Add(walk.Speed);
+                hasher.Add(walk.Turn);
+                hasher.Add(walk.Surge);
+                hasher.Add(walk.Lift);
+                hasher.Add(walk.Rocking);
+                hasher.Add(walk.Stagger);
+                hasher.Add(walk.Balance);
+                hasher.Add(walk.Toppling);
+                hasher.Add(walk.Rise);
+                hasher.Add(walk.Lain);
+                hasher.Add(walk.Rises);
+                foreach (var leg in walk.Legs)
+                {
+                    hasher.Add(leg.Foot);
+                    hasher.Add(leg.Planted);
+                    hasher.Add(leg.Swung);
+                    hasher.Add(leg.Lasts);
+                    hasher.Add(leg.Push);
+                    hasher.Add(leg.Rest);
+                    hasher.Add(leg.Jointed);
+                    hasher.Add(leg.Blocked);
+                    hasher.Add(leg.Upper.Position);
+                    hasher.Add(leg.Lower.Position);
+                }
+            }
             // Only where it shows: the hash of a vehicle without moving clips stays as it was.
             if (v.Definition.Seats.Any(s => s.MovingClip is not null))
             {
@@ -1555,6 +1676,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         hasher.Add(Repairs.Count);
         hasher.Add(SeatJobs.Count);
         hasher.Add(_collisions.Count);
+        hasher.Add(_legs.Count);
         hasher.Add(Horns.Count);
         hasher.Add(Falls.Count);
         hasher.Add(Wedges.Count);

@@ -102,6 +102,12 @@ public sealed record RecoverVehicle(VehicleId Vehicle) : SimCommand
 }
 
 /// <summary>
+/// A blow to a vehicle (a mod's blast or ram, the agent's shove test): its body's velocity changes by <see cref="Velocity"/> (world,
+/// units per second) at once, and the physics takes it from there. A walker staggers by it or falls.
+/// </summary>
+public sealed record ShoveVehicle(VehicleId Vehicle, Vector3 Velocity) : SimCommand;
+
+/// <summary>
 /// Puts a vehicle at <see cref="Position"/> (its origin) turned by <see cref="Rotation"/>, moving at <see cref="Velocity"/> (still by default; a
 /// mod's teleport; the agent's tip test): its body is set there as it is, without a look at the ground, and the physics takes it from
 /// there.

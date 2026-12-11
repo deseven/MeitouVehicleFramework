@@ -6,13 +6,13 @@
 The framework has no vehicles of its own: it is the base that vehicle mods are built on. To get something to drive, subscribe to a vehicle mod such as [Mad Beep](https://steamcommunity.com/sharedfiles/filedetails/?id=3851326964).
 
 ## What it does
-- Ground, water and air vehicles, each with its own physics, motorcycles that lean and fall among them
+- Ground, water and air vehicles, each with its own physics, motorcycles that lean and fall among them, and walking machines on legs (experimental) that crush who gets under their feet and kick or trip over other vehicles
 - Move orders with pathfinding and convoys, or direct control with a held right button
 - Seats for drivers, passengers and turret gunners; seats can be given as jobs
 - Decks and ramps that carry characters, other vehicles and buildings
 - Cargo, and vehicles built from parts that are real items
 - Crashes, damage, repairs through the Engineer job, explosions and wrecks
-- Synthesized engine sounds, lights, smoke, wakes and tyre tracks
+- Synthesized engine sounds, lights, smoke, wakes, tyre tracks and walkers' footprints
 
 ## Limitations of the preview
 - Vehicles are not part of the world yet: they come from the console (`vehicle-spawn`) or the debug menu (F10)

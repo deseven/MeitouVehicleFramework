@@ -41,11 +41,18 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     const float AirThrowClearance = 3;
 
     /// <summary>
-    /// After the step: <paramref name="v"/>'s jolt this tick (<paramref name="velocity"/> its body's now); an impact that ended counts.
+    /// After the step: <paramref name="v"/>'s jolt this tick (<paramref name="velocity"/> its body's now, a standing walker's without its
+    /// gait's own motion: <paramref name="walking"/>); an impact that ended counts. A walker's motion is forgotten when it starts or stops
+    /// walking, which changes what its velocity is taken as.
     /// </summary>
-    public void Step(World world, VehicleSystem system, Vehicle v, Vector3 velocity, (bool Touched, int Vehicle) touch)
+    public void Step(World world, VehicleSystem system, Vehicle v, Vector3 velocity, (bool Touched, int Vehicle) touch, bool walking = false)
     {
         var state = v.Crash;
+        if (state.Walking != walking)
+        {
+            state.Clear();
+            state.Walking = walking;
+        }
         state.Note(touch);
         // A broken one's hard stop is no crash; one falling out of the air has none, and its landing counts.
         if (v.Held || v.Broken && !v.Airborne || v.Carrier is not null || v.Tilt is not null)
@@ -271,6 +278,11 @@ internal sealed class CrashState
         Peak = MathF.Max(Peak, g);
         Contact |= _sinceTouch <= Window;
     }
+
+    /// <summary>
+    /// Whether the velocities it holds are a standing walker's, without its gait's own motion.
+    /// </summary>
+    public bool Walking { get; set; }
 
     /// <summary>
     /// Forgets the motion (the body was held, carried or put somewhere): nothing to compare with, no impact under way.
