@@ -351,3 +351,18 @@ msgstr "Вырабатывает"
 
 msgid "buildings: {1}"
 msgstr "постройки: {1}"
+
+msgid "Batteries"
+msgstr "Аккумуляторы"
+
+msgid "Overview"
+msgstr "Обзор"
+
+msgid "Capacity"
+msgstr "Вместимость"
+
+msgid "Drive"
+msgstr "Привод"
+
+msgid "In use"
+msgstr "Используется"

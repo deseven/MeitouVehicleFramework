@@ -37,7 +37,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Look and sound
 - Synthesized engine, rotor, horn, break and explosion sounds, no samples needed
 - Lights, exhaust smoke, wakes, debris
-- Electricity: a running engine's generator powers the lamps, the manned turrets and the buildings on a deck at the cost of some drive power; what it can't supply is switched off, lamps last, and the vehicle's window shows it. Only the driver starts and stops the engine, and one left running stays so
+- Electricity: a running engine's generator powers the lamps, the manned turrets and the buildings on a deck at the cost of some drive power, generators and batteries built on the deck add their own; what it can't supply is switched off, lamps last, and the vehicle's window shows it. Only the driver starts and stops the engine, and one left running stays so
 - A vehicle's own menu and window (a picture of the vehicle with its slots, and its figures), translated into the game's languages
 - The routes of the vehicles under way drawn on the world map
 

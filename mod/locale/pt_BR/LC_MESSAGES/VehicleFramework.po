@@ -351,3 +351,18 @@ msgstr "Gera"
 
 msgid "buildings: {1}"
 msgstr "construções: {1}"
+
+msgid "Batteries"
+msgstr "Baterias"
+
+msgid "Overview"
+msgstr "Visão geral"
+
+msgid "Capacity"
+msgstr "Capacidade"
+
+msgid "Drive"
+msgstr "Tração"
+
+msgid "In use"
+msgstr "Em uso"

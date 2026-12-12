@@ -7,7 +7,7 @@ namespace VehicleFramework.Display;
 /// <summary>
 /// The buildings stowed on a vehicle's closed deck, drawn with the vehicle: the engine leaves a stowed building out of
 /// the static world, so each is drawn as its building's look (<see cref="ModMeshes.DrawBuilding"/>) where it stands on the deck, moved with the
-/// vehicle's pose of the frame.
+/// vehicle's pose of the frame, its turning parts (a wind generator's) turning as the site's.
 /// </summary>
 sealed class CargoDrawing(ModContext mod)
 {
@@ -19,7 +19,7 @@ sealed class CargoDrawing(ModContext mod)
             if (!site.Stowed || site.Carrier != v.Id.Carrier) continue;
 
             var onDeck = Matrix4x4.CreateFromQuaternion(site.CarriedTurn) * Matrix4x4.CreateTranslation(site.CarriedAt);
-            mod.Meshes.DrawBuilding("cargo " + site.Id, site.Record, onDeck * vehicle);
+            mod.Meshes.DrawBuilding("cargo " + site.Id, site.Record, onDeck * vehicle, null, v.Id.Carrier, site.Id);
         }
     }
 }

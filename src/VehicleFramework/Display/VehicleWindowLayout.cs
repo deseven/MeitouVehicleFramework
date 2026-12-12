@@ -24,10 +24,10 @@ static class VehicleWindowLayout
     internal const string Doll = "Doll", Picture = "Picture", Warning = "Warning", Back = "Back", Title = "Title";
 
     /// <summary>
-    /// The rows of a name and a value, the slots' blocks and the captions of an open slot's component's own slots (a vehicle
+    /// The rows of a name and a value, the headings over their groups, the slots' blocks and the captions of an open slot's component's own slots (a vehicle
     /// with more shows the first ones).
     /// </summary>
-    internal const int Rows = 16, Blocks = 24, Fittings = 8;
+    internal const int Rows = 16, Headings = 4, Blocks = 24, Fittings = 8;
 
     /// <summary>
     /// What the game's window template takes of a window round its inside, in template pixels: the borders, and the caption
@@ -57,6 +57,13 @@ static class VehicleWindowLayout
     internal static string Name(int row) => "Name" + N(row);
 
     internal static string Value(int row) => "Value" + N(row);
+
+    /// <summary>
+    /// The heading over the rows' group number <paramref name="group"/>: painted, in the rust of the game's own headings.
+    /// </summary>
+    internal static string Heading(int group) => "Heading" + N(group);
+
+    internal const string HeadingInk = "0.8 0.47 0.27";
 
     /// <summary>
     /// The button of shown slot number <paramref name="block"/>, and the slot's state under it.
@@ -90,6 +97,7 @@ static class VehicleWindowLayout
                   {Label(Title, CaptionInk, font: CaptionFont, align: "Center")}
                   {fittings}
                   {rows}
+                  {string.Join('\n', Enumerable.Range(0, Headings).Select(h => Label(Heading(h), HeadingInk, font: CaptionFont)))}
                   {Label(Warning, BadInk, wrap: true)}
                 </Widget>
               </Widget>

@@ -12,7 +12,7 @@ namespace VehicleFramework.Display;
 /// (<see cref="ModContext.Meshes"/>), its pose between the last two snapshots by the frame's alpha; its stowed cargo
 /// (<see cref="CargoDrawing"/>) and its seats' turrets (<see cref="TurretSeatDrawing"/>) with it; a broken one's engine burning
 /// (<see cref="WreckEffects"/>); dust kicked where a driven wheel spins or pulls away (<see cref="ModContext.GroundEffect"/>); the lit vehicles'
-/// lamps (<see cref="VehicleLamps"/>), their glass glowing at night. Display only.
+/// lamps (<see cref="ModMeshes.Lamps"/>), their glass glowing at night. Display only.
 /// </summary>
 sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
 {
@@ -127,7 +127,7 @@ sealed class VehicleDrawing(ModContext mod, EngineRevs revs)
             HullWakes.Offer(v, position, rotation, frame.CameraTarget);
             Lamps(v, position, rotation);
         }
-        VehicleLamps.Show(_lamps);
+        mod.Meshes.Lamps(_lamps);
         _exhaust.Show();
         _wakes.Show();
 

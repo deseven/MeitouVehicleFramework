@@ -174,6 +174,9 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     public int DeckDead { get; init; }
     public float ElectricAsked { get; init; }
     public float ElectricLoad { get; init; }
+    public float EngineLoad { get; init; }
+    public float DeckMakes { get; init; }
+    public float DeckFlow { get; init; }
     public bool LampsDead { get; init; }
     public bool[] Dead { get; init; } = [];
     /// <summary>

@@ -24,15 +24,15 @@ internal static class VehicleCargo
     const float MovedSquared = 1e-4f, SameTurn = 0.999999f;
 
     /// <summary>
-    /// Before the step: a closing deck (and a closed one now and then) takes the buildings on it aboard; its cargo is stowed or stands again as the
-    /// deck closes or opens.
+    /// Before the step: a closing deck (and any deck now and then: what is built on an open one is the vehicle's to power) takes the buildings on
+    /// it aboard; its cargo is stowed or stands again as the deck closes or opens.
     /// </summary>
     public static void Gather(World world, Vehicle v)
     {
         if (v.Definition is not { Deck: { } deck, Ramp: not null }) return;
 
         bool closed = !(v.RampDown && v.RampLowered >= 1);
-        if (closed && (!v.DeckClosed || world.Tick % LookTicks == 0)) Load(world, v, deck);
+        if (closed && !v.DeckClosed || world.Tick % LookTicks == 0) Load(world, v, deck);
         if (closed == v.DeckClosed) return;
 
         v.DeckClosed = closed;
@@ -54,6 +54,7 @@ internal static class VehicleCargo
             if (!deck.Holds(local, DeckReach)) continue;
 
             site.Carried = new CarriedSite(v.Id.Carrier, local, Quaternion.Normalize(back * site.Rotation));
+            if (site.Town > 0) Meitou.Simulation.Construction.ConstructionSystem.LeaveTown(world, site);   // built there before a deck's buildings were in no town
             v.Cargo.Add(site.Id);
         }
     }
@@ -87,6 +88,7 @@ internal static class VehicleCargo
             if (Vector3.DistanceSquared(position, site.Position) < MovedSquared && MathF.Abs(Quaternion.Dot(rotation, site.Rotation)) > SameTurn) continue;
 
             world.Buildings.Move(site, position, rotation);
+            world.Fixtures.RelocateBuilding(site);   // its bed, still lain in on a closed deck
             world.Machines.Find(id)?.MoveTo(position);
             var forward = Vector3.Transform(Vector3.UnitZ, rotation);
             combat?.MoveTurret(id, position, MathF.Atan2(forward.X, forward.Z));

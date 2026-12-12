@@ -500,11 +500,37 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
+    /// Where a <see cref="SpawnVehicle"/>'s vehicle goes: the nearest spot round the asked one where it stands level, on dry walkable ground
+    /// and clear of every other vehicle by both bodies' radii (<see cref="VehicleRecovery.Spot"/>); the asked one when none is in reach, or
+    /// for a water vehicle, which finds its own water. It looks <see cref="SpawnRings"/> rings out (120 m: past the longest vehicles).
+    /// </summary>
+    const int SpawnRings = 60;
+
+    Vector3 Clear(World world, SpawnVehicle spawn)
+    {
+        if (!_definitions.TryGetValue(spawn.Definition, out var registered)) return spawn.Position;
+
+        var d = registered.Stocked;
+        bool Free(Vector3 p)
+        {
+            foreach (var other in _vehicles)
+            {
+                float apart = d.Radius + other.Definition.Radius;
+                if (Vector2.DistanceSquared(new(p.X, p.Z), new(other.Position.X, other.Position.Z)) < apart * apart) return false;
+            }
+
+            return true;
+        }
+
+        return VehicleRecovery.Spot(world.Walkability, d, spawn.Position, spawn.Yaw, Free, SpawnRings) ?? spawn.Position;
+    }
+
+    /// <summary>
     /// A <see cref="SpawnVehicle"/>: the vehicle, its driver seated, then its passengers in the free seats; its ramp starts down.
     /// </summary>
     void Spawned(World world, SpawnVehicle spawn)
     {
-        var id = Spawn(world, spawn.Definition, spawn.Position, spawn.Yaw);
+        var id = Spawn(world, spawn.Definition, Clear(world, spawn), spawn.Yaw);
         if (id.IsNone)
         {
             Console.Error.WriteLine($"vehicles  no vehicle '{spawn.Definition}' put at {spawn.Position}: no such definition, no water near or too deep");
@@ -625,7 +651,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         v.Watts = Watts(world, v);
         VehicleDecks.Gather(world, v);
         VehicleWeights.Update(world, _physics!, v, _vehicles);
+        bool closed = v.DeckClosed;
         VehicleCargo.Gather(world, v);
+        if (v.DeckClosed && !closed && v.Cargo.Count > 0) (v.StowedAt, v.StowedGeneration) = (world.Tick, _environment!.Generation);
         VehicleLoads.Check(this, _physics!, v);
         // The ground round it first, then along where it heads: a disc wide enough for its speed all round took more tiles a tick than
         // the budget gives where every tile has trees, the ground under a fast car was not ready, and it was stopped dead for it.
@@ -695,7 +723,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         bool uncovered = !high && !_physics.Tiles.Covered(v.Position, reach), away = DriverAway(world, v);
         // A blast's push is the body's own for a while: a parked one, a deck open as a building.
         // So is a wreck's hull until it lies on the bed: afloat with its ramp down it would hang there as a building.
-        bool hold = moved || uncovered || world.Tick >= v.ThrownUntil && !Sinking(world, v) && (parked || open || away);
+        bool hold = moved || uncovered || Stowing(world, v) || world.Tick >= v.ThrownUntil && !Sinking(world, v) && (parked || open || away);
         if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > TraceHoldSpeed || v.Destroyed))
         {
             RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
@@ -708,6 +736,25 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         Hold(v, hold, pause, world.Tick);
         if (RouteTrace.On) RouteTrace.Shuffle(v, world.Tick);
+    }
+
+    /// <summary>
+    /// The ticks a vehicle whose cargo was just stowed waits at most for the host's collision without it.
+    /// </summary>
+    const int StowTicks = 120;
+
+    /// <summary>
+    /// Whether <paramref name="v"/> still waits for the static scene to lose the buildings it just stowed: they stood in the world on its deck,
+    /// inside its body's box, and the scene has them until the host's collision is made again (then the tiles are not covered, and that holds
+    /// it). Let go before, its body was pushed out of them at the solver's full speed, and kept that push through the wait for the tiles.
+    /// </summary>
+    bool Stowing(World world, Vehicle v)
+    {
+        if (v.StowedAt < 0) return false;
+        if (_environment!.Generation == v.StowedGeneration && world.Tick - v.StowedAt < StowTicks) return true;
+
+        v.StowedAt = -1;
+        return false;
     }
 
     /// <summary>
@@ -1433,6 +1480,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             EngineAge = v.EngineOn && world is { } now ? (now.Tick - v.EngineStarted) * now.TickSeconds : 0,
             ElectricAsked = v.ElectricAsked,
             ElectricLoad = v.ElectricLoad,
+            EngineLoad = v.EngineLoad,
+            DeckMakes = v.DeckMakes,
+            DeckFlow = v.DeckFlow,
             LampsDead = v.LampsDead,
             DeckDead = v.DeckDead,
             Dead = [.. v.Dead],

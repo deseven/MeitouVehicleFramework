@@ -136,7 +136,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             : d.Powerless ? VehicleSystem.PowerlessText(d) : null;
         // The warning's room is kept on a vehicle that may get one, so the right side does not jump when it comes and goes.
         bool warns = warning is not null || d.Bare.Slots.Any(s => s.Required);
-        float infoHeight = rows.Count * RowHeight + (warns ? WarningHeight : 0);
+        float infoHeight = RowsHeight(rows) + (warns ? WarningHeight : 0);
 
         string[] captions = [.. own.Select(s => SlotName(d, s.Slot).ToUpperInvariant())];
         float blockWidth = Block(captions.Select(c => bind.TextSize(c).X));
@@ -400,24 +400,39 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     /// <summary>
     /// The right side from <paramref name="left"/>: the rows and the warning (its room kept with <paramref name="warns"/>).
     /// </summary>
-    static void BindInfo(UiWindowBind bind, List<(string Name, string Value)> rows, string? warning, bool warns, float left)
+    static void BindInfo(UiWindowBind bind, List<(string Name, string? Value)> rows, string? warning, bool warns, float left)
     {
         var b = bind.Bindings;
         float y = Pad, value = left + InfoWidth * ValueAt, valueWidth = InfoWidth * (1 - ValueAt);
-        for (int r = 0; r < VehicleWindowLayout.Rows; r++)
+        int row = 0, heading = 0;
+        foreach (var (name, text) in rows)
         {
-            if (r >= rows.Count)
+            if (text is null)
             {
-                bind.Hide(VehicleWindowLayout.Name(r));
-                bind.Hide(VehicleWindowLayout.Value(r));
+                if (heading >= VehicleWindowLayout.Headings) continue;
+
+                if (heading > 0) y += GroupGap;
+                b.Text[VehicleWindowLayout.Heading(heading)] = name.ToUpperInvariant();
+                bind.Place(VehicleWindowLayout.Heading(heading++), left, y, InfoWidth, HeadingHeight);
+                y += HeadingHeight;
                 continue;
             }
 
-            (b.Text[VehicleWindowLayout.Name(r)], b.Text[VehicleWindowLayout.Value(r)]) = rows[r];
-            bind.Place(VehicleWindowLayout.Name(r), left, y, InfoWidth * ValueAt, RowHeight);
-            bind.Place(VehicleWindowLayout.Value(r), value, y, valueWidth, RowHeight);
+            if (row >= VehicleWindowLayout.Rows) continue;
+
+            (b.Text[VehicleWindowLayout.Name(row)], b.Text[VehicleWindowLayout.Value(row)]) = (name, text);
+            bind.Place(VehicleWindowLayout.Name(row), left, y, InfoWidth * ValueAt, RowHeight);
+            bind.Place(VehicleWindowLayout.Value(row++), value, y, valueWidth, RowHeight);
             y += RowHeight;
         }
+
+        for (; row < VehicleWindowLayout.Rows; row++)
+        {
+            bind.Hide(VehicleWindowLayout.Name(row));
+            bind.Hide(VehicleWindowLayout.Value(row));
+        }
+
+        for (; heading < VehicleWindowLayout.Headings; heading++) bind.Hide(VehicleWindowLayout.Heading(heading));
 
         if (warning is null) bind.Hide(VehicleWindowLayout.Warning);
         else
@@ -460,29 +475,51 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         }
     }
 
-    static List<(string Name, string Value)> Rows(VehicleSnapshot v, EngineRevs revs, UiWindowBind bind)
+    /// <summary>
+    /// The height the rows take with their groups' headings (a row without a value) and the gaps between the groups.
+    /// </summary>
+    static float RowsHeight(List<(string Name, string? Value)> rows)
+    {
+        int headings = rows.Count(r => r.Value is null);
+        return (rows.Count - headings) * RowHeight + headings * HeadingHeight + Math.Max(0, headings - 1) * GroupGap;
+    }
+
+    /// <summary>
+    /// A group's heading and the gap over every group but the first (layout pixels).
+    /// </summary>
+    const float HeadingHeight = 28, GroupGap = 8;
+
+    /// <summary>
+    /// The vehicle's figures in groups, each under its heading (a row without a value): how it is now, what it carries, what
+    /// drives it and, for one that makes or draws any, its electricity.
+    /// </summary>
+    static List<(string Name, string? Value)> Rows(VehicleSnapshot v, EngineRevs revs, UiWindowBind bind)
     {
         var d = v.Definition;
         string health = N(v.Health * d.Health), most = N(d.Health);
         int taken = v.Riders.Count(r => !r.IsNone);
         float chassis = d.Bare.Mass;
         bool walks = d.DriverSeat >= 0 && d.Seats[d.DriverSeat].Walks;
+        (string, string?)[] electricity = [.. Electricity(v)];
         return
         [
+            (Texts.Tr("Overview"), null),
             (Texts.Tr("Condition"), v.Destroyed ? Texts.Tr("Destroyed") : v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
+            (Texts.Tr("Speed"), bind.SpeedText(MathF.Abs(v.Speed))),
+            (Texts.Tr("RPM"), Rpm(v, revs)),
+            (Texts.Tr("Capacity"), null),
             (Texts.Tr("Mass"), Texts.Tr("{1} kg", N(d.Mass + v.Load))),
             .. d.Bare.Slots.Count > 0 || v.Load > 0
                 ? [("", Texts.Tr("chassis {1}, parts {2}, load {3}", N(chassis), N(d.Mass - chassis), N(v.Load)))]
-                : Array.Empty<(string, string)>(),
+                : Array.Empty<(string, string?)>(),
+            (Texts.Tr("Seats"), Texts.Tr("{1} of {2} taken", taken, d.Seats.Count)),
+            (Texts.Tr("Storage"), Storage(v)),
+            (Texts.Tr("Drive"), null),
             (Texts.Tr("Power"), d.Power.Source != PowerSource.Engine ? d.Seats.Any(s => s.Walks) ? Power(v.Watts) : Texts.Tr("Pedalled")
                 : d.Power.Watts > 0 ? Power(d.Power.Watts) : Texts.Tr("N/A")),
             (Texts.Tr("Top speed"), walks ? "-" : d.Operable ? bind.SpeedText(d.TopSpeed) : Texts.Tr("N/A")),
             .. !walks && d.Operable && TopSpeeds.Limits(d) is { } limits ? Limited(limits, bind) : [],
-            .. Electricity(v),
-            (Texts.Tr("Speed"), bind.SpeedText(MathF.Abs(v.Speed))),
-            (Texts.Tr("RPM"), Rpm(v, revs)),
-            (Texts.Tr("Seats"), Texts.Tr("{1} of {2} taken", taken, d.Seats.Count)),
-            (Texts.Tr("Storage"), Storage(v)),
+            .. electricity.Length > 0 ? [(Texts.Tr("Electricity"), null), .. electricity] : electricity,
         ];
     }
 
@@ -493,11 +530,12 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     static IEnumerable<(string Name, string Value)> Electricity(VehicleSnapshot v)
     {
         var d = v.Definition;
-        float most = d.Power.Source == PowerSource.Engine ? d.Power.Generates : 0;
-        if (!(most > 0) && !(VehicleElectrics.LampDraw(d) > 0) && !d.Seats.Any(s => s.Turret is { Draw: > 0 })) yield break;
+        float most = (d.Power.Source == PowerSource.Engine ? d.Power.Generates : 0) + v.DeckMakes;
+        if (!(most > 0) && !(VehicleElectrics.LampDraw(d) > 0) && !d.Seats.Any(s => s.Turret is { Draw: > 0 }) && v.DeckDead == 0) yield break;
 
-        yield return (Texts.Tr("Electricity"), Texts.Tr("{1} of {2}", N(v.ElectricLoad), N(most)));
-        if (most > 0) yield return (Texts.Tr("Generator load"), Power(v.ElectricLoad * d.Power.UnitWatts));
+        yield return (Texts.Tr("In use"), Texts.Tr("{1} of {2}", N(v.ElectricLoad), N(most)));
+        if (most > 0) yield return (Texts.Tr("Generator load"), Power(v.EngineLoad * d.Power.UnitWatts));
+        if (v.DeckFlow != 0) yield return (Texts.Tr("Batteries"), (v.DeckFlow > 0 ? "+" : "-") + N(MathF.Abs(v.DeckFlow)));
         int turrets = v.Dead.Count(dead => dead);
         string[] without =
         [

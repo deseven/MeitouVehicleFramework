@@ -2,20 +2,6 @@
 
 The framework patches the engine only where the engine has no mod API for what it needs. Each patch is listed here: what it patches, why, how it fails safe, and how the engine could offer the same thing as a generic mod API, so the patch can be dropped. The rules for adding one are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Moving lamps
-
-**Code:** `src/VehicleFramework/Display/VehicleLamps.cs`, installed from `VehicleDisplay.Register`.
-
-**Why.** Vehicle lights have to move with the vehicle and be lit by the game's own rules. The renderer already has moving lamps: each frame it clears `WorldLamps.Moving`, fills it with the lanterns characters carry and photo mode's lights, then calls `WorldLamps.Update`, which bins them with the world's lamps by each lamp's `WorldLightRule`, so a `Night` lamp is drawn only while the daylight factor is at most 0.1, as the game's outdoor lights and lanterns are, and the traced lamp shadows take moving lamps too. No mod API adds to that list: `Glow` lights no scene, and `ModMeshes` draws meshes only.
-
-**What.** A prefix on `WorldLamps.Update` (internal, render side) appends the lamps the framework shows this frame to `Moving`. The framework gives them from its frame callback (`VehicleLamps.Show`, host thread) as one immutable array swapped whole, so the patch can run on any thread; lamps not shown again within 250 ms are dropped (the title, a world change). The game's own update always runs.
-
-**Safety.** The type, the single `Update` method and the `Moving` property (a `List<WorldLight>`) are looked up by name and checked before patching; Harmony's patch info is checked after. Any mismatch or exception logs `the vehicles' lights are not available: <reason>` and the lamps are simply not shown. A fault inside the prefix turns it off for the session (`the lamps patch failed and is off`). A patch that applies but never runs (a caller inlined `Update`) is reported after 600 frames with lamps to show. `the lamps patch runs.` is logged on its first call.
-
-**Observed** (2026-11-30, macOS, Metal, `vehicles_base` by day): the patch applies and runs; a test point lamp (red, `WhenBuildingOn`) shown over the squad lit the ground round it, and the picture went back to the same as before once it was no longer shown.
-
-**Engine integration (proposal).** A host-thread API on `ModContext` beside `Meshes`, e.g. `context.Lamps`, for a mod's moving lamps, keyed per mod as moving meshes are: the mod sets this frame's lamps (`WorldLight`s in world space, or a smaller public record the engine turns into them), and a key not set in a frame is gone. The frame's lamp step (`WorldFrame.UpdateLamps`) adds every mod's lamps to `Moving` after the lanterns and photo lights, with the existing cap (`WorldLamps.MaxLamps`) and rules. Display only, never read by the simulation. Inert without a mod using it: the stock game's lamps, picture and state hash are unchanged. Possibly later: an option for such lamps to count in the sight light level (`SightMap`), which would need them in the simulation and is a separate decision.
-
 ## Foliage posts
 
 **Code:** `src/VehicleFramework/Vehicles/FoliagePosts.cs`, installed from `VehicleFrameworkMod.Initialize`.

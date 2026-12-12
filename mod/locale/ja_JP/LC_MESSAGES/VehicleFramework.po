@@ -351,3 +351,18 @@ msgstr "発電量"
 
 msgid "buildings: {1}"
 msgstr "建物: {1}"
+
+msgid "Batteries"
+msgstr "バッテリー"
+
+msgid "Overview"
+msgstr "概要"
+
+msgid "Capacity"
+msgstr "積載"
+
+msgid "Drive"
+msgstr "駆動"
+
+msgid "In use"
+msgstr "使用中"

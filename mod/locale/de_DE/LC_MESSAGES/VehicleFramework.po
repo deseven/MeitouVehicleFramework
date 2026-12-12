@@ -351,3 +351,18 @@ msgstr "Erzeugt Strom"
 
 msgid "buildings: {1}"
 msgstr "Gebäude: {1}"
+
+msgid "Batteries"
+msgstr "Batterien"
+
+msgid "Overview"
+msgstr "Übersicht"
+
+msgid "Capacity"
+msgstr "Kapazität"
+
+msgid "Drive"
+msgstr "Antrieb"
+
+msgid "In use"
+msgstr "In Benutzung"

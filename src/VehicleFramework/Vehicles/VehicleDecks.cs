@@ -34,6 +34,10 @@ public sealed class DeckPlace(VehicleId vehicle, Vector3 local, float yaw) : Car
     /// The speed a crash flung it at (kept while it waits for its ragdoll; null: the deck's own speed there, as the tilt throws).
     /// </summary>
     public Vector3? Fling { get; set; }
+    /// <summary>
+    /// Whether it lies in a bed the vehicle carries: <see cref="Local"/> is where the bed has it, and it takes no step of its own.
+    /// </summary>
+    public bool Abed { get; set; }
 }
 
 /// <summary>
@@ -45,7 +49,8 @@ public sealed record DeckMount(VehicleId Vehicle, Vector3 Local, Quaternion Turn
 /// <summary>
 /// The characters on a closed deck. A vehicle with a deck and a ramp that is not open (its ramp not fully down,
 /// <see cref="VehicleDeckNav.Open"/>) takes everyone standing on its deck aboard: it carries them in its own space, they walk only on the deck (its
-/// rectangle less their footprint, out of its other body boxes) and the player's move orders to them walk them there. Once the deck is open again
+/// rectangle less their footprint, out of its other body boxes), round what stands on it and apart from each other (<see cref="DeckFloor"/>), and
+/// the player's move orders to them walk them there. Once the deck is open again
 /// and the navmesh has it where they stand, they walk on it as anyone does. A tilt past the deck's limit knocks everyone aboard out and throws them
 /// at the speed the vehicle moves them; a passenger downed, dead, carried or seated otherwise leaves the deck. Not saved: those standing on a
 /// closed deck are taken aboard again.
@@ -101,7 +106,8 @@ internal static class VehicleDecks
     }
 
     /// <summary>
-    /// Everyone standing on the deck who is free to walk comes aboard, their walk elsewhere stopped.
+    /// Everyone standing on the deck who is free to walk comes aboard, their walk elsewhere stopped (not one at work on the deck's own buildings),
+    /// and so does whoever lies in a bed built on it.
     /// </summary>
     static void TakeAboard(World world, Vehicle v, DeckDefinition deck)
     {
@@ -110,19 +116,30 @@ internal static class VehicleDecks
         for (int s = 0; s < table.HighWater; s++)
         {
             ref var hot = ref table.Next[s];
-            if (!hot.Alive || table.Cold(s) is not { } cold || !Free(cold) || cold.Deck is not null) continue;
+            if (!hot.Alive || table.Cold(s) is not { Deck: null } cold) continue;
+
+            // One lying in a bed of the deck comes aboard as it lies (Lie takes its place from where the engine laid it).
+            bool abed = Abed(world, v, cold);
+            if (!abed && !Free(cold)) continue;
             if (Vector2.Distance(new(hot.Position.X, hot.Position.Z), new(v.Position.X, v.Position.Z)) > reach) continue;
 
             var local = Local(v, hot.Position);
-            if (!deck.Holds(local)) continue;
+            if (!abed && !deck.Holds(local)) continue;
 
-            cold.Aboard = new DeckPlace(v.Id, local with { Y = deck.Height }, v.Yaw);
+            cold.Aboard = new DeckPlace(v.Id, abed ? local : local with { Y = deck.Height }, v.Yaw) { Abed = abed };
             // As a seat's rider (VehicleRiders.Hold): the engine no longer finds its water state, and a deck is dry.
             cold.WaterState = 0;
             v.Aboard.Add(table.IdOf(s));
-            Ai.TaskStart.Stand(table, s);
+            if (!abed && !AtWork(world, v, cold)) Ai.TaskStart.Stand(table, s);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="cold"/> is at work on a building <paramref name="v"/> carries (sitting on its seat, manning its turret, or on its
+    /// way to it): it keeps that as the deck closes. Stood up, a sitter lost its seat to whoever looked for one in that tick.
+    /// </summary>
+    static bool AtWork(World world, Vehicle v, CharacterCold cold) =>
+        cold.OperateSite is { } site && world.Buildings.Find(site) is { Carried: { } mount } && mount.Carrier == v.Id.Carrier;
 
     /// <summary>
     /// Whether a character may stand aboard: not seated, carried, held, down or dead.
@@ -207,6 +224,7 @@ internal static class VehicleDecks
 
         bool tipped = Vector3.Transform(Vector3.UnitY, v.Rotation).Y < MathF.Cos(deck.TiltLimit) || Awash(v);
         var table = world.Characters;
+        var floor = DeckFloor.Of(world, v, deck);
         for (int k = v.Aboard.Count - 1; k >= 0; k--)
         {
             if (!table.TryResolveNext(v.Aboard[k], out int slot) || table.Cold(slot) is not { Deck: { } place } cold || !table.Next[slot].Alive)
@@ -216,29 +234,54 @@ internal static class VehicleDecks
             }
 
             if (place.Thrown) Falling(world, v, k, slot, cold, place, motion, pivot);
+            else if (Abed(world, v, cold))
+            {
+                if (tipped) Throw(world, v, slot, cold, place, motion, pivot, deck);
+                else Lie(world, v, slot, place);
+            }
             else if (!Free(cold)) Leave(world, v, k);
             else if (tipped) Throw(world, v, slot, cold, place, motion, pivot, deck);
-            else Step(world, v, slot, cold, place, deck, dt);
+            else Step(world, v, slot, cold, place, deck, floor, dt);
         }
+
+        if (!tipped) Apart(world, v, deck, floor);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="cold"/> lies in a bed built on <paramref name="v"/>'s deck: it stays aboard, carried where the bed has it, and
+    /// is thrown by a tilt or a crash as anyone on the deck (a bed holds nobody).
+    /// </summary>
+    static bool Abed(World world, Vehicle v, CharacterCold cold) =>
+        cold is { InSomething: Locks.HeldState.Bed, InWhat: { } id } && world.Fixtures.Find(id) is { } bed && v.Cargo.Contains(bed.Building);
+
+    /// <summary>
+    /// One who lies in a bed aboard: kept where the engine laid it in the vehicle's space, moved and turned with the vehicle.
+    /// </summary>
+    static void Lie(World world, Vehicle v, int slot, DeckPlace place)
+    {
+        ref var hot = ref world.Characters.Next[slot];
+        if (!place.Abed) (place.Abed, place.Local, place.Goal, place.Walk) = (true, Local(v, hot.Position), null, Vector3.Zero);
+
+        hot.Position = v.Position + Vector3.Transform(place.Local, v.Rotation);
+        hot.Yaw += MathF.IEEERemainder(v.Yaw - place.Yaw, MathF.Tau);
+        place.Yaw = v.Yaw;
     }
 
     /// <summary>
     /// One passenger's tick aboard: its walk's step toward its goal, kept on the deck, then put there in the world, turned with the vehicle.
     /// </summary>
-    static void Step(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, DeckDefinition deck, float dt)
+    static void Step(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, DeckDefinition deck, DeckFloor floor, float dt)
     {
-        OwnWalk(world, v, slot, cold, place, deck);
         ref var hot = ref world.Characters.Next[slot];
+        // Out of a bed aboard: it stands where the engine put it, on the deck.
+        if (place.Abed) (place.Abed, place.Local) = (false, Local(v, hot.Position) with { Y = deck.Height });
+
+        OwnWalk(world, v, slot, cold, place, deck);
         var walk = Vector3.Zero;
         if (place.Goal is { } goal)
         {
-            var away = (goal - place.Local) with { Y = 0 };
-            float distance = away.Length();
             float speed = MathF.Min(hot.MaxSpeed, SpeedMode.Cap(cold.RunSpeed, hot.WalkSpeed));
-            float step = MathF.Min(distance, speed * dt);
-            if (distance > MinDistance) place.Local += away / distance * step;
-            if (distance - step <= Arrive) place.Goal = null;
-            else walk = Vector3.Transform(away / distance * speed, v.Rotation) with { Y = 0 };
+            walk = Vector3.Transform(Leg(place, floor, goal, speed, dt), v.Rotation) with { Y = 0 };
         }
 
         place.Local = Kept(v, deck, place.Local, Combat.CombatSteering.Radius(cold));
@@ -246,6 +289,107 @@ internal static class VehicleDecks
         hot.Position = v.Position + Vector3.Transform(place.Local, v.Rotation);
         hot.Yaw += MathF.IEEERemainder(v.Yaw - place.Yaw, MathF.Tau);
         place.Yaw = v.Yaw;
+    }
+
+    /// <summary>
+    /// A tick of a passenger's walk to <paramref name="goal"/>: a step along the floor's way there (<see cref="DeckFloor.Toward"/>), the walk
+    /// ended at the goal or where no way leads to it. Returns the speed it walks at in the vehicle's space (none once it stands).
+    /// </summary>
+    static Vector3 Leg(DeckPlace place, DeckFloor floor, Vector3 goal, float speed, float dt)
+    {
+        var at = new Vector2(place.Local.X, place.Local.Z);
+        var end = new Vector2(goal.X, goal.Z);
+        if (floor.Toward(at, end) is not { } toward)
+        {
+            place.Goal = null;
+            return Vector3.Zero;
+        }
+
+        var away = toward - at;
+        float distance = away.Length();
+        float step = MathF.Min(distance, speed * dt);
+        if (distance > MinDistance) place.Local += new Vector3(away.X, 0, away.Y) / distance * step;
+        if (toward == end && distance - step <= Arrive) place.Goal = null;
+
+        return place.Goal is null || distance <= MinDistance ? Vector3.Zero : new Vector3(away.X, 0, away.Y) / distance * speed;
+    }
+
+    /// <summary>
+    /// The ways two passengers at one point part (by their places in the list).
+    /// </summary>
+    static readonly Vector2[] s_ways = [new(1, 0), new(0, 1), new(-1, 0), new(0, -1), new(0.7f, 0.7f), new(-0.7f, 0.7f), new(-0.7f, -0.7f), new(0.7f, -0.7f)];
+
+    /// <summary>
+    /// The passengers on their feet kept apart by the engine's rule for bodies on the ground (its movement's body contact, which leaves out one
+    /// on a carrier's floor): two standing bodies, each solid over the engine's share of its footprint, take half of their overlap each a tick;
+    /// a walker gives way to one standing, which does not; two walkers are not solid to each other, and a sitter is in nobody's way. One at
+    /// work (a gunner) stays. Never into what stands on the deck. And a walker near its goal with one standing on it has arrived, as on the
+    /// ground.
+    /// </summary>
+    static void Apart(World world, Vehicle v, DeckDefinition deck, DeckFloor floor)
+    {
+        var table = world.Characters;
+        var all = new List<(int Slot, CharacterCold Cold, DeckPlace Place, float Radius, bool Fixed)>();
+        foreach (var id in v.Aboard)
+        {
+            if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { Deck: { Thrown: false, Abed: false } place } cold) continue;
+
+            byte task = table.Next[slot].Task;
+            if (task == (byte)CharacterTask.Rest) continue;
+
+            all.Add((slot, cold, place, Combat.CombatSteering.Radius(cold), task == (byte)CharacterTask.Operate));
+        }
+
+        for (int i = 0; i < all.Count; i++)
+            for (int j = i + 1; j < all.Count; j++)
+                Part(v, deck, floor, all[i], all[j], s_ways[(i + j) % s_ways.Length]);
+
+        foreach (var (slot, _, place, _, _) in all)
+            table.Next[slot].Position = v.Position + Vector3.Transform(place.Local, v.Rotation);
+    }
+
+    /// <summary>
+    /// Two passengers whose bodies overlap give way along the line between them (<paramref name="way"/> when they stand at one point).
+    /// </summary>
+    static void Part(Vehicle v, DeckDefinition deck, DeckFloor floor, (int Slot, CharacterCold Cold, DeckPlace Place, float Radius, bool Fixed) a,
+        (int Slot, CharacterCold Cold, DeckPlace Place, float Radius, bool Fixed) b, Vector2 way)
+    {
+        Arrived(a.Place, b.Place, b.Radius);
+        Arrived(b.Place, a.Place, a.Radius);
+        bool aWalks = a.Place.Goal is not null, bWalks = b.Place.Goal is not null;
+        if (aWalks && bWalks || a.Fixed && b.Fixed) return;
+
+        var between = new Vector2(b.Place.Local.X - a.Place.Local.X, b.Place.Local.Z - a.Place.Local.Z);
+        float reach = (a.Radius + b.Radius) * MovementSystem.BodyShare, distance = between.Length();
+        if (distance >= reach) return;
+
+        var push = (distance > MinDistance ? between / distance : way) * (reach - distance) * 0.5f;
+        if (!a.Fixed && !(bWalks && !aWalks)) Shift(v, deck, floor, a, -push);
+        if (!b.Fixed && !(aWalks && !bWalks)) Shift(v, deck, floor, b, push);
+    }
+
+    /// <summary>
+    /// A walker within the engine's arrive radius of its goal, where <paramref name="other"/> stands with its footprint
+    /// (<paramref name="radius"/>) over the goal, stops short of it: it has arrived.
+    /// </summary>
+    static void Arrived(DeckPlace walker, DeckPlace other, float radius)
+    {
+        if (walker.Goal is not { } goal || other.Goal is not null) return;
+        if (Vector3.Distance(walker.Local, goal) > MovementSystem.ArriveRadius || Vector3.Distance(other.Local, goal) >= radius) return;
+
+        (walker.Goal, walker.Walk) = (null, Vector3.Zero);
+    }
+
+    /// <summary>
+    /// One passenger moved by <paramref name="by"/> (x, z) on the deck, unless it stood free and would no longer.
+    /// </summary>
+    static void Shift(Vehicle v, DeckDefinition deck, DeckFloor floor, (int Slot, CharacterCold Cold, DeckPlace Place, float Radius, bool Fixed) one,
+        Vector2 by)
+    {
+        var at = new Vector2(one.Place.Local.X, one.Place.Local.Z);
+        if (floor.Free(at) && !floor.Free(at + by)) return;
+
+        one.Place.Local = Kept(v, deck, one.Place.Local + new Vector3(by.X, 0, by.Y), one.Radius);
     }
 
     /// <summary>
@@ -334,12 +478,24 @@ internal static class VehicleDecks
     static void Throw(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, BepuPhysics.BodyVelocity motion, Vector3 pivot,
         DeckDefinition deck)
     {
+        Unbed(world, slot, cold, place);
         if (cold.Medical is not { Incapacitated: true }) world.SystemOf<VehicleSystem>()?.Lost(world, v, slot);
         var events = new List<MedicalEvent>();
         cold.Medical?.KnockOut(deck.KnockOutSeconds, events);
         Ai.TaskStart.Stand(world.Characters, slot);
         place.Thrown = true;
         Hold(world, v, slot, cold, place, motion, pivot);
+    }
+
+    /// <summary>
+    /// One about to be thrown leaves the bed it lies in, if any: the bed is free again and its place on the deck stays where it lay.
+    /// </summary>
+    static void Unbed(World world, int slot, CharacterCold cold, DeckPlace place)
+    {
+        if (cold.InSomething != Locks.HeldState.Bed) return;
+
+        world.Fixtures.LeaveBed(world, world.Characters.IdOf(slot));
+        place.Abed = false;
     }
 
     /// <summary>
@@ -377,6 +533,7 @@ internal static class VehicleDecks
     {
         if (cold.Deck is not { } place || v.Definition.Deck is not { } deck || place.Thrown) return;
 
+        Unbed(world, slot, cold, place);
         if (cold.Medical is not { Incapacitated: true }) world.SystemOf<VehicleSystem>()?.Lost(world, v, slot);
         var events = new List<MedicalEvent>();
         cold.Medical?.KnockOut(deck.KnockOutSeconds, events);
@@ -396,10 +553,13 @@ internal static class VehicleDecks
     const float GunnerBack = 6;
 
     /// <summary>
-    /// The player's order to a passenger: a move walks it on the deck toward the target's place in the vehicle's space (kept on the deck), a stop
-    /// stands it; an order to man a turret this vehicle carries walks it behind the turret and goes on (the turret takes it on once it is near); any other is dropped while it is aboard. True when the order is taken here.
+    /// The player's order to a passenger (one of <paramref name="who"/>, all the order names): a move walks it on the deck toward its point's
+    /// place in the vehicle's space (kept on the deck; the point as the engine scatters a group's, <see cref="Point"/>), a stop
+    /// stands it; an order to man a turret this vehicle carries walks it behind the turret and goes on (the turret takes it on once it is near), and
+    /// one to a bed on its deck, or to pick up somebody on it, goes on as it is; any other is dropped while it is aboard. True when the order is taken here.
     /// </summary>
-    public static bool Order(World world, Vehicle v, CharacterCold cold, DeckPlace place, SimCommand command)
+    public static bool Order(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, SimCommand command,
+        IReadOnlyList<CharacterId> who)
     {
         var deck = v.Definition.Deck!;
         float radius = Combat.CombatSteering.Radius(cold);
@@ -407,18 +567,68 @@ internal static class VehicleDecks
         {
             case MoveOrder move:
                 // A target off the deck is out of reach aboard: the order is dropped, not walked to the deck's edge.
-                if (deck.Holds(Local(v, move.Target), OverReach)) place.Goal = Kept(v, deck, Local(v, move.Target), radius);
+                if (!deck.Holds(Local(v, move.Target), OverReach)) return true;
+
+                Rise(world, slot, cold);
+                var to = Kept(v, deck, Local(v, Point(world, move, world.Characters.IdOf(slot), who)), radius);
+                var free = DeckFloor.Of(world, v, deck).Near(new Vector2(to.X, to.Z));
+                place.Goal = new Vector3(free.X, deck.Height, free.Y);
                 return true;
             case StopCommand:
+                Rise(world, slot, cold);
                 place.Goal = null;
                 return true;
             case Production.UseTurretOrder use when world.Buildings.Find(use.Site) is { Carried: { } mount } && mount.Carrier == v.Id.Carrier:
                 place.Goal = Kept(v, deck, mount.Local - Vector3.Transform(Vector3.UnitZ, mount.Turn) * GunnerBack, radius);
                 return false;
+            case Locks.UseBedOrder use when OnDeck(world, v, use.Bed):
+            case Locks.PutInBedOrder { Bed: { } named } when OnDeck(world, v, named):
+                return false;
+            // One on the deck is picked up by a passenger as anywhere, and put down again.
+            case Meitou.Simulation.Carrying.PickUpOrder pick when world.Characters.TryResolveNext(pick.Target, out int body)
+                && deck.Holds(Local(v, world.Characters.Next[body].Position), OverReach):
+            case Meitou.Simulation.Carrying.PutDownOrder when !cold.Carrying.IsNone:
+                return false;
             default:
                 return true;
         }
     }
+
+    /// <summary>
+    /// Where a move order sends <paramref name="id"/> of those it names (<paramref name="who"/>): its own point when the order gives it one,
+    /// else its place in the engine's scatter round the target, as on the ground.
+    /// </summary>
+    static Vector3 Point(World world, MoveOrder move, CharacterId id, IReadOnlyList<CharacterId> who)
+    {
+        if (move.Points is { } points && points.TryGetValue(id, out var own)) return own;
+
+        int index = -1;
+        for (int k = 0; k < who.Count && index < 0; k++)
+            if (who[k] == id) index = k;
+
+        if (index < 0) return move.Target;
+
+        var spot = Formation.Scatter(who.Count, new Vector2(move.Target.X, move.Target.Z))[index];
+        return new Vector3(spot.X, move.Target.Y, spot.Y);
+    }
+
+    /// <summary>
+    /// A passenger given an order of the deck's own gets out of the bed it lies in first (the engine never sees that order, so nothing else
+    /// would get it up): it stands where the engine puts it, and its step takes its place on the deck from there.
+    /// </summary>
+    static void Rise(World world, int slot, CharacterCold cold)
+    {
+        if (cold.InSomething != Locks.HeldState.Bed || !world.Fixtures.LeaveBed(world, world.Characters.IdOf(slot))) return;
+
+        Ai.TaskStart.Stand(world.Characters, slot);
+    }
+
+    /// <summary>
+    /// Whether the bed <paramref name="id"/> is built on <paramref name="v"/>'s deck: an order to it goes on to the engine, whose walk to it is
+    /// walked over the deck (<see cref="OwnWalk"/>).
+    /// </summary>
+    static bool OnDeck(World world, Vehicle v, string id) =>
+        world.Fixtures.Find(id) is { Kind: Locks.FixtureKind.Bed } bed && v.Cargo.Contains(bed.Building);
 
     static Vector3 Local(Vehicle v, Vector3 at) => Vector3.Transform(at - v.Position, Quaternion.Conjugate(v.Rotation));
 

@@ -61,13 +61,25 @@ static class VehiclePicks
         foreach (var v in context.Snapshot.Vehicles)
         {
             if (!v.Aboard.Any(context.Selected.Contains)) continue;
-            if (BoxT(ray, v, Vector3.Zero, v.Definition.Size / 2) is not { } t || context.Obscured(t)) continue;
+            if (FloorT(ray, v) is not { } t || context.Obscured(t)) continue;
 
             ui.MoveSelection(context.Origin + context.Direction * t, context.Shift);
             return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Where the ray first meets what a passenger stands on: the body's box or the floor of one of the deck's pockets, which lie outside it.
+    /// </summary>
+    static float? FloorT((Vector3 Origin, Vector3 Direction) ray, VehicleSnapshot v)
+    {
+        float? best = BoxT(ray, v, Vector3.Zero, v.Definition.Size / 2);
+        foreach (var floor in VehicleDeckNav.PocketFloors(v.Definition))
+            if (BoxT(ray, v, floor.Centre, floor.Size / 2) is { } t && (best is null || t < best)) best = t;
+
+        return best;
     }
 
     static float? BoxT((Vector3 Origin, Vector3 Direction) ray, VehicleSnapshot v)

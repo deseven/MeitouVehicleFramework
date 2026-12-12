@@ -177,7 +177,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         // On a closed deck: the order walks it there, or is dropped.
         if (world.Characters.Cold(slot) is { Deck: { } place } aboard && vehicles.Find(place.Vehicle) is { } deck)
         {
-            if (VehicleDecks.Order(world, deck, aboard, place, command)) driven.Add(id);
+            if (VehicleDecks.Order(world, deck, slot, aboard, place, command, who)) driven.Add(id);
             return;
         }
 

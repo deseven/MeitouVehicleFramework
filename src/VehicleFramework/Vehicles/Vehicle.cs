@@ -202,10 +202,11 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public bool EngineRuns { get; set; }
     /// <summary>
-    /// The electricity asked for aboard and what its generator makes of that now (units, <see cref="VehicleElectrics"/>), and
-    /// whether its lamps ask and get none, and how many of its deck's buildings do. Found again every tick.
+    /// The electricity asked for aboard, what is made of that now, the engine's share of it (with what it charges), what the generators and
+    /// batteries on its deck can give now and what goes into its batteries (negative: out of them; units, <see cref="VehicleElectrics"/>), and whether its lamps ask and get none, and how many of its deck's
+    /// buildings do. Found again every tick.
     /// </summary>
-    public float ElectricAsked, ElectricLoad;
+    public float ElectricAsked, ElectricLoad, EngineLoad, DeckMakes, DeckFlow;
     public bool LampsDead;
     public int DeckDead;
     /// <summary>
@@ -213,9 +214,19 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public List<string> Cargo { get; } = [];
     /// <summary>
+    /// Its closed deck's floor as its passengers walk it (<see cref="DeckFloor.Of"/>), or null before the first asks. Derived.
+    /// </summary>
+    internal DeckFloor? Floor;
+    /// <summary>
     /// Whether its deck was closed (its ramp not fully down) at the last look of <see cref="VehicleCargo.Gather"/>.
     /// </summary>
     public bool DeckClosed { get; set; }
+    /// <summary>
+    /// The tick its cargo was last stowed at while it still waits for the static scene without it (-1: not waiting), and the collision's
+    /// generation then (<see cref="VehicleSystem"/>). Not saved: a loaded world's scene is made with the cargo stowed.
+    /// </summary>
+    internal long StowedAt = -1;
+    internal int StowedGeneration;
     /// <summary>
     /// Whether its hull touched the ground at the last tick (a beaching hull's, <see cref="WaterHull.Beaches"/>).
     /// </summary>

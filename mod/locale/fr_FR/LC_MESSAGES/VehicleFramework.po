@@ -351,3 +351,18 @@ msgstr "Produit"
 
 msgid "buildings: {1}"
 msgstr "bâtiments : {1}"
+
+msgid "Batteries"
+msgstr "Batteries"
+
+msgid "Overview"
+msgstr "Aperçu"
+
+msgid "Capacity"
+msgstr "Capacité"
+
+msgid "Drive"
+msgstr "Propulsion"
+
+msgid "In use"
+msgstr "Utilisé"

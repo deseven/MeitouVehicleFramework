@@ -351,3 +351,18 @@ msgstr "Genera"
 
 msgid "buildings: {1}"
 msgstr "edificios: {1}"
+
+msgid "Batteries"
+msgstr "Baterías"
+
+msgid "Overview"
+msgstr "Resumen"
+
+msgid "Capacity"
+msgstr "Capacidad"
+
+msgid "Drive"
+msgstr "Propulsión"
+
+msgid "In use"
+msgstr "En uso"

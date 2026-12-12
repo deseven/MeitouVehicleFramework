@@ -54,20 +54,21 @@ internal static class VehicleRecovery
     /// <summary>
     /// The nearest spot round <paramref name="at"/> (X, Z) where a ground vehicle of <paramref name="d"/> facing <paramref name="yaw"/> stands level:
     /// walkable, above the water and its footprint's corners within <see cref="LevelShare"/> of its length of each other; null for none in reach.
-    /// A water vehicle's spot is where it is.
+    /// A water vehicle's spot is where it is. With <paramref name="free"/>, only a spot it takes (nothing else stands there);
+    /// <paramref name="rings"/> is how far out it looks (<see cref="RingStep"/> each).
     /// </summary>
-    public static Vector3? Spot(IWalkability walk, VehicleDefinition d, Vector3 at, float yaw)
+    public static Vector3? Spot(IWalkability walk, VehicleDefinition d, Vector3 at, float yaw, Func<Vector3, bool>? free = null, int rings = Rings)
     {
         if (d.Medium == VehicleMedium.Water) return at;
 
-        for (int ring = 0; ring <= Rings; ring++)
+        for (int ring = 0; ring <= rings; ring++)
         {
             int count = ring == 0 ? 1 : Math.Min(PointsPerRing * ring, MaxRingPoints);
             for (int k = 0; k < count; k++)
             {
                 float angle = MathF.Tau * k / count;
                 var p = at + new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * (ring * RingStep);
-                if (Level(walk, d, p, yaw)) return p;
+                if (Level(walk, d, p, yaw) && free?.Invoke(p) != false) return p;
             }
         }
 
