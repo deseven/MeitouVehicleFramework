@@ -355,6 +355,9 @@ msgstr "edifici: {1}"
 msgid "Batteries"
 msgstr "Batterie"
 
+msgid "Parts"
+msgstr "Parti"
+
 msgid "Overview"
 msgstr "Panoramica"
 

@@ -64,7 +64,7 @@ Main types by area, in `Vehicles/` unless noted:
 - A seat held as a job is run by the game's own job chooser: its place in the character's jobs list decides, and a rider with another job to do gets out for it when the vehicle stands.
 - A `BodyBox` with `Carries` off (a rotor's sweep) is solid for the vehicle's physics but no obstacle for ragdolls.
 - A route plan that shows its map pauses the game until the plan is done (`RouteMap`).
-- The vehicle window's layout (`VehicleWindowLayout`) holds pools of widgets without positions: the window places the ones it shows by name at every drawing (`UiWindowBind.Place`) and hides the rest. It lays a vehicle out as its definition says and no more cleverly (`VehicleDoll`): mods' authors set each window by hand, so the only thing it does on its own is keep the boxes apart and inside.
+- The vehicle window's layout (`VehicleWindowLayout`) holds pools of widgets without positions: the window places the ones it shows by name at every drawing (`UiWindowBind.Place`) and hides the rest. It is one size for every vehicle, its groups of figures and the doll under the engine's tabs (`bind.Tab`: lines and item slots are drawn for the open tab only). It lays a vehicle out as its definition says and no more cleverly (`VehicleDoll`): mods' authors set each doll by hand for its fixed room (`VehicleWindow.DollRoom`), so the only thing it does on its own is keep the boxes apart and inside.
 - The routes on the game's world map (`MapRoutes`) are made afresh from the snapshot each frame and share one budget of line pieces: the engine cuts a mod's controls on a screen at 256.
 
 **Design rules** (decided on purpose, don't tune them away)

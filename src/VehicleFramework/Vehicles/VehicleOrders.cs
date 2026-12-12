@@ -70,21 +70,21 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         if (command is BoardOrder board)
         {
             changed = true;
-            StartBoarding(world, Recipients(world, board.Characters), board.Vehicle, board.Seat);
+            StartBoarding(world, Recipients(world, board.Characters), board.Vehicle, board.SeatIndex);
             return null;
         }
 
         if (command is SeatJobOrder job)
         {
             changed = true;
-            vehicles.SeatJobs.Give(world, Recipients(world, job.Characters), job.Vehicle, job.Seat);
+            vehicles.SeatJobs.Give(world, Recipients(world, job.Characters), job.Vehicle, job.SeatIndex);
             return null;
         }
 
         if (command is SeatBodyOrder put)
         {
             changed = true;
-            StartPutting(world, Recipients(world, put.Characters), put.Vehicle, put.Seat);
+            StartPutting(world, Recipients(world, put.Characters), put.Vehicle, put.SeatIndex);
             return null;
         }
 

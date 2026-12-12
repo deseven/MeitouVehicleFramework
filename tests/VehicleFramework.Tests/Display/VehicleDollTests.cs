@@ -61,8 +61,8 @@ public class VehicleDollTests
         var tuned = bare.WithInstalled(new Dictionary<string, Vehicles.ComponentDefinition> { [Simulation.TestVehicles.EngineSlot] = Simulation.TestVehicles.TunedEngine });
         float width = VehicleWindow.Block([10, 400]);
 
-        var plain = VehicleWindow.Doll(bare, bare.Bare.Slots, width, 300, s_room)!;
-        var fitted = VehicleWindow.Doll(tuned, tuned.Bare.Slots, width, 300, s_room)!;
+        var plain = VehicleWindow.Doll(bare, bare.Bare.Slots, width, s_room)!;
+        var fitted = VehicleWindow.Doll(tuned, tuned.Bare.Slots, width, s_room)!;
 
         Assert.True(width > 400);
         Assert.Equal(bare.Bare.Slots.Count, plain.Slots.Count);

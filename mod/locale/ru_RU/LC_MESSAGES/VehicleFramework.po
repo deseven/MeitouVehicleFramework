@@ -355,6 +355,9 @@ msgstr "постройки: {1}"
 msgid "Batteries"
 msgstr "Аккумуляторы"
 
+msgid "Parts"
+msgstr "Детали"
+
 msgid "Overview"
 msgstr "Обзор"
 

@@ -2,9 +2,9 @@
   // Meitou's vehicle framework: vehicles, their driving, seats, decks, crashes, sounds and interface, for vehicle mods to build on.
   "id": "VehicleFramework",
   "apiVersion": 8,
-  "version": "0.2.1",
+  "version": "0.3.0",
   // The first Meitou release with extra work for game jobs, job row labels and turned pictures.
-  "gameVersion": ">=0.27.0",
+  "gameVersion": ">=0.27.1",
   "assemblies": ["VehicleFramework.dll"],
   "entry": "VehicleFramework.VehicleFrameworkMod"
 }

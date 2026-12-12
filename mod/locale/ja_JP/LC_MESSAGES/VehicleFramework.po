@@ -355,6 +355,9 @@ msgstr "建物: {1}"
 msgid "Batteries"
 msgstr "バッテリー"
 
+msgid "Parts"
+msgstr "部品"
+
 msgid "Overview"
 msgstr "概要"
 

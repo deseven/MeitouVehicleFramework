@@ -355,6 +355,9 @@ msgstr "건물: {1}"
 msgid "Batteries"
 msgstr "배터리"
 
+msgid "Parts"
+msgstr "부품"
+
 msgid "Overview"
 msgstr "개요"
 

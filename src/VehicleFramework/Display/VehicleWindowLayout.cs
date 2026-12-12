@@ -4,11 +4,10 @@ using Meitou.Data.Ui;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicle window's widgets (<see cref="VehicleWindow"/>): on the left the doll's panel with the picture and the slots'
-/// blocks (a button named after its slot and the slot's state under it, right on the parchment), or an open slot's view (a back button, the
-/// slot's name and the captions of its component's own slots); rows of a name and a value and a warning on the right. All of
-/// them lie in one area that fills the window, and the window places each one by its name at every drawing and hides the spare
-/// ones, so the layout itself gives no positions.
+/// The vehicle window's widgets (<see cref="VehicleWindow"/>): a tab control with a page of rows of a name and a value for each group of
+/// figures, the first with a warning under its rows, and last the doll's page (the doll's panel with the picture and the slots' blocks, a
+/// button named after its slot and the slot's state under it, right on the parchment, or an open slot's view: a back button, the slot's name
+/// and the captions of its component's own slots). The window places each one by its name at every drawing and hides the spare ones, so the layout itself gives no positions.
 /// </summary>
 static class VehicleWindowLayout
 {
@@ -24,10 +23,15 @@ static class VehicleWindowLayout
     internal const string Doll = "Doll", Picture = "Picture", Warning = "Warning", Back = "Back", Title = "Title";
 
     /// <summary>
-    /// The rows of a name and a value, the headings over their groups, the slots' blocks and the captions of an open slot's component's own slots (a vehicle
-    /// with more shows the first ones).
+    /// The tab control and the doll's page in it.
     /// </summary>
-    internal const int Rows = 16, Headings = 4, Blocks = 24, Fittings = 8;
+    internal const string Tabs = "Tabs", DollPage = "DollPage";
+
+    /// <summary>
+    /// The pages of figures, the rows on each, the slots' blocks and the captions of an open slot's component's own slots (a vehicle with more
+    /// shows the first ones).
+    /// </summary>
+    internal const int Pages = 4, Rows = 8, Blocks = 24, Fittings = 8;
 
     /// <summary>
     /// What the game's window template takes of a window round its inside, in template pixels: the borders, and the caption
@@ -54,16 +58,24 @@ static class VehicleWindowLayout
     /// </summary>
     const string ButtonSkin = "Kenshi_Button1";
 
-    internal static string Name(int row) => "Name" + N(row);
-
-    internal static string Value(int row) => "Value" + N(row);
+    /// <summary>
+    /// A slot's state under its button: a lighter strip of parchment with a frame, so the block's edge, where a leader line ends, shows.
+    /// </summary>
+    const string StatusSkin = "Kenshi_GenericTextBoxFlatSmallSkin";
 
     /// <summary>
-    /// The heading over the rows' group number <paramref name="group"/>: painted, in the rust of the game's own headings.
+    /// The page of figures number <paramref name="page"/>, and the name and the value of its row <paramref name="row"/>.
     /// </summary>
-    internal static string Heading(int group) => "Heading" + N(group);
+    internal static string Page(int page) => "Page" + N(page);
 
-    internal const string HeadingInk = "0.8 0.47 0.27";
+    internal static string Name(int page, int row) => "Name" + N(page) + "_" + N(row);
+
+    internal static string Value(int page, int row) => "Value" + N(page) + "_" + N(row);
+
+    /// <summary>
+    /// The binding key of the caption of the tab shown at <paramref name="index"/>.
+    /// </summary>
+    internal static string TabCaption(int index) => Tabs + "@tab" + N(index);
 
     /// <summary>
     /// The button of shown slot number <paramref name="block"/>, and the slot's state under it.
@@ -81,36 +93,49 @@ static class VehicleWindowLayout
     {
         var blocks = string.Join('\n', Enumerable.Range(0, Blocks).Select(m => $"""
             {ButtonWidget(Button(m))}
-            {Label(Status(m), LightInk, align: "Center")}
+            {Label(Status(m), LightInk, align: "Center", skin: StatusSkin)}
             """));
         var fittings = string.Join('\n', Enumerable.Range(0, Fittings).Select(f => Label(Fitting(f), CaptionInk, font: CaptionFont, align: "Center")));
-        var rows = string.Join('\n', Enumerable.Range(0, Rows).Select(r => Label(Name(r), DimInk) + "\n" + Label(Value(r), LightInk)));
+        var pages = string.Join('\n', Enumerable.Range(0, Pages).Select(Figures));
         return MyGuiReader.ParseLayout($"""
             <MyGUI type="Layout">
               <Widget type="Window" skin="Kenshi_WindowCX" position_real="0 0 0.4 0.4" layer="Window" name="{Root}">
                 <Property key="Caption" value="VEHICLE"/>
                 <Widget type="Widget" skin="PanelEmpty" position_real="0 0 1 1" name="{Area}">
-                  <Widget type="Widget" skin="Kenshi_GenericTextBoxSkin" position_real="0 0 0.5 1" name="{Doll}"/>
-                  {Image(Picture)}
-                  {blocks}
-                  {ButtonWidget(Back)}
-                  {Label(Title, CaptionInk, font: CaptionFont, align: "Center")}
-                  {fittings}
-                  {rows}
-                  {string.Join('\n', Enumerable.Range(0, Headings).Select(h => Label(Heading(h), HeadingInk, font: CaptionFont)))}
-                  {Label(Warning, BadInk, wrap: true)}
+                  <Widget type="TabControl" skin="Kenshi_TabControl" position_real="0 0 1 1" name="{Tabs}">
+                    <Property key="Ellipsize" value="true"/>
+                    {pages}
+                    <Widget type="TabItem" skin="PanelEmpty" position_real="0 0 1 1" name="{DollPage}">
+                      <Widget type="Widget" skin="Kenshi_GenericTextBoxSkin" position_real="0 0 1 1" name="{Doll}"/>
+                      {Image(Picture)}
+                      {blocks}
+                      {ButtonWidget(Back)}
+                      {Label(Title, CaptionInk, font: CaptionFont, align: "Center")}
+                      {fittings}
+                    </Widget>
+                  </Widget>
                 </Widget>
               </Widget>
             </MyGUI>
             """);
     }
 
+    /// <summary>
+    /// The page of figures number <paramref name="page"/>: its rows of a name and a value.
+    /// </summary>
+    static string Figures(int page) => $"""
+        <Widget type="TabItem" skin="PanelEmpty" position_real="0 0 1 1" name="{Page(page)}">
+          {string.Join('\n', Enumerable.Range(0, Rows).Select(r => Label(Name(page, r), DimInk) + "\n" + Label(Value(page, r), LightInk)))}
+          {(page == 0 ? Label(Warning, BadInk, wrap: true) : "")}
+        </Widget>
+        """;
+
     static string ButtonWidget(string name) => $"""<Widget type="Button" skin="{ButtonSkin}" position_real="0 0 0.1 0.1" name="{name}"/>""";
 
     static string Image(string name) => $"""<Widget type="ImageBox" skin="ImageBox" position_real="0 0 0.1 0.1" name="{name}"/>""";
 
-    static string Label(string name, string ink, bool wrap = false, string font = "Kenshi_StandardFont_Medium", string align = "Left VCenter") => $"""
-        <Widget type="TextBox" skin="Kenshi_TextBoxEmptySkin" position_real="0 0 0.4 0.1" name="{name}">
+        static string Label(string name, string ink, bool wrap = false, string font = "Kenshi_StandardFont_Medium", string align = "Left VCenter", string skin = "Kenshi_TextBoxEmptySkin") => $"""
+        <Widget type="TextBox" skin="{skin}" position_real="0 0 0.4 0.1" name="{name}">
           <Property key="FontName" value="{font}"/><Property key="TextAlign" value="{align}"/>
           <Property key="TextColour" value="{ink}"/><Property key="WordWrap" value="{(wrap ? "true" : "false")}"/>
         </Widget>

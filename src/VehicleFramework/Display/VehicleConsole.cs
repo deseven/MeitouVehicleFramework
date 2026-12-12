@@ -327,7 +327,7 @@ static class VehicleConsole
     static float Cost(byte cost) => cost == GroundMap.Closed ? float.PositiveInfinity : cost / GroundMap.Unit;
 
     static BoardOrder Board(VehicleId v, IReadOnlyList<string> a, long tick) =>
-        new([], v) { Seat = a.Count == 3 && Num(a[2]) is { } seat ? (int)seat : -1, Tick = tick };
+        new([], v) { SeatIndex = a.Count == 3 && Num(a[2]) is { } seat ? (int)seat : -1, Tick = tick };
 
     /// <summary>
     /// <c>tip</c>'s placing: the vehicle rolled about its length by <paramref name="degrees"/> a metre over where it is.

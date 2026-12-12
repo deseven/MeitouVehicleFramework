@@ -9,27 +9,37 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicle window, opened from a vehicle's context menu. On the left its doll: the vehicle's picture from above with a block
-/// per slot over it (<see cref="VehicleDoll"/> places them): a button named after the slot and what is installed there under it,
-/// or "Not installed", in red where the vehicle can't move without it. A slot's button opens its view in the doll's place: the
-/// slot as an item slot of the vehicle's components inventory at the game's own cell size (smaller only when it does not fit),
-/// so a component is dragged in and out as in any inventory, with its component's own slots in a row at the bottom, and a back
-/// button. On the right what its definition gives and how it is now (condition, mass, power, speeds, seats, storage; N/A where
-/// a missing component leaves a figure without meaning) and what it can't move without. The window's size is set when it opens,
-/// as its vehicle's doll and figures need (without slots and picture it is the right side alone), and a slot's view fits into
-/// it. It closes when the vehicle is gone.
+/// The vehicle window, opened from a vehicle's context menu: one size for every vehicle, its contents under tabs. First a tab for each
+/// group of what its definition gives and how it is now (condition, mass, power, speeds, seats, storage, electricity; N/A where a missing
+/// component leaves a figure without meaning), what it can't move without under the first group's figures. Last, for a vehicle with slots,
+/// its doll: the vehicle's picture from above with a block per slot over it (<see cref="VehicleDoll"/> places them): a button named
+/// after the slot and what is installed there under it, or "Not installed", in red where the vehicle can't move without it. A slot's
+/// button opens its view in the doll's place: the slot as an item slot of the vehicle's components inventory at the game's own cell
+/// size (smaller only when it does not fit), so a component is dragged in and out as in any inventory, with its component's own slots
+/// in a row at the bottom, and a back button. It closes when the vehicle is gone.
 /// </summary>
 sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs revs)
 {
     /// <summary>
-    /// The right side's width, the height of its rows and of the warning, and the space round both sides (layout pixels).
+    /// The doll's page, the room a mod lays a vehicle's doll out in (layout pixels, <see cref="VehicleDefinition.PictureSize"/>).
     /// </summary>
-    const float InfoWidth = 430, RowHeight = 30, WarningHeight = 52, Pad = 12;
+    internal static readonly Vector2 DollRoom = new(460, 440);
 
     /// <summary>
-    /// Where a row's value starts, as a share of the right side's width.
+    /// What the game's tab control template (Kenshi_TabControl) takes round its pages: the tabs' row over them, and the frame's sides
+    /// left and right and its top and bottom under the row (template pixels).
     /// </summary>
-    const float ValueAt = 0.36f;
+    const float TabsHeader = 35, TabsSide = 5, TabsTop = 5, TabsBottom = 7;
+
+    /// <summary>
+    /// The height of a row of figures and of the warning, and the space round the window's inside and a page's (layout pixels).
+    /// </summary>
+    const float RowHeight = 30, WarningHeight = 52, Pad = 12;
+
+    /// <summary>
+    /// Where a row's value starts, as a share of the page's width.
+    /// </summary>
+    const float ValueAt = 0.35f;
 
     /// <summary>
     /// A slot's block: its button's height, its least width, the room round the button's text, and the height of the slot's
@@ -51,11 +61,9 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     const float CellStep = 0.95f, LeastCellShare = 0.25f;
 
     /// <summary>
-    /// The doll's largest size, what is left free of the screen round the window, and the widest a picture is drawn when its
-    /// vehicle gives no size (layout pixels); it is then as high as the right side times <see cref="PictureHeight"/>.
+    /// What is left free of the screen right of the window (layout pixels).
     /// </summary>
-    static readonly Vector2 s_largestDoll = new(760, 860);
-    const float ScreenMargin = 60, PictureWidth = 480, PictureHeight = 1.5f;
+    const float ScreenMargin = 60;
 
     /// <summary>
     /// How strongly the picture shows.
@@ -84,17 +92,10 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     static readonly Dictionary<string, Vector2?> s_pictures = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The window's size as set when it opened: its inside and the doll's share of its width (layout pixels), for the screen
-    /// size and interface scale it was set for.
-    /// </summary>
-    readonly record struct Sizing(Vector2 Content, float DollWidth, Vector2 Screen, float Scale);
-
-    /// <summary>
-    /// The vehicle shown (none: closed), the slot open (null: the doll) and the window's size (null: not set yet).
+    /// The vehicle shown (none: closed) and the slot open (null: the doll).
     /// </summary>
     VehicleId _vehicle;
     string? _open;
-    Sizing? _sizing;
 
     internal bool Shown => mod.Interface.IsWindowOpen(VehicleWindowLayout.Screen);
 
@@ -105,13 +106,12 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     });
 
     /// <summary>
-    /// Opens the window on vehicle <paramref name="vehicle"/>, on its doll.
+    /// Opens the window on vehicle <paramref name="vehicle"/>, on its first tab.
     /// </summary>
     internal void Open(VehicleId vehicle)
     {
         _vehicle = vehicle;
         _open = null;
-        _sizing = null;
         mod.Interface.OpenWindow(VehicleWindowLayout.Screen);
     }
 
@@ -119,6 +119,16 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     {
         if (Shown && Snapshot() is null) mod.Interface.CloseWindow(VehicleWindowLayout.Screen);
     }
+
+    /// <summary>
+    /// The tab control's size: the doll's room with the template's frame round it.
+    /// </summary>
+    static Vector2 TabsSize => DollRoom + new Vector2(2 * TabsSide, TabsHeader + TabsTop + TabsBottom);
+
+    /// <summary>
+    /// The window's inside: the tab control.
+    /// </summary>
+    static Vector2 Content => TabsSize + new Vector2(2 * Pad);
 
     void Bind(UiWindowBind bind)
     {
@@ -128,46 +138,90 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         var d = v.Definition;
         float scale = bind.UiScale;
         var frame = new Vector2(VehicleWindowLayout.FrameLeft + VehicleWindowLayout.FrameRight, VehicleWindowLayout.FrameTop + VehicleWindowLayout.FrameBottom);
-        List<SlotView> own = v.Destroyed ? [] : [.. v.Slots.Where(s => s.Slot.Host is null)];
-
-        var rows = Rows(v, revs, bind);
-        string? warning = v.Destroyed ? null
-            : !v.Operable ? Texts.Tr("{1} can't move without: {2}.", d.Text(d.Name), string.Join(", ", v.Missing.Select(s => SlotName(d, s))))
-            : d.Powerless ? VehicleSystem.PowerlessText(d) : null;
-        // The warning's room is kept on a vehicle that may get one, so the right side does not jump when it comes and goes.
-        bool warns = warning is not null || d.Bare.Slots.Any(s => s.Required);
-        float infoHeight = RowsHeight(rows) + (warns ? WarningHeight : 0);
-
-        string[] captions = [.. own.Select(s => SlotName(d, s.Slot).ToUpperInvariant())];
-        float blockWidth = Block(captions.Select(c => bind.TextSize(c).X));
-        var room = Vector2.Min(s_largestDoll, bind.ScreenSize / scale - frame - new Vector2(InfoWidth + ScreenMargin + 2 * Pad, ScreenMargin + 2 * Pad));
-        var doll = Doll(d, [.. own.Select(s => s.Slot)], blockWidth, infoHeight, room);
-
-        if (_sizing is not { } sizing || sizing.Screen != bind.ScreenSize || sizing.Scale != scale)
-        {
-            float dollWidth = doll is null ? 0 : doll.Size.X + Pad;
-            _sizing = sizing = new(new(Pad + dollWidth + InfoWidth + Pad, MathF.Max(infoHeight, doll?.Size.Y ?? 0) + 2 * Pad), dollWidth, bind.ScreenSize, scale);
-        }
-
-        var content = sizing.Content;
-        var size = (content + frame) * scale;
+        var size = (Content + frame) * scale;
         b.TemplateScale = scale;
         // Toward the right, clear of where the game opens a character's inventory, which is what it is used with.
         b.WindowPosition = new(MathF.Floor(bind.ScreenSize.X - size.X - ScreenMargin / 2 * scale), MathF.Floor((bind.ScreenSize.Y - size.Y) / 3));
         b.Positions[VehicleWindowLayout.Root] = new(0, 0, size.X, size.Y);
         b.Text[VehicleWindowLayout.Root] = d.Text(d.Name).ToUpperInvariant();
+        bind.Place(VehicleWindowLayout.Tabs, Pad, Pad, TabsSize.X, TabsSize.Y);
 
-        var panel = new Vector2(sizing.DollWidth - Pad, content.Y - 2 * Pad);
+        List<SlotView> own = v.Destroyed ? [] : [.. v.Slots.Where(s => s.Slot.Host is null)];
+        string[] captions = [.. own.Select(s => SlotName(d, s.Slot).ToUpperInvariant())];
+        float blockWidth = Block(captions.Select(c => bind.TextSize(c).X));
+        var doll = own.Count == 0 ? null : Doll(d, [.. own.Select(s => s.Slot)], blockWidth, DollRoom);
+        var groups = Groups(v, revs, bind);
+        int tab = BindTabs(bind, doll is not null, groups);
+
+        if (doll is not null && tab == groups.Count) BindDollPage(bind, v, own, doll, captions);
+        BindWarning(bind, v, groups.Count > 0 ? groups[0].Rows.Count : 0);
+    }
+
+    /// <summary>
+    /// The tabs: a page for each group of figures (spare pages hidden), then the doll's page when there is a doll, each placed in the tab
+    /// control's frame and captioned; the index among them of the tab open.
+    /// </summary>
+    static int BindTabs(UiWindowBind bind, bool hasDoll, List<(string Heading, List<(string Name, string Value)> Rows)> groups)
+    {
+        var b = bind.Bindings;
+        int shown = 0;
+        for (int p = 0; p < VehicleWindowLayout.Pages; p++)
+        {
+            if (p >= groups.Count)
+            {
+                bind.Hide(VehicleWindowLayout.Page(p));
+                continue;
+            }
+
+            PlacePage(bind, VehicleWindowLayout.Page(p));
+            b.Text[VehicleWindowLayout.TabCaption(shown++)] = groups[p].Heading.ToUpperInvariant();
+            BindFigures(bind, p, groups[p].Rows);
+        }
+
+        if (hasDoll)
+        {
+            PlacePage(bind, VehicleWindowLayout.DollPage);
+            b.Text[VehicleWindowLayout.TabCaption(shown++)] = Texts.Tr("Parts").ToUpperInvariant();
+        }
+        else
+            bind.Hide(VehicleWindowLayout.DollPage);
+
+        return Math.Clamp(bind.Tab(VehicleWindowLayout.Tabs), 0, Math.Max(0, shown - 1));
+    }
+
+    static void PlacePage(UiWindowBind bind, string page) => bind.Place(page, TabsSide, TabsHeader + TabsTop, DollRoom.X, DollRoom.Y);
+
+    /// <summary>
+    /// The doll's page: the doll, or the view of the slot open.
+    /// </summary>
+    void BindDollPage(UiWindowBind bind, VehicleSnapshot v, List<SlotView> own, DollLayout doll, string[] captions)
+    {
+        bind.Place(VehicleWindowLayout.Doll, 0, 0, DollRoom.X, DollRoom.Y);
         int open = _open is null ? -1 : own.FindIndex(s => s.Slot.Id == _open);
         if (open < 0) _open = null;
 
-        if (sizing.DollWidth <= 0) bind.Hide(VehicleWindowLayout.Doll);
-        else bind.Place(VehicleWindowLayout.Doll, Pad, Pad, panel.X, panel.Y);
+        if (open >= 0) BindSlot(bind, v, own[open], DollRoom);
+        else BindDoll(bind, v, own, doll, captions, DollRoom);
+    }
 
-        if (open >= 0 && sizing.DollWidth > 0) BindSlot(bind, v, own[open], panel);
-        else BindDoll(bind, v, own, doll, captions, panel);
+    /// <summary>
+    /// What the vehicle can't move without, under the <paramref name="rows"/> rows of the first page of figures.
+    /// </summary>
+    static void BindWarning(UiWindowBind bind, VehicleSnapshot v, int rows)
+    {
+        var d = v.Definition;
+        string? warning = v.Destroyed ? null
+            : !v.Operable ? Texts.Tr("{1} can't move without: {2}.", d.Text(d.Name), string.Join(", ", v.Missing.Select(s => SlotName(d, s))))
+            : d.Powerless ? VehicleSystem.PowerlessText(d)
+            : null;
+        if (warning is null)
+        {
+            bind.Hide(VehicleWindowLayout.Warning);
+            return;
+        }
 
-        BindInfo(bind, rows, warning, warns, Pad + sizing.DollWidth);
+        bind.Bindings.Text[VehicleWindowLayout.Warning] = warning;
+        bind.Place(VehicleWindowLayout.Warning, Pad, 2 * Pad + rows * RowHeight, DollRoom.X - 2 * Pad, WarningHeight);
     }
 
     /// <summary>
@@ -178,13 +232,13 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         MathF.Max(BlockWidth, MathF.Ceiling(captions.DefaultIfEmpty(0).Max()) + ButtonTextPad);
 
     /// <summary>
-    /// The doll of a vehicle of <paramref name="d"/> showing its own <paramref name="slots"/>, beside figures
-    /// <paramref name="infoHeight"/> high: a block of <paramref name="blockWidth"/> per slot, in their order, and the picture as
-    /// large as the definition asks, else <see cref="PictureHeight"/> times as high as the figures.
+    /// The doll of a vehicle of <paramref name="d"/> showing its own <paramref name="slots"/> in <paramref name="room"/>: a block of
+    /// <paramref name="blockWidth"/> per slot, in their order, and the picture as large as the definition asks, else as large as leaves
+    /// room for a column of blocks either side.
     /// </summary>
-    internal static DollLayout? Doll(VehicleDefinition d, IReadOnlyList<SlotDefinition> slots, float blockWidth, float infoHeight, Vector2 room)
+    internal static DollLayout? Doll(VehicleDefinition d, IReadOnlyList<SlotDefinition> slots, float blockWidth, Vector2 room)
     {
-        var area = d.PictureSize > 0 ? new Vector2(d.PictureSize) : new Vector2(PictureWidth, infoHeight * PictureHeight - 2 * VehicleDoll.Margin);
+        var area = d.PictureSize > 0 ? new Vector2(d.PictureSize) : room - new Vector2(2 * (VehicleDoll.Margin + blockWidth + 2 * VehicleDoll.Gap), 2 * VehicleDoll.Margin);
         var block = new Vector2(blockWidth, ButtonHeight + StatusHeight);
         return VehicleDoll.Arrange([.. slots.Select(s => new DollSlot(block, s.Point, s.Box))], Shape(d), area, room);
     }
@@ -254,7 +308,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         if (doll is null) bind.Hide(VehicleWindowLayout.Picture);
         else
         {
-            var origin = new Vector2(Pad + MathF.Floor((panel.X - doll.Size.X) / 2), Pad + MathF.Floor((panel.Y - doll.Size.Y) / 2));
+            var origin = new Vector2(MathF.Floor((panel.X - doll.Size.X) / 2), MathF.Floor((panel.Y - doll.Size.Y) / 2));
             if (doll.Picture is { } picture && v.Definition.Picture is { } file)
             {
                 bind.Place(VehicleWindowLayout.Picture, origin.X + picture.X, origin.Y + picture.Y, picture.Width, picture.Height);
@@ -271,11 +325,11 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             {
                 var (slot, component) = own[i];
                 var box = doll.Slots[i] with { X = Snap(origin.X + doll.Slots[i].X), Y = Snap(origin.Y + doll.Slots[i].Y) };
-                if (doll.Points[i] is { } point && VehicleDoll.Leader(origin + point, box, new(box.X + box.Width / 2, box.Y + ButtonHeight / 2)) is var (from, to))
+                if (doll.Points[i] is { } point && VehicleDoll.Leader(origin + point, box, new(box.X + box.Width / 2, box.Y + box.Height / 2)) is var (from, to))
                 {
-                    bind.Line(new UiWindowLine(from, to, s_leader) { Width = LeaderWidth, Anchor = VehicleWindowLayout.Area });
+                    bind.Line(new UiWindowLine(from, to, s_leader) { Width = LeaderWidth, Anchor = VehicleWindowLayout.Doll });
                     // The install point's mark: a square, as a line as long as it is wide.
-                    bind.Line(new UiWindowLine(from - new Vector2(MarkSize / 2, 0), from + new Vector2(MarkSize / 2, 0), s_leader) { Width = MarkSize, Anchor = VehicleWindowLayout.Area });
+                    bind.Line(new UiWindowLine(from - new Vector2(MarkSize / 2, 0), from + new Vector2(MarkSize / 2, 0), s_leader) { Width = MarkSize, Anchor = VehicleWindowLayout.Doll });
                 }
 
                 if (blocks >= VehicleWindowLayout.Blocks) continue;
@@ -326,8 +380,8 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         var (slot, component) = open;
         string back = Texts.Tr("Back").ToUpperInvariant();
         float backWidth = MathF.Max(BackWidth, MathF.Ceiling(bind.TextSize(back).X) + ButtonTextPad);
-        float header = Pad + VehicleDoll.Margin;
-        bind.Place(VehicleWindowLayout.Back, Pad + VehicleDoll.Margin, header + (HeaderHeight - ButtonHeight) / 2, backWidth, ButtonHeight);
+        float header = VehicleDoll.Margin;
+        bind.Place(VehicleWindowLayout.Back, VehicleDoll.Margin, header + (HeaderHeight - ButtonHeight) / 2, backWidth, ButtonHeight);
         b.Text[VehicleWindowLayout.Back] = back;
         b.Actions[VehicleWindowLayout.Back] = VehicleWindowLayout.Back;
         b.Disabled.Remove(VehicleWindowLayout.Back);
@@ -335,7 +389,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         float side = VehicleDoll.Margin + backWidth + VehicleDoll.Gap, titleWidth = panel.X - 2 * side;
         if (titleWidth > 0)
         {
-            bind.Place(VehicleWindowLayout.Title, Pad + side, header, titleWidth, HeaderHeight);
+            bind.Place(VehicleWindowLayout.Title, side, header, titleWidth, HeaderHeight);
             b.Text[VehicleWindowLayout.Title] = Fit(bind, SlotName(d, slot).ToUpperInvariant(), titleWidth, VehicleWindowLayout.CaptionFont);
         }
         else
@@ -346,9 +400,9 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         var layout = OpenView(slot, fittings, [.. names.Select(n => bind.TextSize(n, VehicleWindowLayout.CaptionFont).X)], bind.ItemCell, panel);
 
         bool missing = component is null && slot.Required;
-        bind.ItemSlot(new UiItemSlot(v.ComponentsKey, slot.Id, Snap(Pad + layout.Cells.X), Snap(Pad + layout.Cells.Y))
+        bind.ItemSlot(new UiItemSlot(v.ComponentsKey, slot.Id, Snap(layout.Cells.X), Snap(layout.Cells.Y))
         {
-            Anchor = VehicleWindowLayout.Area,
+            Anchor = VehicleWindowLayout.Doll,
             Cell = layout.Cell,
             Tint = missing ? s_missingTint : null,
             Frame = missing ? s_missingFrame : null,
@@ -364,11 +418,11 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             }
 
             var box = layout.Fittings[f];
-            bind.Place(caption, Pad + box.X, Pad + box.Y, box.Width, CaptionHeight);
+            bind.Place(caption, box.X, box.Y, box.Width, CaptionHeight);
             b.Text[caption] = names[f];
-            bind.ItemSlot(new UiItemSlot(v.ComponentsKey, fittings[f].Id, Snap(Pad + box.X + (box.Width - fittings[f].Width * layout.Cell) / 2), Snap(Pad + box.Y + CaptionHeight))
+            bind.ItemSlot(new UiItemSlot(v.ComponentsKey, fittings[f].Id, Snap(box.X + (box.Width - fittings[f].Width * layout.Cell) / 2), Snap(box.Y + CaptionHeight))
             {
-                Anchor = VehicleWindowLayout.Area,
+                Anchor = VehicleWindowLayout.Doll,
                 Cell = layout.Cell,
             });
         }
@@ -398,47 +452,25 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     }
 
     /// <summary>
-    /// The right side from <paramref name="left"/>: the rows and the warning (its room kept with <paramref name="warns"/>).
+    /// The rows of page of figures <paramref name="page"/> (spare ones hidden).
     /// </summary>
-    static void BindInfo(UiWindowBind bind, List<(string Name, string? Value)> rows, string? warning, bool warns, float left)
+    static void BindFigures(UiWindowBind bind, int page, List<(string Name, string Value)> rows)
     {
         var b = bind.Bindings;
-        float y = Pad, value = left + InfoWidth * ValueAt, valueWidth = InfoWidth * (1 - ValueAt);
-        int row = 0, heading = 0;
-        foreach (var (name, text) in rows)
+        float width = DollRoom.X - 2 * Pad, value = Pad + width * ValueAt;
+        for (int row = 0; row < VehicleWindowLayout.Rows; row++)
         {
-            if (text is null)
+            string name = VehicleWindowLayout.Name(page, row), text = VehicleWindowLayout.Value(page, row);
+            if (row >= rows.Count)
             {
-                if (heading >= VehicleWindowLayout.Headings) continue;
-
-                if (heading > 0) y += GroupGap;
-                b.Text[VehicleWindowLayout.Heading(heading)] = name.ToUpperInvariant();
-                bind.Place(VehicleWindowLayout.Heading(heading++), left, y, InfoWidth, HeadingHeight);
-                y += HeadingHeight;
+                bind.Hide(name);
+                bind.Hide(text);
                 continue;
             }
 
-            if (row >= VehicleWindowLayout.Rows) continue;
-
-            (b.Text[VehicleWindowLayout.Name(row)], b.Text[VehicleWindowLayout.Value(row)]) = (name, text);
-            bind.Place(VehicleWindowLayout.Name(row), left, y, InfoWidth * ValueAt, RowHeight);
-            bind.Place(VehicleWindowLayout.Value(row++), value, y, valueWidth, RowHeight);
-            y += RowHeight;
-        }
-
-        for (; row < VehicleWindowLayout.Rows; row++)
-        {
-            bind.Hide(VehicleWindowLayout.Name(row));
-            bind.Hide(VehicleWindowLayout.Value(row));
-        }
-
-        for (; heading < VehicleWindowLayout.Headings; heading++) bind.Hide(VehicleWindowLayout.Heading(heading));
-
-        if (warning is null) bind.Hide(VehicleWindowLayout.Warning);
-        else
-        {
-            b.Text[VehicleWindowLayout.Warning] = warning;
-            bind.Place(VehicleWindowLayout.Warning, left, y, InfoWidth, WarningHeight);
+            (b.Text[name], b.Text[text]) = rows[row];
+            bind.Place(name, Pad, Pad + row * RowHeight, width * ValueAt, RowHeight);
+            bind.Place(text, value, Pad + row * RowHeight, width * (1 - ValueAt), RowHeight);
         }
     }
 
@@ -476,51 +508,45 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     }
 
     /// <summary>
-    /// The height the rows take with their groups' headings (a row without a value) and the gaps between the groups.
+    /// The vehicle's figures in groups, each under its heading: how it is now, what it carries, what drives it and, for one that
+    /// makes or draws any, its electricity.
     /// </summary>
-    static float RowsHeight(List<(string Name, string? Value)> rows)
-    {
-        int headings = rows.Count(r => r.Value is null);
-        return (rows.Count - headings) * RowHeight + headings * HeadingHeight + Math.Max(0, headings - 1) * GroupGap;
-    }
-
-    /// <summary>
-    /// A group's heading and the gap over every group but the first (layout pixels).
-    /// </summary>
-    const float HeadingHeight = 28, GroupGap = 8;
-
-    /// <summary>
-    /// The vehicle's figures in groups, each under its heading (a row without a value): how it is now, what it carries, what
-    /// drives it and, for one that makes or draws any, its electricity.
-    /// </summary>
-    static List<(string Name, string? Value)> Rows(VehicleSnapshot v, EngineRevs revs, UiWindowBind bind)
+    static List<(string Heading, List<(string Name, string Value)> Rows)> Groups(VehicleSnapshot v, EngineRevs revs, UiWindowBind bind)
     {
         var d = v.Definition;
         string health = N(v.Health * d.Health), most = N(d.Health);
         int taken = v.Riders.Count(r => !r.IsNone);
         float chassis = d.Bare.Mass;
         bool walks = d.DriverSeat >= 0 && d.Seats[d.DriverSeat].Walks;
-        (string, string?)[] electricity = [.. Electricity(v)];
-        return
+        List<(string Name, string Value)> electricity = [.. Electricity(v)];
+        List<(string Heading, List<(string Name, string Value)> Rows)> groups =
         [
-            (Texts.Tr("Overview"), null),
-            (Texts.Tr("Condition"), v.Destroyed ? Texts.Tr("Destroyed") : v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
-            (Texts.Tr("Speed"), bind.SpeedText(MathF.Abs(v.Speed))),
-            (Texts.Tr("RPM"), Rpm(v, revs)),
-            (Texts.Tr("Capacity"), null),
-            (Texts.Tr("Mass"), Texts.Tr("{1} kg", N(d.Mass + v.Load))),
-            .. d.Bare.Slots.Count > 0 || v.Load > 0
-                ? [("", Texts.Tr("chassis {1}, parts {2}, load {3}", N(chassis), N(d.Mass - chassis), N(v.Load)))]
-                : Array.Empty<(string, string?)>(),
-            (Texts.Tr("Seats"), Texts.Tr("{1} of {2} taken", taken, d.Seats.Count)),
-            (Texts.Tr("Storage"), Storage(v)),
-            (Texts.Tr("Drive"), null),
-            (Texts.Tr("Power"), d.Power.Source != PowerSource.Engine ? d.Seats.Any(s => s.Walks) ? Power(v.Watts) : Texts.Tr("Pedalled")
-                : d.Power.Watts > 0 ? Power(d.Power.Watts) : Texts.Tr("N/A")),
-            (Texts.Tr("Top speed"), walks ? "-" : d.Operable ? bind.SpeedText(d.TopSpeed) : Texts.Tr("N/A")),
-            .. !walks && d.Operable && TopSpeeds.Limits(d) is { } limits ? Limited(limits, bind) : [],
-            .. electricity.Length > 0 ? [(Texts.Tr("Electricity"), null), .. electricity] : electricity,
+            (Texts.Tr("Overview"),
+            [
+                (Texts.Tr("Condition"), v.Destroyed ? Texts.Tr("Destroyed") : v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most)),
+                (Texts.Tr("Speed"), bind.SpeedText(MathF.Abs(v.Speed))),
+                (Texts.Tr("RPM"), Rpm(v, revs)),
+            ]),
+            (Texts.Tr("Capacity"),
+            [
+                (Texts.Tr("Mass"), Texts.Tr("{1} kg", N(d.Mass + v.Load))),
+                .. d.Bare.Slots.Count > 0 || v.Load > 0
+                    ? [("", Texts.Tr("chassis {1}, parts {2}, load {3}", N(chassis), N(d.Mass - chassis), N(v.Load)))]
+                    : Array.Empty<(string, string)>(),
+                (Texts.Tr("Seats"), Texts.Tr("{1} of {2} taken", taken, d.Seats.Count)),
+                (Texts.Tr("Storage"), Storage(v)),
+            ]),
+            (Texts.Tr("Drive"),
+            [
+                (Texts.Tr("Power"), d.Power.Source != PowerSource.Engine ? d.Seats.Any(s => s.Walks) ? Power(v.Watts) : Texts.Tr("Pedalled")
+                    : d.Power.Watts > 0 ? Power(d.Power.Watts) : Texts.Tr("N/A")),
+                (Texts.Tr("Top speed"), walks ? "-" : d.Operable ? bind.SpeedText(d.TopSpeed) : Texts.Tr("N/A")),
+                .. !walks && d.Operable && TopSpeeds.Limits(d) is { } limits ? Limited(limits, bind) : [],
+            ]),
         ];
+        if (electricity.Count > 0) groups.Add((Texts.Tr("Electricity"), electricity));
+
+        return groups;
     }
 
     /// <summary>

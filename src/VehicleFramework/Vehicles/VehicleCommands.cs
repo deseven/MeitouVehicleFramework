@@ -43,14 +43,15 @@ public sealed record RemoveVehicle(VehicleId Vehicle) : SimCommand;
 
 /// <summary>
 /// The right click on a vehicle: each character (the selection when none named) walks to it and takes a free seat in
-/// the seats' order; the first takes <see cref="Seat"/> when it is free. A character already in the vehicle moves to <see cref="Seat"/> at once.
+/// the seats' order; the first takes <see cref="SeatIndex"/> when it is free. A character already in the vehicle moves to <see cref="SeatIndex"/> at once.
 /// </summary>
 public sealed record BoardOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle) : OrderCommand
 {
     /// <summary>
-    /// The seat the first character takes (-1: the first free one).
+    /// The seat the first character takes (-1: the first free one). Not <c>Seat</c>: a command's <see cref="SimCommand.Seat"/> is the player's
+    /// seat that gave it.
     /// </summary>
-    public int Seat { get; init; } = -1;
+    public int SeatIndex { get; init; } = -1;
 }
 
 /// <summary>
@@ -60,16 +61,16 @@ public sealed record BoardOrder(IReadOnlyList<CharacterId> Characters, VehicleId
 public sealed record RampOrder(VehicleId Vehicle, bool Lower) : SimCommand;
 
 /// <summary>
-/// A character carrying another (a person or an animal, awake or not) walks to the vehicle and puts it in <see cref="Seat"/>: the first of
+/// A character carrying another (a person or an animal, awake or not) walks to the vehicle and puts it in <see cref="SeatIndex"/>: the first of
 /// the characters (the selection when none named) that carries one the seat takes. The carrier stays out.
 /// </summary>
-public sealed record SeatBodyOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int Seat) : OrderCommand;
+public sealed record SeatBodyOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int SeatIndex) : OrderCommand;
 
 /// <summary>
 /// A seat given as a job (a seat's row of the vehicle menu chosen with Shift held): the first of the characters (the selection when
-/// none named) that is the player's holds <see cref="Seat"/> of the vehicle as a job of its list, as any job.
+/// none named) that is the player's holds <see cref="SeatIndex"/> of the vehicle as a job of its list, as any job.
 /// </summary>
-public sealed record SeatJobOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int Seat) : OrderCommand;
+public sealed record SeatJobOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int SeatIndex) : OrderCommand;
 
 /// <summary>
 /// The game's Engineer job given to each of the player's characters named (the selection when none named), as Shift with a build or a repair

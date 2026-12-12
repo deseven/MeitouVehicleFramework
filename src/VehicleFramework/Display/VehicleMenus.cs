@@ -168,7 +168,7 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
             void Choose()
             {
                 if (shift()) enqueue(new SeatJobOrder([lead.Id], vehicle.Id, seat) { Tick = tick });
-                else if (free) enqueue(new BoardOrder([lead.Id], vehicle.Id) { Seat = seat, Tick = tick });
+                else if (free) enqueue(new BoardOrder([lead.Id], vehicle.Id) { SeatIndex = seat, Tick = tick });
             }
 
             string caption = place.Walks ? vehicle.Definition.SeatName(s) : Texts.Tr("Sit: {1}", vehicle.Definition.SeatName(s));

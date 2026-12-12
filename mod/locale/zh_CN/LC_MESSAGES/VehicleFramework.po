@@ -355,6 +355,9 @@ msgstr "建筑：{1}"
 msgid "Batteries"
 msgstr "电池"
 
+msgid "Parts"
+msgstr "部件"
+
 msgid "Overview"
 msgstr "概况"
 

@@ -355,6 +355,9 @@ msgstr "construções: {1}"
 msgid "Batteries"
 msgstr "Baterias"
 
+msgid "Parts"
+msgstr "Peças"
+
 msgid "Overview"
 msgstr "Visão geral"
 
