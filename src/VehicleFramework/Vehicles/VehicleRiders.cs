@@ -382,13 +382,27 @@ internal static class VehicleRiders
     {
         var definition = v.Definition;
         var place = definition.Seats[seat];
-        if (place.Exit is { } exit) return v.Position + Vector3.Transform(exit, v.Rotation);
+        var carrier = v.Carrier is { } mount ? world.SystemOf<VehicleSystem>()?.Find(mount.Vehicle) : null;
+        if (carrier is not null && !VehicleDecks.Carries(carrier)) carrier = null;
+        if (place.Exit is { } exit) return OnDeck(world, carrier, v.Position + Vector3.Transform(exit, v.Rotation));
 
         float side = definition.Size.X / 2 + OutGap, end = definition.Size.Z / 2 + OutGap;
         Span<Vector3> tries =
         [
             new(place.Side * side, 0, place.Position.Z), new(-place.Side * side, 0, place.Position.Z), new(0, 0, end), new(0, 0, -end),
         ];
+
+        // Parked on a closed deck (no part of the navmesh): beside it on that deck.
+        if (carrier is not null)
+        {
+            foreach (var local in tries)
+            {
+                var at = v.Position + Vector3.Transform(local, v.Rotation);
+                if (VehicleDecks.Stands(world, carrier, at)) return OnDeck(world, carrier, at);
+            }
+
+            return OnDeck(world, carrier, v.Position + Vector3.Transform(tries[0], v.Rotation));
+        }
 
         // By its origin's height, else by what it stands on: on a roof the floor under a tall one's wheels is too far under its
         // origin to step down to, and its riders were put on the ground under the building.
@@ -405,4 +419,11 @@ internal static class VehicleRiders
         var beside = v.Position + Vector3.Transform(tries[0], v.Rotation);
         return beside with { Y = walk.GroundHeight(beside.X, beside.Z, v.Position.Y) };
     }
+
+    /// <summary>
+    /// <paramref name="at"/> as it is, or with a <paramref name="carrier"/> the place on its deck nearest it where one may stand (a rider who
+    /// gets out of a vehicle parked on a closed deck stands on that deck and is taken aboard it).
+    /// </summary>
+    static Vector3 OnDeck(World world, Vehicle? carrier, Vector3 at) =>
+        carrier is null ? at : carrier.Position + Vector3.Transform(VehicleDecks.Spot(world, carrier, at, OutGap), carrier.Rotation);
 }

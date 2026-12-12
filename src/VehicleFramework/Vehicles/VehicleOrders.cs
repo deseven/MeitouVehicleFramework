@@ -250,11 +250,13 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
             }
 
             if (cold.Riding is { } other && vehicles.Find(other.Vehicle) is { } old) VehicleRiders.Leave(world, old, other.Seat, slot);
-            if (cold.Deck is { } place && place.Vehicle != v.Id) continue;   // a passenger of another deck stays on it
+            // A passenger of another deck stays on it, unless the vehicle is parked on that deck: it walks to it there.
+            var deck = cold.Deck is { } place && place.Vehicle != v.Id ? vehicles.Find(place.Vehicle) : null;
+            if (cold.Deck is { } aboard && aboard.Vehicle != v.Id && v.Carrier?.Vehicle != deck?.Id) continue;
             if (!VehicleRiders.CanSit(world, slot) || (asked >= 0 ? asked : FreeSeat(v, cold)) is not (>= 0 and var seat)) continue;
 
             // A passenger of this deck sits down at once (its seats are on the deck).
-            if (cold.Deck is not null)
+            if (cold.Deck is not null && deck is null)
             {
                 VehicleDecks.Leave(world, v, slot, id);
                 VehicleRiders.Seat(world, v, seat, slot);
@@ -263,7 +265,8 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
 
             _boarding.RemoveAll(b => b.Character == id);
             _boarding.Add(new Boarding(id, v.Id, seat));
-            world.GiveOrder(id, TaskType.MoveCusOrdered, point: WalkPoint(v, seat));
+            if (deck is not null) VehicleDecks.WalkTo(world, deck, slot, cold, cold.Deck!, WalkPoint(v, seat));
+            else world.GiveOrder(id, TaskType.MoveCusOrdered, point: WalkPoint(v, seat));
         }
     }
 
@@ -346,15 +349,26 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
                 continue;
             }
 
+            var cold = table.Cold(slot)!;
             if (Near(table.Next[slot].Position, v))
             {
                 if (b.Puts) Put(world, v, b.Seat, slot);
-                else VehicleRiders.Seat(world, v, b.Seat, slot);
+                else Sit(world, v, b.Seat, slot, cold);
             }
-            else if (table.Cold(slot)!.Running is { Row: TaskType.MoveCusOrdered }) continue;
+            else if (cold.Running is { Row: TaskType.MoveCusOrdered } || cold.Deck is { Goal: not null }) continue;
 
             _boarding.RemoveAt(k);
         }
+    }
+
+    /// <summary>
+    /// The walker in <paramref name="slot"/> takes <paramref name="seat"/> of <paramref name="v"/>; one that walked over the deck the vehicle
+    /// is parked on leaves that deck.
+    /// </summary>
+    void Sit(World world, Vehicle v, int seat, int slot, CharacterCold cold)
+    {
+        if (cold.Deck is { } place && vehicles.Find(place.Vehicle) is { } deck) VehicleDecks.Leave(world, deck, slot, world.Characters.IdOf(slot));
+        VehicleRiders.Seat(world, v, seat, slot);
     }
 
     /// <summary>

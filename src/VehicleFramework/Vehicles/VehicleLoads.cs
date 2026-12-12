@@ -51,6 +51,13 @@ internal static class VehicleLoads
         v.Carrier = null;
         v.Under = 0;
         physics.SetCarrier(v.Body, 0);
+        if (!v.Held) return;
+
+        // Still held (parked on the deck that opened), it keeps the carrier's motion for when it is let loose: left on its kinematic
+        // body, the last of the carrier's settling moved it on for good, through the deck and whatever stood beside it.
+        var body = physics.Simulation.Bodies[v.Body];
+        v.Kept = body.Velocity;
+        body.Velocity = default;
     }
 
     /// <summary>

@@ -203,6 +203,43 @@ internal static class VehicleDecks
         else if (world.Characters.Cold(slot) is { } cold) cold.Aboard = null;
     }
 
+    /// <summary>
+    /// Whether <paramref name="v"/> carries those on its deck now (<see cref="Gather"/>): it has a deck and a ramp that is not fully down.
+    /// </summary>
+    public static bool Carries(Vehicle v) => v.Definition is { Deck: not null, Ramp: not null } && !(v.RampDown && v.RampLowered >= 1) && !Awash(v);
+
+    /// <summary>
+    /// Whether one may stand on <paramref name="v"/>'s deck under or over the world's point <paramref name="at"/>.
+    /// </summary>
+    public static bool Stands(World world, Vehicle v, Vector3 at)
+    {
+        var deck = v.Definition.Deck!;
+        var local = Local(v, at) with { Y = deck.Height };
+        return deck.Holds(local) && DeckFloor.Of(world, v, deck).Free(new Vector2(local.X, local.Z));
+    }
+
+    /// <summary>
+    /// The place on <paramref name="v"/>'s deck nearest the world's point <paramref name="at"/> where one of <paramref name="radius"/> may
+    /// stand, in the vehicle's space.
+    /// </summary>
+    public static Vector3 Spot(World world, Vehicle v, Vector3 at, float radius)
+    {
+        var deck = v.Definition.Deck!;
+        var kept = Kept(v, deck, Local(v, at), radius);
+        var free = DeckFloor.Of(world, v, deck).Near(new Vector2(kept.X, kept.Z));
+        return new Vector3(free.X, deck.Height, free.Y);
+    }
+
+    /// <summary>
+    /// The passenger in <paramref name="slot"/> of <paramref name="v"/> walks over the deck toward the world's point <paramref name="at"/>
+    /// (something standing on the deck: a vehicle parked there).
+    /// </summary>
+    public static void WalkTo(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, Vector3 at)
+    {
+        Rise(world, slot, cold);
+        (place.PathGoal, place.Goal) = (null, Spot(world, v, at, Combat.CombatSteering.Radius(cold)));
+    }
+
     #endregion
 
     #region Carrying
