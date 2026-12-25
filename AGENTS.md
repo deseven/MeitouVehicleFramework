@@ -45,6 +45,7 @@ Main types by area (in `Vehicles/` unless noted):
 
 **Units and geometry**
 - 10 units to a metre. A vehicle's space: x across, y up, z forward, origin at the middle of its body box.
+- Speeds and burns (km/h, l/h) go by hours of 3600 seconds of game time. The game clock's hour is 33 times shorter: no figure shown goes by it (user).
 - Over water the engine's `Walkability.GroundHeight` is the water's surface; the bed is `TerrainHeight`.
 - A vehicle may have no wheels at all (an empty slot, a walker): don't read `Wheels[0]` or divide by their count.
 - What is worked out of a vehicle's mass as a design (top speed, springs, buoyancy, take-off) takes `DesignMass`, its tanks full, never the live load.

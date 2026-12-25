@@ -642,6 +642,15 @@ msgstr "持続"
 msgid "{1} h"
 msgstr "{1} 時間"
 
+msgid "{1} l/100 km"
+msgstr "{1} L/100 km"
+
+msgid "Range"
+msgstr "航続距離"
+
+msgid "{1} km"
+msgstr "{1} km"
+
 msgid "Tank"
 msgstr "タンク"
 
@@ -653,9 +662,6 @@ msgstr "燃料を汲み出し中"
 
 msgid "Transport tank"
 msgstr "輸送タンク"
-
-msgid "{1} l a charge"
-msgstr "1チャージ{1} l"
 
 msgid "Several workers at once"
 msgstr "複数の作業員が同時に作業可"

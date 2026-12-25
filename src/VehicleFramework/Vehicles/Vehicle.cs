@@ -148,6 +148,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
         // A height nobody set goes with the definition's.
         if (CruiseHeight == (Definition.Flight?.CruiseHeight ?? 0)) CruiseHeight = next.Flight?.CruiseHeight ?? 0;
         (Definition, Riders, SeatedAt, Passive, Sheltering, Covered) = (next, riders, seated, passive, sheltering, covered);
+        (TripLitres, TripWay, TripSeconds) = (0, 0, 0);
         OwnFuel = next.BuiltInTanks.Count > 0 ? 0 : MathF.Min(OwnFuel, FuelTanks.Own(next, FuelPool.Tanks));
         if (next.BuiltInTanks.Count != BuiltIn.Length)
         {
@@ -191,21 +192,37 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     public float Fuel => FuelTanks.Used(this);
     public float FuelCargo => FuelTanks.Total(this, FuelPool.Cargo);
     /// <summary>
-    /// What its engine burnt at the last tick (litres an in-game hour, <see cref="VehicleFuel"/>; not saved).
+    /// What its engine burnt at the last tick (litres an hour, <see cref="VehicleFuel"/>; not saved), and the litres burnt but not yet taken from
+    /// its tanks (under <see cref="VehicleFuel.Portion"/>; saved and hashed).
     /// </summary>
     public float FuelBurn { get; set; }
+    public float FuelOwed { get; set; }
+    /// <summary>
+    /// The work its drive did this tick on its wheels, its legs or a rotor's way (joules): summed over the physics steps, taken by
+    /// <see cref="VehicleFuel.Step"/> after them, so 0 between ticks.
+    /// </summary>
+    internal float DriveWork { get; set; }
     /// <summary>
     /// The switches of each of its <see cref="VehicleDefinition.FuelSlots"/>' tanks, by index (saved and hashed; a tank put in starts as its
     /// component says, <see cref="FuelSlot.Default"/>): what the engine and workers do with it (<see cref="FuelTanks"/>, <see cref="VehicleRefuels"/>).
     /// </summary>
     public FuelTap[] Taps { get; set; } = [.. definition.FuelSlots.Select(s => s.Default)];
     /// <summary>
-    /// <see cref="FuelBurn"/> averaged to be read (<see cref="VehicleFuel.Rate"/>; negative: none yet), and the burn summed over the window
-    /// under way and its seconds. Shown only: not saved or hashed.
+    /// What its engine burns standing, <see cref="FuelBurn"/> averaged to be read (<see cref="VehicleFuel.Tell"/>; negative: it travels, its
+    /// engine is off or it has only just stopped), and the burn summed over the window under way and its seconds. Shown only: not saved or hashed.
     /// </summary>
     public float FuelRate { get; set; } = -1;
     internal float RateSum { get; set; }
     internal float RateSeconds { get; set; }
+    /// <summary>
+    /// The litres it burns on 100 km as it last travelled (<see cref="VehicleFuel.Tell"/>; negative: not far enough yet to tell), kept while it
+    /// stands, and what that is made of: the litres, the way (units) and the seconds of its travelling, the older the fainter. Shown only: not
+    /// saved or hashed.
+    /// </summary>
+    public float FuelPer100Km => TripSeconds >= VehicleFuel.TripLeast ? TripLitres / TripWay * VehicleFuel.UnitsPer100Km : -1;
+    internal float TripLitres { get; set; }
+    internal float TripWay { get; set; }
+    internal float TripSeconds { get; set; }
     /// <summary>
     /// Whether it needs fuel and has none in the tanks its engine burns (no tank at all included): its engine does not run and it takes no move
     /// order. Never with <see cref="VehicleCheat.FreeFuel"/>.

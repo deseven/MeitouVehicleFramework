@@ -642,6 +642,15 @@ msgstr "지속"
 msgid "{1} h"
 msgstr "{1}시간"
 
+msgid "{1} l/100 km"
+msgstr "{1} L/100 km"
+
+msgid "Range"
+msgstr "항속 거리"
+
+msgid "{1} km"
+msgstr "{1} km"
+
 msgid "Tank"
 msgstr "탱크"
 
@@ -653,9 +662,6 @@ msgstr "연료 받는 중"
 
 msgid "Transport tank"
 msgstr "수송 탱크"
-
-msgid "{1} l a charge"
-msgstr "충전당 {1} l"
 
 msgid "Several workers at once"
 msgstr "여러 일꾼이 동시에"

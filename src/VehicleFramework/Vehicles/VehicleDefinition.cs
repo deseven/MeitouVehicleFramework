@@ -1224,7 +1224,7 @@ public sealed record ComponentDefinition(string Id)
     public float FuelCargo { get; init; }
     /// <summary>
     /// Whether any number of workers may pour into and take from the fuel it adds (its <see cref="Fuel"/> or its <see cref="FuelCargo"/>)
-    /// at once, else one at a time: makes that pool of the vehicle shared (<see cref="VehicleDefinition.FuelShared"/>,
+    /// at once, and each twice as fast, else one at a time: makes that pool of the vehicle shared (<see cref="VehicleDefinition.FuelShared"/>,
     /// <see cref="VehicleDefinition.FuelCargoShared"/>).
     /// </summary>
     public bool FuelShared { get; init; }
@@ -1238,8 +1238,8 @@ public sealed record ComponentDefinition(string Id)
     public bool FuelGives { get; init; }
     public bool FuelTakes { get; init; } = true;
     /// <summary>
-    /// The litres of fuel an engine burns an in-game hour at its full rated power (0: it needs none): added to the vehicle's
-    /// <see cref="VehicleDefinition.Burn"/>. An engine's upgrades change it through its <see cref="Tune"/>.
+    /// The litres of fuel an engine burns an hour at its full rated power (0: it needs none): added to the vehicle's
+    /// <see cref="VehicleDefinition.Burn"/>, in its hours. An engine's upgrades change it through its <see cref="Tune"/>.
     /// </summary>
     public float Burn { get; init; }
     /// <summary>
@@ -2380,9 +2380,11 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float FuelCapacity { get; init; }
     /// <summary>
-    /// The litres of fuel its engine burns an in-game hour at its full rated power (0: it needs no fuel): as the mod gives it, the
-    /// chassis' own; as a vehicle has it, with every installed component's <see cref="ComponentDefinition.Burn"/>. At idle it burns
-    /// <see cref="VehicleFuel.IdleShare"/> of that, at full load all of it.
+    /// The litres of fuel its engine burns an hour at its full rated power (0: it needs no fuel): as the mod gives it, the
+    /// chassis' own; as a vehicle has it, with every installed component's <see cref="ComponentDefinition.Burn"/>. The hour is the one the
+    /// speeds shown go by, 3600 seconds of game time (never the game clock's, 33 times shorter), so a real engine's litres an hour make
+    /// a real consumption on the way. At idle it burns <see cref="VehicleFuel.IdleShare"/> of that, at full load all of it, between them by
+    /// the power it uses.
     /// </summary>
     public float Burn { get; init; }
     /// <summary>
@@ -2404,9 +2406,9 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float FuelCargoCapacity { get; init; }
     /// <summary>
-    /// Whether any number of workers may pour into and take from its tanks and its fuel cargo at once (else one at a time): as the mod gives
-    /// it, the chassis' own; as a vehicle has it, also true where any installed component that adds to that pool is
-    /// <see cref="ComponentDefinition.FuelShared"/>.
+    /// Whether any number of workers may pour into and take from its tanks and its fuel cargo at once, and each twice as fast
+    /// (<see cref="VehicleRefuels.Pace"/>), else one at a time (one per built-in tank): as the mod gives it, the chassis' own; as a vehicle has
+    /// it, also true where any installed component that adds to that pool is <see cref="ComponentDefinition.FuelShared"/>.
     /// </summary>
     public bool FuelShared { get; init; }
     public bool FuelCargoShared { get; init; }
@@ -2421,7 +2423,7 @@ public sealed record VehicleDefinition(string Id)
     /// <see cref="FuelCapacity"/>. Each is a tank of its own, with its litres and its switches (<see cref="Vehicle.BuiltIn"/>,
     /// <see cref="Vehicle.BuiltInTaps"/>: used, taking, not giving to start with), shown on the window's Fuel tab as a fuel slot's tank is; the
     /// ones worked together (burnt, filled or drawn from) share the litres by what each holds or has room for, so tanks equally full stay so
-    /// (<see cref="FuelTanks"/>). Their pool takes one worker per tank at once (<see cref="VehicleRefuels"/>).
+    /// (<see cref="FuelTanks"/>). Their pool takes one worker per tank at once unless it is shared (<see cref="FuelShared"/>).
     /// </summary>
     public IReadOnlyList<BuiltInTank> BuiltInTanks { get; init; } = [];
     /// <summary>

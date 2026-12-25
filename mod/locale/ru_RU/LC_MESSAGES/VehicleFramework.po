@@ -642,6 +642,15 @@ msgstr "Хватит на"
 msgid "{1} h"
 msgstr "{1} ч"
 
+msgid "{1} l/100 km"
+msgstr "{1} л/100 км"
+
+msgid "Range"
+msgstr "Запас хода"
+
+msgid "{1} km"
+msgstr "{1} км"
+
 msgid "Tank"
 msgstr "Бак"
 
@@ -653,9 +662,6 @@ msgstr "Набор топлива"
 
 msgid "Transport tank"
 msgstr "Цистерна"
-
-msgid "{1} l a charge"
-msgstr "{1} л за заряд"
 
 msgid "Several workers at once"
 msgstr "Несколько рабочих сразу"

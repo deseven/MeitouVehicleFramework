@@ -325,17 +325,19 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public float Load { get; init; }
     /// <summary>
-    /// The litres of fuel in the tanks its engine burns (<see cref="Vehicle.Fuel"/>), what its engine burns now (litres an in-game hour),
+    /// The litres of fuel in the tanks its engine burns (<see cref="Vehicle.Fuel"/>), what its engine burns now (litres an hour, <see cref="VehicleFuel"/>),
     /// whether it needs fuel and has none in them, and whether workers would refuel it now as it stands, either kind of tank
     /// (<see cref="VehicleRefuels.Refuelable"/>: its menu offers Refuel).
     /// </summary>
     public float Fuel { get; init; }
     public float FuelBurn { get; init; }
     /// <summary>
-    /// What its engine burns averaged over the last seconds (litres an in-game hour, <see cref="VehicleFuel.Rate"/>; negative: none yet),
-    /// the figure its window shows.
+    /// The figures its window shows: what its engine burns while it stands, averaged over the last seconds (litres an hour,
+    /// <see cref="Vehicle.FuelRate"/>; negative: it travels or its engine is off), and the litres it burns on 100 km as it last travelled
+    /// (<see cref="Vehicle.FuelPer100Km"/>; negative: not known yet).
     /// </summary>
-    public float FuelRate { get; init; }
+    public float FuelRate { get; init; } = -1;
+    public float FuelPer100Km { get; init; } = -1;
     public bool Dry { get; init; }
     public bool Refuelable { get; init; }
     /// <summary>
@@ -658,6 +660,10 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public float? OwnFuel { get; init; }
     public float? OwnCargo { get; init; }
+    /// <summary>
+    /// The litres burnt but not yet taken from its tanks (<see cref="Vehicle.FuelOwed"/>; null: none).
+    /// </summary>
+    public float? FuelOwed { get; init; }
     /// <summary>
     /// The litres in each of its built-in tanks (<see cref="Vehicle.BuiltIn"/>; null: none, or a save from before them).
     /// </summary>

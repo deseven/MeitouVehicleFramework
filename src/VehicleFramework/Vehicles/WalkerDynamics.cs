@@ -671,6 +671,8 @@ internal static class WalkerDynamics
     /// its resistance at speed (<see cref="TopSpeeds.Along"/>) takes its share, and what is left drives it, no harder than
     /// <see cref="WalkerDefinition.Acceleration"/> and no faster than its gait's <see cref="WalkerDefinition.Pace"/>. Power short of
     /// that slows it to the speed it holds. With no throttle it slows by the cost of walking alone (it stands on a slope), and by its brake.
+    /// What its engine is asked for (<see cref="Vehicle.DriveWork"/>) is what its way took of that: held to its pace or before a wall it is
+    /// less than its power, and none where the slope or its speed carries it.
     /// </summary>
     static void Drive(Vehicle v, WalkerDefinition walker, WalkState walk, DriveInput input, float power, Ground under, float dt)
     {
@@ -687,13 +689,14 @@ internal static class WalkerDynamics
         // its resistance decides under it, so the figure shown is only where that balance lies with its design load.
         float speed = walk.Speed, top = d.Power.Source == PowerSource.Engine ? walker.Pace : MathF.Min(walker.Pace, d.TopSpeed);
         float drag = TopSpeeds.Along(d) * speed * speed / v.Mass;
-        float throttle = Math.Clamp(input.Throttle, -1, 1), way = MathF.Sign(throttle), along = speed * way;
+        float throttle = Math.Clamp(input.Throttle, -1, 1), way = MathF.Sign(throttle), along = speed * way, pull = 0, climb = 0;
         if (way != 0)
         {
-            float pull = power * VehicleDynamics.UnitsPerWatt / (MathF.Max(MathF.Abs(speed), TopSpeeds.PullSpeed(d)) * v.Mass);
+            pull = power * VehicleDynamics.UnitsPerWatt / (MathF.Max(MathF.Abs(speed), TopSpeeds.PullSpeed(d)) * v.Mass);
             var forward = new Vector2(MathF.Sin(v.Yaw), MathF.Cos(v.Yaw));
             float grade = Vector2.Dot(under.Grade, forward) * way;
-            float gain = along < 0 ? MathF.Min(walker.Acceleration, pull) + cost + drag : pull - cost - drag - gravity * grade / MathF.Sqrt(1 + grade * grade);
+            climb = gravity * grade / MathF.Sqrt(1 + grade * grade);
+            float gain = along < 0 ? MathF.Min(walker.Acceleration, pull) + cost + drag : pull - cost - drag - climb;
             if (gain > 0) gain = along >= top ? 0 : MathF.Abs(throttle) * MathF.Min(walker.Acceleration, gain);
             speed += way * gain * dt;
         }
@@ -720,7 +723,14 @@ internal static class WalkerDynamics
         if (MathF.Abs(speed) > held) speed = MathF.Sign(speed) * MathF.Max(held, MathF.Min(MathF.Abs(speed), MathF.Abs(walk.Speed) - d.Braking * dt));
         // Before a wall it stops as hard as it brakes and does not set off toward it.
         if (under.Wall) speed = MathF.Sign(walk.Speed) * MathF.Max(0, MathF.Abs(walk.Speed) - d.Braking * dt);
-        walk.Speed = Math.Clamp(speed, -top, top);
+        speed = Math.Clamp(speed, -top, top);
+        if (along > 0)
+        {
+            float pulled = Math.Clamp((speed - walk.Speed) * way / dt + cost + drag + climb, 0, pull);
+            v.DriveWork += pulled * v.Mass * along / VehicleDynamics.UnitsPerWatt * dt;
+        }
+
+        walk.Speed = speed;
     }
 
     /// <summary>

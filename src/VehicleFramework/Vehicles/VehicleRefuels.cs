@@ -4,22 +4,22 @@ using Meitou.Data.Gameplay.Ai;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// Characters moving fuel by hand, by the litre, as fuel items (<see cref="VehicleFrameworkMod.Fuels"/>, <see cref="FuelItems"/>): pouring them
-/// into a vehicle's tanks (its regular ones, then its transport ones) as far as their switches let them (<see cref="FuelTanks"/>; a
-/// <see cref="RefuelVehicleOrder"/>), and drawing them out of the tanks that give fuel. A worker goes to the body's side (as a repair does) and
-/// works there (the medic clip) with a bar over it: pouring moves a litre per <see cref="SecondsPerLitre"/> each tick from an item into the tanks
-/// until they are full (an item emptied is gone, what one has left stays in it); drawing takes a unit holding up to a full item's litres (as
-/// many as the giving tanks hold) in that unit's time, then the next, until the worker carries what its target lacks or has no room.
-/// <para>Takes-only tanks are filled from any fuel: in this order the fuel items the worker carries (a part-used one first), the vehicle's own
-/// storage, another standing vehicle's storage (fetched: the units it lacks) and last the nearest standing vehicle's giving tanks (a transport
-/// tank before regular ones as near; the target's own too, so a vehicle's store feeds its other tanks), never from buildings or other
-/// containers (decided by the user). Tanks with both switches on are filled
-/// only with spare fuel (<see cref="Work.Spare"/>): once no vehicle in range has takes-only room this worker could fill, from fuel items or a
-/// gives-only tank, never from another both-on tank, so fuel never goes round.</para>
+/// Characters moving fuel by hand as fuel items (<see cref="VehicleFrameworkMod.Fuels"/>), always whole ones: pouring them into a vehicle's
+/// tanks (its regular ones, then its transport ones) as far as their switches let them (<see cref="FuelTanks"/>; a
+/// <see cref="RefuelVehicleOrder"/>), and drawing them, as the game's Fuel, out of the tanks that give fuel. A worker goes to the body's side (as
+/// a repair does) and works there (the medic clip) with a bar over it, at the pace of the tank it stands at (<see cref="Pace"/>): an item goes in
+/// or out once its time is done. It goes in only when the tanks have room for all of it, so tanks that lack less than <see cref="LeastMissing"/>
+/// count as full, and an item bigger than their room is no fuel for them; drawing leaves the fraction of a litre in the tanks. A worker draws or
+/// fetches until it carries what its target lacks or has no room for more, and comes back until the target is full or there is no more fuel.
+/// <para>Takes-only tanks are filled from any fuel: in this order the fuel items the worker carries, the vehicle's own storage, another standing
+/// vehicle's storage (fetched: the units it lacks) and last the nearest standing vehicle's giving tanks (a transport tank before regular ones as
+/// near; the target's own too, so a vehicle's store feeds its other tanks), never from buildings or other containers (decided by the user).
+/// Tanks with both switches on are filled only with spare fuel (<see cref="Work.Spare"/>): once no vehicle in range has takes-only room this
+/// worker could fill, from fuel items or a gives-only tank, never from another both-on tank, so fuel never goes round.</para>
 /// <para>A pool has one worker at a time (pouring into it, or fetching or drawing for it, or drawing from it), one per named built-in tank
 /// where its chassis has several (<see cref="VehicleDefinition.BuiltInTanks"/>, <see cref="FuelTanks.Places"/>), unless it is shared
 /// (<see cref="VehicleDefinition.FuelShared"/>, <see cref="VehicleDefinition.FuelCargoShared"/>; only there, on purpose): then any number at
-/// once, each tick's litres moved worker by worker in a fixed order, so a pool never goes under empty or over its limit. A character with the
+/// once, each tick's items moved worker by worker in a fixed order, so a pool never goes under empty or over its limit. A character with the
 /// framework's Refuelling job (<see cref="Type"/>, <see cref="RefuelJobOrder"/>) does the same by itself for the nearest standing vehicle in the
 /// job's range with room it may work at and has fuel for. Not saved (the job itself is, in the character's list, by the engine). Serial phases.</para>
 /// </summary>
@@ -38,18 +38,13 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     /// </summary>
     const string WorkClip = "medic";
     /// <summary>
-    /// Game seconds a litre takes to pour or draw (2 s for the game's 40 l item).
+    /// Game seconds a worker takes to pour a litre into a tank or draw one from it: a regular one, and a shared one (decided by the user).
     /// </summary>
-    public const float SecondsPerLitre = 0.05f;
+    public const float SecondsPerLitre = 1, SharedSecondsPerLitre = 0.5f;
     /// <summary>
-    /// The litres a vehicle's tanks of a kind must lack to be refuelled, and hold to be drawn from; and under which they count as full (or a
-    /// need as met) once the work started.
+    /// The litres a vehicle's tanks of a kind must lack to be refuelled, and hold to be drawn from: one unit of the game's Fuel.
     /// </summary>
-    public const float LeastMissing = 1, Brim = 1e-3f;
-    /// <summary>
-    /// The litres a unit may keep at the end of pouring that go in with the last pour (rounding of the litres, not fuel to keep).
-    /// </summary>
-    const float Crumb = 0.01f;
+    public const float LeastMissing = VehicleFrameworkMod.GameFuelLitres;
     /// <summary>
     /// How far the job looks for a vehicle to refuel and one to take fuel from (units, the game's job range), and how long a character
     /// whose walk failed waits (seconds).
@@ -64,7 +59,7 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     /// <summary>
     /// One worker's work: the vehicle and pool it fills and whether only with spare fuel (its both-on tanks), the vehicle it takes fuel from first
     /// and how (<see cref="From"/>: null its storage, else that pool drawn; <see cref="Source"/> none: what it carries or the target's storage),
-    /// the seconds it has drawn its unit under way, whether it is the job's and the job's place in its list, and the point its move order goes to
+    /// the seconds it has worked on its unit under way, whether it is the job's and the job's place in its list, and the point its move order goes to
     /// and whether the engine took that walk for arrived (<see cref="VehicleRepairs.Reached"/>).
     /// </summary>
     sealed class Job(CharacterId character, VehicleId target)
@@ -75,7 +70,7 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
         public bool Spare;
         public VehicleId Source;
         public FuelPool? From;
-        public float Drawing;
+        public float Worked;
         public bool Listed;
         public int Index;
         public Vector3? Walked;
@@ -121,6 +116,11 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
         Texts.Tr("No fuel for {1}: none carried, in its storage or in a vehicle standing near.", d.Text(d.Name));
 
     /// <summary>
+    /// What a player is told when a character has no room to carry the fuel it would fetch (the engine's own text).
+    /// </summary>
+    internal string NoRoomText => Loc.Tr("No room to carry {1}.", FuelItems.Make(vehicles.Factory).ShownName());
+
+    /// <summary>
     /// What a player is told when the vehicle it ordered refuelled has a worker already.
     /// </summary>
     internal static string TakenText(VehicleDefinition d) => Texts.Tr("Somebody is refuelling {1} already.", d.Text(d.Name));
@@ -139,29 +139,37 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     static bool Shared(VehicleDefinition d, FuelPool pool) => FuelTanks.Shared(d, pool);
 
     /// <summary>
-    /// The litres workers fill <paramref name="pool"/> of <paramref name="v"/> with: its takes-only tanks' room, with <paramref name="spare"/>
-    /// its both-on tanks' instead (<see cref="FuelTanks.Room"/>); none in the regular tanks of a vehicle that needs no fuel.
+    /// The seconds a litre takes at <paramref name="pool"/> of <paramref name="d"/>, poured into it or drawn from it.
     /// </summary>
-    internal static float Room(Vehicle v, FuelPool pool, bool spare) =>
-        pool == FuelPool.Tanks && !v.Definition.Fuelled ? 0 : FuelTanks.Room(v, pool, spare);
+    internal static float Pace(VehicleDefinition d, FuelPool pool) => Shared(d, pool) ? SharedSecondsPerLitre : SecondsPerLitre;
+
+    /// <summary>
+    /// The litres workers fill <paramref name="pool"/> of <paramref name="v"/> with: its takes-only tanks' room, with <paramref name="spare"/>
+    /// its both-on tanks' instead (<see cref="FuelTanks.Room"/>); none under <see cref="LeastMissing"/> (they count as full) or in the regular
+    /// tanks of a vehicle that needs no fuel.
+    /// </summary>
+    internal static float Room(Vehicle v, FuelPool pool, bool spare)
+    {
+        float room = pool == FuelPool.Tanks && !v.Definition.Fuelled ? 0 : FuelTanks.Room(v, pool, spare);
+        return room >= LeastMissing ? room : 0;
+    }
 
     /// <summary>
     /// Whether <paramref name="v"/> is refuelled now: it stands (<see cref="VehicleRepairs.Standing"/>: no wreck, going nowhere, not under
-    /// water; its engine may run) and a pool lacks at least <see cref="LeastMissing"/> that workers fill. The one rule for the menu and the order.
+    /// water; its engine may run) and workers fill one of its pools (<see cref="Room"/>). The one rule for the menu and the order.
     /// </summary>
-    internal static bool Refuelable(Vehicle v) => VehicleRepairs.Standing(v) && s_kinds.Any(k => Room(v, k.Pool, k.Spare) >= LeastMissing);
+    internal static bool Refuelable(Vehicle v) => VehicleRepairs.Standing(v) && s_kinds.Any(k => Room(v, k.Pool, k.Spare) > 0);
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s tanks of a kind lack at least <see cref="LeastMissing"/>, whatever their switches.
+    /// Whether a tank of <paramref name="v"/> lacks at least <see cref="LeastMissing"/>, whatever its switches.
     /// </summary>
-    static bool Lacks(Vehicle v) =>
-        v.Definition.Fuelled && v.Definition.FuelCapacity - FuelTanks.Total(v, FuelPool.Tanks) >= LeastMissing
-        || v.Definition.FuelCargoCapacity - v.FuelCargo >= LeastMissing;
+    static bool Lacks(Vehicle v) => FuelTanks.Of(v)
+        .Any(t => (v.Definition.Fuelled || t.Pool == FuelPool.Cargo) && t.Capacity - FuelTanks.Litres(v, t) >= LeastMissing);
 
     /// <summary>
-    /// Whether <paramref name="job"/>'s worker goes on filling <paramref name="v"/>: it still stands and its pool has room for it (<see cref="Brim"/>).
+    /// Whether <paramref name="job"/>'s worker goes on filling <paramref name="v"/>: it still stands and its pool has room for it.
     /// </summary>
-    static bool Fills(Job job, Vehicle v) => VehicleRepairs.Standing(v) && Room(v, job.Pool, job.Spare) > Brim;
+    static bool Fills(Job job, Vehicle v) => VehicleRepairs.Standing(v) && Room(v, job.Pool, job.Spare) > 0;
 
     /// <summary>
     /// Whether somebody other than <paramref name="character"/> works at <paramref name="pool"/> of <paramref name="v"/> (fills it, fetches or
@@ -172,46 +180,45 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
             >= FuelTanks.Places(v.Definition, pool);
 
     /// <summary>
-    /// The first fuel item in <paramref name="inventory"/> (its backpack's too), a part-used one first; with <paramref name="used"/> only a
-    /// part-used one. Null: none.
+    /// The first fuel item in <paramref name="inventory"/> (its backpack's too) that goes whole into <paramref name="room"/> litres and that
+    /// <paramref name="carrier"/>, when given, has room to carry; null: none.
     /// </summary>
-    Items.ItemInstance? FuelIn(Items.Inventory inventory, bool used = false)
+    Items.ItemInstance? FuelIn(Items.Inventory inventory, float room, Items.Inventory? carrier = null) => inventory.Searched(false)
+        .FirstOrDefault(i => vehicles.Fuels.TryGetValue(i.Record, out float litres) && litres <= room && carrier?.HasRoomFor(i) != false);
+
+    /// <summary>
+    /// What is left of <paramref name="room"/> litres once the fuel items of <paramref name="inventory"/> that fit are poured into them.
+    /// </summary>
+    float Left(Items.Inventory inventory, float room)
     {
-        Items.ItemInstance? first = null;
         foreach (var item in inventory.Searched(false))
-        {
-            if (!vehicles.Fuels.ContainsKey(item.Record)) continue;
-            if (FuelItems.Used(item)) return item;
-
-            first ??= item;
-        }
-
-        return used ? null : first;
+            if (vehicles.Fuels.TryGetValue(item.Record, out float litres)) room -= litres * MathF.Min(item.Quantity, MathF.Floor(room / litres));
+        return room;
     }
 
-    bool HasFuel(Vehicle v) => v.Inventories.Any(i => FuelIn(i) is not null);
-
     /// <summary>
-    /// The litres in the fuel items of <paramref name="inventory"/> (its backpack's too).
+    /// The fuel item the worker pours next into <paramref name="room"/> litres of <paramref name="target"/> and where it lies: what it carries
+    /// before the vehicle's own storage; null: none.
     /// </summary>
-    float Carried(Items.Inventory inventory) =>
-        inventory.Searched(false).Sum(i => vehicles.Fuels.TryGetValue(i.Record, out float litres) ? FuelItems.Litres(i, litres) : 0);
-
-    /// <summary>
-    /// The fuel item the worker pours next into <paramref name="target"/> and where it lies: a part-used one first, what it carries before the
-    /// vehicle's own storage; null: none.
-    /// </summary>
-    (Items.ItemInstance Item, Items.Inventory From)? Pourable(CharacterCold cold, Vehicle target)
+    (Items.ItemInstance Item, Items.Inventory From)? Pourable(CharacterCold cold, Vehicle target, float room)
     {
-        foreach (bool used in (bool[])[true, false])
-        {
-            if (cold.Inventory is { } own && FuelIn(own, used) is { } carried) return (carried, own);
-            foreach (var storage in target.Inventories)
-                if (FuelIn(storage, used) is { } stored) return (stored, storage);
-        }
+        if (cold.Inventory is { } own && FuelIn(own, room) is { } carried) return (carried, own);
+        foreach (var storage in target.Inventories)
+            if (FuelIn(storage, room) is { } stored) return (stored, storage);
 
         return null;
     }
+
+    /// <summary>
+    /// Whether <paramref name="v"/> stands and its storage has a fuel item for <paramref name="room"/> litres that <paramref name="carrier"/> takes.
+    /// </summary>
+    bool HasFuel(Vehicle v, float room, Items.Inventory carrier) =>
+        VehicleRepairs.Standing(v) && v.Inventories.Any(i => FuelIn(i, room, carrier) is not null);
+
+    /// <summary>
+    /// Whether <paramref name="cold"/>'s inventory takes a unit of the game's Fuel.
+    /// </summary>
+    bool Carries(CharacterCold cold) => cold.Inventory?.HasRoomFor(FuelItems.Make(vehicles.Factory)) == true;
 
     /// <summary>
     /// Whether <paramref name="character"/> may draw from <paramref name="pool"/> of <paramref name="v"/> now, for a target's takes-only room or
@@ -224,15 +231,17 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     /// <summary>
     /// Where fuel for <paramref name="pool"/> of <paramref name="target"/> (with <paramref name="spare"/>, its both-on tanks) comes from for
     /// <paramref name="character"/> at <paramref name="at"/> (see the type): at hand, else the nearest of each kind within
-    /// <see cref="JobRange"/> in its turn (none from a closed deck; the target's own giving tanks among them: they are never the ones it fills);
-    /// null: none to be had.
+    /// <see cref="JobRange"/> in its turn (none from a closed deck, none it has no room to carry; the target's own giving tanks among them: they are
+    /// never the ones it fills); null: none to be had.
     /// </summary>
     Supply? Source(Vector3 at, CharacterCold cold, CharacterId character, Vehicle target, FuelPool pool, bool spare)
     {
-        if (Pourable(cold, target) is not null) return Supply.AtHand;
-        if (cold.Deck is not null) return null;
+        float room = Room(target, pool, spare);
+        if (Pourable(cold, target, room) is not null) return Supply.AtHand;
+        if (cold.Deck is not null || cold.Inventory is not { } own) return null;
 
-        if (Nearest(at, v => v != target && HasFuel(v) && VehicleRepairs.Standing(v)) is { } store) return new Supply(store.Id, null);
+        if (Nearest(at, v => v != target && HasFuel(v, room, own)) is { } store) return new Supply(store.Id, null);
+        if (!Carries(cold)) return null;
 
         Supply? best = null;
         float nearest = JobRange * JobRange;
@@ -273,7 +282,7 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     /// it has too little room, somebody else works at it or there is no fuel for it.
     /// </summary>
     Work? Fill(Vector3 at, CharacterCold cold, CharacterId character, Vehicle v, (FuelPool Pool, bool Spare) kind) =>
-        Room(v, kind.Pool, kind.Spare) < LeastMissing || Claimed(v, kind.Pool, character)
+        Room(v, kind.Pool, kind.Spare) == 0 || Claimed(v, kind.Pool, character)
             || Source(at, cold, character, v, kind.Pool, kind.Spare) is not { } source
             ? null
             : new Work(v, kind.Pool, kind.Spare, source.Vehicle, source.From);
@@ -317,7 +326,7 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
         bool? others = null;
         foreach (var kind in s_kinds)
         {
-            if (Room(v, kind.Pool, kind.Spare) < LeastMissing) continue;
+            if (Room(v, kind.Pool, kind.Spare) == 0) continue;
             if (Claimed(v, kind.Pool, character))
             {
                 taken = true;
@@ -334,14 +343,13 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
         }
 
         var d = v.Definition;
-        why = taken ? TakenText(d) : dry ? NoFuelText(d) : needed ? SpareText(d) : Lacks(v) ? NoTakeText(d) : null;
+        why = taken ? TakenText(d) : dry ? Carries(cold) ? NoFuelText(d) : NoRoomText : needed ? SpareText(d) : Lacks(v) ? NoTakeText(d) : null;
         return null;
     }
 
     static VehicleId Goal(Job job) => job.Source.IsNone ? job.Target : job.Source;
 
-    static void Assign(Job job, Work work) =>
-        (job.Pool, job.Spare, job.Source, job.From, job.Drawing) = (work.Pool, work.Spare, work.Source, work.From, 0);
+    static void Assign(Job job, Work work) => (job.Pool, job.Spare, job.Source, job.From) = (work.Pool, work.Spare, work.Source, work.From);
 
     /// <summary>
     /// The player's Refuel: each of <paramref name="who"/> not seated sets out to refuel <paramref name="vehicle"/> as far as it may
@@ -380,8 +388,8 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     }
 
     /// <summary>
-    /// Drops <paramref name="character"/>'s work (another order replaces it): what it poured is in the tanks, what it drew in its items, the
-    /// rest of a unit under way still in the tanks it was drawing from.
+    /// Drops <paramref name="character"/>'s work (another order replaces it): what it poured is in the tanks, what it drew in its items, a
+    /// unit under way where it was.
     /// </summary>
     public void Forget(World world, CharacterId character)
     {
@@ -421,11 +429,9 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
 
             var at = table.Next[slot].Position;
             // The vehicle it was to take fuel from went or has nothing for it now: what it carries, else from wherever there is fuel now, or not at all.
-            if (!job.Source.IsNone && !Supplies(job))
+            if (!job.Source.IsNone && !Supplies(job, cold, target))
             {
-                job.Drawing = 0;
-                if (Pourable(cold, target) is not null) (job.Source, job.From) = (VehicleId.None, null);
-                else if (Source(at, cold, job.Character, target, job.Pool, job.Spare) is { } again) (job.Source, job.From) = (again.Vehicle, again.From);
+                if (Source(at, cold, job.Character, target, job.Pool, job.Spare) is { } again) (job.Source, job.From) = (again.Vehicle, again.From);
                 else
                 {
                     End(k, cold);
@@ -466,42 +472,25 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     }
 
     /// <summary>
-    /// Whether the vehicle <paramref name="job"/> takes fuel from still has some for it: its storage fuel items, its giving tanks fuel to draw.
+    /// Whether the vehicle <paramref name="job"/> takes fuel from still has some for <paramref name="target"/> that its worker can carry: fuel
+    /// items in its storage, or fuel to draw in its giving tanks.
     /// </summary>
-    bool Supplies(Job job)
-    {
-        if (vehicles.Find(job.Source) is not { } from || !VehicleRepairs.Standing(from)) return false;
-        if (job.From is not { } pool) return HasFuel(from);
-
-        return FuelTanks.Drawable(from, pool, job.Spare) > FuelItems.Empty && !Claimed(from, pool, job.Character);
-    }
+    bool Supplies(Job job, CharacterCold cold, Vehicle target) => vehicles.Find(job.Source) is { } from && cold.Inventory is { } own
+        && (job.From is { } pool ? MayDraw(from, pool, job.Character, job.Spare) : HasFuel(from, Room(target, job.Pool, job.Spare), own));
 
     /// <summary>
-    /// At the vehicle it walked to: fuel items fetched from its storage (then it walks to the one it fills), drawn from its pool, or poured.
+    /// A tick at the vehicle it walked to: fuel items fetched from its storage (at once), drawn from its pool, or poured.
     /// </summary>
     void Act(World world, int k, Job job, int slot, CharacterCold cold, Vehicle target)
     {
-        if (job.Source.IsNone)
+        job.Worked += world.TickSeconds;
+        if (job.Source.IsNone) Pour(world, k, job, slot, cold, target);
+        else if (job.From is { } pool) Draw(world, k, job, slot, cold, vehicles.Find(job.Source)!, pool, target);
+        else
         {
-            Pour(world, k, job, slot, cold, target);
-            return;
+            Fetch(cold.Inventory!, vehicles.Find(job.Source)!, Room(target, job.Pool, job.Spare));
+            Deliver(world, k, job, slot, cold, target);
         }
-
-        if (job.From is { } pool)
-        {
-            Draw(world, k, job, slot, cold, vehicles.Find(job.Source)!, pool, target);
-            return;
-        }
-
-        // Nothing taken (no room): it would only walk back and forth.
-        if (Fetch(cold, vehicles.Find(job.Source)!, job, target) == 0)
-        {
-            Drop(world, k, cold, failed: job.Listed);
-            return;
-        }
-
-        job.Source = VehicleId.None;
-        Walk(world, k, job, slot, cold, target);
     }
 
     /// <summary>
@@ -509,11 +498,11 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     /// </summary>
     void Walk(World world, int k, Job job, int slot, CharacterCold cold, Vehicle to)
     {
-        Idle(job, cold);
         (job.Walked, job.Arrived) = (null, false);
         var at = world.Characters.Next[slot].Position;
         if (VehicleRepairs.Near(to, at, cold)) return;
 
+        Idle(job, cold);
         if (!job.Listed)
         {
             job.Walked = VehicleRepairs.Send(world, job.Character, to, at, cold);
@@ -527,110 +516,111 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     }
 
     /// <summary>
-    /// Takes fuel items from <paramref name="from"/>'s storage into the worker's inventory, a unit at a time and part-used ones first, until
-    /// they hold the litres <paramref name="job"/>'s pool of <paramref name="target"/> has room for or the worker has no room; how many units.
+    /// Takes fuel items from <paramref name="from"/>'s storage into <paramref name="own"/>, a unit at a time, until those carried fill
+    /// <paramref name="room"/> litres or it has no room for more.
     /// </summary>
-    int Fetch(CharacterCold cold, Vehicle from, Job job, Vehicle target)
+    void Fetch(Items.Inventory own, Vehicle from, float room)
     {
-        if (cold.Inventory is not { } own) return 0;
-
-        float lacks = Room(target, job.Pool, job.Spare) - Carried(own);
-        int taken = 0;
+        float left = Left(own, room);
         foreach (var storage in from.Inventories)
-        {
-            while (lacks > Brim && FuelIn(storage) is { } item)
+            while (FuelIn(storage, left, own) is { } item && own.Add(item.WithQuantity(1)))
             {
-                var unit = item.WithQuantity(1);
-                if (!own.HasRoomFor(unit)) return taken;
-
+                left -= vehicles.Fuels[item.Record];
                 storage.RemoveOne(item);
-                own.Add(unit);
-                lacks -= FuelItems.Litres(unit, vehicles.Fuels[unit.Record]);
-                taken++;
             }
-        }
+    }
 
-        return taken;
+    /// <summary>
+    /// Whether a unit that takes <paramref name="seconds"/> is done: the time worked covers it, and what is left over goes toward the next, so the
+    /// pace holds at any tick length.
+    /// </summary>
+    static bool Done(Job job, float seconds)
+    {
+        if (job.Worked < seconds) return false;
+
+        job.Worked -= seconds;
+        return true;
     }
 
     /// <summary>
     /// One tick's drawing from the giving tanks of <paramref name="pool"/> of <paramref name="from"/> for <paramref name="job"/>'s room in
-    /// <paramref name="target"/>: the unit under way (the game's Fuel holding a full unit's litres, as many as those tanks hold for that room, no
-    /// more than the target still has room for beyond what the worker carries) takes its litres' time, the bar showing how far; done, the tanks
-    /// lose exactly what the unit holds and the worker has it. It draws on while the target has more room and its inventory takes another unit,
-    /// then walks to the target.
+    /// <paramref name="target"/>: units of the game's Fuel, as long as the tanks hold a whole one, the target lacks more than the worker carries
+    /// and its inventory takes another; then it pours them.
     /// </summary>
     void Draw(World world, int k, Job job, int slot, CharacterCold cold, Vehicle from, FuelPool pool, Vehicle target)
     {
-        if (cold.Inventory is not { } own)
+        const float unit = VehicleFrameworkMod.GameFuelLitres;
+        var own = cold.Inventory!;
+        float room = Room(target, job.Pool, job.Spare), pace = Pace(from.Definition, pool);
+        while (FuelTanks.Drawable(from, pool, job.Spare) >= unit && Left(own, room) >= unit && Carries(cold))
         {
-            End(k, cold);
-            return;
-        }
-
-        const string fuel = VehicleFrameworkMod.GameFuel;
-        const float full = VehicleFrameworkMod.GameFuelLitres;
-        float need = Room(target, job.Pool, job.Spare) - Carried(own);
-        float unit = MathF.Min(full, MathF.Min(FuelTanks.Drawable(from, pool, job.Spare), need));
-        var factory = vehicles.Factory;
-        if (unit <= Brim || !own.HasRoomFor(FuelItems.Make(factory, fuel, full, unit)))
-        {
-            job.Drawing = 0;
-            if (Carried(own) <= Brim)
+            if (!Done(job, unit * pace))
             {
-                Drop(world, k, cold, failed: job.Listed);
+                Show(world, job, slot, cold, from, target, DrawCaption, room - Left(own, room) + job.Worked / pace);
                 return;
             }
+            if (!own.Add(FuelItems.Make(vehicles.Factory))) break;
 
-            (job.Source, job.From) = (VehicleId.None, null);
-            Walk(world, k, job, slot, cold, target);
-            return;
+            FuelTanks.Draw(from, pool, job.Spare, unit, world.Tick);
         }
 
-        Face(world, slot, cold, from);
-        job.Drawing += world.TickSeconds;
-        float takes = unit * SecondsPerLitre;
-        cold.ModTaskBar = new TaskBar(DrawCaption, Math.Clamp(job.Drawing / takes, 0, 1));
-        if (job.Drawing < takes) return;
-
-        job.Drawing = 0;
-        var before = FuelTanks.Drawn(from, pool, job.Spare).Select(t => (Tank: t, Litres: FuelTanks.Litres(from, t))).ToList();
-        float drawn = FuelTanks.Draw(from, pool, job.Spare, unit, world.Tick);
-        if (own.Add(FuelItems.Make(factory, fuel, full, drawn))) return;
-
-        foreach (var (tank, litres) in before) FuelTanks.Set(from, tank, litres, world.Tick);
+        Deliver(world, k, job, slot, cold, target);
     }
 
     /// <summary>
-    /// One tick's pouring: the clip, facing the body, a tick's litres (<see cref="SecondsPerLitre"/>) out of the item into the tanks the job
-    /// fills (<see cref="FuelTanks.Pour"/>), as far as their room goes, how full they are in the bar; with no room left, it is done. With nothing
-    /// left to pour, the worker takes fuel from wherever there is more, or goes on with what else the vehicle lacks, or is done.
+    /// The worker takes what it carries to <paramref name="target"/>; with nothing for it, its work ends: it would only walk back and forth.
     /// </summary>
-    void Pour(World world, int k, Job job, int slot, CharacterCold cold, Vehicle target)
+    void Deliver(World world, int k, Job job, int slot, CharacterCold cold, Vehicle target)
     {
-        var at = world.Characters.Next[slot].Position;
-        if (Pourable(cold, target) is not var (item, from))
+        if (FuelIn(cold.Inventory!, Room(target, job.Pool, job.Spare)) is null)
         {
-            if (Source(at, cold, job.Character, target, job.Pool, job.Spare) is { Vehicle.IsNone: false } next)
-            {
-                (job.Source, job.From) = (next.Vehicle, next.From);
-                Walk(world, k, job, slot, cold, vehicles.Find(next.Vehicle)!);
-            }
-            else if (!Next(world, k, job, slot, cold, target)) End(k, cold);
-
+            Drop(world, k, cold, failed: job.Listed);
             return;
         }
 
-        Face(world, slot, cold, target);
-        float room = Room(target, job.Pool, job.Spare), perItem = vehicles.Fuels[item.Record];
-        float pour = MathF.Max(0, MathF.Min(world.TickSeconds / SecondsPerLitre, room)), left = FuelItems.UnitLitres(item, perItem);
-        // The last pour takes a unit's crumb along, so no near-empty item stays behind: the litres' rounding over many ticks leaves one, and
-        // what of it full tanks do not hold is that rounding.
-        if (left - pour < Brim || room - pour < Brim && left - pour < Crumb) pour = left;
-        FuelTanks.Pour(target, job.Pool, job.Spare, FuelItems.Drain(from, item, perItem, pour), world.Tick);
+        bool there = job.Source == target.Id;
+        (job.Source, job.From) = (VehicleId.None, null);
+        if (!there) Walk(world, k, job, slot, cold, target);
+    }
+
+    /// <summary>
+    /// One tick's pouring into the tanks the job fills (<see cref="FuelTanks.Pour"/>). With them full or nothing left to pour, the worker takes
+    /// fuel from wherever there is more, or goes on with what else the vehicle lacks, or is done.
+    /// </summary>
+    void Pour(World world, int k, Job job, int slot, CharacterCold cold, Vehicle target)
+    {
+        float pace = Pace(target.Definition, job.Pool);
+        while (Pourable(cold, target, Room(target, job.Pool, job.Spare)) is var (item, from))
+        {
+            float litres = vehicles.Fuels[item.Record];
+            if (!Done(job, litres * pace))
+            {
+                Show(world, job, slot, cold, target, target, Caption, job.Worked / pace);
+                return;
+            }
+
+            from.RemoveOne(item);
+            FuelTanks.Pour(target, job.Pool, job.Spare, litres, world.Tick);
+        }
+
+        if (Fills(job, target) && Source(world.Characters.Next[slot].Position, cold, job.Character, target, job.Pool, job.Spare) is { } next)
+        {
+            (job.Source, job.From) = (next.Vehicle, next.From);
+            if (next.Vehicle != target.Id) Walk(world, k, job, slot, cold, vehicles.Find(next.Vehicle)!);
+        }
+        else if (!Next(world, k, job, slot, cold, target)) End(k, cold);
+    }
+
+    /// <summary>
+    /// The worker shown at its work at <paramref name="at"/>: the clip, facing the body, and the bar with how full the tanks it fills are with the
+    /// <paramref name="coming"/> litres (what it carries for them while it draws, and its unit under way by its time, so the bar runs evenly).
+    /// </summary>
+    static void Show(World world, Job job, int slot, CharacterCold cold, Vehicle at, Vehicle target, string caption, float coming)
+    {
+        Face(world, slot, cold, at);
         var tanks = FuelTanks.Filled(target, job.Pool, job.Spare).ToList();
         float capacity = tanks.Sum(t => t.Capacity);
-        cold.ModTaskBar = new TaskBar(Caption, capacity > 0 ? Math.Clamp(tanks.Sum(t => FuelTanks.Litres(target, t)) / capacity, 0, 1) : 1);
+        cold.ModTaskBar = new TaskBar(caption, capacity > 0 ? Math.Clamp((tanks.Sum(t => FuelTanks.Litres(target, t)) + coming) / capacity, 0, 1) : 1);
     }
 
     /// <summary>
@@ -649,7 +639,7 @@ internal sealed class VehicleRefuels(VehicleSystem vehicles) : Ai.IJobSource
     /// </summary>
     static void Idle(Job job, CharacterCold cold)
     {
-        job.Drawing = 0;
+        job.Worked = 0;
         Unbar(cold);
     }
 

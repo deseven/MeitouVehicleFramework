@@ -6,7 +6,7 @@ static readonly ComponentDefinition Diesel = new("mycars-engine-diesel")
 {
     Name = "Diesel", Kind = "engine", Width = 4, Height = 4, Weight = 300, Value = 4000, Mesh = "mycars_engine_diesel.mesh",
     Watts = 60000,
-    Burn = 14,                                                      // litres an hour of game time at full power
+    Burn = 14,                                                      // litres an hour at full power, as a real engine's
     Generates = 6,                                                  // the game's power units, while the engine runs
     Sound = new EngineSoundDefinition(650, 2600) { Kind = EngineKind.Diesel },
 };
@@ -35,17 +35,19 @@ static VehicleDefinition Fuelled(VehicleDefinition truck) => truck with
 ## Fuel
 | Field | What it does |
 |---|---|
-| `Burn` | What an engine burns at full power, on the component or on the chassis. |
+| `Burn` | The litres an hour an engine burns at full power, on the component or on the chassis. |
 | `FuelUse` | A factor on the burn for the whole chassis. |
 | `Fuel` | The litres a tank component holds. |
 | `FuelCargo` | The same for a transport tank: a load to deliver, never burnt by the vehicle itself. |
 | `FuelCapacity`, `FuelCargoCapacity` | The chassis' own tanks. |
 | `BuiltInTanks` | Names the chassis' own tanks one by one; their litres add up to `FuelCapacity`. |
 | `FuelUsed`, `FuelGives`, `FuelTakes` | How a tank's three switches in the window stand at first. |
-| `FuelShared` | Lets several characters refuel at once. |
+| `FuelShared` | Lets several characters work at the tank at once, each twice as fast as at a regular one. On the chassis it counts for its own tanks, `FuelCargoShared` for its transport tank. |
 
+- **The hour is the one of km/h**: 3600 seconds of game time, not an hour of the game's clock. So a real engine's figure gives real litres per 100 km.
+- **An engine burns by the power it uses**, not by its throttle: a tenth of `Burn` idling, all of it at full load. A vehicle held at its gearbox's top speed uses only what its weight and drag take there, and a helicopter takes less to hover than for its top speed.
 - **A tank component keeps its fuel** wherever its item goes: taken out, carried or fitted to another vehicle.
-- **Characters refuel** from the game's Fuel item, 40 litres each. `VehicleFrameworkMod.AddFuel(record, litres)` makes another item count as fuel.
+- **Characters refuel** from the game's Fuel item, a litre each, or from [a fuel of yours](extending.md#fuels). A character carries about six litres at a time, so size the tanks by the trips it takes to fill them, or give the vehicle room for fuel in its storage.
 - **Fuel weighs** 0.8 kg a litre. The springs and the top speed already count full tanks, so leave that out of `DesignLoad`; a transport tank's fuel is ordinary load.
 - **A new vehicle** comes with full tanks, its transport tanks empty.
 

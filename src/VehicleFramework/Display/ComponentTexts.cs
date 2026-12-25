@@ -9,7 +9,7 @@ namespace VehicleFramework.Display;
 /// What the game shows of a component's item: its name and description in the player's language (the engine doesn't translate a
 /// record a mod adds, so they go through the component's own <see cref="ComponentDefinition.Translate"/>), and in its tooltip what
 /// it is (<see cref="Figures"/>), the ammunition its weapons use (<see cref="Ammo"/>, by the items' names as shown) and the vehicles whose slots take it (<see cref="SlotDefinition.Takes"/>), of every mod, in the order they were registered; in a fuel
-/// item's and a tank's tooltip the litres a charge holds (the game's own Charges row and bar show how much is in it). Host thread; it only reads the registered definitions.
+/// item's tooltip the litres it is worth (a tank's are its charges, which the game shows itself). Host thread; it only reads the registered definitions.
 /// </summary>
 sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
 {
@@ -39,13 +39,12 @@ sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
 
     IEnumerable<UiItemTooltipLine> Lines(UiItemTooltipContext context)
     {
-        if (framework.Fuels.TryGetValue(context.Record, out float litres)) return [FuelLine(litres, framework.ChargesOf(context.Record))];
+        if (framework.Fuels.TryGetValue(context.Record, out float litres)) return [FuelLine(litres)];
         if (!framework.Components.TryGetValue(context.Record, out var component)) return [];
         if (!_takers.TryGetValue(component.Id, out var takers)) _takers[component.Id] = takers = Takers(component);
         // Marked and closed like the game's own rows ("-Weight:").
-        float holds = component.Fuel + component.FuelCargo;
         string[] ammo = [.. Ammo(component).Select(framework.ItemName).Distinct()];
-        return [.. Figures(component).Select(f => new UiItemTooltipLine($"-{f.Label}:", f.Value)), .. holds > 0 ? [FuelLine(holds, holds)] : Array.Empty<UiItemTooltipLine>(),
+        return [.. Figures(component).Select(f => new UiItemTooltipLine($"-{f.Label}:", f.Value)),
             .. ammo.Length == 0 ? [] : Rows("-" + Texts.Tr("Ammo:"), ammo).Select(row => new UiItemTooltipLine(row)),
             .. takers.Length == 0 ? [] : Rows("-" + Texts.Tr("Fits:"), takers).Select(row => new UiItemTooltipLine(row))];
     }
@@ -61,11 +60,10 @@ sealed class ComponentTexts(VehicleFrameworkMod framework) : IUiExtension
     ];
 
     /// <summary>
-    /// A fuel item's row: the litres a charge holds, a full unit holding <paramref name="litres"/> in <paramref name="charges"/> (its record's);
-    /// the game's own Charges row beside it says how many are left.
+    /// A fuel item's row: the <paramref name="litres"/> one is worth.
     /// </summary>
-    internal static UiItemTooltipLine FuelLine(float litres, float charges) =>
-        new($"-{Texts.Tr("Fuel")}:", Texts.Tr("{1} l a charge", (litres / MathF.Max(charges, 1)).ToString("0.##", CultureInfo.InvariantCulture)));
+    internal static UiItemTooltipLine FuelLine(float litres) =>
+        new($"-{Texts.Tr("Fuel")}:", Texts.Tr("{1} l", litres.ToString("0.##", CultureInfo.InvariantCulture)));
 
     /// <summary>
     /// The names of the vehicles whose slots take <paramref name="component"/>; for one fitted to other components (an engine's

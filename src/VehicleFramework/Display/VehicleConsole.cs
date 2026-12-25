@@ -33,7 +33,7 @@ static class VehicleConsole
     {
         mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
             + "wheels on the ground of all and how many spin, its riders (~: one who does nothing from its seat, an animal or one who is down), how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch; with several, each by its id: up, down or lowering, and how far), a hull's anchors (each stowed, waiting, falling, down or hauling, with the chain paid out in metres and how taut it is), "
-            + "the player's settings that are not as they come (limit half or quarter, height in metres, stance evade or off), health (0..1, broken, down, flipped), its up, its mass and load (kg), its components by slot (and whether it is inoperable), its fuel (litres in the tanks its engine uses and its burn now in litres an hour, dry: none left there), each tank's litres of what it holds and its switches (tanks: by slot, chassis and chassis-cargo the chassis' own; u its engine uses it, g it gives fuel, t it takes fuel, - none), its inventory's items and size, its ammo store's items, rounds and size and the tick its horn last sounded (read-only)", List);
+            + "the player's settings that are not as they come (limit half or quarter, height in metres, stance evade or off), health (0..1, broken, down, flipped), its up, its mass and load (kg), its components by slot (and whether it is inoperable), its fuel (litres in the tanks its engine uses and its burn now in litres an hour, dry: none left there, and the litres it burns on 100 km once it has travelled for a while), each tank's litres of what it holds and its switches (tanks: by slot, chassis and chassis-cargo the chassis' own; u its engine uses it, g it gives fuel, t it takes fuel, - none), its inventory's items and size, its ammo store's items, rounds and size and the tick its horn last sounded (read-only)", List);
         mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
             + "first to seat [seat] (from 0) when given, as a right click on it does; put: the first selected character that carries somebody puts it in "
             + "that seat, as its menu row does; job: the first selected character holds that seat as a job, as the seat picked with Shift held does; engineer: "
@@ -69,6 +69,7 @@ static class VehicleConsole
         if (!v.Operable) health += " inoperable";
         if (v.Definition.Powerless) health += " powerless";
         if (v.Definition.Fuelled) health += string.Create(CultureInfo.InvariantCulture, $" fuel {v.Fuel:0.#} burn {v.FuelBurn:0.##}{(v.Dry ? " dry" : "")}");
+        if (v.FuelPer100Km >= 0) health += string.Create(CultureInfo.InvariantCulture, $" per-100-km {v.FuelPer100Km:0.#}");
         if (v.Tanks.Length > 0) health += " tanks " + string.Join(',', v.Tanks.Select(t => Tank(v.Definition, t)));
         if (v.Definition.Power.Generates > 0 || v.ElectricAsked > 0 || v.DeckMakes > 0)
             health += string.Create(CultureInfo.InvariantCulture, $" electricity {v.ElectricLoad:0.#}/{v.Definition.Power.Generates + v.DeckMakes:0.#} asked {v.ElectricAsked:0.#} batteries {v.DeckFlow:+0.#;-0.#;0}");

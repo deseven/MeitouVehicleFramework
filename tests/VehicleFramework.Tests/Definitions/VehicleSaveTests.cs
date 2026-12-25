@@ -66,15 +66,15 @@ public class VehicleSaveTests
     }
 
     [Fact]
-    public void TheFuelChargesMarkIsWrittenAndAnOlderFileHasNone()
+    public void AnOlderFilesMarkOfItsFuelChargesIsPassedOver()
     {
-        using var stream = new MemoryStream();
-        VehicleSave.Write(stream, []);
-        stream.Position = 0;
-        Assert.True(VehicleSave.Read(stream).FuelCharges);
+        using var old = new MemoryStream(Encoding.UTF8.GetBytes("{\"Notice\":3,\"Vehicles\":[],\"FuelCharges\":true}"));
+        Assert.Equal(3, VehicleSave.Read(old).NoticeRead);
+    }
 
-        using var old = new MemoryStream(Encoding.UTF8.GetBytes("{\"Notice\":0,\"Vehicles\":[]}"));
-        Assert.False(VehicleSave.Read(old).FuelCharges);
+    [Fact]
+    public void AVehicleWithNoTankSwitchesHasNoneRead()
+    {
         using var plain = new MemoryStream();
         VehicleSave.Write(plain, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0)]);
         plain.Position = 0;

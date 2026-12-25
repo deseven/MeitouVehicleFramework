@@ -642,6 +642,15 @@ msgstr "Reicht für"
 msgid "{1} h"
 msgstr "{1} h"
 
+msgid "{1} l/100 km"
+msgstr "{1} l/100 km"
+
+msgid "Range"
+msgstr "Reichweite"
+
+msgid "{1} km"
+msgstr "{1} km"
+
 msgid "Tank"
 msgstr "Tank"
 
@@ -653,9 +662,6 @@ msgstr "Treibstoff abfüllen"
 
 msgid "Transport tank"
 msgstr "Transporttank"
-
-msgid "{1} l a charge"
-msgstr "{1} l pro Ladung"
 
 msgid "Several workers at once"
 msgstr "Mehrere Arbeiter gleichzeitig"

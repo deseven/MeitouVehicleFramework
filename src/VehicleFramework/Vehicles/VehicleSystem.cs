@@ -12,7 +12,7 @@ namespace VehicleFramework.Vehicles;
 /// buildings and their spaces), its snapshot extra, its order taker, the source of their inventories, and the mod's save data.
 /// </summary>
 public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISnapshotSource, Player.IOrderTaker,
-    Items.IContainerSource, Meitou.Modding.IModSaveData, IWorldReady, IPausedCommandHandler, Ai.IChooserOwner, Combat.ICombatHitObserver, Combat.ICombatHitFilter, Combat.ICombatEngageFilter
+    Items.IContainerSource, Meitou.Modding.IModSaveData, IWorldReady, IPausedCommandHandler, Ai.IChooserOwner, Combat.ICombatHitObserver, Combat.ICombatHitFilter, Combat.ICombatEngageFilter, Bodies.ICharacterLoadedObserver
 {
     #region Vehicles
 
@@ -230,7 +230,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     internal VehicleRepairs Repairs { get; }
     internal VehicleRefuels Refuels { get; }
     /// <summary>
-    /// The items that are fuel, litres by item record (a full unit's, <see cref="FuelItems"/>).
+    /// The items that are fuel, litres by item record (<see cref="FuelItems"/>).
     /// </summary>
     internal IReadOnlyDictionary<string, float> Fuels { get; }
     /// <summary>
@@ -903,6 +903,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     void Step(World world)
     {
         ClearStrays(world);
+        SettleCame(world);
         Orders.Step(world);
         SeatJobs.Step(world);
         Exits.Step(world, this);
@@ -966,6 +967,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 if (v.Limbs is { } limbs && v.Walk is { } walk) limbs.Follow(v, _physics, walk);
         }
 
+        foreach (var v in _vehicles) VehicleFuel.Step(world, v);
         foreach (var v in _vehicles) _collisions.Step(world, v, _physics!);
         foreach (var v in _vehicles) _legs.Step(world, this, v, _vehicles, _physics!);
         foreach (var v in _vehicles) Settle(world, v);
@@ -1095,7 +1097,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         v.Input = v.Flight is not null ? FlightPilot.Fly(world, this, _physics, v, world.TickSeconds)
             : v.Driver.IsNone || v.Broken || !v.Definition.Operable || !runs || !VehicleRamps.Up(v) || VehicleAnchors.Holding(v) ? DriveInput.Hold
             : HullAground.Refloat(world, v, Grounded) ?? v.Manual ?? VehicleDriver.Drive(v, world.TickSeconds, map, v.Definition.Medium == VehicleMedium.Water ? _bed ??= _paths!.TerrainAt : null);
-        VehicleFuel.Step(world, v);
         VehicleExits.Stamp(world, v);
         if (v.Route.Goal is null && v.Route.Final is not null) VehicleDeckRoutes.Plan(world, this, v);   // a stage ended (or waits for its turn): the next one
         _paths!.Ask(v, _vehicles, world.Tick);
@@ -1858,17 +1859,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     public IReadOnlyList<SimCommand> Take(World world, IReadOnlyList<SimCommand> commands) => Orders.Take(world, commands);
 
     /// <summary>
-    /// The world is the running one. A world loaded from a save whose fuel items were not given their charges yet (one made before the
-    /// framework charged the game's Fuel, or without the framework) has them given once (<see cref="ChargeFuel"/>), and its part-full tanks
-    /// their marks again (<see cref="MarkTanks"/>).
+    /// The world is the running one; one loaded from a save has its fuel items and tanks put right (<see cref="Settle"/>).
     /// </summary>
     public void Ready(World world, bool fromSave)
     {
         _world = world;
         FoliagePosts.Forget();
-        if (fromSave && !FuelCharged) ChargeFuel(world);
-        if (fromSave) MarkTanks(world);
-        FuelCharged = true;
+        if (fromSave) Settle(world);
         VehicleCargo.Settle(world, _vehicles, _strays);
         _straysDue = world.Tick + StrayTicks;
     }
@@ -1892,73 +1889,54 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// Whether this world's fuel items have their charges (<see cref="ChargeFuel"/>): saved; true for a new world once it is ready.
+    /// The fuel items (<see cref="FuelItems.Settle"/>) and tanks (<see cref="FuelTanks.Settle"/>) of a loaded world put right where a mod reaches
+    /// them: in the characters' inventories and bags, the vehicles' storages and components, the machines' storages and on the ground (a changed
+    /// item no longer counts as read from its zone's list, so its zone is written again with it). Not reached: a town's containers, which come
+    /// with the town (its shops sell full units whatever lies in them), what another mod keeps in containers of its own, and a machine's inputs,
+    /// which hold a count of units, not items.
     /// </summary>
-    internal bool FuelCharged { get; private set; }
-
-    /// <summary>
-    /// Every fuel item the world holds where a mod reaches it given its charges once (<see cref="FuelItems.TopUp"/>).
-    /// </summary>
-    internal void ChargeFuel(World world)
+    internal void Settle(World world)
     {
-        int charged = Change(world, item => Fuels.ContainsKey(item.Record) && FuelItems.TopUp(item));
-        if (charged > 0) Console.WriteLine($"vehicles  {charged} fuel items of an older save given their charges");
-    }
-
-    /// <summary>
-    /// Every part-full tank the world holds where a mod reaches it given the framework's mark (<see cref="FuelTanks.Mark"/>) where it has none:
-    /// the engine's container saves (a chest's, a shop's, a vehicle's storage and components) keep no item's marks.
-    /// </summary>
-    internal void MarkTanks(World world)
-    {
-        int n = 0;
-        Change(world, item =>
-        {
-            if (!_components.TryGetValue(item.Record, out var c) || c.Fuel + c.FuelCargo <= 0 || FuelTanks.Share(item) >= 1
-                || item.TagOf(VehicleFrameworkMod.Id).Length > 0)
-                return false;
-
-            item.SetTag(VehicleFrameworkMod.Id, FormattableString.Invariant($"tank {world.Tick}.load.{n++}"));
-            return true;
-        });
-    }
-
-    /// <summary>
-    /// Every item the world holds where a mod reaches it that <paramref name="change"/> changes (true): the characters' inventories and bags,
-    /// the vehicles' storages and components, the buildings' storages (chests, shops, resource storages) and the items lying on the ground (a
-    /// changed one no longer counts as read from its zone's list, so its zone is written again with it). Not reached: what another mod keeps in
-    /// containers of its own, and a machine's inputs, which hold a count of units, not items. How many changed.
-    /// </summary>
-    int Change(World world, Func<Items.ItemInstance, bool> change)
-    {
-        int changed = 0;
         var table = world.Characters;
         for (int slot = 0; slot < table.HighWater; slot++)
-            if (table.Cold(slot)?.Inventory is { } carried) changed += Change(carried, change);
+            if (table.Cold(slot)?.Inventory is { } carried) Settle(world, carried);
         foreach (var v in _vehicles)
         {
-            foreach (var storage in v.Inventories) changed += Change(storage, change);
-            if (v.AmmoStore is { } store) changed += Change(store, change);
-            changed += Change(v.Components, change);
+            foreach (var storage in v.Inventories) Settle(world, storage);
+            Settle(world, v.Components);
         }
         foreach (var machine in world.Machines.All)
-            if (machine.Storage is { } storage) changed += Change(storage, change);
+            if (machine.Storage is { } storage) Settle(world, storage);
         foreach (var lying in world.GroundItems.All)
-            if (change(lying.Item))
-            {
-                lying.Item.Saved = null;
-                changed++;
-            }
-
-        return changed;
+            if (Settle(world, lying.Item)) lying.Item.Saved = null;
     }
 
-    static int Change(Items.Inventory inventory, Func<Items.ItemInstance, bool> change)
+    void Settle(World world, Items.Inventory inventory)
     {
-        int changed = 0;
-        foreach (var item in inventory.All())
-            if (change(item)) changed++;
-        return changed;
+        foreach (var item in inventory.All()) Settle(world, item);
+    }
+
+    bool Settle(World world, Items.ItemInstance item) => Fuels.ContainsKey(item.Record) ? FuelItems.Settle(item)
+        : _components.TryGetValue(item.Record, out var c) && c.Fuel + c.FuelCargo > 0
+            && FuelTanks.Settle(item, FormattableString.Invariant($"tank {world.Tick}.load.{_settled++}"));
+
+    /// <summary>
+    /// The tanks <see cref="Settle(World)"/> has looked at, which keeps their marks apart.
+    /// </summary>
+    int _settled;
+
+    /// <summary>
+    /// Who came into the world since the last tick (a squad of the save the game kept stored till now): their items are put right at the next.
+    /// </summary>
+    readonly List<CharacterId> _came = [];
+
+    public void Loaded(World world, in Bodies.CharacterLoaded notice) => _came.Add(notice.Character);
+
+    void SettleCame(World world)
+    {
+        foreach (var id in _came)
+            if (world.Characters.TryResolveNext(id, out int slot) && world.Characters.Cold(slot)?.Inventory is { } carried) Settle(world, carried);
+        _came.Clear();
     }
 
     public Locks.Fixture? Container(World world, string site) =>
@@ -2189,6 +2167,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Tanks = [.. FuelTanks.Of(v).Select(t => new TankView(t.Slot, t.Pool == FuelPool.Cargo, t.Capacity, FuelTanks.Litres(v, t), t.Tap))],
             FuelBurn = v.FuelBurn,
             FuelRate = v.FuelRate,
+            FuelPer100Km = v.FuelPer100Km,
             Dry = v.Dry,
             Refuelable = VehicleRefuels.Refuelable(v),
             // A hull's brake is its screw turned against its way: heard and drawn as its throttle.
@@ -2247,7 +2226,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     public void Write(Stream stream)
     {
         var (shells, next) = Shells.Saved();
-        VehicleSave.Write(stream, Saved(), NoticeRead, FuelCharged, shells, next, CharacterSpeeds, _strays);
+        VehicleSave.Write(stream, Saved(), NoticeRead, shells, next, CharacterSpeeds, _strays);
     }
 
     /// <summary>
@@ -2258,7 +2237,6 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     {
         var save = VehicleSave.Read(stream);
         NoticeRead = save.NoticeRead;
-        FuelCharged = save.FuelCharges;
         CharacterSpeeds = save.CharacterSpeeds;
         Shells.Restore(save.Shells, save.NextShell);
         _strays.AddRange(save.Strays);
@@ -2322,6 +2300,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 OwnFuel = v.Definition.BuiltInTanks.Count == 0 && v.OwnFuel < FuelTanks.Own(v.Definition, FuelPool.Tanks) ? v.OwnFuel : null,
                 BuiltIn = v.BuiltIn.Length > 0 ? [.. v.BuiltIn] : null,
                 OwnCargo = v.OwnCargo > 0 ? v.OwnCargo : null,
+                FuelOwed = v.FuelOwed != 0 ? v.FuelOwed : null,
                 Uses = Switched(v, FuelSwitch.Use),
                 Gives = Switched(v, FuelSwitch.Gives),
                 Takes = Switched(v, FuelSwitch.Takes),
@@ -2453,6 +2432,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         else if ((saved.OwnFuel ?? (builtInSaved ? saved.BuiltIn!.Sum() : (float?)null)) is { } own && float.IsFinite(own))
             v.OwnFuel = Math.Clamp(own, 0, FuelTanks.Own(d, FuelPool.Tanks));
         if (saved.OwnCargo is { } ownCargo && float.IsFinite(ownCargo)) v.OwnCargo = Math.Clamp(ownCargo, 0, FuelTanks.Own(d, FuelPool.Cargo));
+        if (saved.FuelOwed is { } owed && float.IsFinite(owed)) v.FuelOwed = Math.Clamp(owed, -VehicleFuel.Portion, VehicleFuel.Portion);
         // Absent: as the components say.
         for (int i = 0; i < d.FuelSlots.Count; i++)
         {
@@ -2601,6 +2581,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.EngineOn);
             hasher.Add(v.EngineIdle);
             foreach (var tank in FuelTanks.Of(v)) hasher.Add(FuelTanks.Litres(v, tank));
+            // Only while some is owed: a vehicle that never burnt any keeps its hash.
+            if (v.FuelOwed != 0) hasher.Add(v.FuelOwed);
             foreach (var tap in v.Taps.Concat(v.BuiltInTaps))
             {
                 hasher.Add(tap.Use);

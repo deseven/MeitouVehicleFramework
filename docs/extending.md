@@ -75,4 +75,4 @@ static void AddBlasts(ModContext context, VehicleFrameworkMod vehicles) => vehic
 ```
 
 ## Fuels
-`vehicles.AddFuel("mycars-biofuel", 20)` in `Initialize` makes an item count as fuel, 20 litres each. The game's own Fuel item is known already.
+`vehicles.AddFuel("mycars-biofuel", 20)` in `Initialize` makes an item count as fuel, 20 litres each. An item is poured whole, whatever charges it has, so a tank with less room than that doesn't take it. The game's own Fuel item is known already, a litre each.

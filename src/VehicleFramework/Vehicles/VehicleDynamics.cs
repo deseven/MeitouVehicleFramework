@@ -32,7 +32,7 @@ internal static class VehicleDynamics
     const float SideShare = 0.5f;
     /// <summary>
     /// How much faster than the ground a driven wheel turns while its drive is more than its grip holds (units per second at the tread; drawn
-    /// only, the tyre's push is the grip's).
+    /// and burnt for only, the tyre's push is the grip's).
     /// </summary>
     const float SpinSlip = 25;
     /// <summary>
@@ -88,6 +88,7 @@ internal static class VehicleDynamics
         var touching = Vector3.Zero;
         int touches = 0;
         bool carried = false;
+        float worked = 0;
         Span<WheelContact?> contacts = stackalloc WheelContact?[v.Wheels.Length];
         // The wheels that don't steer first: a fork's trail turns by how they slide.
         for (int k = 0; !lying && k < 2 * v.Wheels.Length; k++)
@@ -109,13 +110,15 @@ internal static class VehicleDynamics
         {
             if (contacts[i] is not { } contact) continue;
 
-            var push = frame.Up * contact.Load + tyre.Push(frame, contact, definition.Wheels[i], ref v.Wheels[i]);
+            var push = frame.Up * contact.Load + tyre.Push(frame, contact, definition.Wheels[i], ref v.Wheels[i], out float drives);
+            worked += drives;
             body.ApplyImpulse(push * dt, contact.Point - frame.Pose.Position);
             PushBack(physics, contact, push * dt);
             (touching, touches, carried) = (touching + contact.Point, touches + 1, carried | contact.Load > 0);
             if (contact.Under is { } under) v.Under = physics.OwnerOf(under);
         }
 
+        v.DriveWork += MathF.Min(worked / UnitsPerWatt, power) * dt;
         body.ApplyImpulse(AirAndWater(definition, v.Mass, frame.Velocity.Linear, frame.Origin) * dt, Vector3.Zero);
         if (touches > 0) body.ApplyImpulse(Resisted(definition, v.Mass, frame.Velocity.Linear, frame.Forward, dt) * dt, touching / touches - frame.Pose.Position);
         VehicleBalance.Step(v, body, input.Steer, carried, dt);
@@ -483,9 +486,12 @@ internal static class VehicleDynamics
         /// balanced vehicle, take only the grip the cornering leaves (traction control, and an anti-lock): power or braking asking more than
         /// the grip otherwise took half of it from the turn, a fast vehicle ploughed on straight, and a motorcycle's rear wheel stepped out
         /// from under it. The wheel rolls on with the ground's speed under it, faster while it
-        /// spins. What it gives is beside the spring's push along the body (<see cref="WheelContact.Load"/>).
+        /// spins. What it gives is beside the spring's push along the body (<see cref="WheelContact.Load"/>). <paramref name="power"/> is what
+        /// the drive's pull takes of the engine (world units; <see cref="Vehicle.DriveWork"/>): the pull the tyre passes on times the
+        /// tread's speed, which a spinning wheel's is over the ground's but never past its gearing's. None where the wheel turns against
+        /// its drive (a side braked to turn, one rolling back down a slope).
         /// </summary>
-        public Vector3 Push(in Frame frame, WheelContact contact, WheelDefinition wheel, ref WheelState state)
+        public Vector3 Push(in Frame frame, WheelContact contact, WheelDefinition wheel, ref WheelState state, out float power)
         {
             var turned = Vector3.Transform(frame.Forward, Quaternion.CreateFromAxisAngle(frame.Up, state.Steer));
             var along = Vector3.Normalize(turned - contact.Normal * Vector3.Dot(turned, contact.Normal));
@@ -526,14 +532,15 @@ internal static class VehicleDynamics
             crosswise -= camber;
 
             // The wheel rolls with the ground under it, faster where the drive asks for more than the tyre could hold at all (spinning, drawn
-            // only), by up to SpinSlip as the excess reaches the grip. Measured against the push along it, the rolling resistance had every
-            // driven wheel spin at any speed.
+            // and burnt for only), by up to SpinSlip as the excess reaches the grip. Measured against the push along it, the rolling
+            // resistance had every driven wheel spin at any speed.
             float excess = MathF.Abs(drive) - limit;
             state.Spinning = excess > 0;
             state.Ground = contact.Ground;
             state.Forces = new WheelForces(contact.Load, limit, drive, lengthwise, crosswise, forward, sideways);
             float slip = state.Spinning ? MathF.Sign(drive) * SpinSlip * MathF.Min(1, excess / MathF.Max(limit, 1)) : 0;
             state.SpinRate = (forward + slip) / wheel.Radius;
+            power = MathF.Max(0, pull * Math.Clamp(forward + slip, -this.limit, this.limit));
             state.Spin = (state.Spin + state.SpinRate * dt) % MathF.Tau;
 
             // The spring pushes along the body, but the ground holds the wheel only along its normal and its grip: the part of the spring's

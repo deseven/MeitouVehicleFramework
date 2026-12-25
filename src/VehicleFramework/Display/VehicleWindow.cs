@@ -723,8 +723,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
 
     /// <summary>
     /// A vehicle's fuel, for one that needs it or carries fuel cargo. First its totals of the tanks its engine uses: what is in them of what
-    /// they hold, what its engine burns (averaged over the last seconds, <see cref="VehicleSnapshot.FuelRate"/>; whole litres from
-    /// <see cref="WholeLitres"/> up, which keeps a hovering helicopter's figure still), and how long that lasts at this rate while it runs. Then
+    /// they hold, what its engine burns and how far or how long that lasts (<see cref="Burns"/>). Then
     /// a row per tank, each with what it holds: its fuel slots' in slot order with their switches, the chassis' own (none; each of its named
     /// built-in tanks with its switches), and under a heading of
     /// their own its transport tanks the same way. Rows past the page's end are counted in its last one, and a note says what the switches do.
@@ -732,14 +731,12 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     static Figures Fuel(VehicleSnapshot v)
     {
         var d = v.Definition;
-        float rate = MathF.Max(v.FuelRate, 0);
         var headings = new HashSet<int>();
         List<(string Name, string Value)> rows = d.Fuelled
             ? [
                 (Texts.Tr("Internal tanks"), ""),
                 (Texts.Tr("Fuel"), FuelLeft(v)),
-                (Texts.Tr("Consumption"), v.FuelRate < 0 ? "-" : Texts.Tr("{1} l/h", rate.ToString(rate >= WholeLitres ? "0" : "0.0", CultureInfo.InvariantCulture))),
-                (Texts.Tr("Lasts"), rate > 0 ? Texts.Tr("{1} h", (v.Fuel / rate).ToString("0.0", CultureInfo.InvariantCulture)) : "-"),
+                .. Burns(v),
             ]
             : [];
         if (d.Fuelled) headings.Add(0);
@@ -799,9 +796,29 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     }
 
     /// <summary>
-    /// The burn (litres an hour) from which the window shows whole litres.
+    /// What the engine of <paramref name="v"/> burns and what the fuel in the tanks it uses lasts for at that. While it stands with its engine
+    /// on (waiting, hovering, powering its deck): litres an hour and hours, the hours of the speeds shown. Else on its way: litres on 100 km and
+    /// kilometres as it last travelled, "-" until it has gone far enough to tell.
     /// </summary>
-    const float WholeLitres = 10;
+    internal static (string Name, string Value)[] Burns(VehicleSnapshot v)
+    {
+        if (v.FuelRate >= 0)
+            return [(Texts.Tr("Consumption"), Texts.Tr("{1} l/h", Tenths(v.FuelRate))), (Texts.Tr("Lasts"), v.FuelRate > 0 ? Texts.Tr("{1} h", Tenths(v.Fuel / v.FuelRate)) : "-")];
+
+        float way = v.FuelPer100Km;
+        return
+        [
+            (Texts.Tr("Consumption"), way < 0 ? "-" : Texts.Tr("{1} l/100 km", Tenths(way))),
+            (Texts.Tr("Range"), way > 0 ? Texts.Tr("{1} km", Tenths(v.Fuel / way * 100)) : "-"),
+        ];
+    }
+
+    /// <summary>
+    /// <paramref name="figure"/> to a tenth, from <see cref="WholeFrom"/> up whole, so that a big one doesn't flicker.
+    /// </summary>
+    static string Tenths(float figure) => figure.ToString(figure >= WholeFrom ? "0" : "0.0", CultureInfo.InvariantCulture);
+
+    const float WholeFrom = 10;
 
     /// <summary>
     /// A vehicle's electricity, for one that makes or draws any: what its generator makes now of the most it can, the drive power

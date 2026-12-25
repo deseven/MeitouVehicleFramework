@@ -7,10 +7,10 @@ namespace VehicleFramework;
 /// <summary>
 /// Meitou's vehicle framework, a code mod: the vehicles a vehicle mod registers (<see cref="AddVehicle"/>), their simulation
 /// (<see cref="VehicleSystem"/>, after the animation), their display and interface (<see cref="VehicleDisplay"/>) and the dev tools for all of
-/// them (<see cref="VehicleTools"/>); in its data phase the game's Fuel gets its charges (<see cref="EditData"/>). A vehicle mod declares it as a
-/// dependency and gets it with <c>context.Dependency&lt;VehicleFrameworkMod&gt;(VehicleFrameworkMod.Id)</c>.
+/// them (<see cref="VehicleTools"/>). A vehicle mod declares it as a dependency and gets it with
+/// <c>context.Dependency&lt;VehicleFrameworkMod&gt;(VehicleFrameworkMod.Id)</c>.
 /// </summary>
-public sealed class VehicleFrameworkMod : IMod, IModDataPhase
+public sealed class VehicleFrameworkMod : IMod
 {
     public const string Id = "VehicleFramework";
 
@@ -29,34 +29,16 @@ public sealed class VehicleFrameworkMod : IMod, IModDataPhase
     public IReadOnlyDictionary<string, ComponentDefinition> Components => _components;
 
     /// <summary>
-    /// The game's own fuel item (its ITEM record "Fuel"), the litres it holds and its charges, 4 l each (<see cref="EditData"/>): registered
-    /// as fuel from the start. 40 l a unit: the game's fuel generators burn a unit in some 220 game minutes at full load, which makes its small
-    /// generator (40 of its power) burn what a real 40 kW generator set does, about 11 l an hour.
+    /// The game's own fuel item (its ITEM record "Fuel") and the litres one is worth (decided by the user): registered as fuel from the start, its
+    /// record left as the game has it.
     /// </summary>
     public const string GameFuel = "1514-gamedata.base";
-    public const float GameFuelLitres = 40, GameFuelCharges = 10;
-
-    /// <summary>
-    /// The record field of an item's charges.
-    /// </summary>
-    const string ChargesField = "charges";
+    public const float GameFuelLitres = 1;
 
     /// <summary>
     /// The merged game data (null before <see cref="Initialize"/>), which a fuel item's record is checked against.
     /// </summary>
     Meitou.Data.GameDatabase? _data;
-
-    /// <summary>
-    /// The game's Fuel given <see cref="GameFuelCharges"/> charges, so that a unit keeps its litres left as a first aid kit keeps its charges
-    /// (<see cref="FuelItems"/>): stacking pools them, the item's bar and tooltip show them. Nothing else of the record changes, and the
-    /// game's own systems take it by the unit as before. Setting the same value again (another mod doing the same) changes nothing.
-    /// </summary>
-    public void EditData(ModDataContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        if (context.Data.Find(GameFuel) is not { } fuel) return;
-        if (fuel.GetFloat(ChargesField, 1) != GameFuelCharges) context.Edit(GameFuel).Floats[ChargesField] = GameFuelCharges;
-    }
 
     /// <summary>
     /// The items that are fuel, litres by item record id: what refuelling pours into a vehicle's tanks.
@@ -66,26 +48,19 @@ public sealed class VehicleFrameworkMod : IMod, IModDataPhase
     public IReadOnlyDictionary<string, float> Fuels => _fuels;
 
     /// <summary>
-    /// An item that is fuel: one of the ITEM record <paramref name="record"/> holds <paramref name="litres"/>, poured into a vehicle's
-    /// tanks by refuelling (the game's own, <see cref="GameFuel"/>, is one already); its litres left are <paramref name="litres"/> times its
-    /// charges over its record's (<see cref="FuelItems"/>). Called from a mod's <see cref="IMod.Initialize"/>. A blank record, litres that
-    /// are not positive, a record the game's data lacks or that has no more than one charge (the engine pools no charges of such an item:
-    /// its stacks would lose fuel), or a record registered already throws (refusing that mod).
+    /// An item that is fuel: one of the ITEM record <paramref name="record"/> is worth <paramref name="litres"/>, poured into a vehicle's tanks
+    /// whole by refuelling, once they have room for all of it (the game's own, <see cref="GameFuel"/>, is one already). Called from a mod's
+    /// <see cref="IMod.Initialize"/>. A blank record, litres that are not positive, a record the game's data lacks or one registered already
+    /// throws (refusing that mod).
     /// </summary>
     public void AddFuel(string record, float litres)
     {
         if (string.IsNullOrWhiteSpace(record)) throw new ArgumentException("A fuel item needs its record's id.", nameof(record));
         if (!(litres > 0) || !float.IsFinite(litres)) throw new ArgumentException($"Fuel item '{record}': its litres must be positive.", nameof(litres));
-        if (_data is not null && (_data.Find(record) is not { } found || Meitou.Simulation.Items.ItemInfo.FunctionOf(found).Charges <= 1))
-            throw new ArgumentException($"Fuel item '{record}': its record must be in the game's data and have more than one charge.", nameof(record));
+        if (_data is not null && _data.Find(record) is null)
+            throw new ArgumentException($"Fuel item '{record}': its record must be in the game's data.", nameof(record));
         if (!_fuels.TryAdd(record, litres)) throw new InvalidOperationException($"The fuel item '{record}' is registered already.");
     }
-
-    /// <summary>
-    /// The charges of a full unit of the item record <paramref name="record"/> (1 where the data lacks it).
-    /// </summary>
-    internal float ChargesOf(string record) =>
-        _data?.Find(record) is { } found ? Meitou.Simulation.Items.ItemInfo.FunctionOf(found).Charges : 1;
 
     /// <summary>
     /// The name of the item record <paramref name="record"/> as the game shows it (the id where the data lacks it). Display only.

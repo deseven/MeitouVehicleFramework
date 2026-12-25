@@ -36,7 +36,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 
 ### Fuel
 - Engines burn fuel by the work they do, from one tank or several. A vehicle that runs dry stops, and a helicopter comes down.
-- The fuel is the game's own Fuel item. One holds 40 litres and is poured by the litre, so a part-used one keeps the rest.
+- The fuel is the game's own Fuel item, a litre each.
 - Refuel in the vehicle's menu sends characters to fill it up, with Shift held as a permanent job. They use what they carry, what is in the vehicle's storage, or another vehicle nearby.
 - Each tank has switches: whether the engine uses it, whether others may take fuel from it, and whether it gets refilled. That is how a fuel truck works.
 
@@ -63,7 +63,7 @@ Everything about a vehicle is in one window, opened with Vehicle info in its men
 | Overview | Condition, speed, mass, seats, and what keeps the vehicle from moving |
 | Weapons | Every weapon with its status, ammunition and switches |
 | Inventory | The storage and the ammo store, to open from any distance (items are moved within 10 m) |
-| Fuel | Every tank with its switches, the consumption and how long the fuel lasts |
+| Fuel | Every tank with its switches, the consumption and how far the fuel lasts, or how long while it stands |
 | Drive | Power, gearbox and drag, and which of them limits the top speed |
 | Electricity | What is made, what is used, and what goes without |
 | Parts | A picture of the vehicle with its slots, to drag parts in and out |

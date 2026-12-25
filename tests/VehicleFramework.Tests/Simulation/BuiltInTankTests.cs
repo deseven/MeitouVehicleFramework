@@ -8,7 +8,8 @@ namespace VehicleFramework.Tests.Simulation;
 /// <summary>
 /// A chassis' own fuel in named built-in tanks (<see cref="VehicleDefinition.BuiltInTanks"/>), each a tank of its own: they add up to its own
 /// capacity, come full with their switches on Use and Takes, the engine draws from the used ones together by what each holds (a pair stays
-/// in trim, one switched off is left alone), workers fill the taking ones and draw from the giving ones, a worker each at once; their litres
+/// in trim, one switched off is left alone), workers fill the taking ones and draw from the giving ones, a worker each at once or any number
+/// where the chassis' tanks are shared; their litres
 /// and switches go through a save and into the hash, an older save's single figure is spread over them by size with the default switches, and
 /// a vehicle without them saves as before.
 /// </summary>
@@ -138,17 +139,99 @@ public class BuiltInTankTests
         sim.Send(tick => new SetVehicleFuel(car.Id, 10) { Tick = tick });
         sim.RunSeconds(1);
         var workers = Enumerable.Range(0, 3).Select(i => sim.AddCharacter(car.Position.X - car.Definition.Size.X, car.Position.Z + 20 * i, player: true)).ToList();
-        foreach (var w in workers) RefuelTests.Give(sim, RefuelTests.Carried(sim, w), 2);
+        foreach (var w in workers) RefuelTests.Give(sim, RefuelTests.Carried(sim, w), 5);
 
         // Of three ordered together two take it, one a tank; the third is refused.
         sim.Send(tick => new RefuelVehicleOrder([.. workers], car.Id) { Tick = tick });
         sim.Run(1);
         Assert.Equal(2, sim.Vehicles.Refuels.Count);
-        sim.RunSeconds(VehicleFrameworkMod.GameFuelLitres * VehicleRefuels.SecondsPerLitre / 2);
-        Assert.True(RefuelTests.Litres(RefuelTests.Carried(sim, workers[0])) < 2 * VehicleFrameworkMod.GameFuelLitres);
-        Assert.True(RefuelTests.Litres(RefuelTests.Carried(sim, workers[1])) < 2 * VehicleFrameworkMod.GameFuelLitres);
-        Assert.Equal(2 * VehicleFrameworkMod.GameFuelLitres, RefuelTests.Litres(RefuelTests.Carried(sim, workers[2])));
-        Assert.Equal(10 + 6 * VehicleFrameworkMod.GameFuelLitres, FuelTests.InTanks(car) + workers.Sum(w => RefuelTests.Litres(RefuelTests.Carried(sim, w))), 0.01f);
+        sim.RunSeconds(2.5f * VehicleRefuels.SecondsPerLitre);
+        Assert.Equal([3f, 3f, 5f], workers.Select(w => RefuelTests.Litres(RefuelTests.Carried(sim, w))));
+        Assert.Equal(14, FuelTests.InTanks(car), 0.01f);
+    }
+
+    /// <summary>
+    /// A chassis whose four built-in tanks are shared takes any number of workers, each at a shared tank's pace: three fill it in a third of one's
+    /// time, the tanks kept as full as each other for their size and never over, no litre made or lost.
+    /// </summary>
+    [Fact]
+    public void SharedTheyTakeAnyNumberOfWorkersAtOnce()
+    {
+        const int litres = 60;
+        var ship = Uneven with
+        {
+            Id = "test-shared-tanks", FuelShared = true,
+            BuiltInTanks = [.. new float[] { 40, 20, 10, 10 }.Select((l, i) => new BuiltInTank($"Tank {i}", l, default))],
+        };
+        Assert.Equal(int.MaxValue, FuelTanks.Places(ship, FuelPool.Tanks));
+
+        float Filled(int count)
+        {
+            using var sim = World(ship);
+            var car = sim.Get(sim.Spawn(ship.Id));
+            FuelTests.SetFuel(sim, car.Id, FuelTests.RackTank, TestVehicles.RackSlot);
+            FuelTests.SetFuel(sim, car.Id, 0);
+            FuelTests.SetFuel(sim, car.Id, FuelTests.RackTank, TestVehicles.RackSlot);
+            RefuelTests.Give(sim, car.Inventory!, litres);
+            var workers = Enumerable.Range(0, count).Select(i => sim.AddCharacter(-car.Definition.Size.X, 20 * i - 20, player: true)).ToArray();
+            float before = FuelTests.InTanks(car) + litres;
+
+            // The second and third are not refused, together with the first or after it, and the job would take them too.
+            sim.Send(tick => new RefuelVehicleOrder([workers[0]], car.Id) { Tick = tick });
+            sim.Run(1);
+            long started = sim.Tick;
+            foreach (var w in workers.Skip(1))
+            {
+                Assert.True(sim.World.Characters.TryResolveNext(w, out int slot));
+                Assert.Equal(car, sim.Vehicles.Refuels.Pick(sim.World, slot, sim.World.Characters.Cold(slot)!)?.Target);
+            }
+            if (count > 1) sim.Send(tick => new RefuelVehicleOrder([.. workers.Skip(1)], car.Id) { Tick = tick });
+            sim.Run(1);
+            Assert.Equal(count, sim.Vehicles.Refuels.Count);
+            Assert.Empty(sim.World.TakeMessages());
+
+            while (sim.Vehicles.Refuels.Count > 0)
+            {
+                sim.Run(1);
+                Assert.Equal(before, FuelTests.InTanks(car) + RefuelTests.Litres(car.Inventory!) + workers.Sum(w => RefuelTests.Litres(RefuelTests.Carried(sim, w))), 0.01f);
+                for (int i = 0; i < car.BuiltIn.Length; i++) Assert.Equal(car.BuiltIn.Sum() / FuelTests.ChassisTank, car.BuiltIn[i] / ship.BuiltInTanks[i].Capacity, 0.001f);
+            }
+
+            Assert.Equal(litres, car.BuiltIn.Sum(), 0.01f);
+            return (sim.Tick - started) * sim.World.TickSeconds;
+        }
+
+        float one = Filled(1), three = Filled(3);
+        Assert.Equal(litres * VehicleRefuels.SharedSecondsPerLitre, one, 0.2f);
+        Assert.Equal(one / 3, three, 0.2f);
+    }
+
+    /// <summary>
+    /// Room for a unit in all the tanks together is enough, though none has it alone; less than a unit in all is none.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1.2f, 1)]
+    [InlineData(true, 1.2f, 1)]
+    [InlineData(true, 2.9f, 2)]
+    [InlineData(true, 0.9f, 0)]
+    public void AUnitsRoomMayBeSpreadOverTheTanks(bool shared, float lacking, int units)
+    {
+        var d = Twin with { FuelShared = shared };
+        using var sim = World(d);
+        var car = sim.Get(sim.Spawn(d.Id));
+        FuelTests.SetFuel(sim, car.Id, Half - lacking / 2, First);
+        FuelTests.SetFuel(sim, car.Id, Half - lacking / 2, Second);
+        var workers = Enumerable.Range(0, 2).Select(i => sim.AddCharacter(-car.Definition.Size.X, 20 * i, player: true)).ToArray();
+        foreach (var w in workers) RefuelTests.Give(sim, RefuelTests.Carried(sim, w), 3);
+        Assert.Equal(units > 0, VehicleRefuels.Refuelable(car));
+
+        sim.Send(tick => new RefuelVehicleOrder(workers, car.Id) { Tick = tick });
+        sim.Run(1);
+        RefuelTests.Work(sim, check: () => Assert.All(car.BuiltIn, l => Assert.InRange(l, 0, Half)));
+
+        Assert.Equal(FuelTests.ChassisTank - lacking + units, car.BuiltIn.Sum(), 0.01f);
+        Assert.Equal(6 - units, workers.Sum(w => RefuelTests.Litres(RefuelTests.Carried(sim, w))));
+        Assert.False(VehicleRefuels.Refuelable(car));
     }
 
     [Fact]

@@ -103,6 +103,7 @@ internal static class FlightDynamics
         float lift = Math.Clamp(mass * (VehiclePhysics.Gravity + rise) / MathF.Max(up.Y, MinUpForLift), 0, most);
         body.ApplyImpulse(up * (lift * dt), Vector3.Zero);
         f.Lift = most > 0 ? lift / flight.Thrust(v.Definition.Power.Watts) : 0;
+        v.DriveWork += WayPower(flight, Vector3.Dot(up * lift, velocity)) * dt;
 
         // A broken one is all loose: thrown about by the air in full, its attitude followed slackly.
         float steady = v.Broken ? 0 : Math.Clamp(flight.Steadiness, 0, 1);
@@ -123,6 +124,14 @@ internal static class FlightDynamics
     /// </summary>
     static float Spare(Vehicle v, FlightDefinition flight, FlightState f, float mass) =>
         MathF.Max(0, flight.Efficiency * (v.Watts * f.Power - flight.HoverPower(mass)) * VehicleDynamics.UnitsPerWatt);
+
+    /// <summary>
+    /// The engine's power (watts) for what a rotor's lift does along its way beyond holding the craft up (<paramref name="work"/>: its push
+    /// times the speed, world units), by the rotor's efficiency as <see cref="Spare"/> has it: the leaned lift's flat part against the air,
+    /// so at the speed its spare power makes it takes all of that, and the weight it climbs with (<see cref="FlightDefinition.Climb"/>). None
+    /// while the lift holds it back, slowing or coming down.
+    /// </summary>
+    static float WayPower(FlightDefinition flight, float work) => MathF.Max(0, work) / (flight.Efficiency * VehicleDynamics.UnitsPerWatt);
 
     /// <summary>
     /// One lifted by gas: the gas carries its weight and gives the rise asked, within what it lifts; the body is held level and its

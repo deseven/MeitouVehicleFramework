@@ -38,6 +38,15 @@ public class VehicleTabsTests
     }
 
     [Fact]
+    public void TheFuelTabTellsTheRangeOnTheWayAndTheHoursWhileItStands()
+    {
+        var v = WindowScene.Snapshot(WindowScene.Armed) with { Fuel = 50 };
+        Assert.All(VehicleWindow.Burns(v), row => Assert.Equal("-", row.Value));
+        Assert.Equal(["8.0 l/100 km", "625 km"], VehicleWindow.Burns(v with { FuelPer100Km = 8 }).Select(row => row.Value));
+        Assert.Equal(["3.0 l/h", "17 h"], VehicleWindow.Burns(v with { FuelPer100Km = 8, FuelRate = 3 }).Select(row => row.Value));
+    }
+
+    [Fact]
     public void TheTabLastChosenStaysOpenAndAVehicleWithoutItOpensOnItsFirst()
     {
         var tabs = new VehicleTabs();

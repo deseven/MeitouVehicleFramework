@@ -102,6 +102,61 @@ public class TankTests
         Assert.NotEqual("", tank.TagOf(VehicleFrameworkMod.Id));
     }
 
+    /// <summary>
+    /// A tank made smaller since the save was made: it loads full and as a new one (so its price too), never over, wherever it lies; one that
+    /// still holds what was in it keeps its litres. The chassis' own and built-in tanks the same.
+    /// </summary>
+    [Fact]
+    public void ATankSavedWithMoreLitresThanItHoldsNowLoadsFull()
+    {
+        const float times = 5;
+        static VehicleDefinition Bigger(VehicleDefinition d) => d with
+        {
+            FuelCapacity = d.FuelCapacity * times, BuiltInTanks = [.. d.BuiltInTanks.Select(t => t with { Capacity = t.Capacity * times })],
+            Slots = [.. d.Slots.Select(s => s.Id == TestVehicles.RackSlot ? s with { Stock = s.Stock! with { Fuel = s.Stock.Fuel * times } } : s)],
+        };
+        var twin = FuelTests.FuelCarDefinition with
+        {
+            Id = "test-twin-car", BuiltInTanks = [new BuiltInTank("Port tank", FuelTests.ChassisTank / 2, default), new BuiltInTank("Starboard tank", FuelTests.ChassisTank / 2, default)],
+        };
+        SimWorld Of(Func<VehicleDefinition, VehicleDefinition> made, byte[]? save = null) =>
+            new(definitions: TestVehicles.All.Values.Concat([made(FuelTests.FuelCarDefinition), made(twin)]).ToDictionary(d => d.Id), save: save);
+
+        using var sim = Of(Bigger);
+        var full = sim.Spawn(FuelTests.FuelCar);
+        var part = sim.Spawn(FuelTests.FuelCar, 600, 0);
+        var paired = sim.Spawn(twin.Id, 0, 600);
+        FuelTests.SetFuel(sim, part, 30);
+        FuelTests.SetFuel(sim, part, FuelTests.RackTank + 1, TestVehicles.RackSlot);
+        FuelTests.SetFuel(sim, paired, 10, FuelTanks.BuiltInKey(1));
+        FuelTests.SetFuel(sim, paired, 20, TestVehicles.RackSlot);
+        sim.RunSeconds(1);
+
+        using var loaded = Of(d => d, sim.Save());
+        Assert.Equal((FuelTests.ChassisTank, FuelTests.RackTank), (loaded.Get(full).OwnFuel, FuelTests.Rack(loaded.Get(full))));
+        Assert.Equal((30f, FuelTests.RackTank), (loaded.Get(part).OwnFuel, FuelTests.Rack(loaded.Get(part))));
+        Assert.Equal([FuelTests.ChassisTank / 2, 10f], loaded.Get(paired).BuiltIn);
+        Assert.Equal(20, FuelTests.Rack(loaded.Get(paired)));
+
+        var made = VehicleComponents.Item(loaded.Vehicles.Factory, FuelTests.Tank);
+        foreach (var id in (VehicleId[])[full, part])
+        {
+            var tank = VehicleComponents.In(loaded.Get(id).Components, TestVehicles.RackSlot)!;
+            Assert.Equal((made.Charges, made.MaxCharges, ""), (tank.Charges, tank.MaxCharges, tank.Tags));
+        }
+
+        // One lying in a storage or carried, marked as part-full by the older version.
+        var lying = VehicleComponents.Item(loaded.Vehicles.Factory, FuelTests.Tank);
+        lying.Charges = FuelTests.RackTank * times / 2;
+        lying.SetTag(VehicleFrameworkMod.Id, "tank 1.2.3");
+        loaded.InTick(world =>
+        {
+            Assert.True(loaded.Get(full).Inventory!.Add(lying));
+            loaded.Vehicles.Settle(world);
+        });
+        Assert.Equal((made.Charges, ""), (lying.Charges, lying.Tags));
+    }
+
     [Fact]
     public void ATankLyingInItsStorageWeighsItsFuel()
     {
@@ -154,7 +209,7 @@ public class TankTests
     {
         using var sim = World();
         var car = sim.Get(sim.Spawn(Store));
-        FuelTests.SetFuel(sim, car.Id, 2);
+        FuelTests.SetFuel(sim, car.Id, FuelTests.ChassisTank - 9);
         FuelTests.SetFuel(sim, car.Id, FuelTests.RackTank, TestVehicles.RackSlot);
         var worker = sim.AddCharacter(-car.Definition.Size.X, 0, player: true);
         Assert.True(sim.World.Characters.TryResolveNext(worker, out int slot));
@@ -165,10 +220,10 @@ public class TankTests
 
         sim.Send(tick => new RefuelVehicleOrder([worker], car.Id) { Tick = tick });
         sim.Run(1);
-        for (int i = 0; i < 240 && sim.Vehicles.Refuels.Count > 0; i++) sim.RunSeconds(0.25f);
+        RefuelTests.Work(sim);
 
         Assert.Equal(FuelTests.ChassisTank, car.OwnFuel, 0.01f);
-        Assert.Equal(FuelTests.RackTank - (FuelTests.ChassisTank - 2), FuelTests.Rack(car), 0.01f);
+        Assert.Equal(FuelTests.RackTank - 9, FuelTests.Rack(car), 0.01f);
         Assert.Equal(0, RefuelTests.Litres(RefuelTests.Carried(sim, worker)), 0.01f);
     }
 

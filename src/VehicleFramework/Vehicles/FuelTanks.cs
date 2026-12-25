@@ -228,6 +228,18 @@ internal static class FuelTanks
     }
 
     /// <summary>
+    /// The tank <paramref name="item"/> as a load brought it put right, true when it changed: one saved with more litres than its record has now
+    /// (the engine takes saved charges as they are, and prices the item by them) is full, and a part-full one without a mark (the engine's
+    /// container saves, a chest's, a shop's, a vehicle's storage and components, keep none) gets <paramref name="mark"/>.
+    /// </summary>
+    internal static bool Settle(ItemInstance item, string mark)
+    {
+        var was = (item.Charges, item.Tags);
+        Put(item, Full(item), item.Charges, mark);
+        return was != (item.Charges, item.Tags);
+    }
+
+    /// <summary>
     /// The item of fuel slot tank <paramref name="slot"/> of <paramref name="v"/> (null: none lies there, or not yet the slot's component).
     /// </summary>
     static ItemInstance? Item(Vehicle v, int slot)
@@ -275,9 +287,16 @@ internal static class FuelTanks
     public static float Used(Vehicle v) => Burnt(v).Sum(t => Litres(v, t));
 
     /// <summary>
-    /// Burns up to <paramref name="litres"/> out of <paramref name="v"/>'s used tanks in their order; the litres burnt.
+    /// Burns up to <paramref name="litres"/> out of <paramref name="v"/>'s used tanks in their order; the litres that left them, which a big
+    /// tank's float makes a little more or less than asked.
     /// </summary>
-    public static float Burn(Vehicle v, float litres, long tick) => Move(v, [.. Burnt(v)], litres, put: false, tick);
+    public static float Burn(Vehicle v, float litres, long tick)
+    {
+        List<FuelTank> tanks = [.. Burnt(v)];
+        float[] had = [.. tanks.Select(t => Litres(v, t))];
+        Move(v, tanks, litres, put: false, tick);
+        return tanks.Select((t, i) => had[i] - Litres(v, t)).Sum();
+    }
 
     /// <summary>
     /// Takes (or with <paramref name="put"/> pours) up to <paramref name="litres"/> out of (into) <paramref name="tanks"/> in their order, one

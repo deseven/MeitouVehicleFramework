@@ -66,7 +66,7 @@ internal static class VehicleWeights
 
     /// <summary>
     /// The load now: every rider's and deck passenger's weight, the items in each of its inventories and in its ammo store, the fuel in its tanks, and each carried vehicle's
-    /// mass (its load as last counted). A fuel item (<paramref name="fuels"/>) in its own storage weighs what its litres left do, not its record's
+    /// mass (its load as last counted). A fuel item (<paramref name="fuels"/>) in its own storage weighs what its litres do, not its record's
     /// weight: fuel's load is the same in a tank and in cans; a tank (<paramref name="components"/>) lying there weighs its record's weight and its
     /// fuel's.
     /// </summary>
@@ -94,7 +94,7 @@ internal static class VehicleWeights
         float load = inventory.ContentWeight();
         foreach (var item in inventory.Items)
             if (fuels.TryGetValue(item.Record, out float litres))
-                load += FuelItems.Litres(item, litres) * VehicleDefinition.FuelDensity - item.Quantity * item.UnitWeight;
+                load += item.Quantity * (litres * VehicleDefinition.FuelDensity - item.UnitWeight);
             else if (components.TryGetValue(item.Record, out var tank) && tank.Fuel + tank.FuelCargo is > 0 and var holds)
                 load += ((item.Quantity - 1) * holds + FuelTanks.Litres(item, holds)) * VehicleDefinition.FuelDensity;
         return load;

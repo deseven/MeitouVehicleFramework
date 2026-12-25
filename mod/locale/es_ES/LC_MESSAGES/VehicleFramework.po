@@ -642,6 +642,15 @@ msgstr "Autonomía"
 msgid "{1} h"
 msgstr "{1} h"
 
+msgid "{1} l/100 km"
+msgstr "{1} l/100 km"
+
+msgid "Range"
+msgstr "Autonomía"
+
+msgid "{1} km"
+msgstr "{1} km"
+
 msgid "Tank"
 msgstr "Depósito"
 
@@ -653,9 +662,6 @@ msgstr "Sacando combustible"
 
 msgid "Transport tank"
 msgstr "Depósito de transporte"
-
-msgid "{1} l a charge"
-msgstr "{1} l por carga"
 
 msgid "Several workers at once"
 msgstr "Varios trabajadores a la vez"

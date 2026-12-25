@@ -31,11 +31,11 @@ sealed class SimWorld : IDisposable
     /// <summary>
     /// A new world, or one loaded from <paramref name="save"/> (what <see cref="Save"/> wrote). Its water is flat unless a test gives it
     /// <paramref name="waves"/> (<see cref="IHullWaves"/>; the game's come from the drawn water). <paramref name="components"/> are registered
-    /// besides <see cref="TestVehicles.Components"/>. The characters play no clips unless a test gives their <paramref name="animation"/>.
+    /// besides <see cref="TestVehicles.Components"/>, <paramref name="fuels"/> are the fuel items (the game's own unless given), <paramref name="tick"/> the seconds of a tick. The characters play no clips unless a test gives their <paramref name="animation"/>.
     /// </summary>
     public SimWorld(IReadOnlyList<IVehicleListener>? listeners = null, IReadOnlyDictionary<string, VehicleDefinition>? definitions = null, float? lakeBed = null,
         byte[]? save = null, bool carrying = false, bool combat = false, Func<float, float, float>? shape = null, IHullWaves? waves = null,
-        IEnumerable<ComponentDefinition>? components = null, AnimationSystem? animation = null)
+        IEnumerable<ComponentDefinition>? components = null, AnimationSystem? animation = null, IReadOnlyDictionary<string, float>? fuels = null, float tick = 1f / 30)
     {
         var registered = TestVehicles.Components.Values.Concat(components ?? []).ToDictionary(c => c.Id);
         definitions ??= TestVehicles.All;
@@ -45,7 +45,7 @@ sealed class SimWorld : IDisposable
         Environment = new TerrainEnvironment(Walk);
         // The crash rolls' purpose is the mod's own in the game: any one does here.
         Vehicles = new VehicleSystem(definitions, Environment, null, synchronousPaths: true, data: null, RngPurpose.Spawn, listeners,
-            registered, items: Records(definitions.Values.SelectMany(d => d.Slots).Select(s => s.Stock).OfType<ComponentDefinition>()
+            registered, fuels, items: Records(definitions.Values.SelectMany(d => d.Slots).Select(s => s.Stock).OfType<ComponentDefinition>()
                 .Concat(registered.Values)))
         {
             Waves = waves,
@@ -57,7 +57,7 @@ sealed class SimWorld : IDisposable
         if (combat) systems.Add(Combat());
         if (animation is not null) systems.Add(animation);
         systems.Add(Vehicles);
-        World = new World(new WorldSettings { Threads = 1, PublishSnapshots = false }, Walk, [.. systems]);
+        World = new World(new WorldSettings { Threads = 1, PublishSnapshots = false, TickSeconds = tick }, Walk, [.. systems]);
         if (save is not null)
         {
             using var stream = new MemoryStream(save);
@@ -223,9 +223,9 @@ sealed class SimWorld : IDisposable
     }
 
     /// <summary>
-    /// A character standing at (<paramref name="x"/>, <paramref name="z"/>), in a squad of its own.
+    /// A character standing at (<paramref name="x"/>, <paramref name="z"/>), in a squad of its own, <paramref name="carrying"/> what it has (nothing unless given).
     /// </summary>
-    public CharacterId AddCharacter(float x, float z, bool player = false)
+    public CharacterId AddCharacter(float x, float z, bool player = false, Meitou.Simulation.Items.Inventory? carrying = null)
     {
         var hot = new CharacterHot
         {
@@ -234,7 +234,7 @@ sealed class SimWorld : IDisposable
         };
         var squad = new Squad { Id = World.Squads.NextId(), TemplateId = "test" };
         World.Squads.Add(squad);
-        var id = World.Characters.Spawn(hot, new CharacterCold { SquadId = squad.Id, Inventory = new Meitou.Simulation.Items.Inventory(), IsPlayer = player, Faction = player ? World.Player.Faction : 0 }, World.Tick);
+        var id = World.Characters.Spawn(hot, new CharacterCold { SquadId = squad.Id, Inventory = carrying ?? new Meitou.Simulation.Items.Inventory(), IsPlayer = player, Faction = player ? World.Player.Faction : 0 }, World.Tick);
         squad.Members.Add(id);
         squad.Leader = id;
         return id;

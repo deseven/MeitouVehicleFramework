@@ -642,6 +642,15 @@ msgstr "可用"
 msgid "{1} h"
 msgstr "{1} 小时"
 
+msgid "{1} l/100 km"
+msgstr "{1} 升/100 公里"
+
+msgid "Range"
+msgstr "续航里程"
+
+msgid "{1} km"
+msgstr "{1} 公里"
+
 msgid "Tank"
 msgstr "油箱"
 
@@ -653,9 +662,6 @@ msgstr "正在取油"
 
 msgid "Transport tank"
 msgstr "运输油罐"
-
-msgid "{1} l a charge"
-msgstr "每次{1}升"
 
 msgid "Several workers at once"
 msgstr "可多名工人同时作业"

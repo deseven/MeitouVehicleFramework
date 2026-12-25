@@ -1,6 +1,4 @@
-using Meitou.Data.Fcs;
 using Meitou.Simulation;
-using Meitou.Simulation.Items;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Tests.Simulation;
@@ -12,15 +10,15 @@ namespace VehicleFramework.Tests.Simulation;
 /// component says, go through a save and are reset when their slot's component changes; where fuel may be poured, drawn and burnt per tank (as
 /// properties); a takes-only tank is refuelled from cans and giving tanks, a both-on one only with spare fuel and never from another both-on one,
 /// a gives-only or neither one never; the job fills takes-only room first and both-on room only once no vehicle it could fill lacks any; a Refuel
-/// order covers both kinds and says why it can't; a trip draws fuel items of a full item's litres at most, the tanks losing exactly what they
-/// hold; shared tanks take any number of workers and lose or make no litre, unshared ones take one; with only both-on and gives-only tanks about
+/// order covers both kinds and says why it can't; a tank is drawn from by whole litres, trip after trip, the fraction staying in it; shared tanks
+/// take any number of workers, each twice as fast, and lose or make no litre, unshared ones take one; with only both-on and gives-only tanks about
 /// the work comes to rest, no litre is made or lost, none lands in a tank that does not take and none leaves one that does not give.
 /// </summary>
 public class TransportTankTests
 {
     const string Tanker = "test-tanker", Lorry = "test-cargo-lorry", Barge = "test-barge", Bowser = "test-bowser", Thirsty = "test-thirsty",
         Small = "test-small-lorry", Feeder = "test-feeder";
-    const float Can = VehicleFrameworkMod.GameFuelLitres, Cargo = 20 * Can, SmallCargo = 5 * Can;
+    const float Cargo = 800, SmallCargo = 200;
 
     /// <summary>
     /// A rack carrying fuel cargo with both switches on that workers work at together (a fuel truck's), one carrying it with the usual switches,
@@ -41,7 +39,7 @@ public class TransportTankTests
     static readonly VehicleDefinition[] Definitions =
     [
         Racked(Tanker, TankerRack), Racked(Lorry, CargoRack), Racked(Bowser, BowserRack), Racked(Barge, DrawnTank), Racked(Small, SmallCargoRack),
-        Racked(Feeder, FeederTank), FuelTests.FuelCarDefinition with { Id = Thirsty, FuelCapacity = 50 * Can },
+        Racked(Feeder, FeederTank), FuelTests.FuelCarDefinition with { Id = Thirsty, FuelCapacity = 2000 },
     ];
 
     static SimWorld World(byte[]? save = null) => new(
@@ -66,10 +64,7 @@ public class TransportTankTests
         sim.Run(1);
     }
 
-    static void Work(SimWorld sim, int quarters = 480)
-    {
-        for (int i = 0; i < quarters && sim.Vehicles.Refuels.Count > 0; i++) sim.RunSeconds(0.25f);
-    }
+    static void Work(SimWorld sim, Action? check = null) => RefuelTests.Work(sim, check: check);
 
     static VehicleDefinition Defined(string id) => Definitions.First(d => d.Id == id).WithInstalled(
         Definitions.First(d => d.Id == id).Slots.Where(s => s.Stock is not null).ToDictionary(s => s.Id, s => s.Stock!));
@@ -336,87 +331,66 @@ public class TransportTankTests
         Assert.Equal(0, FuelTanks.Share(VehicleComponents.In(other.Components, TestVehicles.RackSlot)!));
     }
 
-    [Fact]
-    public void ATripDrawsItemsOfAFullItemsLitresAtMostAndThePoolLosesExactlyThat()
-    {
-        using var world = World();
-        var car = world.Get(world.Spawn(FuelTests.FuelCar));
-        Set(world, car.Id, 30);
-        var worker = world.AddCharacter(-car.Definition.Size.X, 0, player: true);
-        var tanker = world.Get(world.Spawn(Tanker, car.Position.X + 300, car.Position.Z));
-        Set(world, tanker.Id, 25, cargo: true);
-        float before = Everything(world, worker);
-
-        Refuel(world, car, worker);
-        float most = 0;
-        for (int i = 0; i < 240 && world.Vehicles.Refuels.Count > 0; i++)
-        {
-            world.RunSeconds(0.25f);
-            Assert.Equal(before, Everything(world, worker), 0.01f);
-            foreach (var item in RefuelTests.Carried(world, worker).Items) most = MathF.Max(most, FuelItems.UnitLitres(item, Can));
-        }
-
-        Assert.InRange(most, 0.1f, Can);
-        Assert.Equal(55, car.Fuel, 0.01f);
-        Assert.Equal(0, tanker.FuelCargo, 0.01f);
-        Assert.Equal(0, RefuelTests.Cans(RefuelTests.Carried(world, worker)));
-    }
-
-    [Fact]
-    public void ATripDrawsWhatTheTargetLacksWhenTheInventoryHasRoom()
+    /// <summary>
+    /// The tanker's cargo is drawn in whole units, as many a trip as the worker carries and no more in all than the car lacks or the cargo holds,
+    /// trip after trip on the one order; the fraction of a litre stays in it.
+    /// </summary>
+    [Theory]
+    [InlineData(30f, 14.6f, 14, 6)]
+    [InlineData(FuelTests.Full - 15.4f, 100f, 15, 6)]
+    [InlineData(FuelTests.Full - 4.2f, 100f, 4, 4)]
+    public void ATankIsDrawnFromByWholeLitresTripAfterTrip(float fuel, float cargo, int moved, int trip)
     {
         using var sim = World();
         var car = sim.Get(sim.Spawn(FuelTests.FuelCar));
-        Set(sim, car.Id, FuelTests.Full - 25);
+        Set(sim, car.Id, fuel);
         var tanker = sim.Get(sim.Spawn(Tanker, 300, 0));
-        Set(sim, tanker.Id, Cargo, cargo: true);
+        Set(sim, tanker.Id, cargo, cargo: true);
         var worker = sim.AddCharacter(-car.Definition.Size.X, 0, player: true);
+        float before = Everything(sim, worker), most = 0;
 
         Refuel(sim, car, worker);
-        float carried = 0;
-        for (int i = 0; i < 240 && sim.Vehicles.Refuels.Count > 0; i++)
+        Work(sim, () =>
         {
-            sim.RunSeconds(0.25f);
-            carried = MathF.Max(carried, RefuelTests.Litres(RefuelTests.Carried(sim, worker)));
-        }
+            float carried = RefuelTests.Litres(RefuelTests.Carried(sim, worker));
+            most = MathF.Max(most, carried);
+            Assert.Equal(MathF.Round(carried), carried);
+            Assert.Equal(before, Everything(sim, worker), 0.01f);
+        });
 
-        Assert.Equal(25, carried, 0.01f);
-        Assert.Equal(FuelTests.Full, car.Fuel, 0.01f);
-        Assert.Equal(Cargo - 25, tanker.FuelCargo, 0.01f);
+        Assert.Equal(trip, most);
+        Assert.Equal(fuel + moved, car.Fuel, 0.01f);
+        Assert.Equal(cargo - moved, tanker.FuelCargo, 0.01f);
+        Assert.Empty(RefuelTests.Carried(sim, worker).Items);
+        Assert.Null(Pick(sim, worker));
     }
 
-    [Fact]
-    public void ATripStopsAtWhatTheInventoryTakesAndTheWorkerComesBackForMore()
+    /// <summary>
+    /// A shared tank is worked at at half a second a litre, by each worker: two take half one's time, into it and out of it.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ASharedTankIsWorkedAtTwiceAsFastByEachWorker(int count)
     {
         using var sim = World();
-        var car = sim.Get(sim.Spawn(Thirsty));
-        Set(sim, car.Id, 0);
-        var tanker = sim.Get(sim.Spawn(Tanker, 300, 0));
-        Set(sim, tanker.Id, Cargo, cargo: true);
-        var worker = sim.AddCharacter(-car.Definition.Size.X, 0, player: true);
-        // Its inventory full but for one cell of a fuel item's size: one stack, as the engine stacks the game's Fuel.
-        sim.InTick(_ =>
-        {
-            var own = RefuelTests.Carried(sim, worker);
-            var hold = new ItemInstance { Record = "test-hold", Name = "Hold", Type = FcsRecordType.Item, Width = 1, Height = 2, StackLimit = 1 };
-            Assert.True(own.Add(hold));
-            while (own.Add(new ItemInstance { Record = "test-rock", Name = "Rock", Type = FcsRecordType.Item, Width = 1, Height = 1, StackLimit = 1 })) { }
-            own.Remove(hold);
-        });
-        int stack = RefuelTests.Can().StackLimit;
-        float before = Everything(sim, worker);
+        var tanker = sim.Get(sim.Spawn(Tanker));
+        RefuelTests.Give(sim, tanker.Inventory!, 40);
+        var workers = Enumerable.Range(0, count).Select(i => sim.AddCharacter(-tanker.Definition.Size.X, 20 * i, player: true)).ToArray();
 
-        Refuel(sim, car, worker);
-        float carried = 0;
-        for (int i = 0; i < 480 && car.Fuel < 2 * stack * Can; i++)
-        {
-            sim.RunSeconds(0.25f);
-            carried = MathF.Max(carried, RefuelTests.Litres(RefuelTests.Carried(sim, worker)));
-            Assert.Equal(before, Everything(sim, worker), 0.01f);
-        }
+        Refuel(sim, tanker, workers);
+        long started = sim.Tick;
+        while (sim.Vehicles.Refuels.Count > 0) sim.Run(1);
+        Assert.Equal(40, tanker.FuelCargo, 0.01f);
+        Assert.Equal(40 * VehicleRefuels.SharedSecondsPerLitre / count, (sim.Tick - started) * sim.World.TickSeconds, 0.2f);
 
-        Assert.Equal(stack * Can, carried, 0.01f);
-        Assert.True(car.Fuel >= 2 * stack * Can - 0.01f, $"{car.Fuel} l poured");
+        // Out of it, into the vehicle's own regular tank: the first units drawn are there after half a second each.
+        Set(sim, tanker.Id, FuelTests.ChassisTank - 5);
+        Refuel(sim, tanker, workers[0]);
+        sim.RunSeconds(4 * VehicleRefuels.SharedSecondsPerLitre);
+        Assert.Equal(36, tanker.FuelCargo, 0.01f);
+        Work(sim);
+        Assert.Equal((FuelTests.ChassisTank, 35f), (tanker.Fuel, tanker.FuelCargo));
     }
 
     [Fact]
@@ -424,15 +398,15 @@ public class TransportTankTests
     {
         using var sim = World();
         var tanker = sim.Get(sim.Spawn(Tanker));
-        Set(sim, tanker.Id, 5);
+        Set(sim, tanker.Id, 65);
         Set(sim, tanker.Id, 100, cargo: true);
         var worker = sim.AddCharacter(-tanker.Definition.Size.X, 0, player: true);
 
         Refuel(sim, tanker, worker);
-        for (int i = 0; i < 120 && sim.Vehicles.Refuels.Count > 0; i++) sim.RunSeconds(0.5f);
+        Work(sim);
 
         Assert.Equal(FuelTests.ChassisTank, tanker.Fuel, 0.01f);
-        Assert.Equal(100 - (FuelTests.ChassisTank - 5), tanker.FuelCargo, 0.01f);
+        Assert.Equal(100 - (FuelTests.ChassisTank - 65), tanker.FuelCargo, 0.01f);
     }
 
     [Fact]
@@ -445,7 +419,7 @@ public class TransportTankTests
         Set(sim, second.Id, 0);
         var tanker = sim.Get(sim.Spawn(Tanker, 300, 200));
         // Less than both lack: the pool runs dry under them.
-        Set(sim, tanker.Id, 90, cargo: true);
+        Set(sim, tanker.Id, 30, cargo: true);
         var a = sim.AddCharacter(300 - tanker.Definition.Size.X, 200, player: true);
         var b = sim.AddCharacter(300 - tanker.Definition.Size.X, 290, player: true);
         float before = Everything(sim, a, b);
@@ -454,17 +428,16 @@ public class TransportTankTests
         Refuel(sim, second, b);
         Assert.Equal(2, sim.Vehicles.Refuels.Count);
         bool together = false;
-        for (int i = 0; i < 480 && sim.Vehicles.Refuels.Count > 0; i++)
+        Work(sim, () =>
         {
-            sim.RunSeconds(0.25f);
-            together |= sim.Vehicles.Refuels.Count == 2 && tanker.FuelCargo < 90;
+            together |= sim.Vehicles.Refuels.Count == 2 && tanker.FuelCargo < 30;
             Assert.InRange(tanker.FuelCargo, 0, Cargo);
             Assert.Equal(before, Everything(sim, a, b), 0.01f);
-        }
+        });
 
         Assert.True(together);
         Assert.Equal(0, tanker.FuelCargo, 0.01f);
-        Assert.Equal(90, first.Fuel + second.Fuel, 0.01f);
+        Assert.Equal(30, first.Fuel + second.Fuel, 0.01f);
     }
 
     [Fact]
@@ -487,21 +460,20 @@ public class TransportTankTests
     }
 
     [Fact]
-    public void SpareCarriedFuelIsPouredIntoABothOnCargoAndWhatDoesNotFitStaysInTheItems()
+    public void SpareCarriedFuelIsPouredIntoABothOnCargoAndWhatDoesNotFitIsKept()
     {
         using var sim = World();
         var tanker = sim.Get(sim.Spawn(Tanker));
-        Set(sim, tanker.Id, Cargo - Can, cargo: true);
+        Set(sim, tanker.Id, Cargo - 3, cargo: true);
         var worker = sim.AddCharacter(-tanker.Definition.Size.X, 0, player: true);
         var own = RefuelTests.Carried(sim, worker);
-        RefuelTests.Give(sim, own, 3, share: 0.5f);
+        RefuelTests.Give(sim, own, 5);
 
         Refuel(sim, tanker, worker);
         Work(sim);
 
         Assert.Equal(Cargo, tanker.FuelCargo, 0.01f);
-        Assert.Equal(1.5f * Can, RefuelTests.Litres(own), 0.01f);
-        Assert.Equal(2, RefuelTests.Cans(own));
+        Assert.Equal(2, RefuelTests.Litres(own));
     }
 
     [Fact]
@@ -509,23 +481,22 @@ public class TransportTankTests
     {
         using var sim = World();
         var tanker = sim.Get(sim.Spawn(Tanker));
-        Set(sim, tanker.Id, Cargo - 25, cargo: true);
+        Set(sim, tanker.Id, Cargo - 7.5f, cargo: true);
         var a = sim.AddCharacter(-tanker.Definition.Size.X, 0, player: true);
         var b = sim.AddCharacter(-tanker.Definition.Size.X, 90, player: true);
-        RefuelTests.Give(sim, RefuelTests.Carried(sim, a), 2);
-        RefuelTests.Give(sim, RefuelTests.Carried(sim, b), 2);
+        RefuelTests.Give(sim, RefuelTests.Carried(sim, a), 6);
+        RefuelTests.Give(sim, RefuelTests.Carried(sim, b), 6);
         float before = Everything(sim, a, b);
 
         Refuel(sim, tanker, a, b);
         Assert.Equal(2, sim.Vehicles.Refuels.Count);
-        for (int i = 0; i < 120 && sim.Vehicles.Refuels.Count > 0; i++)
+        Work(sim, () =>
         {
-            sim.RunSeconds(0.25f);
             Assert.InRange(tanker.FuelCargo, 0, Cargo);
             Assert.Equal(before, Everything(sim, a, b), 0.01f);
-        }
+        });
 
-        Assert.Equal(Cargo, tanker.FuelCargo, 0.01f);
+        Assert.Equal(Cargo - 0.5f, tanker.FuelCargo, 0.01f);
     }
 
     [Fact]
@@ -536,7 +507,7 @@ public class TransportTankTests
         var tanker = sim.Get(sim.Spawn(Tanker, 300, 0));
         var other = sim.Get(sim.Spawn(Tanker, 0, 600));
         float own = other.Fuel;
-        Set(sim, lorry.Id, Cargo - 50, cargo: true);
+        Set(sim, lorry.Id, Cargo - 10, cargo: true);
         Set(sim, tanker.Id, 100, cargo: true);
         var worker = sim.AddCharacter(-lorry.Definition.Size.X, 0, player: true);
 
@@ -545,10 +516,10 @@ public class TransportTankTests
         Refuel(sim, lorry, worker);
         Work(sim);
         Assert.Equal(Cargo, lorry.FuelCargo, 0.01f);
-        Assert.Equal(50, tanker.FuelCargo, 0.01f);
+        Assert.Equal(90, tanker.FuelCargo, 0.01f);
 
         // The empty both-on cargo is not filled out of the other both-on one, nor out of the takes-only one.
-        Assert.Equal(0, RefuelTests.Cans(RefuelTests.Carried(sim, worker)));
+        Assert.Equal(0, RefuelTests.Litres(RefuelTests.Carried(sim, worker)));
         Assert.Equal([VehicleRefuels.NoFuelText(other.Definition)], Posted(sim, () => Refuel(sim, other, worker)));
         Assert.Equal(0, sim.Vehicles.Refuels.Count);
         Assert.Equal(0, other.FuelCargo);
@@ -586,7 +557,7 @@ public class TransportTankTests
     {
         using var sim = World();
         var barge = sim.Get(sim.Spawn(Barge));
-        Set(sim, barge.Id, 0);
+        Set(sim, barge.Id, FuelTests.ChassisTank - 8);
         var tanker = sim.Get(sim.Spawn(Tanker, 300, 0));
         Set(sim, tanker.Id, Cargo, cargo: true);
         var worker = sim.AddCharacter(-barge.Definition.Size.X, 0, player: true);
@@ -594,7 +565,7 @@ public class TransportTankTests
         Refuel(sim, barge, worker);
         Work(sim);
         Assert.Equal(FuelTests.ChassisTank, barge.Fuel, 0.01f);
-        Assert.Equal(Cargo - FuelTests.ChassisTank, tanker.FuelCargo, 0.01f);
+        Assert.Equal(Cargo - 8, tanker.FuelCargo, 0.01f);
 
         // Nothing more is drawn for it from the both-on cargo, and with no fuel items about the order is refused.
         Assert.Equal([VehicleRefuels.NoFuelText(barge.Definition)], Posted(sim, () => Refuel(sim, barge, worker)));
@@ -603,8 +574,8 @@ public class TransportTankTests
         RefuelTests.Give(sim, RefuelTests.Carried(sim, worker), 5);
         Refuel(sim, barge, worker);
         Work(sim);
-        Assert.Equal(FuelTests.Full, barge.Fuel, 0.01f);
-        Assert.Equal(Cargo - FuelTests.ChassisTank, tanker.FuelCargo, 0.01f);
+        Assert.Equal(FuelTests.ChassisTank + 5, barge.Fuel, 0.01f);
+        Assert.Equal(Cargo - 8, tanker.FuelCargo, 0.01f);
     }
 
     [Fact]
@@ -614,9 +585,9 @@ public class TransportTankTests
         var barge = sim.Get(sim.Spawn(Barge));
         Set(sim, barge.Id, FuelTests.ChassisTank);
         var car = sim.Get(sim.Spawn(FuelTests.FuelCar, 0, 600));
-        Set(sim, car.Id, 30);
+        Set(sim, car.Id, FuelTests.Full - 10);
         var bowser = sim.Get(sim.Spawn(Bowser, 300, 0));
-        Set(sim, bowser.Id, Cargo, cargo: true);
+        Set(sim, bowser.Id, 18, cargo: true);
         var worker = sim.AddCharacter(-barge.Definition.Size.X, 0, player: true);
 
         // The car's takes-only room comes first, though the barge is nearer; the barge's order is refused till then.
@@ -629,8 +600,7 @@ public class TransportTankTests
         Assert.Equal((barge, FuelPool.Tanks, true, bowser.Id), Picked());
         Refuel(sim, barge, worker);
         Work(sim);
-        Assert.Equal(FuelTests.Full, barge.Fuel, 0.01f);
-        Assert.Equal(Cargo - (FuelTests.Full - 30) - FuelTests.RackTank, bowser.FuelCargo, 0.01f);
+        Assert.Equal((FuelTests.ChassisTank + 8, 0f), (barge.Fuel, bowser.FuelCargo));
         Assert.Null(Pick(sim, worker));
 
         (Vehicle, FuelPool, bool, VehicleId) Picked() => Pick(sim, worker) is { } w ? (w.Target, w.Pool, w.Spare, w.Source) : throw new InvalidOperationException("nothing picked");
@@ -655,10 +625,10 @@ public class TransportTankTests
         }
 
         Assert.Null(Pick(sim, worker));
-        Assert.Equal(5 * Can, RefuelTests.Litres(RefuelTests.Carried(sim, worker)), 0.01f);
+        Assert.Equal(5, RefuelTests.Litres(RefuelTests.Carried(sim, worker)));
 
         // The chassis' own tank, under them, still takes fuel.
-        Set(sim, car.Id, 5);
+        Set(sim, car.Id, FuelTests.ChassisTank - 4);
         Refuel(sim, car, worker);
         Work(sim);
         Assert.Equal(FuelTests.ChassisTank, car.Fuel, 0.01f);
@@ -678,7 +648,7 @@ public class TransportTankTests
 
         Refuel(sim, lorry, worker);
         Work(sim);
-        Assert.Equal(2 * Can, lorry.FuelCargo, 0.01f);
+        Assert.Equal(2, lorry.FuelCargo, 0.01f);
     }
 
     [Fact]
@@ -686,15 +656,15 @@ public class TransportTankTests
     {
         using var sim = World();
         var lorry = sim.Get(sim.Spawn(Lorry));
-        Set(sim, lorry.Id, FuelTests.ChassisTank - 5);
+        Set(sim, lorry.Id, FuelTests.ChassisTank - 2);
         var worker = sim.AddCharacter(-lorry.Definition.Size.X, 0, player: true);
-        RefuelTests.Give(sim, RefuelTests.Carried(sim, worker), 2);
+        RefuelTests.Give(sim, RefuelTests.Carried(sim, worker), 5);
 
         Refuel(sim, lorry, worker);
         Work(sim);
 
         Assert.Equal(FuelTests.ChassisTank, lorry.Fuel, 0.01f);
-        Assert.Equal(2 * Can - 5, lorry.FuelCargo, 0.01f);
+        Assert.Equal(3, lorry.FuelCargo, 0.01f);
     }
 
     [Fact]
@@ -705,11 +675,14 @@ public class TransportTankTests
         {
             var random = new Random(seed);
             using var sim = World();
+            // All near full or all near empty, for few trips.
+            bool full = random.Next(2) == 0;
+            float Near(float capacity) => MathF.Abs((full ? capacity : 0) - 12 * (float)random.NextDouble());
             var fleet = Enumerable.Range(0, 4).Select(i => sim.Get(sim.Spawn(kinds[random.Next(kinds.Length)], 400 * i, 0))).ToList();
             foreach (var v in fleet)
             {
-                Set(sim, v.Id, (float)random.NextDouble() * v.Definition.FuelCapacity);
-                if (v.Definition.FuelCargoCapacity > 0) Set(sim, v.Id, (float)random.NextDouble() * v.Definition.FuelCargoCapacity, cargo: true);
+                Set(sim, v.Id, Near(v.Definition.FuelCapacity));
+                if (v.Definition.FuelCargoCapacity > 0) Set(sim, v.Id, Near(v.Definition.FuelCargoCapacity), cargo: true);
                 if (random.Next(3) == 0) Tap(sim, v.Id, FuelSwitch.Gives, random.Next(2) == 0);
                 if (random.Next(3) == 0) Tap(sim, v.Id, FuelSwitch.Takes, random.Next(2) == 0);
             }
