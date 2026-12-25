@@ -201,6 +201,7 @@ sealed class VehicleDrawing(ModContext mod, PlayerSettings settings, EngineRevs 
             _pieces.Add(new Piece(part.Mesh, part.Scale, rotation * turn, position + Vector3.Transform(origin, rotation)));
         }
 
+        Plates(now, position, rotation);
         int bare = _pieces.Count;
         Rotors(now, before, alpha, position, rotation);
         var drivetrain = definition.Drivetrain;
@@ -219,6 +220,8 @@ sealed class VehicleDrawing(ModContext mod, PlayerSettings settings, EngineRevs 
 
         for (int k = bare; k < _pieces.Count && now.Destroyed; k++) _pieces[k] = new Piece(_pieces[k].Mesh, Gone, rotation, position);
         if (definition.Walker is { } walker) Legs(walker, now, before, alpha, position, rotation);
+
+        if (definition.Braces is { } braces && now.Braces is { } standing) Braces(braces, standing, before?.Braces?.Share ?? standing.Share, alpha, now.Destroyed, position, rotation);
 
         // Each ramp's plate where its slide and tilt have it, a plate that only tilts made as long as its fit, and its gate.
         for (int i = 0; i < definition.Ramps.Count && i < now.Ramps.Count; i++)
@@ -258,6 +261,25 @@ sealed class VehicleDrawing(ModContext mod, PlayerSettings settings, EngineRevs 
         {
             var at = origin + Vector3.Transform(new Vector3(0, -drop, -along), turn);
             _pieces.Add(new Piece(sectionMesh, 1, rotation * turn, position + Vector3.Transform(at, rotation)));
+        }
+    }
+
+    /// <summary>
+    /// The braces' rods, sleeves and feet, each leg from its mount to where its foot is now (a wreck's shrunk to nothing).
+    /// </summary>
+    void Braces(BracesDefinition braces, BracesView now, float was, float alpha, bool gone, Vector3 position, Quaternion rotation)
+    {
+        float share = float.Lerp(was, now.Share, alpha);
+        for (int i = 0; i < braces.Legs.Count; i++)
+        {
+            var leg = braces.Legs[i];
+            var (mount, foot) = VehicleBraces.Leg(braces, i, i < now.Feet.Count ? now.Feet[i] : default, i < now.Feet.Count ? share : 0, position, rotation);
+            float length = Vector3.Distance(mount, foot);
+            var turn = length > 0 ? LegDrawing.Hanging(mount, foot, rotation) : rotation;
+            float scale = gone || length <= 0 ? Gone : 1;
+            if (leg.Rod is { } rod) _pieces.Add(new Piece(rod, scale, turn, mount) { Stretch = new Vector3(1, MathF.Max(length, Gone), 1) });
+            if (leg.Sleeve is { } sleeve) _pieces.Add(new Piece(sleeve, scale, turn, mount) { Stretch = new Vector3(1, MathF.Max(length * leg.SleeveShare, Gone), 1) });
+            if (leg.Foot is { } sole) _pieces.Add(new Piece(sole, scale, VehicleBraces.Sole(share, rotation), foot));
         }
     }
 
@@ -594,6 +616,30 @@ sealed class VehicleDrawing(ModContext mod, PlayerSettings settings, EngineRevs 
         var anchor = EffectAnchor.Tracked(string.Create(CultureInfo.InvariantCulture, $"lamp glow {v.Id.Value} {lamp}"),
             shines ? glass : glass - Vector3.UnitY * GlowHide);
         mod.KeepEffect(GlowSystem, anchor.Sized(GlowSize), GlowRenewal, l.Colour);
+    }
+
+    /// <summary>
+    /// The armour plates' pieces: every look of each is in the list, all but the one it has now shrunk to nothing, as a wreck's parts are.
+    /// </summary>
+    void Plates(VehicleSnapshot now, Vector3 position, Quaternion rotation)
+    {
+        var plates = now.Definition.Plates;
+        for (int i = 0; i < plates.Count; i++)
+        {
+            var plate = plates[i];
+            var shown = plate.Shown(now.Destroyed ? 0 : i < now.Plates.Length ? now.Plates[i] : 1);
+            Look(plate.Part, shown, position, rotation);
+            if (plate.Damaged != plate.Part) Look(plate.Damaged, shown, position, rotation);
+            if (plate.Broken != plate.Part && plate.Broken != plate.Damaged) Look(plate.Broken, shown, position, rotation);
+        }
+    }
+
+    void Look(VehiclePart? part, VehiclePart? shown, Vector3 position, Quaternion rotation)
+    {
+        if (part is null) return;
+
+        _pieces.Add(part == shown ? new Piece(part.Mesh, part.Scale, rotation * part.Rotation, position + Vector3.Transform(part.Offset, rotation))
+            : new Piece(part.Mesh, Gone, rotation, position));
     }
 
     internal static readonly Vector3 BurntTint = new(0.22f, 0.2f, 0.19f);

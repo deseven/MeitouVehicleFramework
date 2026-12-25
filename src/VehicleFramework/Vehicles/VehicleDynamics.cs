@@ -506,15 +506,23 @@ internal static class VehicleDynamics
                 // The body's own slide across is held with all the grip; what its turn drags the wheel across by, with the scrub's share.
                 var middle = frame.World(new Vector3(0, frame.Local(contact.Point).Y, _middle));
                 float slide = Vector3.Dot(frame.At(middle) - contact.Moving, across), hold = share / dt * SideShare, scrub = skid.Scrub * limit;
-                crosswise = Math.Clamp(Math.Clamp(-slide * hold, -limit, limit) + Math.Clamp(-(sideways - slide) * hold, -scrub, scrub), -limit, limit);
+                // With the slope's pull across on its share of the weight held too, as the brake holds it along: against the motion alone, a
+                // vehicle driving across a slope crept down it all the way, gravity putting back each step what the tyres took out.
+                float slope = share * VehiclePhysics.Gravity * across.Y;
+                crosswise = Math.Clamp(Math.Clamp(slope - slide * hold, -limit, limit) + Math.Clamp(-(sideways - slide) * hold, -scrub, scrub), -limit, limit);
             }
 
             float spare = MathF.Sqrt(MathF.Max(0, limit * limit - crosswise * crosswise));
             float drive = Drive(wheel, forward);
-            float brake = Brake(wheel, forward, along);
+            // Turned by its sides, it brakes the body's own way only: each wheel braked against the turn's share of it as well, a vehicle held at its
+            // place on a slope did not turn, and let go to turn it rolled down.
+            float own = YawForce == 0 ? forward : Vector3.Dot(frame.At(frame.World(new Vector3(0, frame.Local(contact.Point).Y, _middle))) - contact.Moving, along);
+            float brake = Brake(wheel, own, along);
             if (wheel.Steers || definition.Balance is not null) brake = Math.Clamp(brake, -spare, spare);
 
-            float pull = Math.Clamp(drive, -spare, spare);
+            // What holds the body at its place comes first, its turn gets the grip left: spun by all of it, a tower slid down the slope it turned on.
+            float room = YawForce == 0 ? spare : MathF.Max(0, spare - MathF.Abs(brake));
+            float pull = Math.Clamp(drive, -room, room);
             float lengthwise = Math.Clamp(pull - Opposing(forward, grip.Rolling * contact.Load, share) + brake, -limit, limit);
             float asked = MathF.Sqrt(crosswise * crosswise + lengthwise * lengthwise);
             if (asked > limit)

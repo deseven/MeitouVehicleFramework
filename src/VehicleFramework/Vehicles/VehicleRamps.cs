@@ -1,5 +1,7 @@
 using System.Numerics;
 using Meitou.Data.World;
+using Meitou.Simulation.Bodies;
+using Meitou.Simulation.Combat;
 
 namespace VehicleFramework.Vehicles;
 
@@ -8,8 +10,8 @@ namespace VehicleFramework.Vehicles;
 /// vehicle drives only with all of them fully raised (its driver holds it meanwhile); it lowers only while the vehicle stands (a goal it had is dropped), made long enough
 /// for both of its free corners to reach the ground, and a hull's not on a sea too rough for it (<see cref="HullSea.TooRough"/>; once down it
 /// stays down and the hull calm however the sea rises, what stands on its open deck being in the world), and a hull's with anchors only at
-/// anchor or touching the bottom (<see cref="VehicleAnchors.RampRefusal"/>); it rises only while nobody but the player's characters stands on the deck, and whoever
-/// stands on the plate then is put down on the ground behind it.
+/// anchor or touching the bottom (<see cref="VehicleAnchors.RampRefusal"/>); it rises only while no bystander stands on the deck
+/// (<see cref="StrangerAboard"/>), and whoever stands on the plate then is put down on the ground behind it.
 /// </summary>
 internal static class VehicleRamps
 {
@@ -21,11 +23,20 @@ internal static class VehicleRamps
     /// The plate's stretch at least (ground nearer than that under both corners is dug into) and at most (ground deeper than that under a corner
     /// leaves it short).
     /// </summary>
-    const float MinStretch = 0.5f, MaxStretch = 3;
+    internal const float MinStretch = 0.5f, MaxStretch = 3;
     /// <summary>
     /// The halvings of the search along a corner's slope for the ground.
     /// </summary>
     const int SearchSteps = 16;
+    /// <summary>
+    /// The step of the walk down a corner's slope for the first ground it meets (units): under a wall's walkway, as thick as a wall at least.
+    /// </summary>
+    const float MarchStep = 5;
+    /// <summary>
+    /// The step along a plate on a wall's top at which the floor beside it is looked at (<see cref="OffSide"/>), and how high a floor lies over the
+    /// terrain at least to be a building's (units).
+    /// </summary>
+    const float OffSideStep = 1, LeastFloor = 10;
     /// <summary>
     /// How far under the water level the plate reaches at most (units; 1 m).
     /// </summary>
@@ -169,6 +180,7 @@ internal static class VehicleRamps
     /// </summary>
     public static string? LowerRefusal(World world, Vehicle v) =>
         VehicleExits.Moving(v) ? Texts.Tr("The ramp can only be lowered when the vehicle stands still.")
+        : VehicleBraces.Moving(v) ? Texts.Tr("The ramp can only be lowered once the braces are set.")
         : HullSea.TooRough(v) ? Texts.Tr("The sea is too rough to lower the ramp: find calmer water near the coast.")
         : VehicleAnchors.RampRefusal(world, v, VehicleSystem.Grounded);
 
@@ -179,8 +191,8 @@ internal static class VehicleRamps
     /// </summary>
     public static void Fall(World world, Vehicle v)
     {
-        // Not in the air: there they fall once the vehicle is down (Move).
-        if (v.Ramps.Length == 0 || v.Airborne || HullSea.TooRough(v) || !VehicleAnchors.RampFalls(world, v, VehicleSystem.Grounded)) return;
+        // Not in the air, nor while its braces move it: they fall once it is down, or stands still (Move).
+        if (v.Ramps.Length == 0 || v.Airborne || VehicleBraces.Moving(v) || HullSea.TooRough(v) || !VehicleAnchors.RampFalls(world, v, VehicleSystem.Grounded)) return;
 
         foreach (var r in v.Ramps)
         {
@@ -197,7 +209,7 @@ internal static class VehicleRamps
     {
         if (v.Ramps.Length == 0) return;
 
-        if (v.Broken && v.Flight is { Airborne: false }) Fall(world, v);
+        if (v.Broken && (v.Flight is { Airborne: false } || v.Definition.Braces is not null)) Fall(world, v);
 
         for (int i = 0; i < v.Ramps.Length && i < v.Definition.Ramps.Count; i++)
         {
@@ -205,6 +217,8 @@ internal static class VehicleRamps
             var state = v.Ramps[i];
             // A sliding plate is fitted once it is out and the body has knelt, just before it tilts.
             if (state.Down && !state.Fitted && (!ramp.Slides || state.Lowered >= ramp.TiltStart)) Fit(world, v, ramp, state);
+
+            if (!state.Down) state.OffSides = default;
 
             float step = dt / ramp.Seconds * (v.Broken && state.Down ? FallSpeed : 1);
             state.Lowered = Math.Clamp(state.Lowered + (state.Down ? step : -step), 0, 1);
@@ -229,18 +243,51 @@ internal static class VehicleRamps
             run = MathF.Max(run, RunToGround(world, v, ramp, ramp.FromRamp(new Vector3(side * ramp.Width, 0, 0))));
 
         state.Fit = Math.Clamp(run / ramp.Length, MinStretch, MaxStretch);
+        state.OffSides = new Vector2(OffSide(world, v, ramp, state.Fit, -1), OffSide(world, v, ramp, state.Fit, 1));
         state.Fitted = true;
     }
 
     /// <summary>
-    /// How far down the lowered plate's slope from <paramref name="corner"/> (a hinge end, vehicle space) the ground is met, by halving; the
-    /// longest stretch's run when it is not met before.
+    /// How far up from its free edge the plate lowered at <paramref name="fit"/> has a building's floor (a wall's top) no deeper beside it than
+    /// the steps there reach (<see cref="VehicleDeckNav.SideDrop"/>), on its <paramref name="side"/> (-1 or 1); 0 over the ground.
+    /// </summary>
+    static float OffSide(World world, Vehicle v, RampDefinition ramp, float fit, float side)
+    {
+        var (origin, turn, length) = ramp.Plate(1, fit);
+        var walk = world.Walkability;
+        float off = 0;
+        for (float up = 0; up < length; up += OffSideStep)
+        {
+            foreach (float beside in (ReadOnlySpan<float>)[0, VehicleDeckNav.SideRoom])
+            {
+                var local = new Vector3(side * (ramp.Width / 2 + beside), 0, up - length);
+                var at = v.Position + Vector3.Transform(origin + Vector3.Transform(local, turn), v.Rotation);
+                float floor = walk.GroundHeight(at.X, at.Z, at.Y);
+                if (at.Y - floor > VehicleDeckNav.SideDrop || floor - walk.TerrainHeight(at.X, at.Z) < LeastFloor) return off;
+            }
+
+            off = up;
+        }
+
+        return off;
+    }
+
+    /// <summary>
+    /// How far down the lowered plate's slope from <paramref name="corner"/> (a hinge end, vehicle space) the ground is first met: walked in
+    /// <see cref="MarchStep"/>s, so a wall's walkway under the slope stops it though the ground past the wall lies deeper, then found by halving
+    /// within the step; the longest stretch's run when it is not met before.
     /// </summary>
     static float RunToGround(World world, Vehicle v, RampDefinition ramp, Vector3 corner)
     {
         var slope = Vector3.Transform(new Vector3(0, 0, -1), ramp.Plate(1, 1).Turn);
-        float low = 0, high = ramp.Length * MaxStretch;
-        if (!Under(world, v, corner + slope * high)) return high;
+        float longest = ramp.Length * MaxStretch, low = 0, high = MathF.Min(MarchStep, longest);
+        while (high < longest && !Under(world, v, corner + slope * high))
+        {
+            low = high;
+            high = MathF.Min(high + MarchStep, longest);
+        }
+
+        if (!Under(world, v, corner + slope * high)) return longest;
 
         for (int i = 0; i < SearchSteps; i++)
         {
@@ -300,30 +347,56 @@ internal static class VehicleRamps
     }
 
     /// <summary>
-    /// Whether a character not of the player's stands on the deck (riders in seats aside).
+    /// Whether a bystander stands on the deck (riders in seats aside) whom the raised ramp would carry off: a character not of the player's on its
+    /// feet (<see cref="VehicleDecks.Free"/>: not one carried, held, down or dead) and no enemy of the player's aboard, who came to fight.
     /// </summary>
     static bool StrangerAboard(World world, Vehicle v)
     {
         if (v.Definition.Deck is not { } deck) return false;
 
         var table = world.Characters;
+        var own = new List<int>();
+        var strangers = new List<int>();
         for (int s = 0; s < table.HighWater; s++)
         {
-            if (!table.Next[s].Alive || table.Cold(s) is not { IsPlayer: false, Riding: null }) continue;
-            if (deck.Holds(Local(v, table.Next[s].Position))) return true;
+            if (!table.Next[s].Alive || table.Cold(s) is not { } cold) continue;
+            if (cold.Riding?.Vehicle != v.Id && !deck.Holds(Local(v, table.Next[s].Position))) continue;
+
+            if (cold.IsPlayer) own.Add(s);
+            else if (VehicleDecks.Free(cold)) strangers.Add(s);
         }
 
-        return false;
+        return strangers.Exists(s => !own.Exists(o => Enemies(world, s, o)));
     }
 
     /// <summary>
-    /// Everyone standing on ramp <paramref name="index"/>'s plate is put down on the ground behind its free edge, where they stood across it.
+    /// Whether one of the two regards the other as an enemy; in a world without relations only by the squads' memory.
+    /// </summary>
+    static bool Enemies(World world, int a, int b)
+    {
+        var memory = world.SystemOf<CombatSystem>()?.Memory;
+        var relations = world.SystemOf<VehicleSystem>()?.Data?.Relations;
+        return Regards(a, b) || Regards(b, a);
+
+        bool Regards(int of, int other)
+        {
+            CharacterCold cold = world.Characters.Cold(of)!, its = world.Characters.Cold(other)!;
+            return relations is not null
+                ? CharacterFacts.RegardsEnemy(world, memory, relations, of, cold, other, its)
+                : CharacterFacts.SquadMemoryEnemy(world, memory, of, cold, other, its) == true;
+        }
+    }
+
+    /// <summary>
+    /// Everyone standing on ramp <paramref name="index"/>'s plate is put down on the ground behind its free edge, where they stood across it; under
+    /// the edge when it lies on a wall's top that is no deeper than that.
     /// </summary>
     static void DropOffPlate(World world, Vehicle v, int index)
     {
         var ramp = v.Definition.Ramps[index];
         var state = v.Ramps[index];
         var edge = ramp.ToRamp(ramp.Edge(state.Lowered, state.Fit));
+        var walk = world.Walkability;
         var table = world.Characters;
         for (int s = 0; s < table.HighWater; s++)
         {
@@ -333,9 +406,15 @@ internal static class VehicleRamps
             var local = ramp.ToRamp(Local(v, hot.Position));
             if (!OnPlate(ramp, edge, local)) continue;
 
-            var spot = v.Position + Vector3.Transform(ramp.FromRamp(new Vector3(local.X, edge.Y, edge.Z - DropGap)), v.Rotation);
-            hot.Position = new Vector3(spot.X, world.Walkability.GroundHeight(spot.X, spot.Z, spot.Y), spot.Z);
+            var (spot, under) = (Behind(DropGap), Behind(0));
+            hot.Position = under.Y - walk.TerrainHeight(under.X, under.Z) >= LeastFloor && under.Y - spot.Y > VehicleDeckNav.SideDrop ? under : spot;
             hot.Velocity = Vector3.Zero;
+
+            Vector3 Behind(float gap)
+            {
+                var at = v.Position + Vector3.Transform(ramp.FromRamp(new Vector3(local.X, edge.Y, edge.Z - gap)), v.Rotation);
+                return at with { Y = walk.GroundHeight(at.X, at.Z, at.Y) };
+            }
         }
     }
 

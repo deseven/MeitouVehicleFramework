@@ -87,7 +87,7 @@ internal static class VehicleLoads
     {
         if (carrier is not { Destroyed: false, Definition: { Deck: not null, Ramp: not null } }) return false;
 
-        bool open = carrier.DeckOpen;
+        bool open = carrier.RampOpen;
         return !open && Upright(carrier);
     }
 

@@ -166,6 +166,46 @@ public sealed record VehiclePart(string Mesh)
 }
 
 /// <summary>
+/// An armour plate on a vehicle's outside (<see cref="VehicleDefinition.Plates"/>): cover for those behind it with a health of its own. While it
+/// stands, bolts and blows from outside do not reach whoever it lies in front of, and it takes their damage; once that has used up its
+/// <paramref name="Health"/> it is broken and lets them through, until it is repaired with the vehicle. An endless health
+/// (<see cref="float.PositiveInfinity"/>) never breaks. It stops hits only: what a body runs into are the vehicle's boxes.
+/// </summary>
+/// <param name="Min">The least corner of the box it covers, in the vehicle's space (units). Plates side by side leave no gap where theirs meet.</param>
+/// <param name="Max">The box's greatest corner.</param>
+/// <param name="Health">The damage it takes before it breaks: a hit's cut, blunt and pierce together, before anybody's armour.</param>
+public sealed record ArmourPlate(Vector3 Min, Vector3 Max, float Health)
+{
+    /// <summary>
+    /// What is drawn for it while whole, from <see cref="DamagedAt"/> of its health gone (null: as whole), and once broken (null: nothing).
+    /// </summary>
+    public VehiclePart? Part { get; init; }
+    public VehiclePart? Damaged { get; init; }
+    public VehiclePart? Broken { get; init; }
+    /// <summary>
+    /// The share of its health gone from which it looks damaged.
+    /// </summary>
+    public float DamagedAt { get; init; } = 0.5f;
+    /// <summary>
+    /// The ramp (its index) it stands for: it covers only while that is all the way up. Null: it always does.
+    /// </summary>
+    public int? Ramp { get; init; }
+
+    /// <summary>
+    /// The part drawn with <paramref name="left"/> of its health left (0 to 1).
+    /// </summary>
+    internal VehiclePart? Shown(float left) => left <= 0 ? Broken : 1 - left >= DamagedAt ? Damaged ?? Part : Part;
+
+    /// <summary>
+    /// What is wrong with it, or null.
+    /// </summary>
+    internal string? Problem(int ramps) =>
+        !(Max.X > Min.X && Max.Y > Min.Y && Max.Z > Min.Z) ? "An armour plate needs a positive size."
+        : !(Health > 0) ? "An armour plate's health must be positive."
+        : Ramp is { } r && (r < 0 || r >= ramps) ? "An armour plate stands for a ramp the vehicle has not." : null;
+}
+
+/// <summary>
 /// What moves a <see cref="VehiclePart"/>.
 /// </summary>
 public enum PartInput : byte
@@ -2079,35 +2119,94 @@ public sealed record DeckDefinition(Vector2 Min, Vector2 Max, float Height)
     /// Whether the point <paramref name="local"/> of the vehicle's space stands on the deck: within its rectangle or one of its pockets and within
     /// <paramref name="reach"/> of its height.
     /// </summary>
-    public bool Holds(Vector3 local, float reach = 6) => FloorAt(new Vector2(local.X, local.Z)) is { } floor && MathF.Abs(local.Y - floor) <= reach;
+    public bool Holds(Vector3 local, float reach = 6) =>
+        FloorAt(new Vector2(local.X, local.Z), local.Y) is { } floor && MathF.Abs(local.Y - floor) <= reach;
 
     /// <summary>
-    /// The deck's raised parts and the slopes up to them (empty: one flat deck at <see cref="Height"/>). Each replaces the floor under it (a later
-    /// one the earlier ones); together with the rectangle and the pockets they are the deck. A vehicle ordered onto a raised part drives up the
-    /// slope when it fits there (<see cref="VehicleDeckRoutes"/>).
+    /// The deck's raised parts and the slopes up to them (empty: one flat deck at <see cref="Height"/>). Each solid one replaces the floor under it
+    /// (a later one the earlier ones); a hollow one (<see cref="DeckLevel.Thickness"/>) is a floor over the floors under it, which stay. Together
+    /// with the rectangle and the pockets they are the deck. A vehicle ordered onto a solid raised part drives up the slope when it fits there
+    /// (<see cref="VehicleDeckRoutes"/>).
     /// </summary>
     public IReadOnlyList<DeckLevel> Levels { get; init; } = [];
+    /// <summary>
+    /// Doorways in the deck's fence, each with steps down to the ground outside it: walked through while the deck is open, as a ramp is. A way on
+    /// for a deck whose ramps hang from a raised level.
+    /// </summary>
+    public IReadOnlyList<DeckDoor> Doors { get; init; } = [];
     /// <summary>
     /// The largest step between neighbouring floors walked and driven over without a rail (units).
     /// </summary>
     public float Step { get; init; } = 3;
 
     /// <summary>
-    /// The floor's height at the point (x, z) of the vehicle's space: the last level holding it, else <see cref="Height"/> in the rectangle or a
-    /// pocket; null off the deck.
+    /// The highest floor at the point (x, z) of the vehicle's space: the last solid level holding it or a hollow one over that, else
+    /// <see cref="Height"/> in the rectangle or a pocket; null off the deck.
     /// </summary>
-    public float? FloorAt(Vector2 xz)
+    public float? FloorAt(Vector2 xz) => FloorAt(xz, float.PositiveInfinity);
+
+    /// <summary>
+    /// The floor at the point (x, z) of the vehicle's space that one standing at the height <paramref name="near"/> is on: the highest no more than
+    /// the deck's <see cref="Step"/> over it, else the lowest there; null off the deck. With no hollow levels there is one floor at each point.
+    /// </summary>
+    public float? FloorAt(Vector2 xz, float near)
+    {
+        float? best = null, lowest = null;
+        foreach (float floor in FloorsAt(xz))
+        {
+            if (floor <= near + Step && (best is null || floor > best)) best = floor;
+            if (lowest is null || floor < lowest) lowest = floor;
+        }
+
+        return best ?? lowest;
+    }
+
+    /// <summary>
+    /// Every floor at the point (x, z) of the vehicle's space, lowest first: the rectangle's or a pocket's (unless a solid level covers it) and
+    /// each level's holding the point, a solid one taking the place of all before it.
+    /// </summary>
+    internal List<float> FloorsAt(Vector2 xz)
+    {
+        var floors = new List<float>(2);
+        if (new DeckArea(Min, Max).Holds(xz) || Pockets.Any(p => p.Holds(xz))) floors.Add(Height);
+        foreach (var level in Levels)
+        {
+            if (!level.Contains(xz)) continue;
+            if (!level.Hollow) floors.Clear();
+
+            floors.Add(level.HeightAt(xz.Y));
+        }
+
+        floors.Sort();
+        return floors;
+    }
+
+    /// <summary>
+    /// The floor at the point (x, z) under the hollow levels (the one a carried vehicle drives on), or null off the deck.
+    /// </summary>
+    internal float? GroundAt(Vector2 xz)
     {
         for (int i = Levels.Count - 1; i >= 0; i--)
-            if (Levels[i].Contains(xz)) return Levels[i].HeightAt(xz.Y);
+            if (!Levels[i].Hollow && Levels[i].Contains(xz)) return Levels[i].HeightAt(xz.Y);
 
         return new DeckArea(Min, Max).Holds(xz) || Pockets.Any(p => p.Holds(xz)) ? Height : null;
     }
 
     /// <summary>
-    /// The floor's height at the point (x, z), or the main deck's height off it.
+    /// Whether any level is hollow (<see cref="DeckLevel.Thickness"/>): floors over floors.
+    /// </summary>
+    internal bool Storeys => Levels.Any(l => l.Hollow);
+
+    /// <summary>
+    /// The highest floor at the point (x, z), or the main deck's height off it.
     /// </summary>
     internal float FloorOr(Vector2 xz) => FloorAt(xz) ?? Height;
+
+    /// <summary>
+    /// The floor at the point (x, z) for one standing at <paramref name="near"/> (<see cref="FloorAt(Vector2, float)"/>), or the main deck's height
+    /// off it.
+    /// </summary>
+    internal float FloorOr(Vector2 xz, float near) => FloorAt(xz, near) ?? Height;
 
     /// <summary>
     /// The least and greatest x and z of everything that is deck: the rectangle, its pockets and its levels.
@@ -2157,6 +2256,70 @@ public sealed record DeckLevel(Vector2 Min, Vector2 Max, float Aft, float Fore)
     /// The floor's slope along z (radians; positive rises forward).
     /// </summary>
     public float Slope => MathF.Atan2(Fore - Aft, Max.Y - Min.Y);
+
+    /// <summary>
+    /// How thick its floor is when there is room under it (units): a storey over the floors under it, which stay walkable (a gallery, a flight
+    /// of stairs over the deck, the floors of a tower). 0 (the default): it is solid down to the deck. Carried vehicles keep to the floors under
+    /// a hollow level, passing under it where they fit.
+    /// </summary>
+    public float Thickness { get; init; }
+
+    /// <summary>
+    /// Whether there is room under it (<see cref="Thickness"/>).
+    /// </summary>
+    public bool Hollow => Thickness > 0;
+}
+
+/// <summary>
+/// A doorway in the fence round a deck's rectangle (<see cref="DeckDefinition.Doors"/>) with steps from the deck's floor down to the ground
+/// outside.
+/// </summary>
+/// <param name="At">The middle of the doorway on an edge of the deck's rectangle, x and z (units).</param>
+/// <param name="Width">Its width along that edge (units).</param>
+/// <param name="Drop">How far under the deck's floor the steps reach (units): the ground under the doorway when the vehicle stands on level
+/// ground.</param>
+public sealed record DeckDoor(Vector2 At, float Width, float Drop)
+{
+    /// <summary>
+    /// The steps' slope (radians): a stair a building would have, well within what the engine walks.
+    /// </summary>
+    public const float StepSlope = 35 * MathF.PI / 180;
+    /// <summary>
+    /// How far off an edge a doorway may stand and still be on it (units).
+    /// </summary>
+    const float EdgeSlack = 0.5f;
+
+    /// <summary>
+    /// How high the doorway is over the deck's floor (units): the fence is open up to there.
+    /// </summary>
+    public float Headroom { get; init; } = 25;
+
+    /// <summary>
+    /// How far the steps reach out from the doorway on the plan (units).
+    /// </summary>
+    public float Run => Drop / MathF.Tan(StepSlope);
+
+    /// <summary>
+    /// The way out of the deck through the doorway on the plan (a unit vector across the edge it stands on), or zero when it stands on none.
+    /// </summary>
+    public Vector2 Outward(DeckDefinition deck) =>
+        MathF.Abs(At.Y - deck.Min.Y) <= EdgeSlack ? -Vector2.UnitY
+        : MathF.Abs(At.Y - deck.Max.Y) <= EdgeSlack ? Vector2.UnitY
+        : MathF.Abs(At.X - deck.Min.X) <= EdgeSlack ? -Vector2.UnitX
+        : MathF.Abs(At.X - deck.Max.X) <= EdgeSlack ? Vector2.UnitX
+        : Vector2.Zero;
+
+    /// <summary>
+    /// Whether it stands on an edge of <paramref name="deck"/>'s rectangle, within it, with a positive width, drop and headroom.
+    /// </summary>
+    internal bool Fits(DeckDefinition deck)
+    {
+        var outward = Outward(deck);
+        var along = new Vector2(MathF.Abs(outward.Y), MathF.Abs(outward.X));
+        float half = Width / 2, at = Vector2.Dot(At, along);
+        return outward != Vector2.Zero && Width > 0 && Drop > 0 && Headroom > 0 && at - half >= Vector2.Dot(deck.Min, along)
+            && at + half <= Vector2.Dot(deck.Max, along);
+    }
 }
 
 /// <summary>
@@ -2536,6 +2699,15 @@ public sealed record VehicleDefinition(string Id)
     /// The body's other solid boxes (a cabin), besides the main one.
     /// </summary>
     public IReadOnlyList<BodyBox> Boxes { get; init; } = [];
+    /// <summary>
+    /// Its armour plates, each cover with a health of its own until it is broken (<see cref="ArmourPlate"/>). Empty: riders and passengers are hit as
+    /// anyone is.
+    /// </summary>
+    public IReadOnlyList<ArmourPlate> Plates { get; init; } = [];
+    /// <summary>
+    /// The legs that stand it upright on a slope (null: none; only a ground vehicle on wheels has them).
+    /// </summary>
+    public BracesDefinition? Braces { get; init; }
     /// <summary>
     /// The snap nodes on its deck (none without a deck).
     /// </summary>
@@ -3120,6 +3292,9 @@ public sealed record VehicleDefinition(string Id)
         if (DeckProblem() is { } deckProblem) return deckProblem;
         if (EquipmentProblem() is { } equipmentProblem) return equipmentProblem;
         if (Boxes.Any(b => !(b.Size.X > 0 && b.Size.Y > 0 && b.Size.Z > 0))) return "Every body box needs a positive size.";
+        if (Plates.Select(p => p.Problem(Ramps.Count)).FirstOrDefault(p => p is not null) is { } plateProblem) return plateProblem;
+        if (Braces is not null && (Medium != VehicleMedium.Ground || Walker is not null)) return "Only a ground vehicle on wheels has braces.";
+        if (Braces?.Problem() is { } braceProblem) return braceProblem;
         if (Wheels.Any(w => w.MeshSize is { } m && !(m.X > 0 && m.Y > 0 && float.IsFinite(m.X) && float.IsFinite(m.Y))))
             return "A wheel's mesh size must be positive.";
         if (Wheels.Select(w => w.Track?.Problem()).FirstOrDefault(p => p is not null) is { } trackProblem) return trackProblem;
@@ -3182,6 +3357,10 @@ public sealed record VehicleDefinition(string Id)
             return "A deck level needs a positive size inside the body's box.";
         if (deck.Levels.Any(l => !(l.Aft >= deck.Height && l.Fore >= deck.Height && float.IsFinite(l.Aft) && float.IsFinite(l.Fore))))
             return "A deck level's floor may not lie under the deck's height.";
+        if (deck.Levels.Any(l => !(l.Thickness >= 0 && float.IsFinite(l.Thickness)) || l.Hollow && MathF.Max(l.Aft, l.Fore) - l.Thickness < deck.Height))
+            return "A hollow deck level's floor must be no thicker than its highest point's height over the deck.";
+        if (deck.Doors.Any(d => !d.Fits(deck)))
+            return "A doorway must stand on an edge of the deck's rectangle, within it, with a positive width, drop and headroom.";
         if (Ramps.FirstOrDefault(r => r.Side is RampSide.Port or RampSide.Starboard && !VehicleDeckNav.OnSideEdge(deck, r)) is { } off)
             return $"The ramp '{off.Id}' must be hinged on its side's edge of the deck, its width within the deck's length.";
         if (deck.Pockets.Any(p => deck.SideOf(p) == 0 || !(p.Max.X > p.Min.X && p.Max.Y > p.Min.Y)))

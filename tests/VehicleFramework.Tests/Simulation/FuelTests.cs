@@ -79,6 +79,32 @@ public class FuelTests
         Assert.Equal(Full, car.Fuel);
     }
 
+    /// <summary>
+    /// An engine that burns little idles its full tank down too: a tick's burn is far under the litres a tank counts as full within, and a
+    /// full tank taken down by so little was put back full.
+    /// </summary>
+    [Fact]
+    public void AFrugalEngineIdlingBurnsItsShareOfAFullTank()
+    {
+        const float frugal = 2, seconds = 5, near = 0.05f;
+        var definition = FuelCarDefinition with
+        {
+            Id = "test-frugal-car",
+            Slots = [.. FuelCarDefinition.Slots.Select(s => s.Id == TestVehicles.EngineSlot ? s with { Stock = Thirsty with { Id = "test-engine-frugal", Burn = frugal } } : s)],
+        };
+        using var sim = new SimWorld(definitions: TestVehicles.All.Values.Append(definition).ToDictionary(d => d.Id));
+        var car = sim.Get(sim.Spawn(definition.Id));
+        Assert.True(sim.Seat(car.Id, sim.AddCharacter(-20, 0)));
+        sim.RunSeconds(2);
+        Assert.True(car.EngineOn);
+        float before = car.Fuel;
+
+        sim.RunSeconds(seconds);
+
+        float expected = frugal * VehicleFuel.IdleShare * seconds * HoursPerSecond;
+        Assert.True(MathF.Abs(before - car.Fuel - expected) < near * expected, $"burnt {before - car.Fuel} litres, not {expected}");
+    }
+
     [Fact]
     public void IdlingItBurnsAShareOfItsFullBurn()
     {

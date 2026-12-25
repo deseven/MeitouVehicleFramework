@@ -25,8 +25,8 @@ static class VehicleConsole
     /// </summary>
     const float TipLift = 10, UnitsPerMetre = 10;
 
-    const string Usage = "vehicle board <vehicle> [seat] | vehicle put <vehicle> <seat> | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down [ramp id|all] | vehicle anchor <vehicle> drop|weigh | vehicle repair <vehicle> | vehicle refuel <vehicle> | vehicle refuelling | vehicle tap <vehicle> <slot> use|gives|takes on|off | vehicle fuel <vehicle> <litres> [slot] | vehicle stow <vehicle> <item record> [count] | vehicle "
-        + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle slots <vehicle> | vehicle install <vehicle> <slot> <component> [ground] | vehicle remove <vehicle> <slot> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle speed <vehicle> max|half|quarter | vehicle height <vehicle> <metres> | vehicle stance <vehicle> auto|evade|off | vehicle stop <vehicle> | vehicle settings <vehicle> | vehicle speeds vehicles|characters | vehicle weapons <vehicle> | vehicle fire <vehicle> <station>[:<weapon>] armed|at-will on|off | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
+    const string Usage = "vehicle board <vehicle> [seat] | vehicle put <vehicle> <seat> | vehicle job <vehicle> <seat> | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down [ramp id|all] | vehicle brace <vehicle> up|down | vehicle dock <vehicle> <x> <z> | vehicle anchor <vehicle> drop|weigh | vehicle repair <vehicle> | vehicle refuel <vehicle> | vehicle refuelling | vehicle tap <vehicle> <slot> use|gives|takes on|off | vehicle fuel <vehicle> <litres> [slot] | vehicle stow <vehicle> <item record> [count] | vehicle "
+        + "damage <vehicle> <amount> | vehicle plate <vehicle> <plate> <damage> | vehicle break <vehicle> | vehicle slots <vehicle> | vehicle install <vehicle> <slot> <component> [ground] | vehicle remove <vehicle> <slot> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle speed <vehicle> max|half|quarter | vehicle height <vehicle> <metres> | vehicle stance <vehicle> auto|evade|off | vehicle stop <vehicle> | vehicle settings <vehicle> | vehicle speeds vehicles|characters | vehicle weapons <vehicle> | vehicle fire <vehicle> <station>[:<weapon>] armed|at-will on|off | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
         + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle shove <vehicle> <m/s> [degrees] | vehicle combat <vehicle> auto|off|ground_assault|ground_range|ground_avoid|mech_armed|mech_avoid|air_assault|air_range|air_avoid | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle info <vehicle>";
 
     internal static void Register(ModContext mod, VehicleWindow info)
@@ -58,8 +58,9 @@ static class VehicleConsole
         string riders = string.Join(' ', v.Riders.Select((r, s) => r.IsNone ? "-" : $"c:{r.Slot}.{r.Generation}{(s < v.Passive.Length && v.Passive[s] ? "~" : "")}"));
         int grounded = v.Wheels.Count(w => w.Grounded);
         int spinning = v.Wheels.Count(w => w.Spinning);
-        string ramp = Ramps(v) + Anchors(v) + Set(v);
+        string ramp = Ramps(v) + Braces(v) + Anchors(v) + Set(v);
         string health = string.Create(CultureInfo.InvariantCulture, $" health {v.Health:0.00}{(v.Destroyed ? " destroyed" : v.Broken ? " broken" : "")}{(v.Down ? " down" : "")}{(v.Recoverable ? " recoverable" : "")}");
+        if (v.Plates.Length > 0) health += $" plates {v.Plates.Count(p => p > 0)}/{v.Plates.Length}";
         if (v.Stranded) health += " stranded";
         if (v.Definition.EngineSound is not null) health += " engine " + (!v.EngineOn ? "off" : v.EngineAge < VehicleEngines.StartFor(v.Definition) ? "starting" : "on");
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
@@ -154,6 +155,10 @@ static class VehicleConsole
             "leave" when a.Count == 1 => (new LeaveVehicleOrder([]) { Tick = c.Tick }, "leave issued"),
             "ramp" when a.Count is 3 or 4 && Id(a, 1) is { } v && a[2] is "up" or "down" =>
                 (new RampOrder(v, a[2] == "down") { Ramp = RampIndex(c, a), Tick = c.Tick }, "ramp " + a[2] + " issued"),
+            "brace" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "up" or "down" =>
+                (new BraceOrder(v, a[2] == "down") { Tick = c.Tick }, "brace " + a[2] + " issued"),
+            "dock" when a.Count == 4 && Id(a, 1) is { } v && Num(a[2]) is { } x && Num(a[3]) is { } z =>
+                (new DockOrder(v, new Vector3(x, Find(c, a)?.Position.Y ?? 0, z)) { Tick = c.Tick }, "dock issued"),
             "anchor" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "drop" or "weigh" =>
                 (new AnchorOrder(v, a[2] == "drop") { Tick = c.Tick }, "anchor " + a[2] + " issued"),
             "job" when a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is >= 0 and var seat =>
@@ -173,6 +178,8 @@ static class VehicleConsole
                 (new StowVehicleItems(v, a[2], (int)count) { Tick = c.Tick }, "stow issued"),
             "damage" when VehicleDebug.Allowed() && a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is > 0 and var amount =>
                 (new DamageVehicle(v, amount) { Tick = c.Tick }, "damage issued"),
+            "plate" when VehicleDebug.Allowed() && a.Count == 4 && Id(a, 1) is { } v && Num(a[2]) is >= 0 and var plate && Num(a[3]) is > 0 and var struck =>
+                (new DamagePlate(v, (int)plate, struck) { Tick = c.Tick }, "plate damage issued"),
             "break" when VehicleDebug.Allowed() && a.Count == 2 && Find(c, a) is { } v && VehicleDisplay.Hit(v, destroy: false, c.Tick) is { } hit =>
                 (hit, "break issued"),
             "lights" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "auto" or "off" =>
@@ -498,6 +505,12 @@ static class VehicleConsole
         float seconds = words.Count == 5 && Num(words[4]) is { } over ? over : DefaultLaunchSeconds;
         return new TiltVehicle(v.Id, pitch, seconds, speed) { Yaw = yaw, Tick = c.Tick };
     }
+
+    /// <summary>
+    /// The braces of a vehicle's line in the listing: down or up, and how far on their way.
+    /// </summary>
+    static string Braces(VehicleSnapshot v) =>
+        v.Braces is { } b ? string.Create(CultureInfo.InvariantCulture, $" braces {(b.Down ? "down" : "up")} {b.Share:0.00}") : "";
 
     /// <summary>
     /// The ramps of a vehicle's line in the listing: one ramp as down or up, how far lowered and its stretch; several each by its id, up, down or

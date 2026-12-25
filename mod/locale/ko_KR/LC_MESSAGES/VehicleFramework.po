@@ -57,6 +57,24 @@ msgstr "올리기: {1}"
 msgid "Raise ramp"
 msgstr "경사판 올리기"
 
+msgid "Dock at wall"
+msgstr "성벽에 붙이기"
+
+msgid "There is no wall there to dock at."
+msgstr "그곳에는 붙일 성벽이 없다."
+
+msgid "The wall there is too high for the ramp."
+msgstr "그곳의 성벽은 경사판에 비해 너무 높다."
+
+msgid "There is no place at that wall where the ramp comes to lie on its top."
+msgstr "그 성벽에는 경사판을 위에 걸칠 자리가 없다."
+
+msgid "{1} could not line up with the wall."
+msgstr "{1}이(가) 성벽에 맞춰 서지 못했습니다."
+
+msgid "{1} can't dock at a wall from here."
+msgstr "{1}은(는) 여기서 성벽에 붙일 수 없습니다."
+
 msgid "Recover"
 msgstr "복구"
 
@@ -860,3 +878,21 @@ msgstr "차량 상태"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Extend braces"
+msgstr "지지대 펼치기"
+
+msgid "Retract braces"
+msgstr "지지대 접기"
+
+msgid "The braces do not reach the ground here."
+msgstr "여기서는 지지대가 땅에 닿지 않는다."
+
+msgid "The braces can only be moved with the ramp raised."
+msgstr "지지대는 경사판을 올린 상태에서만 움직일 수 있다."
+
+msgid "The braces can only be extended when the vehicle stands still."
+msgstr "지지대는 차량이 멈춰 있을 때만 펼칠 수 있다."
+
+msgid "The ramp can only be lowered once the braces are set."
+msgstr "경사판은 지지대가 고정된 뒤에만 내릴 수 있다."

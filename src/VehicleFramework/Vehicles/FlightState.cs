@@ -241,7 +241,7 @@ internal sealed class FlightState
     public float? Lurch;
     /// <summary>
     /// The share of its engine's power it has: 1, falling by <see cref="FlightPilot.PowerLoss"/> a
-    /// second while it is broken off the ground, 1 again once repaired. Not saved.
+    /// second while it is broken off the ground, 1 again once repaired. Saved.
     /// </summary>
     public float Power = 1;
     /// <summary>

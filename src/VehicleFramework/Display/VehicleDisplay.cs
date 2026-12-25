@@ -8,8 +8,14 @@ namespace VehicleFramework.Display;
 /// The vehicles' display and interface: drawn, heard and put in the navmesh each frame, picked, selected and
 /// given their menus, their window and their build floors, through the engine's mod hooks. Host thread.
 /// </summary>
-sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyList<Func<BlastEffect, bool>> blastEffects, DrawnWaves waves)
+sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyList<Func<BlastEffect, bool>> blastEffects, DrawnWaves waves,
+    Func<WallSight?> walls)
 {
+    /// <summary>
+    /// Where the shown world's walls stand (null: no vehicle has been there yet).
+    /// </summary>
+    internal WallSight? Walls => walls();
+
     /// <summary>
     /// The snapshot of the last frame (immutable), what the menus, panels and window read between frames.
     /// </summary>

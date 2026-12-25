@@ -165,7 +165,8 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     }
     /// <summary>
     /// What it carries on top of its definition's mass, in kilograms (<see cref="VehicleWeights"/>): its riders, its deck
-    /// passengers, its inventory and its fuel. Not saved: counted again on the first tick after a load.
+    /// passengers, its inventory and its fuel. Saved with the mass its body was last given (<see cref="BodyMass"/>): counted anew
+    /// after a load, a load kept within the least change came back otherwise.
     /// </summary>
     public float Load { get; set; }
     public float Mass => Definition.Mass + Load;
@@ -224,6 +225,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// <see cref="VehicleDefinition.BrokenAt"/> of that on (less than 30% left), until it is repaired to under it, and destroyed at all of it.
     /// </summary>
     public float Damage { get; set; }
+    /// <summary>
+    /// The damage each of its armour plates has taken, up to the plate's health, in the definition's order (<see cref="VehicleArmour"/>).
+    /// </summary>
+    public float[] PlateDamage { get; internal set; } = new float[definition.Plates.Count];
     /// <summary>
     /// Whether it is broken: it stops, its ramp is down and it neither drives nor raises the ramp until it is repaired past
     /// <see cref="VehicleDefinition.BrokenAt"/>; one that burns loses health on by itself (<see cref="BurnShare"/>).
@@ -445,9 +450,22 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public float RampFit { get => First.Fit; set => First.Fit = value; }
     /// <summary>
-    /// Whether its deck is open: any of its ramps is fully down and staying down.
+    /// Its braces as they stand (<see cref="VehicleBraces"/>; drawn in for good without any).
     /// </summary>
-    public bool DeckOpen => VehicleRamps.AnyOpen(Ramps);
+    public BraceState Braces { get; internal set; } = new();
+    /// <summary>
+    /// Whether any of its ramps is fully down and staying down: vehicles drive on and off its deck.
+    /// </summary>
+    public bool RampOpen => VehicleRamps.AnyOpen(Ramps);
+    /// <summary>
+    /// Whether its deck's doorways (<see cref="DeckDefinition.Doors"/>) are open: it stands parked with nobody driving it off
+    /// (<see cref="VehicleSystem"/>). Not saved: found again as it parks.
+    /// </summary>
+    public bool DoorsOpen { get; internal set; }
+    /// <summary>
+    /// Whether its deck is open, a building anyone walks onto: a ramp is down or its doorways are open.
+    /// </summary>
+    public bool DeckOpen => RampOpen || DoorsOpen;
     /// <summary>
     /// Its lights are switched off (false: on auto).
     /// </summary>
@@ -792,6 +810,11 @@ internal sealed class VehicleRoute
     /// Its trip aboard, off or about a carrier's deck (<see cref="VehicleDeckRoutes"/>), kept with <see cref="Final"/>; null otherwise.
     /// </summary>
     public DeckTrip? Trip;
+    /// <summary>
+    /// Its docking at a wall (<see cref="VehicleDocking"/>), which sets the goals and steers of its stages; null otherwise. Any other order, a
+    /// stop or a move given up drops it.
+    /// </summary>
+    public DockTrip? Dock;
 
     /// <summary>
     /// A ground vehicle's planned way: the goal its <see cref="Path"/> was planned for (null: none yet, it waits),
@@ -983,7 +1006,7 @@ internal sealed class VehicleRoute
     {
         Tactic = null;
         (Goal, Path, Next, Request, Stuck, Reversing, Retries, Backing, Escape) = (goal, [], 0, 0, 0, 0, 0, false, -1);
-        (Final, Forced, Trip, Stale, Asked, Steering, Stopping) = (null, 0, null, false, null, false, false);
+        (Final, Forced, Trip, Dock, Stale, Asked, Steering, Stopping) = (null, 0, null, null, false, null, false, false);
         (Partial, Beyond, Costs, Fails, StuckAt, Blocked) = (false, 0, [], 0, null, null);
         (Trailing, Chase, Nearest, NoCloser, CameIn, Reached, Best, SinceBest) = (false, null, float.MaxValue, 0, false, false, float.MaxValue, 0);
         (Disagree, Swing, TurnSide, Lenient, Lying, Backed, Placed, Group, Helm) = (0, 0, 0, false, false, 0, false, false, null);
@@ -1051,9 +1074,9 @@ internal sealed class VehicleRoute
     /// </summary>
     public void Arrive()
     {
-        var (final, trip) = (Final, Trip);
+        var (final, trip, dock) = (Final, Trip, Dock);
         Set(null);
-        (Final, Trip, Reached) = (final, trip, true);
+        (Final, Trip, Dock, Reached) = (final, trip, dock, true);
     }
 }
 
@@ -1079,6 +1102,12 @@ internal sealed class RampState
     /// Whether <see cref="Fit"/> was fitted to the ground where the vehicle stands now (cleared when it is ordered down).
     /// </summary>
     public bool Fitted;
+    /// <summary>
+    /// How far up from its free edge a plate lying on a building's floor (a wall's top) is low enough over the floor beside it to be left there, on
+    /// each side (units along it; X: the side of the lower x in the ramp's frame): there no rail stands and steps lead down in the navmesh
+    /// (<see cref="VehicleDeckNav"/>). 0 on the ground.
+    /// </summary>
+    public Vector2 OffSides;
     /// <summary>
     /// Whether it is fully down and staying down: the deck is open from its side.
     /// </summary>

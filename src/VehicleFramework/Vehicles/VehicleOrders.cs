@@ -364,10 +364,10 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     }
 
     /// <summary>
-    /// Whether a move order takes <paramref name="v"/> somewhere now (planned, waiting for its turn, on any of its stages): not under direct
+    /// Whether a move or dock order takes <paramref name="v"/> somewhere now (planned, waiting for its turn, on any of its stages): not under direct
     /// control, nor while the combat AI drives it, nor yet by one just given (<see cref="PlayerMoves"/>).
     /// </summary>
-    public static bool Ordered(Vehicle v) => VehicleConvoys.UnderWay(v) && !v.Route.Steering && !VehicleCombat.Drives(v);
+    public static bool Ordered(Vehicle v) => (VehicleConvoys.UnderWay(v) || v.Route.Dock is not null) && !v.Route.Steering && !VehicleCombat.Drives(v);
 
     /// <summary>
     /// The character the player's order attacks or shoots at (null: it is no such order). A fight the game starts for its character is left to

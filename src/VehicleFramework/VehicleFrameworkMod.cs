@@ -130,6 +130,10 @@ public sealed class VehicleFrameworkMod : IMod, IModDataPhase
     /// The display and interface (null before <see cref="Initialize"/>).
     /// </summary>
     VehicleDisplay? _display;
+    /// <summary>
+    /// The shown world's vehicle system: the last one built.
+    /// </summary>
+    volatile VehicleSystem? _system;
 
     /// <summary>
     /// The drawn water under the hulls, sampled by the display and read by the simulation (<see cref="DrawnWaves"/>).
@@ -167,7 +171,7 @@ public sealed class VehicleFrameworkMod : IMod, IModDataPhase
         FoliageCollision.Install(context, _settings.TreeCollisions);
         FoliagePosts.Install(context);
         StoreReachPatch.Install(context);
-        _display = new VehicleDisplay(context, _settings, _blastEffects, _waves);
+        _display = new VehicleDisplay(context, _settings, _blastEffects, _waves, () => _system?.Walls);
         _display.Register(settings);
         var tools = new VehicleTools(this, _display);
         tools.Register(context, settings);
@@ -214,11 +218,13 @@ public sealed class VehicleFrameworkMod : IMod, IModDataPhase
         if (build.Find<Movement.MovementSystem>() is null) return null;
 
         var o = build.Options;
-        return new VehicleSystem(_definitions, o.RagdollEnvironment, AshGround.Over(o.GroundTypes), o.SynchronousPaths, build.Data, crashRolls, _listeners, _components, _fuels)
+        var system = new VehicleSystem(_definitions, o.RagdollEnvironment, AshGround.Over(o.GroundTypes), o.SynchronousPaths, build.Data, crashRolls, _listeners, _components, _fuels)
         {
             Waves = _waves,
             SearchLimit = () => _settings.SearchLimit,
         };
+        _system = system;
+        return system;
     }
 }
 

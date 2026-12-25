@@ -57,6 +57,24 @@ msgstr "收起：{1}"
 msgid "Raise ramp"
 msgstr "收起坡道"
 
+msgid "Dock at wall"
+msgstr "靠上城墙"
+
+msgid "There is no wall there to dock at."
+msgstr "那里没有可以靠上的墙。"
+
+msgid "The wall there is too high for the ramp."
+msgstr "那里的墙太高，坡道够不着。"
+
+msgid "There is no place at that wall where the ramp comes to lie on its top."
+msgstr "那面墙上没有能让坡道搭上墙顶的地方。"
+
+msgid "{1} could not line up with the wall."
+msgstr "{1}没能对准城墙。"
+
+msgid "{1} can't dock at a wall from here."
+msgstr "{1}无法从这里靠上城墙。"
+
 msgid "Recover"
 msgstr "扶正"
 
@@ -860,3 +878,21 @@ msgstr "载具状态"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Extend braces"
+msgstr "伸出支腿"
+
+msgid "Retract braces"
+msgstr "收回支腿"
+
+msgid "The braces do not reach the ground here."
+msgstr "支腿在这里够不到地面。"
+
+msgid "The braces can only be moved with the ramp raised."
+msgstr "只有收起坡道时才能移动支腿。"
+
+msgid "The braces can only be extended when the vehicle stands still."
+msgstr "只有载具停稳时才能伸出支腿。"
+
+msgid "The ramp can only be lowered once the braces are set."
+msgstr "支腿固定好后才能放下坡道。"

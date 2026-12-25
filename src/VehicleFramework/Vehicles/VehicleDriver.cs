@@ -401,6 +401,8 @@ internal static class VehicleDriver
         // Rolling the other way than it wants: the brakes stop it first.
         if (speed < -StuckSpeed) return new DriveInput(0, 1, steer);
 
+        if (Pivots(d, full, steer)) return new DriveInput(0, 1, steer);
+
         // Full throttle only with room to stop for the point from what it makes: nearer, it eases off as it does for any other speed.
         float hold = wanted > StuckSpeed ? Holding(v, speed, wanted, way) : 0;
         float throttle = wanted >= top && StopSpeed(v, far, way) >= v.Makes ? 1 : Math.Clamp(hold + (wanted - speed) * Gain(false), 0, 1);
@@ -828,6 +830,8 @@ internal static class VehicleDriver
 
         if (speed < -StuckSpeed && d.Medium != VehicleMedium.Water) return new DriveInput(0, 1, steer);
 
+        if (Pivots(d, wanted, steer)) return new DriveInput(0, 1, steer);
+
         float hold = wanted > StuckSpeed ? Holding(v, speed, wanted, way) : 0;
         float throttle = wanted >= top ? 1 : Math.Clamp(hold + (wanted - speed) * Gain(false), 0, 1);
         float brake = Brake(v, speed, wanted, way);
@@ -850,6 +854,12 @@ internal static class VehicleDriver
         if (behind && TippyPull(v) is { } pull) full = MathF.Min(full, TippyTurnShare * MathF.Sqrt(pull * VehiclePhysics.Gravity * TurningCircle(d)));
         return (Math.Clamp(behind ? MathF.Sign(angle) : turn / d.MaxSteer, -most, most), full);
     }
+
+    /// <summary>
+    /// Whether a vehicle steered by its sides only turns on the spot (it may go no faster than <paramref name="full"/>): its brake holds it at its
+    /// place while its sides turn it. With neither drive nor brake it rolled metres down a slope each time it turned.
+    /// </summary>
+    static bool Pivots(VehicleDefinition d, float full, float steer) => d.Skid is not null && steer != 0 && full < StuckSpeed;
 
     /// <summary>
     /// The share of its lock (1: all of it) its driver may turn the wheels of <paramref name="v"/> at <paramref name="speed"/>, for one
@@ -1272,6 +1282,13 @@ internal static class VehicleDriver
         // Rolling back while it wants ahead (down a slope it lost): the brakes stop it first; the engine's pull, power over speed, is weak at speed.
         // A hull's screw pushes ahead at once instead: in the water it has nothing better to stop with.
         if (v.Speed < -StuckSpeed && !hull) return new DriveInput(0, 1, steer);
+
+        if (Pivots(definition, corner, steer))
+        {
+            route.Stall = 0;
+            WatchStuck(v, route, 0, v.Speed, 1, dt);
+            return new DriveInput(0, 1, steer);
+        }
 
         // A hull's drive is the power over the speed against the water's drag: on a car's gain it held a third of its throttle a
         // quarter under the speed it wanted and never made its own speed.

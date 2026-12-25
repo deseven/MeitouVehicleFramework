@@ -42,7 +42,7 @@ internal sealed class VehicleSpaces
     }
 
     /// <summary>
-    /// A vehicle's deck as carrier floors, closed unless one of its ramps is fully down: the main one (its rectangle less its levels', and its
+    /// A vehicle's deck as carrier floors, closed unless it is open (<see cref="Vehicle.DeckOpen"/>): the main one (its rectangle less its levels', and its
     /// pockets) and one for each level at its middle's height (<see cref="DeckDefinition.Levels"/>), each with the mounts standing on it as nodes.
     /// </summary>
     void Floors(Vehicle v, DeckDefinition deck)
@@ -60,7 +60,8 @@ internal sealed class VehicleSpaces
     static (float Height, FloorArea[] Areas, FloorNode[] Nodes)[] Made(VehicleDefinition d, DeckDefinition deck)
     {
         var main = new List<FloorArea> { new(deck.Min, deck.Max) };
-        foreach (var level in deck.Levels) main = [.. main.SelectMany(a => Minus(a, level))];
+        // A hollow level leaves the floor under it.
+        foreach (var level in deck.Levels.Where(l => !l.Hollow)) main = [.. main.SelectMany(a => Minus(a, level))];
 
         FloorNode[] On(int floor) =>
             [.. d.Mounts.Where(m => LevelOf(deck, m.Position) == floor).Select(m => new FloorNode(m.NodeType, m.Position, m.Yaw))];
@@ -76,12 +77,15 @@ internal sealed class VehicleSpaces
     }
 
     /// <summary>
-    /// The level whose floor holds the point (x, z) of <paramref name="local"/> (the last one there), -1 for the main deck.
+    /// The level whose floor holds <paramref name="local"/>: the last one over its point (x, z) whose floor is the one its height stands on
+    /// (<see cref="DeckDefinition.FloorAt(Vector2, float)"/>), -1 for the main deck.
     /// </summary>
     static int LevelOf(DeckDefinition deck, Vector3 local)
     {
+        var xz = new Vector2(local.X, local.Z);
+        float floor = deck.FloorOr(xz, local.Y);
         for (int i = deck.Levels.Count - 1; i >= 0; i--)
-            if (deck.Levels[i].Contains(new Vector2(local.X, local.Z))) return i;
+            if (deck.Levels[i].Contains(xz) && MathF.Abs(deck.Levels[i].HeightAt(xz.Y) - floor) < 1e-3f) return i;
 
         return -1;
     }

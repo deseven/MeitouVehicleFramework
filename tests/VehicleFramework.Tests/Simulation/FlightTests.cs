@@ -21,6 +21,53 @@ public class FlightTests
         return (sim, sim.Get(id));
     }
 
+    /// <summary>
+    /// A helicopter left by its pilot in the air falls on its rotor turning down; saved while it falls, it falls as it would have in the world
+    /// loaded from the save: read as parked with its rotor stopped, it dropped like a stone and was destroyed where the other came down whole.
+    /// </summary>
+    [Fact]
+    public void AHelicopterSavedFallingFallsAsItWouldHave()
+    {
+        var (before, heli) = SentOff(TestVehicles.Heli);
+        using var _ = before;
+        before.RunSeconds(20);
+        Assert.True(heli.Flight!.Flown);
+        before.InTick(world => before.Vehicles.Unseat(world, heli.Riders.First(r => !r.IsNone)));
+        before.RunSeconds(1);
+        Assert.Equal(FlightPhase.Falling, heli.Flight.Phase);
+        Assert.True(heli.Flight.Rotor > 0);
+
+        using var after = new SimWorld(save: before.Save());
+        var loaded = Assert.Single(after.Vehicles.All);
+        Assert.Equal(FlightPhase.Falling, loaded.Flight!.Phase);
+        Assert.Equal(heli.Flight.Rotor, loaded.Flight.Rotor);
+        before.RunSeconds(12);
+        after.RunSeconds(12);
+
+        Assert.Equal(FlightPhase.Parked, loaded.Flight.Phase);
+        Assert.False(heli.Destroyed);
+        Assert.False(loaded.Destroyed);
+        Assert.Equal(heli.Damage, loaded.Damage, heli.Definition.Health / 20);
+    }
+
+    /// <summary>
+    /// A helicopter broken in the air keeps through a save what its failing engine has left: given full power again, its emergency started over.
+    /// </summary>
+    [Fact]
+    public void AHelicopterBrokenInTheAirKeepsItsFailingPowerThroughASave()
+    {
+        var (before, heli) = SentOff(TestVehicles.Heli);
+        using var _ = before;
+        before.RunSeconds(20);
+        before.Hit(heli.Id, heli.Definition.Health * 0.6f);
+        before.RunSeconds(2);
+        Assert.True(heli.Broken);
+        Assert.InRange(heli.Flight!.Power, 0.01f, 0.99f);
+
+        using var after = new SimWorld(save: before.Save());
+        Assert.Equal(heli.Flight.Power, Assert.Single(after.Vehicles.All).Flight!.Power);
+    }
+
     [Fact]
     public void AHelicopterWithPowerToSpareTakesOff()
     {

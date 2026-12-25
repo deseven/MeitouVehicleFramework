@@ -57,6 +57,24 @@ msgstr "Поднять: {1}"
 msgid "Raise ramp"
 msgstr "Поднять трап"
 
+msgid "Dock at wall"
+msgstr "Пристыковать к стене"
+
+msgid "There is no wall there to dock at."
+msgstr "Там нет стены, к которой можно пристыковаться."
+
+msgid "The wall there is too high for the ramp."
+msgstr "Стена там слишком высока для трапа."
+
+msgid "There is no place at that wall where the ramp comes to lie on its top."
+msgstr "На этой стене нет места, где трап лёг бы на её верх."
+
+msgid "{1} could not line up with the wall."
+msgstr "{1}: не удалось выровняться по стене."
+
+msgid "{1} can't dock at a wall from here."
+msgstr "{1}: отсюда нельзя пристыковаться к стене."
+
 msgid "Recover"
 msgstr "Поставить на колёса"
 
@@ -860,3 +878,21 @@ msgstr "Состояние машин"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Extend braces"
+msgstr "Выдвинуть опоры"
+
+msgid "Retract braces"
+msgstr "Убрать опоры"
+
+msgid "The braces do not reach the ground here."
+msgstr "Опоры здесь не достают до земли."
+
+msgid "The braces can only be moved with the ramp raised."
+msgstr "Опоры можно двигать, только когда трап поднят."
+
+msgid "The braces can only be extended when the vehicle stands still."
+msgstr "Опоры можно выдвинуть, только когда машина стоит."
+
+msgid "The ramp can only be lowered once the braces are set."
+msgstr "Трап можно опустить, только когда опоры установлены."

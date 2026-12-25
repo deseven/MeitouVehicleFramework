@@ -208,7 +208,7 @@ internal static class VehicleDeckRoutes
         var into = Holding(system, v, final);
         if (on is not null)
         {
-            if (!on.DeckOpen) Refuse(world, system, v, Texts.Tr("{1} stays on {2}'s deck: no ramp is down.", VehicleSystem.Who(world, v), Name(on)));
+            if (!on.RampOpen) Refuse(world, system, v, Texts.Tr("{1} stays on {2}'s deck: no ramp is down.", VehicleSystem.Who(world, v), Name(on)));
             else if (into == on) Move(world, system, v, on, final);
             else Leave(world, system, v, on, final);
             return;
@@ -239,7 +239,7 @@ internal static class VehicleDeckRoutes
 
         if (route.Trip is not { Driving: true } trip) return;
 
-        if (system.Find(trip.Carrier) is not { Destroyed: false } c || (trip.Ramp >= 0 ? !RampOpen(c, trip.Ramp) : !c.DeckOpen))
+        if (system.Find(trip.Carrier) is not { Destroyed: false } c || (trip.Ramp >= 0 ? !RampOpen(c, trip.Ramp) : !c.RampOpen))
         {
             route.Set(null);
             return;
@@ -262,7 +262,7 @@ internal static class VehicleDeckRoutes
         var trip = route.Trip;
         if (trip is not { Kind: DeckTripKind.Board } || trip.Carrier != c.Id || !RampOpen(c, trip.Ramp))
         {
-            if (!c.DeckOpen)
+            if (!c.RampOpen)
             {
                 Refuse(world, system, v, Texts.Tr("{1} can't drive aboard {2}: no ramp is down.", VehicleSystem.Who(world, v), Name(c)));
                 return;

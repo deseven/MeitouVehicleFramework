@@ -4,9 +4,10 @@ using Meitou.Simulation.Navigation;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A parked deck in the navmesh: a vehicle with a deck and ramps, one of them fully lowered, is a building anyone
-/// walks onto, its shape the boxes of <see cref="Shape"/>: the body box, its levels' slabs and the lowered ramps' plates walkable; the fence round
-/// the deck (but for those ramps' gaps), the levels' rails and the plates' sides, the other body boxes, the wheels and a skirt from the body down into the ground (nobody walks under it) obstacles.
+/// A parked deck in the navmesh: a vehicle with a deck and ramps, one of them fully lowered or its doorways open, is a building anyone
+/// walks onto, its shape the boxes of <see cref="Shape"/>: the body box, its levels' slabs, the lowered ramps' plates and its doorways' steps
+/// walkable; the fence round the deck (but for those ramps' gaps and the doorways), the solid levels' rails, the plates' sides, the other
+/// body boxes, the wheels and a skirt from the body down into the ground (nobody walks under it) obstacles.
 /// </summary>
 public static class VehicleDeckNav
 {
@@ -15,6 +16,17 @@ public static class VehicleDeckNav
     /// </summary>
     internal const float FenceHeight = 12, PlateThickness = 2;
     const float RailHalfWidth = 1;
+    /// <summary>
+    /// The steps beside a plate lying on a wall's top (<see cref="SideSteps"/>): how many, and how high and wide each is (units). The engine's
+    /// mesh climbs 5 between two of its cells, which the plate's own slope across a cell 2 wide takes a good part of.
+    /// </summary>
+    const int SideStepCount = 3;
+    const float SideStep = 2.5f, SideStepWidth = 4;
+    /// <summary>
+    /// How high over the floor beside it a plate may lie for its steps to reach that floor, and how far beside it that floor is needed: past the
+    /// last step by the width a walker keeps from an edge (units).
+    /// </summary>
+    internal const float SideDrop = (SideStepCount + 1) * SideStep, SideRoom = SideStepCount * SideStepWidth + 3;
     /// <summary>
     /// The thickness of a pocket's fence and of its floor slab (units).
     /// </summary>
@@ -27,6 +39,10 @@ public static class VehicleDeckNav
     /// A wheel's obstacle box is this share of its radius wide on each side of its middle (engine choice: a tyre about as wide as its radius).
     /// </summary>
     const float WheelHalfWidth = 0.4f;
+    /// <summary>
+    /// How far under the ground a doorway's steps reach on (units): where the ground falls away behind the vehicle, or it leans, they still meet it.
+    /// </summary>
+    const float StepsInto = 20;
 
     public static string Key(VehicleId vehicle) => $"vehicle:{vehicle.Value}";
 
@@ -40,12 +56,24 @@ public static class VehicleDeckNav
     const float SlabStep = 2;
 
     /// <summary>
-    /// Whether <paramref name="v"/> is parked with its deck open: it has a deck and a ramp, and a ramp is fully lowered and staying down. Not a
-    /// wreck while it moves (thrown by its blast, sinking) or with its deck under the water.
+    /// Whether <paramref name="v"/> is parked with its deck open: it has a deck and a ramp, and a ramp is fully lowered and staying down or its
+    /// doorways are open. Not a wreck while it moves (thrown by its blast, sinking) or with its deck under the water.
     /// </summary>
     public static bool Open(VehicleSnapshot v) =>
         v.Definition is { Deck: { } deck, Ramp: not null } && v.DeckOpen
         && !(v.Destroyed && (!v.Held || v.Position.Y + deck.Height < Meitou.Data.World.WorldWater.Height));
+
+    /// <summary>
+    /// The ramps <paramref name="v"/>'s shape has plates for, a bit each: with another it is another shape.
+    /// </summary>
+    internal static long OpenRamps(VehicleSnapshot v)
+    {
+        long open = 0;
+        for (int i = 0; i < v.Ramps.Count; i++)
+            if (v.Ramps[i].Open) open |= 1L << i;
+
+        return open;
+    }
 
     /// <summary>
     /// The navmesh shape of <paramref name="v"/>'s open deck where it stands now, or null when the deck is not open (<see cref="Open"/>): the
@@ -62,11 +90,12 @@ public static class VehicleDeckNav
             boxes.Add(Box(v, b.Centre, b.Size / 2, walkable: true));
         foreach (var slab in LevelSlabs(d))
             boxes.Add(new NavBox(v.World(slab.Centre), v.Rotation * slab.Rotation, slab.Size / 2, Walkable: true));
-        foreach (var b in d.Boxes.Concat(Skirt(d)).Concat(Fence(d, Gap)))
+        foreach (var b in d.Boxes.Concat(Skirt(d)).Concat(Fence(d, Gap, hollowRails: false)))
             boxes.Add(Box(v, b.Centre, b.Size / 2, walkable: false));
         Wheels(v, boxes);
         for (int i = 0; i < d.Ramps.Count && i < v.Ramps.Count; i++)
-            if (v.Ramps[i].Open) Plate(v, d.Ramps[i], v.Ramps[i].Fit, boxes);
+            if (v.Ramps[i].Open) Plate(v, d.Ramps[i], v.Ramps[i], boxes);
+        Steps(v, boxes);
 
         return new NavRuntimeShape(Key(v.Id), v.Position, boxes);
     }
@@ -109,9 +138,11 @@ public static class VehicleDeckNav
     /// <see cref="FenceHeight"/> (the vehicle's space): along both sides (open onto each pocket there), the bow and the stern, each cut at its
     /// ramps' gaps (<paramref name="gap"/>, by the ramp's index: whether its gap is left open; null: all of them), round each pocket's three other
     /// sides, and a rail along a level's edge where its floor stands more than the deck's <see cref="DeckDefinition.Step"/> over the floor beside
-    /// it; none without a deck.
+    /// it; none without a deck. <paramref name="hollowRails"/> false leaves out the hollow levels' rails: the navmesh does without them, as
+    /// nothing joins a hollow level's edge to a floor a storey lower, and the cells an obstacle takes beside it would leave a flight of stairs
+    /// narrower than the engine keeps (<c>SeedPruner.MinPortalWidth</c>, 9).
     /// </summary>
-    internal static IEnumerable<BodyBox> Fence(VehicleDefinition d, Func<int, bool>? gap = null)
+    internal static IEnumerable<BodyBox> Fence(VehicleDefinition d, Func<int, bool>? gap = null, bool hollowRails = true)
     {
         if (d.Deck is not { } deck) return [];
 
@@ -126,8 +157,58 @@ public static class VehicleDeckNav
         foreach (var pocket in deck.Pockets) PocketWalls(deck, pocket, y0, y1, walls);
 
         var kept = walls.Where(w => w.Max.X > w.Min.X && w.Max.Z > w.Min.Z);
-        if (deck.Levels.Count > 0) kept = [.. kept.SelectMany(w => OverFloor(deck, w)), .. Rails(deck)];
-        return [.. kept.Select(w => new BodyBox((w.Min + w.Max) / 2, w.Max - w.Min))];
+        if (deck.Levels.Count > 0) kept = [.. kept.SelectMany(w => OverFloor(deck, w)), .. Rails(deck, hollowRails)];
+        foreach (var door in deck.Doors)
+        {
+            var cut = Doorway(deck, door, MathF.Max(half.X, half.Z));
+            kept = [.. kept.SelectMany(w => Without(w, cut))];
+        }
+
+        return [.. kept.Where(w => w.Max.X > w.Min.X && w.Max.Y > w.Min.Y && w.Max.Z > w.Min.Z).Select(w => new BodyBox((w.Min + w.Max) / 2, w.Max - w.Min))];
+    }
+
+    /// <summary>
+    /// The floor a doorway opens from: the lowest the deck has just inside it.
+    /// </summary>
+    internal static float DoorFloor(DeckDefinition deck, DeckDoor door)
+    {
+        var floors = deck.FloorsAt(door.At - door.Outward(deck) * EdgeProbe);
+        return floors.Count > 0 ? floors[0] : deck.Height;
+    }
+
+    /// <summary>
+    /// The room a doorway cuts out of the fence: its width along its edge, from just inside the edge out <paramref name="reach"/>, from under its
+    /// floor up its headroom.
+    /// </summary>
+    static (Vector3 Min, Vector3 Max) Doorway(DeckDefinition deck, DeckDoor door, float reach)
+    {
+        var outward = door.Outward(deck);
+        var along = new Vector2(MathF.Abs(outward.Y), MathF.Abs(outward.X)) * door.Width / 2;
+        Vector2 inner = door.At - outward * PocketWall, outer = door.At + outward * reach * 2;
+        Vector2[] corners = [inner + along, inner - along, outer + along, outer - along];
+        var (min, max) = (corners.Aggregate(Vector2.Min), corners.Aggregate(Vector2.Max));
+        float floor = DoorFloor(deck, door);
+        return (new Vector3(min.X, floor - PocketFloor, min.Y), new Vector3(max.X, floor + door.Headroom, max.Y));
+    }
+
+    /// <summary>
+    /// The box <paramref name="box"/> less <paramref name="cut"/>: itself when they don't overlap, else up to six pieces round the cut.
+    /// </summary>
+    static IEnumerable<(Vector3 Min, Vector3 Max)> Without((Vector3 Min, Vector3 Max) box, (Vector3 Min, Vector3 Max) cut)
+    {
+        var (lo, hi) = (Vector3.Max(box.Min, cut.Min), Vector3.Min(box.Max, cut.Max));
+        if (lo.X >= hi.X || lo.Y >= hi.Y || lo.Z >= hi.Z)
+        {
+            yield return box;
+            yield break;
+        }
+
+        if (box.Min.Y < lo.Y) yield return (box.Min, box.Max with { Y = lo.Y });
+        if (hi.Y < box.Max.Y) yield return (box.Min with { Y = hi.Y }, box.Max);
+        if (box.Min.X < lo.X) yield return (new(box.Min.X, lo.Y, box.Min.Z), new(lo.X, hi.Y, box.Max.Z));
+        if (hi.X < box.Max.X) yield return (new(hi.X, lo.Y, box.Min.Z), new(box.Max.X, hi.Y, box.Max.Z));
+        if (box.Min.Z < lo.Z) yield return (new(lo.X, lo.Y, box.Min.Z), new(hi.X, hi.Y, lo.Z));
+        if (hi.Z < box.Max.Z) yield return (new(lo.X, lo.Y, hi.Z), new(hi.X, hi.Y, box.Max.Z));
     }
 
     /// <summary>
@@ -207,8 +288,10 @@ public static class VehicleDeckNav
                 var at = alongZ
                     ? new Vector2(Math.Clamp((wall.Min.X + wall.Max.X) / 2, min.X + EdgeProbe, max.X - EdgeProbe), Math.Clamp(t, min.Y + EdgeProbe, max.Y - EdgeProbe))
                     : new Vector2(Math.Clamp(t, min.X + EdgeProbe, max.X - EdgeProbe), Math.Clamp((wall.Min.Z + wall.Max.Z) / 2, min.Y + EdgeProbe, max.Y - EdgeProbe));
-                float floor = deck.FloorOr(at);
-                (floorLo, floorHi) = (MathF.Min(floorLo, floor), MathF.Max(floorHi, floor));
+                // Every floor there: a fence beside storeys stands from the lowest up past the highest.
+                var floors = deck.FloorsAt(at);
+                if (floors.Count == 0) floors.Add(deck.Height);
+                (floorLo, floorHi) = (MathF.Min(floorLo, floors[0]), MathF.Max(floorHi, floors[^1]));
             }
 
             yield return alongZ
@@ -222,10 +305,12 @@ public static class VehicleDeckNav
     /// <see cref="FenceHeight"/> over the higher one, on its side of the edge (a level's neighbour that is a level of its own railing itself),
     /// from the lower floor up. None along the deck's outline (the fence is there).
     /// </summary>
-    static IEnumerable<(Vector3 Min, Vector3 Max)> Rails(DeckDefinition deck)
+    static IEnumerable<(Vector3 Min, Vector3 Max)> Rails(DeckDefinition deck, bool hollow)
     {
         foreach (var level in deck.Levels)
         {
+            if (level.Hollow && !hollow) continue;
+
             // Each edge: where it lies, whether it runs along x, and which way is out of the level.
             foreach (var (fixedAt, alongX, outward) in new[]
             {
@@ -255,8 +340,9 @@ public static class VehicleDeckNav
         {
             bool drop = false;
             float t = from + (k + 0.5f) * step;
-            if (k < samples && deck.FloorAt(At(t, -outward * EdgeProbe)) is { } own && deck.FloorAt(At(t, outward * EdgeProbe)) is { } beside
-                && MathF.Abs(own - beside) > deck.Step)
+            float height = level.HeightAt(At(t, -outward * EdgeProbe).Y);
+            if (k < samples && deck.FloorAt(At(t, -outward * EdgeProbe), height) is { } own && deck.FloorAt(At(t, outward * EdgeProbe), own) is { } beside
+                && MathF.Abs(own - beside) > deck.Step && !RisesOver(deck, At(t, outward * EdgeProbe), own))
             {
                 bool besideLevel = deck.Levels.Any(l => l != level && l.Contains(At(t, outward * EdgeProbe)));
                 // The higher side rails; a higher neighbour that is a level rails its own edge.
@@ -265,7 +351,9 @@ public static class VehicleDeckNav
                     drop = true;
                     if (start < 0) (inside, low, high) = (own > beside, float.MaxValue, float.MinValue);
                     if (start < 0) start = k;
-                    (low, high) = (MathF.Min(low, MathF.Min(own, beside)), MathF.Max(high, MathF.Max(own, beside)));
+                    // A hollow level's rail stands on its floor only, leaving the room under it.
+                    float bottom = level.Hollow && own > beside ? own : MathF.Min(own, beside);
+                    (low, high) = (MathF.Min(low, bottom), MathF.Max(high, MathF.Max(own, beside)));
                 }
             }
 
@@ -279,6 +367,12 @@ public static class VehicleDeckNav
             start = -1;
         }
     }
+
+    /// <summary>
+    /// Whether a floor beside a level's edge (<paramref name="at"/>) stands over the edge's <paramref name="own"/> floor with too little room under it
+    /// to walk to the edge: a flight that climbs off the level.
+    /// </summary>
+    static bool RisesOver(DeckDefinition deck, Vector2 at, float own) => deck.FloorsAt(at).Any(f => f > own && f < own + DeckFloor.Headroom);
 
     /// <summary>
     /// The fence round a pocket's outer side and its two ends, <see cref="PocketWall"/> thick outside it (the ends from the deck's side out).
@@ -319,7 +413,7 @@ public static class VehicleDeckNav
         foreach (var l in deck.Levels)
         {
             float length = l.Max.Y - l.Min.Y, rise = l.Fore - l.Aft;
-            float thickness = MathF.Max(l.Aft, l.Fore) - deck.Height + PocketFloor;
+            float thickness = l.Hollow ? l.Thickness : MathF.Max(l.Aft, l.Fore) - deck.Height + PocketFloor;
             var turn = rise == 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitX, -l.Slope);
             var top = new Vector3((l.Min.X + l.Max.X) / 2, (l.Aft + l.Fore) / 2, (l.Min.Y + l.Max.Y) / 2);
             var centre = top - Vector3.Transform(new Vector3(0, thickness / 2, 0), turn);
@@ -329,24 +423,62 @@ public static class VehicleDeckNav
 
     /// <summary>
     /// The levels' slabs as boxes along the vehicle's axes (the ragdolls' obstacles take no turned parts): a flat level's slab as it is, a sloped
-    /// one as steps of <see cref="SlabStep"/> at most, each up to its middle's floor.
+    /// one as steps of <see cref="SlabStep"/> at most, each up to its middle's floor (from the deck, or a hollow one's floor only);
+    /// <paramref name="hollow"/>: only the hollow levels'.
     /// </summary>
-    internal static IEnumerable<BodyBox> LevelSteps(VehicleDefinition d)
+    internal static IEnumerable<BodyBox> LevelSteps(VehicleDefinition d, bool hollow = false)
     {
         if (d.Deck is not { } deck) yield break;
 
         foreach (var l in deck.Levels)
         {
+            if (hollow && !l.Hollow) continue;
+
             int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Abs(l.Fore - l.Aft) / SlabStep));
             float length = (l.Max.Y - l.Min.Y) / steps;
             for (int k = 0; k < steps; k++)
             {
                 float z0 = l.Min.Y + k * length, top = l.HeightAt(z0 + length / 2);
-                var min = new Vector3(l.Min.X, deck.Height - PocketFloor, z0);
+                var min = new Vector3(l.Min.X, l.Hollow ? top - l.Thickness : deck.Height - PocketFloor, z0);
                 var max = new Vector3(l.Max.X, top, z0 + length);
                 yield return new BodyBox((min + max) / 2, max - min);
             }
         }
+    }
+
+    /// <summary>
+    /// Each doorway's steps (<see cref="DeckDefinition.Doors"/>) as a slab under their slope, from the doorway out and down to the ground (and
+    /// <see cref="StepsInto"/> on into it, so they meet it on a slope, and as much farther as they have to where its braces raise the vehicle). No
+    /// rails: a doorway is as narrow as a flight.
+    /// </summary>
+    static void Steps(VehicleSnapshot v, List<NavBox> boxes)
+    {
+        var deck = v.Definition.Deck!;
+        float into = StepsInto + (v.Braces?.Steps ?? 0);
+        foreach (var door in deck.Doors)
+        {
+            var outward = door.Outward(deck);
+            float run = door.Run + into / MathF.Tan(DeckDoor.StepSlope);
+            var top = new Vector3(door.At.X, DoorFloor(deck, door), door.At.Y);
+            var foot = top + new Vector3(outward.X * run, -door.Drop - into, outward.Y * run);
+            var turn = Slope(foot, top);
+            float length = Vector3.Distance(foot, top);
+            var middle = (foot + top) / 2;
+            var slab = middle + Vector3.Transform(new Vector3(0, -PlateThickness / 2, 0), turn);
+            boxes.Add(new NavBox(v.World(slab), v.Rotation * turn, new Vector3(door.Width / 2, PlateThickness / 2, length / 2), Walkable: true));
+        }
+    }
+
+    /// <summary>
+    /// The turn that lays a box's z along the line from <paramref name="foot"/> up to <paramref name="top"/> (its y up from the slope).
+    /// </summary>
+    static Quaternion Slope(Vector3 foot, Vector3 top)
+    {
+        var along = Vector3.Normalize(top - foot);
+        var flat = Vector3.Normalize(new Vector3(along.X, 0, along.Z));
+        var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(flat.X, flat.Z));
+        float pitch = MathF.Asin(Math.Clamp(along.Y, -1, 1));
+        return yaw * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -pitch);
     }
 
     /// <summary>
@@ -364,20 +496,40 @@ public static class VehicleDeckNav
     }
 
     /// <summary>
-    /// A lowered plate as a slab under its surface, from the hinge to its free edge at its fitted length (<paramref name="fit"/>), with a rail
-    /// along each side (nobody steps off its sides into the air: the mesh over the plate reached past them).
+    /// A lowered plate as a slab under its surface, from the hinge to its free edge at its fitted length, with a rail along each side (nobody
+    /// steps off its sides into the air: the mesh over the plate reached past them). Low over a wall's top the rail ends
+    /// (<see cref="RampView.OffSides"/>) and steps lead down there: on a narrow walkway there is no way past the free edge.
     /// </summary>
-    static void Plate(VehicleSnapshot v, RampDefinition ramp, float fit, List<NavBox> boxes)
+    static void Plate(VehicleSnapshot v, RampDefinition ramp, RampView state, List<NavBox> boxes)
     {
-        var (origin, turn, length) = ramp.Plate(1, fit);
+        var (origin, turn, length) = ramp.Plate(1, state.Fit);
         var centre = origin + Vector3.Transform(new Vector3(0, -PlateThickness / 2, -length / 2), turn);
         boxes.Add(new NavBox(v.World(centre), v.Rotation * turn, new Vector3(ramp.Width / 2, PlateThickness / 2, length / 2), Walkable: true));
 
-        var rail = new Vector3(RailHalfWidth, FenceHeight / 2, length / 2);
         foreach (float side in (ReadOnlySpan<float>)[-1, 1])
         {
-            var middle = origin + Vector3.Transform(new Vector3(side * (ramp.Width / 2 + RailHalfWidth), FenceHeight / 2, -length / 2), turn);
-            boxes.Add(new NavBox(v.World(middle), v.Rotation * turn, rail, Walkable: false));
+            float off = MathF.Min(side < 0 ? state.OffSides.X : state.OffSides.Y, length);
+            var rail = new Vector3(RailHalfWidth, FenceHeight / 2, (length - off) / 2);
+            var middle = origin + Vector3.Transform(new Vector3(side * (ramp.Width / 2 + RailHalfWidth), FenceHeight / 2, -rail.Z), turn);
+            if (rail.Z > 0) boxes.Add(new NavBox(v.World(middle), v.Rotation * turn, rail, Walkable: false));
+            if (off > 0) SideSteps(v, ramp, side, off, (origin, turn, length), boxes);
+        }
+    }
+
+    /// <summary>
+    /// The steps beside the last <paramref name="off"/> units of a plate, down to the floor it lies on: strips along it, level with it at its free
+    /// edge and each <see cref="SideStep"/> lower than the one before where they begin.
+    /// </summary>
+    static void SideSteps(VehicleSnapshot v, RampDefinition ramp, float side, float off, (Vector3 Origin, Quaternion Turn, float Length) plate,
+        List<NavBox> boxes)
+    {
+        for (int step = 1; step <= SideStepCount; step++)
+        {
+            float drop = step * SideStep, run = MathF.Sqrt(off * off + drop * drop);
+            var lean = plate.Turn * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.Atan2(drop, off));
+            var free = new Vector3(side * (ramp.Width / 2 + (step - 0.5f) * SideStepWidth), 0, -plate.Length);
+            var middle = plate.Origin + Vector3.Transform(free, plate.Turn) + Vector3.Transform(new Vector3(0, -PlateThickness / 2, run / 2), lean);
+            boxes.Add(new NavBox(v.World(middle), v.Rotation * lean, new Vector3(SideStepWidth, PlateThickness, run) / 2, Walkable: true));
         }
     }
 

@@ -1,5 +1,8 @@
 using System.Numerics;
 using Meitou.Simulation;
+using Meitou.Simulation.Bodies;
+using Meitou.Simulation.Combat;
+using Meitou.Simulation.Dialogue;
 using Meitou.Simulation.Construction;
 using Meitou.Simulation.Movement;
 using VehicleFramework.Vehicles;
@@ -15,9 +18,9 @@ public class DeckCargoTests
     /// <summary>
     /// A vehicle with a deck, its ramp down, and a building standing on the deck.
     /// </summary>
-    static (SimWorld Sim, Vehicle Ship, BuildSite Site) Loaded()
+    static (SimWorld Sim, Vehicle Ship, BuildSite Site) Loaded(bool combat = false)
     {
-        var sim = new SimWorld();
+        var sim = new SimWorld(combat: combat);
         var ship = sim.Get(sim.Spawn(TestVehicles.Airship));
         Ramp(sim, ship, lower: true);
 
@@ -91,6 +94,39 @@ public class DeckCargoTests
         Assert.Equal(2, ship.Aboard.Count);
         Assert.Equal((byte)CharacterTask.Operate, TaskOf(sim, sitter));
         Assert.Equal((byte)CharacterTask.Idle, TaskOf(sim, bystander));
+    }
+
+    /// <summary>
+    /// A prisoner on somebody's shoulder, one lying on the deck and an enemy come to fight don't hold the ramp down; a bystander does.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    public void OnlyABystanderOnItsFeetKeepsTheRampFromBeingRaised(bool down, bool carried, bool enemy, bool raised)
+    {
+        var (sim, ship, _) = Loaded(combat: true);
+        using var disposed = sim;
+        var carrier = sim.AddCharacter(0, 0, player: true);
+        var stranger = sim.AddCharacter(0, 0);
+        sim.InTick(world =>
+        {
+            Assert.True(world.Characters.TryResolveNext(carrier, out int own));
+            Assert.True(world.Characters.TryResolveNext(stranger, out int other));
+            world.Characters.Next[own].Position = world.Characters.Next[other].Position = OnDeck(ship, Vector3.Zero);
+            var cold = world.Characters.Cold(other)!;
+            if (down) (cold.Medical = new MedicalState([])).KnockOut(600);
+            var memory = world.SystemOf<CombatSystem>()!.Memory = new SquadMemory();
+            cold.Faction = world.Player.Faction + 1;
+            if (enemy) memory.Flag(world, world.Characters.Cold(own)!.SquadId, stranger, MemoryTag.TempEnemy);
+            if (carried) (world.Characters.Cold(own)!.Carrying, cold.CarriedBy) = (stranger, carrier);
+        });
+
+        sim.Send(tick => new RampOrder(ship.Id, false) { Tick = tick });
+        sim.Run(2);
+
+        Assert.Equal(raised, !ship.Ramps[0].Down);
     }
 
     /// <summary>

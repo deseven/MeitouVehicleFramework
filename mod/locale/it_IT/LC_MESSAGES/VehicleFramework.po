@@ -57,6 +57,24 @@ msgstr "Alza: {1}"
 msgid "Raise ramp"
 msgstr "Alza la rampa"
 
+msgid "Dock at wall"
+msgstr "Accosta al muro"
+
+msgid "There is no wall there to dock at."
+msgstr "Lì non c'è nessun muro a cui accostare."
+
+msgid "The wall there is too high for the ramp."
+msgstr "Lì il muro è troppo alto per la rampa."
+
+msgid "There is no place at that wall where the ramp comes to lie on its top."
+msgstr "Su quel muro non c'è un punto in cui la rampa possa poggiare in cima."
+
+msgid "{1} could not line up with the wall."
+msgstr "{1} non è riuscito ad allinearsi al muro."
+
+msgid "{1} can't dock at a wall from here."
+msgstr "{1} non può accostare a un muro da qui."
+
 msgid "Recover"
 msgstr "Recupera"
 
@@ -860,3 +878,21 @@ msgstr "Stato dei veicoli"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Extend braces"
+msgstr "Estendi i puntelli"
+
+msgid "Retract braces"
+msgstr "Ritira i puntelli"
+
+msgid "The braces do not reach the ground here."
+msgstr "Qui i puntelli non arrivano a terra."
+
+msgid "The braces can only be moved with the ramp raised."
+msgstr "I puntelli si possono muovere solo con la rampa alzata."
+
+msgid "The braces can only be extended when the vehicle stands still."
+msgstr "I puntelli si possono estendere solo a veicolo fermo."
+
+msgid "The ramp can only be lowered once the braces are set."
+msgstr "La rampa si può abbassare solo quando i puntelli sono in posizione."

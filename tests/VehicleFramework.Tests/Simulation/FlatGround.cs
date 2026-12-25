@@ -20,6 +20,18 @@ sealed class FlatGround(float terrain, float? lakeBed = null, Func<float, float,
 
     public float GroundHeight(float x, float z) => MathF.Max(Terrain(x, z), WorldWater.Height);
 
+    /// <summary>
+    /// The floors over the terrain characters walk on, by x and z (a wall's top; null: none there): those over a point's head are not its ground.
+    /// </summary>
+    public Func<float, float, float?>? Floors { get; set; }
+
+    public float GroundHeight(float x, float z, float nearY) => Floors?.Invoke(x, z) is { } floor && floor <= nearY + StandRise ? floor : GroundHeight(x, z);
+
+    /// <summary>
+    /// How far over a point a floor still is its ground (units), as the engine's walkability has it.
+    /// </summary>
+    const float StandRise = 12;
+
     public float TerrainHeight(float x, float z) => Terrain(x, z);
 
     public bool IsWalkable(float x, float z) => Terrain(x, z) > WorldWater.Height;

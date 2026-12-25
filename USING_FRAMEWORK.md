@@ -114,6 +114,7 @@ There is no way yet to build or buy a vehicle in play: for now they come from th
 | [Walkers](docs/walkers.md) | Machines on legs (experimental). |
 | [Aircraft](docs/aircraft.md) | Helicopters and airships. |
 | [Decks and ramps](docs/decks-and-ramps.md) | Carrying characters, buildings and other vehicles. |
+| [Armour plates](docs/armour.md) | Cover with a health of its own for those behind it. |
 | [Looks and sound](docs/looks-and-sound.md) | Moving parts, lights, smoke, engine and horn sounds, voices of your own. |
 | [Extending](docs/extending.md) | Events, commands and state for your own code, custom explosions. |
 

@@ -218,7 +218,9 @@ internal static class FuelTanks
     /// </summary>
     internal static void Put(ItemInstance item, float capacity, float litres, string mark)
     {
-        litres = capacity - litres < Snap ? capacity : litres < Snap ? 0 : Math.Clamp(litres, 0, capacity);
+        // Taken as full only when filled: a full tank taken down by less than that (a small engine idling a tick) was put back full, and never burnt.
+        bool filled = litres > Litres(item, capacity);
+        litres = filled && capacity - litres < Snap ? capacity : litres < Snap ? 0 : Math.Clamp(litres, 0, capacity);
         float share = capacity > 0 ? litres / capacity : 0;
         // A tank in a slot that holds what its record does keeps the litres themselves.
         item.Charges = Full(item) == capacity ? litres : share * Full(item);

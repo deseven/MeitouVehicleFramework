@@ -212,10 +212,11 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     public static bool Holds(Vehicle v) => v.Combat is { Fighting: true };
 
     /// <summary>
-    /// Whether the AI drives <paramref name="v"/>: its route is the AI's steer, its near search or the drive back to its place after a fight.
+    /// Whether the AI drives <paramref name="v"/>: its route is the AI's steer, its near search or the drive back to its place after a fight. One
+    /// docking (<see cref="VehicleDocking"/>) steers as the AI does, by the player's order.
     /// </summary>
     public static bool Drives(Vehicle v) =>
-        v.Route.Tactic is not null || v.Combat is { } state && (state.Homing || state.Seeking && v.Route.Chase is not null);
+        v.Route.Dock is null && (v.Route.Tactic is not null || v.Combat is { } state && (state.Homing || state.Seeking && v.Route.Chase is not null));
 
     /// <summary>
     /// Whether <paramref name="v"/>'s stance keeps its riders in their seats in a fight, moving or not: told to keep out of it, nobody gets out
@@ -595,7 +596,8 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     /// </summary>
     internal static bool Ordered(Vehicle v) =>
         !Drives(v)
-        && (v.Route.Goal is not null || v.Route.Final is not null || v.Route.Steering || v.PlayerMove is not null || v.Flight is { Landing: true } or { LandAsked: true });
+        && (v.Route.Dock is not null || v.Route.Goal is not null || v.Route.Final is not null || v.Route.Steering || v.PlayerMove is not null
+            || v.Flight is { Landing: true } or { LandAsked: true });
 
     /// <summary>
     /// How long a ground vehicle the AI drives may get no farther than <see cref="PinnedMove"/> (units, or its length) with hostiles at its body
@@ -741,7 +743,7 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     /// </summary>
     static void Let(Vehicle v, CombatState state)
     {
-        if (v.Route.Tactic is not null || state.Seeking && v.Route.Chase is not null) v.Route.Set(null);
+        if (v.Route is { Tactic: not null, Dock: null } || state.Seeking && v.Route.Chase is not null) v.Route.Set(null);
         state.Seeking = false;
     }
 
@@ -753,8 +755,8 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     static bool Yields(World world, Vehicle v, CombatState state)
     {
         bool recent = state.OrderTick != long.MinValue && world.Tick - state.OrderTick < YieldSeconds / world.TickSeconds;
-        bool driving = state.PlayerDrives && v.Route.Tactic is null
-            && (v.Route.Goal is not null || v.Route.Final is not null || v.Route.Steering || v.Flight is { Landing: true } or { LandAsked: true } or { DirectLeft: > 0 });
+        bool driving = state.PlayerDrives && (v.Route.Dock is not null || v.Route.Tactic is null
+            && (v.Route.Goal is not null || v.Route.Final is not null || v.Route.Steering || v.Flight is { Landing: true } or { LandAsked: true } or { DirectLeft: > 0 }));
         if (!recent && !driving) state.PlayerDrives = false;
         return state.PlayerDrives && (recent || driving);
     }

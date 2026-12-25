@@ -111,7 +111,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// The terrain at full resolution for the searches (made when first asked for): the game's heightmap, or without it (a world
     /// that is not the game's) the walkability's terrain.
     /// </summary>
-    FullTerrain Terrain => _terrain ??= new FullTerrain(walkability, heightmap);
+    internal FullTerrain Terrain => _terrain ??= new FullTerrain(walkability, heightmap);
 
     /// <summary>
     /// The level's roads (null: none, or a world without a navmesh).

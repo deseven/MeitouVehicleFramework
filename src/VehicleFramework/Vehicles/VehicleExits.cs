@@ -51,7 +51,8 @@ internal sealed class VehicleExits
     /// Whether the driver of <paramref name="v"/> has a task now: told to go, going to its goal or standing for it (its turn in a column, the others, held
     /// up), or the combat AI fighting it (<see cref="VehicleCombat.Holds"/>).
     /// </summary>
-    static bool Tasked(Vehicle v) => v.Route.Goal is not null || v.Route.Final is not null || v.PlayerMove is not null || VehicleCombat.Holds(v);
+    static bool Tasked(Vehicle v) =>
+        v.Route.Goal is not null || v.Route.Final is not null || v.Route.Dock is not null || v.PlayerMove is not null || VehicleCombat.Holds(v);
 
     /// <summary>
     /// Marks the tick if the driver of <paramref name="v"/> has a task (<see cref="Vehicle.CommittedTick"/>): every tick, before the riders are

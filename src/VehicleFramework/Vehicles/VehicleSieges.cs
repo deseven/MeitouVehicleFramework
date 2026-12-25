@@ -226,7 +226,8 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
 
     /// <summary>
     /// In reach: the walk ends, the besieger faces the body's side and swings (the bash clip); a landing blow takes the door's damage of its
-    /// packet off the vehicle (<see cref="LockSystem.BlowDamage"/>), shown as a building's hit, and may break it.
+    /// packet off the vehicle (<see cref="LockSystem.BlowDamage"/>), shown as a building's hit, and may break it; an armour plate that stands there
+    /// takes it instead (<see cref="VehicleArmour.Bashed"/>).
     /// </summary>
     void Swing(World world, CombatSystem combat, LockSystem locks, Vehicle v, int s, ref CharacterHot n, CharacterCold c, Vector3 side, CharacterId target)
     {
@@ -243,13 +244,15 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
         if (!locks.BashBlowLands(c, world.Tick, world.TickSeconds)) return;
 
         var packet = locks.Packet(c);
+        float damage = packet is var (cut, blunt, animal) ? LockSystem.BlowDamage(cut, blunt, animal) : BareBlow;
+        if (vehicles.Armour.Bashed(world, v, side, ArmReach, damage, world.Characters.IdOf(s))) return;
+
         if (Exposed(world, v, target, side, c) is { } rider)
         {
             Strike(world, combat, v, s, rider, packet);
             return;
         }
 
-        float damage = packet is var (cut, blunt, animal) ? LockSystem.BlowDamage(cut, blunt, animal) : BareBlow;
         world.Floaters?.Enqueue(Floater.BuildingHit(side, (int)damage));
         vehicles.Hurt(world, v, damage, DamageCause.Bash, world.Characters.IdOf(s));
     }

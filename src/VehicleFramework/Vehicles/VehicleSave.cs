@@ -7,7 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its <c>IModSaveData</c>): a JSON object with the number of the
 /// last notice read, whether the world's fuel items were given their charges (<see cref="FuelItems.TopUp"/>; absent in an older save) and the list of the vehicles (a save from before the notices' number is that list alone), each with its definition, pose, riders (by lasting id, seated again at the first step once they are in
-/// the world), ramps (the first's down or not, and all of them only for a vehicle with several), damage, the chassis' own tanks' litres and the tanks' switches, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section; a tank's litres are its item's charges), how it stood or moved (wheel compressions, velocity, parked), its inventory's items (the engine's container format; a storage of several grids
+/// the world), ramps (the first's down or not, and all of them only for a vehicle with several), damage, the chassis' own tanks' litres and the tanks' switches, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section; a tank's litres are its item's charges), how it stood or moved (wheel compressions, velocity, parked, its load and its body's mass), its inventory's items (the engine's container format; a storage of several grids
 /// the first's there and the others' in <c>MoreItems</c>, absent with one) and its ammo store's (<c>Ammo</c>, the same format; absent when empty). Those on its deck are not kept, and its cargo (the buildings there) only by id, for when
 /// its definition is gone: both are taken aboard again where they stand. Neither is a driver's route: a vehicle under way coasts to a stop after a load.
 /// </summary>
@@ -56,6 +56,12 @@ static class VehicleSave
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public float? CruiseHeight { get; init; }
         /// <summary>
+        /// Whether an air vehicle fell, its rotor's speed then and its engine's share of power (absent: not falling, and full power).
+        /// </summary>
+        public bool Falling { get; init; }
+        public float? Rotor { get; init; }
+        public float? Power { get; init; }
+        /// <summary>
         /// Who holds each seat as a job, by seat, as <see cref="Riders"/> are written (null: nobody).
         /// </summary>
         public string[]? SeatJobs { get; init; }
@@ -72,12 +78,25 @@ static class VehicleSave
         public float[]? Motion { get; init; }
         public int Still { get; init; }
         public bool Held { get; init; }
+        /// <summary>
+        /// Its load as last counted and the mass its body was last given (absent: none, or a save from before them: counted anew).
+        /// </summary>
+        public float? Load { get; init; }
+        public float? BodyMass { get; init; }
         public bool Down { get; init; }
         public float[]? Walk { get; init; }
         /// <summary>
         /// The ticks a hull has lain tilted past the recovery tilt (<see cref="Vehicle.TiltedTicks"/>; absent: none).
         /// </summary>
         public int? Tilted { get; init; }
+        /// <summary>
+        /// The damage each armour plate has taken (<see cref="Vehicle.PlateDamage"/>; absent: none).
+        /// </summary>
+        public float[]? Plates { get; init; }
+        /// <summary>
+        /// Its braces while they are out (<see cref="BraceState.Write"/>; absent: drawn in).
+        /// </summary>
+        public float[]? Braces { get; init; }
         /// <summary>
         /// A hull's screw as it turns (<see cref="Vehicle.ScrewShare"/>; absent: idle).
         /// </summary>
@@ -201,14 +220,21 @@ static class VehicleSave
             CombatStance = (int)v.CombatStance,
             CruiseHeight = v.CruiseHeight,
             Cargo = v.Cargo,
+            Falling = v.Falling,
+            Rotor = v.Rotor,
+            Power = v.Power,
             SeatJobs = v.SeatJobs is { } jobs && jobs.Any(j => !j.IsNone) ? [.. jobs.Select(j => j.ToString())] : null,
             Wheels = v.Wheels,
             Motion = v.Motion,
             Still = v.Still,
             Held = v.Held,
+            Load = v.Load,
+            BodyMass = v.BodyMass,
             Down = v.Down,
             Walk = v.Walk,
             Tilted = v.Tilted,
+            Plates = v.Plates,
+            Braces = v.Braces,
             Screw = v.Screw,
             Screws = v.Screws,
             Anchors = v.Anchors,
@@ -281,15 +307,22 @@ static class VehicleSave
                 SpeedLimit = Known((SpeedLimit)Math.Clamp(e.SpeedLimit, byte.MinValue, byte.MaxValue)),
                 CombatStance = Known((CombatStance)Math.Clamp(e.CombatStance, byte.MinValue, byte.MaxValue)),
                 CruiseHeight = e.CruiseHeight,
+                Falling = e.Falling,
+                Rotor = e.Rotor,
+                Power = e.Power,
                 SeatJobs = e.SeatJobs?.Select(Rider).ToArray(),
                 Cargo = e.Cargo,
                 Wheels = e.Wheels,
                 Motion = e.Motion,
                 Still = e.Still,
                 Held = e.Held,
+                Load = e.Load,
+                BodyMass = e.BodyMass,
                 Down = e.Down,
                 Walk = e.Walk,
                 Tilted = e.Tilted,
+                Plates = e.Plates,
+                Braces = e.Braces,
                 Screw = e.Screw,
                 Screws = e.Screws is { } screws && screws.All(float.IsFinite) ? screws : null,
                 Anchors = e.Anchors,

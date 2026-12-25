@@ -25,6 +25,10 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
     /// </summary>
     const float DeckShare = 0.3f, LeastShare = 0.05f, OtherPush = 0.5f, KnockOutSeconds = 5;
     /// <summary>
+    /// The share of the game's debug explosion at its radius, as for the characters it strikes.
+    /// </summary>
+    const float DebugEdge = 0.35f;
+    /// <summary>
     /// Sets the blast's rolls apart from the crashes' (they share a purpose).
     /// </summary>
     const ulong Salt = 0xB1A57_0000_0000UL;
@@ -98,7 +102,7 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
         Deck(world, v, blast, point, first ? DeckShare : 0);
         system.Loose(world, v);
         Push(physics, v, under, way, impulse, blast.MaxSpeed);
-        Bystanders(world, blast, point, thrown, -1, null);
+        Bystanders(world, blast, point, thrown, -1, null, sheltered: at => system.Armour.Between(point, at, burst: true) is not null);
         Others(world, system, physics, v, blast, point, impulse, first ? DeckShare : 0);
     }
 
@@ -107,16 +111,37 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
     /// thrown as by a vehicle's blast (own side included), and the vehicles within it are pushed and damaged, all by their distance; a victim not
     /// of the <paramref name="shooter"/>'s faction (a slot; -1: nobody) blames it as for a blow (<see cref="Combat.CombatSystem.ModBlow"/>).
     /// Those riding a vehicle or on its deck are sheltered by it, whoever and whatever has a building of <paramref name="cover"/> between it and
-    /// the point by that (null: no buildings). <paramref name="key"/> sets its rolls apart. The characters it struck, with their shares of it.
+    /// the point by that (null: no buildings), and a bystander behind an armour plate by the plate. <paramref name="key"/> sets its rolls apart. The
+    /// characters it struck, with their shares of it.
     /// </summary>
     public List<(int Slot, float Share)> Burst(World world, VehicleSystem system, VehiclePhysics? physics, BlastDefinition blast, Vector3 point,
         int shooter, ulong key, BuildingCover? cover = null)
     {
         var struck = new List<(int Slot, float Share)>();
         Func<Vector3, bool>? sheltered = cover is null ? null : at => cover.Shelters(world, point, at);
-        Bystanders(world, blast, point, [], shooter, struck, key, sheltered);
+        Bystanders(world, blast, point, [], shooter, struck, key, at => sheltered?.Invoke(at) == true || system.Armour.Between(point, at, burst: true) is not null);
         if (physics is not null) Others(world, system, physics, null, blast, point, blast.Impulse, 0, sheltered);
         return struck;
+    }
+
+    /// <summary>
+    /// The game's debug explosion (the console's <c>explode</c>, "explode-click"), which itself strikes characters only: the vehicles within its
+    /// radius of its point on the ground, their plates first, take its damage by their distance and are pushed as much less or more than by a
+    /// destroyed vehicle's blast as it does less or more damage. One with numbers that are none does nothing, as in the game.
+    /// </summary>
+    public void Debug(World world, VehicleSystem system, VehiclePhysics physics, DebugExplode explosion)
+    {
+        if (!float.IsFinite(explosion.At.X) || !float.IsFinite(explosion.At.Y) || !float.IsFinite(explosion.Radius) || !float.IsFinite(explosion.Damage)
+            || explosion.Radius <= 0 || explosion.Damage <= 0)
+            return;
+
+        var usual = BlastDefinition.Default;
+        var blast = usual with
+        {
+            Reach = explosion.Radius, Damage = explosion.Damage, Edge = DebugEdge, Impulse = usual.Impulse * explosion.Damage / usual.Damage,
+        };
+        var point = new Vector3(explosion.At.X, world.Walkability.TerrainHeight(explosion.At.X, explosion.At.Y), explosion.At.Y);
+        Others(world, system, physics, null, blast, point, blast.Impulse, 0);
     }
 
     /// <summary>
@@ -222,7 +247,8 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
 
     /// <summary>
     /// The other vehicles within reach of the point (from their body's nearest side, unless that is <paramref name="sheltered"/>), and those on
-    /// the blown one's deck (<paramref name="least"/> at least): let go, pushed away from the point and up, and damaged, by their share.
+    /// the blown one's deck (<paramref name="least"/> at least): let go, pushed away from the point and up, and damaged, by their share; one behind an
+    /// armour plate leaves the damage to its plates (<see cref="VehicleArmour.Burst"/>).
     /// </summary>
     void Others(World world, VehicleSystem system, VehiclePhysics physics, Vehicle? v, BlastDefinition blast, Vector3 point, float impulse, float least,
         Func<Vector3, bool>? sheltered = null)
@@ -235,12 +261,17 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
             var local = Vector3.Transform(point - other.Position, Quaternion.Conjugate(other.Rotation));
             var nearest = other.Position + Vector3.Transform(Vector3.Clamp(local, -half, half), other.Rotation);
             float share = blast.Share(Vector3.Distance(nearest, point));
-            if (v is not null && (other.Carrier?.Vehicle == v.Id || VehicleLoads.OnDeck(other, v))) share = MathF.Max(share, least);
-            if (share < LeastShare || sheltered?.Invoke(nearest) == true) continue;
+            bool aboard = v is not null && (other.Carrier?.Vehicle == v.Id || VehicleLoads.OnDeck(other, v));
+            if (aboard) share = MathF.Max(share, least);
+            if ((share < LeastShare && other.Definition.Plates.Count == 0) || sheltered?.Invoke(nearest) == true) continue;
+
+            // The plates may stand far above the body the share is by.
+            bool spared = !aboard && !other.Destroyed && system.Armour.Burst(world, other, blast, point, LeastShare);
+            if (share < LeastShare) continue;
 
             system.Loose(world, other);
             Push(physics, other, nearest, Away(world, (ulong)other.Id.Value, other.Position, point), impulse * share * OtherPush, blast.MaxSpeed * share);
-            system.Hurt(world, other, blast.Damage * share, DamageCause.Blast);
+            if (!spared) system.Hurt(world, other, blast.Damage * share, DamageCause.Blast);
         }
     }
 

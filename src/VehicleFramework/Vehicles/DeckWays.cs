@@ -70,7 +70,8 @@ internal sealed class DeckWays
         _carrier = carrier.Definition;
         _floors = DeckFloor.Of(world, carrier, _deck);
         _others = others;
-        _boxes = [.. _carrier.Boxes, .. VehicleDeckNav.Fence(_carrier)];
+        // A hollow level's floor overhead is in the way of what is driven under it.
+        _boxes = [.. _carrier.Boxes, .. VehicleDeckNav.Fence(_carrier), .. VehicleDeckNav.LevelSteps(_carrier, hollow: true)];
         _height = v.Size.Y;
         Reach = v.HalfWidth + SideGap;
 
@@ -83,7 +84,7 @@ internal sealed class DeckWays
         for (int i = 0; i < count; i++)
         {
             var at = Middle(i);
-            _floor[i] = _deck.FloorAt(at) ?? float.NaN;
+            _floor[i] = _deck.GroundAt(at) ?? float.NaN;
             _solid[i] = float.IsNaN(_floor[i]) || Solid(at, _floor[i]);
         }
 
@@ -174,7 +175,7 @@ internal sealed class DeckWays
             for (int s = -lanes; s <= lanes; s++)
             {
                 var at = a + along * ((float)i / steps) + side * (half * s / lanes);
-                if (_deck.FloorAt(at) is not { } floor || Solid(at, floor)) return false;
+                if (_deck.GroundAt(at) is not { } floor || Solid(at, floor)) return false;
             }
         }
 
@@ -184,7 +185,7 @@ internal sealed class DeckWays
     /// <summary>
     /// The floor's height at (x, z) (the deck's off it).
     /// </summary>
-    public float FloorOr(Vector2 at) => _deck.FloorOr(at);
+    public float FloorOr(Vector2 at) => _deck.GroundAt(at) ?? _deck.Height;
 
     /// <summary>
     /// The cell at (x, z) when it is open, else null.

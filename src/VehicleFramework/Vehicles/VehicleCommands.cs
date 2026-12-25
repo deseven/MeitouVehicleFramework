@@ -88,6 +88,19 @@ public sealed record RampOrder(VehicleId Vehicle, bool Lower) : SimCommand
 }
 
 /// <summary>
+/// The driver's Extend braces / Retract braces: the vehicle's braces (<see cref="VehicleDefinition.Braces"/>) go down and stand it upright
+/// (<see cref="Down"/>) or are drawn in, when the rules let them (<see cref="VehicleBraces"/>); the player is told when they do not. Nothing for a
+/// vehicle without braces.
+/// </summary>
+public sealed record BraceOrder(VehicleId Vehicle, bool Down) : SimCommand;
+
+/// <summary>
+/// The driver's Dock at wall: the vehicle drives up to the wall at <see cref="Point"/> (on it, or at its foot) and lowers its ramp onto its top
+/// (<see cref="VehicleDocking"/>); the player is told when it can't. Nothing for a vehicle without a ramp that high at its front or back.
+/// </summary>
+public sealed record DockOrder(VehicleId Vehicle, System.Numerics.Vector3 Point) : SimCommand;
+
+/// <summary>
 /// The driver's Drop anchor / Weigh anchor: a hull's anchors are let go (<see cref="Drop"/>) or hauled up, when the rules let them
 /// (<see cref="VehicleAnchors"/>); the player is told when they do not. Nothing for a vehicle without anchors.
 /// </summary>
@@ -155,6 +168,11 @@ public sealed record RefuelJobOrder(IReadOnlyList<CharacterId> Characters) : Ord
 /// does, and breaks when that uses up its health.
 /// </summary>
 public sealed record DamageVehicle(VehicleId Vehicle, float Damage) : SimCommand;
+
+/// <summary>
+/// Damage dealt to one armour plate of a vehicle (its index in <see cref="VehicleDefinition.Plates"/>), as by a hit it stops.
+/// </summary>
+public sealed record DamagePlate(VehicleId Vehicle, int Plate, float Damage) : SimCommand;
 
 /// <summary>
 /// Recover on a flipped vehicle without a deck: it is put down upright on the nearest level spot round it. With

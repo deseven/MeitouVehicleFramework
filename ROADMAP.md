@@ -21,7 +21,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Combat AI for crews and convoys
 - Convoys that set off, drive and park without getting in each other's way
 - The player's settings of each vehicle, with a toolbar and a HUD, and of the framework as a whole
-- Bigger carriers: several ramps, decks of several levels
+- Bigger carriers: several ramps, decks of several levels, storeys over one another
 - Ships on real waves, moved by their screws, rudders and thrusters
 
 ## Phase III: a place in the world

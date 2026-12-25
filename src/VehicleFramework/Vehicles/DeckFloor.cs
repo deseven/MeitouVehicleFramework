@@ -3,8 +3,9 @@ using System.Numerics;
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// A closed deck's floor as its passengers walk it: a grid of the vehicle's x and z over the deck, its pockets and its levels, a cell free where one
-/// may stand (on the deck, clear of the body boxes standing on it and of the buildings it carries) with its floor's height, and the ways round what
+/// A closed deck's floor as its passengers walk it: a grid of the vehicle's x and z over the deck, its pockets and its levels, in layers where
+/// hollow levels lie over other floors (a cell for each floor over a square), a cell free where one may stand (on the deck, clear of the body
+/// boxes standing on it, of the buildings it carries and of a hollow level's floor overhead) with its floor's height, and the ways round what
 /// stands on it, from cell to cell only within the deck's step (up a slope, never off a raised level's edge). Derived from
 /// the definition and the cargo, made again when either changes (<see cref="Of"/>): not saved.
 /// </summary>
@@ -23,15 +24,23 @@ internal sealed class DeckFloor
     /// The most ways kept (one per goal cell) before they are dropped, a straight and a diagonal step's cost, and a cell no way reaches.
     /// </summary>
     const int MostWays = 32, Straight = 10, Diagonal = 14, NoWay = int.MaxValue;
+    /// <summary>
+    /// The room a walker needs over a floor (units: a person's height): a hollow level's floor lower than this over a cell's closes it.
+    /// </summary>
+    internal const float Headroom = 18;
 
     readonly VehicleDefinition _definition;
     readonly int _cargo;
     readonly bool _pending;
     readonly Vector2 _origin;
-    readonly int _width, _length;
+    /// <summary>
+    /// The grid's squares across and along, how many squares a layer has, and how many layers (the most floors over one square).
+    /// </summary>
+    readonly int _width, _length, _squares, _layers;
     readonly bool[] _free;
     /// <summary>
-    /// Each cell's floor height (the deck's levels; the deck's height without them), and the most two neighbouring cells may differ by.
+    /// Each cell's floor height (the deck's levels; the deck's height without them; NaN for a layer its square has no floor in), and the most two
+    /// neighbouring cells may differ by.
     /// </summary>
     readonly float[] _floor;
     readonly float _step;
@@ -50,17 +59,31 @@ internal sealed class DeckFloor
         _origin = min;
         _width = Math.Max(1, (int)MathF.Ceiling((max.X - min.X) / Cell));
         _length = Math.Max(1, (int)MathF.Ceiling((max.Y - min.Y) / Cell));
-        _free = new bool[_width * _length];
+        _squares = _width * _length;
+        var floors = new List<float>[_squares];
+        for (int i = 0; i < _squares; i++) floors[i] = deck.FloorsAt(Square(i));
+
+        _layers = Math.Max(1, floors.Max(f => f.Count));
+        _free = new bool[_squares * _layers];
         _floor = new float[_free.Length];
         _step = deck.Step;
         _sites = Sites(world, v, out _pending);
         _gap = new float[_free.Length];
         Array.Fill(_gap, float.NaN);
+        // Every floor before any is asked whether it is free: that reads the floors over and under it too (Built).
+        for (int i = 0; i < _floor.Length; i++)
+        {
+            var list = floors[i % _squares];
+            int layer = i / _squares;
+            _floor[i] = layer < list.Count ? list[layer] : list.Count == 0 && layer == 0 ? deck.Height : float.NaN;
+        }
+
         for (int i = 0; i < _free.Length; i++)
         {
-            var at = Middle(i);
-            _floor[i] = deck.FloorOr(at);
-            _free[i] = OnDeck(deck, at) && !InBox(v.Definition, _floor[i], at) && !Built(at, _floor[i]);
+            var (at, list) = (Square(i % _squares), floors[i % _squares]);
+            int layer = i / _squares;
+            _free[i] = layer < list.Count && OnDeck(deck, at, _floor[i]) && !Overhead(deck, at, _floor[i]) && !InBox(v.Definition, _floor[i], at)
+                && !Built(at, _floor[i]);
         }
     }
 
@@ -72,11 +95,12 @@ internal sealed class DeckFloor
     public bool Built(Vector2 at, float height)
     {
         if (_sites.Count == 0) return false;
-        if (CellAt(at) is not int cell) return Gap(at, height) < Margin;
+        var point = new Vector3(at.X, height, at.Y);
+        if (CellAt(point) is not int cell || float.IsNaN(_floor[cell])) return Gap(at, height) < Margin;
 
         var middle = Middle(cell);
-        if (float.IsNaN(_gap[cell])) _gap[cell] = Gap(middle, _floor[cell]);
-        float off = Vector3.Distance(new Vector3(at.X, height, at.Y), new Vector3(middle.X, _floor[cell], middle.Y));
+        if (float.IsNaN(_gap[cell])) _gap[cell] = Gap(new Vector2(middle.X, middle.Z), middle.Y);
+        float off = Vector3.Distance(point, middle);
         if (_gap[cell] - off >= Margin) return false;
 
         return _gap[cell] + off < Margin || Gap(at, height) < Margin;
@@ -150,9 +174,9 @@ internal sealed class DeckFloor
     /// Whether (x, z) is on the deck with <see cref="Margin"/> to its edge: in its rectangle, or in a pocket reached from the rectangle's side; on
     /// a deck with levels, wherever the floor reaches <see cref="Margin"/> round it within the deck's step (no nearer an edge or a drop).
     /// </summary>
-    static bool OnDeck(DeckDefinition deck, Vector2 at)
+    static bool OnDeck(DeckDefinition deck, Vector2 at, float floor)
     {
-        if (deck.Levels.Count > 0) return WithinStep(deck, at);
+        if (deck.Levels.Count > 0) return WithinStep(deck, at, floor);
         if (Inside(deck.Min, deck.Max, at)) return true;
 
         foreach (var pocket in deck.Pockets)
@@ -167,21 +191,36 @@ internal sealed class DeckFloor
     }
 
     /// <summary>
-    /// Whether the floor is there at (x, z) and at <see cref="Margin"/> from it every way, all within the deck's step of each other.
+    /// Whether the floor at <paramref name="here"/> over (x, z) goes on at <see cref="Margin"/> from it every way, all within the deck's step of it.
     /// </summary>
-    static bool WithinStep(DeckDefinition deck, Vector2 at)
+    static bool WithinStep(DeckDefinition deck, Vector2 at, float here)
     {
-        if (deck.FloorAt(at) is not { } here) return false;
-
         for (int dz = -1; dz <= 1; dz++)
         {
             for (int dx = -1; dx <= 1; dx++)
             {
-                if (deck.FloorAt(at + new Vector2(dx, dz) * Margin) is not { } there || MathF.Abs(there - here) > deck.Step) return false;
+                if (deck.FloorAt(at + new Vector2(dx, dz) * Margin, here) is not { } there || MathF.Abs(there - here) > deck.Step) return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Whether a hollow level's floor over (x, z) hangs lower than <see cref="Headroom"/> over the floor at <paramref name="floor"/> (one more than
+    /// the deck's step over it: a slope that starts there is walked onto).
+    /// </summary>
+    static bool Overhead(DeckDefinition deck, Vector2 at, float floor)
+    {
+        foreach (var level in deck.Levels)
+        {
+            if (!level.Hollow || !level.Contains(at)) continue;
+
+            float top = level.HeightAt(at.Y);
+            if (top > floor + deck.Step && top - level.Thickness < floor + Headroom) return true;
+        }
+
+        return false;
     }
 
     static bool Inside(Vector2 min, Vector2 max, Vector2 at) =>
@@ -207,21 +246,22 @@ internal sealed class DeckFloor
     #region Walking
 
     /// <summary>
-    /// Whether one may stand at (x, z).
+    /// Whether one may stand at <paramref name="at"/> (the vehicle's space; its height picks the floor).
     /// </summary>
-    public bool Free(Vector2 at) => CellAt(at) is int cell && _free[cell];
+    public bool Free(Vector3 at) => CellAt(at) is int cell && _free[cell];
 
     /// <summary>
-    /// The free place nearest (x, z): itself when one may stand there, else the middle of the nearest free cell (itself on a deck with none).
+    /// The free place nearest <paramref name="at"/>: itself when one may stand there, else the middle of the nearest free cell on its floor
+    /// (itself on a deck with none).
     /// </summary>
-    public Vector2 Near(Vector2 at) => Free(at) || Nearest(at) is not int cell ? at : Middle(cell);
+    public Vector3 Near(Vector3 at) => Free(at) || Nearest(at) is not int cell ? at : Middle(cell);
 
     /// <summary>
     /// Where one at <paramref name="from"/> walks now on its way to <paramref name="goal"/>: straight at the goal when nothing stands between,
     /// else at the farthest cell of the way round it sees; out of what it stands in first, and into what the goal lies in last (a seat, a bed,
     /// a turret's place). Null when no way leads there.
     /// </summary>
-    public Vector2? Toward(Vector2 from, Vector2 goal)
+    public Vector3? Toward(Vector3 from, Vector3 goal)
     {
         if (Nearest(from) is not int at || Nearest(goal) is not int end) return goal;
         if (at == end) return goal;
@@ -257,7 +297,7 @@ internal sealed class DeckFloor
     }
 
     /// <summary>
-    /// Each free cell's distance to <paramref name="goal"/> over free cells, kept per goal.
+    /// Every cell's cost to <paramref name="goal"/> over the free cells (<see cref="NoWay"/> where none leads), kept for later walkers.
     /// </summary>
     int[] Way(int goal)
     {
@@ -286,47 +326,51 @@ internal sealed class DeckFloor
     }
 
     /// <summary>
-    /// The free cells one step from <paramref name="cell"/> with the step's cost: the four beside it and the diagonals whose both sides are free
-    /// (no corner is cut), each whose floor is within the deck's step of this one's.
+    /// The free cells next to <paramref name="cell"/> (a diagonal one only with both squares beside it free there), on a floor within the deck's
+    /// step of its own, and each step's cost.
     /// </summary>
     IEnumerable<(int Cell, int Cost)> Steps(int cell)
     {
-        int x = cell % _width, z = cell / _width;
+        int square = cell % _squares, x = square % _width, z = square / _width;
+        float floor = _floor[cell];
         for (int dz = -1; dz <= 1; dz++)
         {
             for (int dx = -1; dx <= 1; dx++)
             {
-                if (dx == 0 && dz == 0 || !IsFree(x + dx, z + dz)) continue;
-                if (dx != 0 && dz != 0 && !(IsFree(x + dx, z) && IsFree(x, z + dz))) continue;
-                if (MathF.Abs(_floor[(z + dz) * _width + x + dx] - _floor[cell]) > _step) continue;
+                if (dx == 0 && dz == 0) continue;
+                if (dx != 0 && dz != 0 && (!FreeAt(x + dx, z, floor).Any() || !FreeAt(x, z + dz, floor).Any())) continue;
 
-                yield return ((z + dz) * _width + x + dx, dx != 0 && dz != 0 ? Diagonal : Straight);
+                foreach (int next in FreeAt(x + dx, z + dz, floor)) yield return (next, dx != 0 && dz != 0 ? Diagonal : Straight);
             }
         }
     }
 
     /// <summary>
-    /// Whether the straight line between two points crosses free cells only, none a step higher or lower than the deck's step from the one before.
+    /// Whether the straight line from <paramref name="from"/> to <paramref name="to"/> stays on free cells, each within the deck's step of the
+    /// last, and ends on the goal's floor.
     /// </summary>
-    bool Clear(Vector2 from, Vector2 to)
+    bool Clear(Vector3 from, Vector3 to)
     {
-        int steps = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(from, to) / (Cell / 2)));
-        float last = float.NaN;
+        var (a, b) = (new Vector2(from.X, from.Z), new Vector2(to.X, to.Z));
+        int steps = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(a, b) / (Cell / 2)));
+        float last = from.Y;
+        int? cell = null;
         for (int k = 0; k <= steps; k++)
         {
-            if (CellAt(Vector2.Lerp(from, to, (float)k / steps)) is not int cell || !_free[cell]) return false;
-            if (MathF.Abs(_floor[cell] - last) > _step) return false;
+            var at = Vector2.Lerp(a, b, (float)k / steps);
+            cell = CellAt(new Vector3(at.X, last, at.Y));
+            if (cell is not int c || !_free[c] || MathF.Abs(_floor[c] - last) > _step) return false;
 
-            last = _floor[cell];
+            last = _floor[c];
         }
 
-        return true;
+        return cell == CellAt(to);
     }
 
     /// <summary>
-    /// The free cell nearest (x, z) by its middle (the first of equals), or null on a deck with none.
+    /// The free cell at <paramref name="at"/>, else the nearest free one (by the floors' heights too); null on a deck with none.
     /// </summary>
-    int? Nearest(Vector2 at)
+    int? Nearest(Vector3 at)
     {
         if (CellAt(at) is int own && _free[own]) return own;
 
@@ -334,7 +378,7 @@ internal sealed class DeckFloor
         float least = float.MaxValue;
         for (int i = 0; i < _free.Length; i++)
         {
-            if (!_free[i] || Vector2.DistanceSquared(Middle(i), at) is var d && d >= least) continue;
+            if (!_free[i] || Vector3.DistanceSquared(Middle(i), at) is var d && d >= least) continue;
 
             (best, least) = (i, d);
         }
@@ -342,15 +386,62 @@ internal sealed class DeckFloor
         return best;
     }
 
-    bool IsFree(int x, int z) => x >= 0 && z >= 0 && x < _width && z < _length && _free[z * _width + x];
-
-    int? CellAt(Vector2 at)
+    /// <summary>
+    /// The free cells over the square (x, z) whose floors are within the deck's step of <paramref name="floor"/> (where a slope leaves a floor, both).
+    /// </summary>
+    IEnumerable<int> FreeAt(int x, int z, float floor)
     {
-        int x = (int)MathF.Floor((at.X - _origin.X) / Cell), z = (int)MathF.Floor((at.Y - _origin.Y) / Cell);
-        return x >= 0 && z >= 0 && x < _width && z < _length ? z * _width + x : null;
+        if (x < 0 || z < 0 || x >= _width || z >= _length) yield break;
+
+        for (int layer = 0; layer < _layers; layer++)
+        {
+            int cell = layer * _squares + z * _width + x;
+            if (_free[cell] && MathF.Abs(_floor[cell] - floor) <= _step) yield return cell;
+        }
     }
 
-    Vector2 Middle(int cell) => _origin + new Vector2(cell % _width + 0.5f, cell / _width + 0.5f) * Cell;
+    /// <summary>
+    /// The cell holding <paramref name="at"/>: over its square, the free floor within the deck's step of its height nearest it (where a slope
+    /// meets a floor, the one it can stand on), else the highest floor no more than the step over it, else the lowest (as
+    /// <see cref="DeckDefinition.FloorAt(Vector2, float)"/>); null off the grid.
+    /// </summary>
+    int? CellAt(Vector3 at)
+    {
+        int x = (int)MathF.Floor((at.X - _origin.X) / Cell), z = (int)MathF.Floor((at.Z - _origin.Y) / Cell);
+        if (x < 0 || z < 0 || x >= _width || z >= _length) return null;
+
+        int square = z * _width + x;
+        int? free = null;
+        foreach (int cell in FreeAt(x, z, at.Y))
+            if (free is not int f || MathF.Abs(_floor[cell] - at.Y) < MathF.Abs(_floor[f] - at.Y)) free = cell;
+        if (free is int found) return found;
+
+        int? best = null, lowest = null;
+        for (int layer = 0; layer < _layers; layer++)
+        {
+            int cell = layer * _squares + square;
+            float floor = _floor[cell];
+            if (float.IsNaN(floor)) continue;
+            if (floor <= at.Y + _step && (best is not int b || floor > _floor[b])) best = cell;
+            if (lowest is not int l || floor < _floor[l]) lowest = cell;
+        }
+
+        return best ?? lowest ?? square;
+    }
+
+    /// <summary>
+    /// The middle of a square of the grid (x, z).
+    /// </summary>
+    Vector2 Square(int square) => _origin + new Vector2(square % _width + 0.5f, square / _width + 0.5f) * Cell;
+
+    /// <summary>
+    /// The middle of a cell on its floor.
+    /// </summary>
+    Vector3 Middle(int cell)
+    {
+        var at = Square(cell % _squares);
+        return new Vector3(at.X, float.IsNaN(_floor[cell]) ? 0 : _floor[cell], at.Y);
+    }
 
     #endregion
 }

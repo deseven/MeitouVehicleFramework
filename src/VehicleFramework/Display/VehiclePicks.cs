@@ -71,12 +71,13 @@ static class VehiclePicks
     }
 
     /// <summary>
-    /// Where the ray first meets what a passenger stands on: the body's box or the floor of one of the deck's pockets, which lie outside it.
+    /// Where the ray first meets what a passenger stands on: the body's box, the floor of one of the deck's pockets, which lie outside it, or a
+    /// level's floor.
     /// </summary>
     static float? FloorT((Vector3 Origin, Vector3 Direction) ray, VehicleSnapshot v)
     {
         float? best = BoxT(ray, v, Vector3.Zero, v.Definition.Size / 2);
-        foreach (var floor in VehicleDeckNav.PocketFloors(v.Definition))
+        foreach (var floor in VehicleDeckNav.PocketFloors(v.Definition).Concat(VehicleDeckNav.LevelSteps(v.Definition)))
             if (BoxT(ray, v, floor.Centre, floor.Size / 2) is { } t && (best is null || t < best)) best = t;
 
         return best;
@@ -96,7 +97,7 @@ static class VehiclePicks
     static float? BodyT((Vector3 Origin, Vector3 Direction) ray, VehicleSnapshot v)
     {
         float? best = BoxT(ray, v, Vector3.Zero, v.Definition.Size / 2);
-        foreach (var box in v.Definition.Boxes)
+        foreach (var box in v.Definition.Boxes.Concat(VehicleDeckNav.LevelSteps(v.Definition)))
             if (BoxT(ray, v, box.Centre, box.Size / 2) is { } t && (best is null || t < best)) best = t;
 
         return best;

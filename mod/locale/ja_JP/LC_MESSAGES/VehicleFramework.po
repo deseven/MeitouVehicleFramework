@@ -57,6 +57,24 @@ msgstr "上げる：{1}"
 msgid "Raise ramp"
 msgstr "ランプを上げる"
 
+msgid "Dock at wall"
+msgstr "壁に接舷する"
+
+msgid "There is no wall there to dock at."
+msgstr "そこには接舷できる壁がない。"
+
+msgid "The wall there is too high for the ramp."
+msgstr "そこの壁は高すぎてランプが届かない。"
+
+msgid "There is no place at that wall where the ramp comes to lie on its top."
+msgstr "その壁にはランプを上に架けられる場所がない。"
+
+msgid "{1} could not line up with the wall."
+msgstr "{1}は壁に位置を合わせられなかった。"
+
+msgid "{1} can't dock at a wall from here."
+msgstr "{1}はここからは壁に接舷できない。"
+
 msgid "Recover"
 msgstr "立て直す"
 
@@ -860,3 +878,21 @@ msgstr "車両の状態"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Extend braces"
+msgstr "支柱を伸ばす"
+
+msgid "Retract braces"
+msgstr "支柱を収める"
+
+msgid "The braces do not reach the ground here."
+msgstr "ここでは支柱が地面に届かない。"
+
+msgid "The braces can only be moved with the ramp raised."
+msgstr "支柱はランプを上げているときにしか動かせない。"
+
+msgid "The braces can only be extended when the vehicle stands still."
+msgstr "支柱は車両が停止しているときにしか伸ばせない。"
+
+msgid "The ramp can only be lowered once the braces are set."
+msgstr "ランプは支柱が固定されてからでないと下ろせない。"

@@ -41,7 +41,8 @@ static void SpawnTestDrive(ModContext context, Vector3 at) => context.Enqueue(ne
 | `BoardOrder`, `LeaveVehicleOrder`, `SeatJobOrder` | Send characters into a vehicle, out of it, or to a seat for good. |
 | `RepairVehicleOrder`, `RefuelVehicleOrder` | Send characters to work on it. |
 | `InstallComponent`, `RemoveComponent`, `RefitVehicle` | Change its parts, one or all. |
-| `RampOrder`, `AnchorOrder`, `VehicleLightsOrder` | Work its gear. |
+| `RampOrder`, `BraceOrder`, `AnchorOrder`, `VehicleLightsOrder` | Work its gear. |
+| `DockOrder` | Drive up to a wall and lower a ramp onto its top. |
 | `SetSpeedLimit`, `SetFlightHeight`, `SetCombatStance`, `FlightModeOrder`, `SetWeaponSwitch`, `SetFuelTap` | The player's settings of a vehicle. |
 | `DamageVehicle`, `ShoveVehicle`, `PlaceVehicle` | An explosion's damage, a blow, a teleport. |
 | `StopVehicle`, `RecoverVehicle` | End its move order, stand it up again. |

@@ -82,6 +82,57 @@ public class SkidSteeringTests
         Assert.True(Vector3.Dot(v.Forward, forward) > 0.999f, $"turned off its way: {v.Forward}");
     }
 
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(0.2f)]
+    [InlineData(-0.2f)]
+    public void ItDoesNotSlideDownASlopeItDrivesAcross(float slope)
+    {
+        using var sim = new SimWorld(shape: (x, _) => x * slope);
+        var id = Crewed(sim, TestVehicles.Crawler);
+        var start = sim.Get(id).Position;
+
+        sim.InTick(_ => sim.Get(id).Route.Set(start + new Vector3(0, 0, 5000)));
+        float slid = 0;
+        for (int tick = 0; tick < 8 / sim.World.TickSeconds; tick++)
+        {
+            var before = sim.Get(id).Position;
+            sim.Run(1);
+            var body = sim.Get(id);
+            // What it moves across the way it faces.
+            slid += Vector3.Dot(body.Position - before, Vector3.Transform(Vector3.UnitX, body.Rotation));
+        }
+
+        Assert.True(sim.Get(id).Position.Z - start.Z > 200, $"went only {sim.Get(id).Position.Z - start.Z}");
+        Assert.InRange(slid, -1.5f, 1.5f);
+    }
+
+    /// <summary>
+    /// Turned on the spot on a slope, it stays at its place whichever way it faces on it, and does turn.
+    /// </summary>
+    [Theory]
+    [InlineData(0.1f, 0)]
+    [InlineData(0.25f, 0)]
+    [InlineData(0, 0.25f)]
+    [InlineData(0, -0.25f)]
+    public void ItStaysAtItsPlaceWhileItTurnsOnASlope(float across, float ahead)
+    {
+        using var sim = new SimWorld(shape: (x, z) => x * across + z * ahead);
+        var id = Crewed(sim, TestVehicles.Crawler);
+        var (start, forward) = (sim.Get(id).Position, sim.Get(id).Forward);
+        var beside = start + Vector3.Transform(new Vector3(2000, 0, 0), sim.Get(id).Rotation);
+        float most = 0;
+        for (int tick = 0; tick < 8 / sim.World.TickSeconds; tick++)
+        {
+            sim.InTick(_ => sim.Get(id).Route.Steer(beside, new TacticalSteer(0.1f, Reverse: false)));
+            most = MathF.Max(most, Vector2.Distance(Flat(sim.Get(id).Position), Flat(start)));
+        }
+
+        float turned = MathF.Acos(Math.Clamp(Vector3.Dot(sim.Get(id).Forward, forward), -1, 1));
+        Assert.True(turned > 1.4f, $"turned only {turned}");
+        Assert.True(most < 0.5f, $"it slid {most:0.0}");
+    }
+
     [Fact]
     public void AComponentWithMoreWheelsIsStoodOnAndDrivenAtOnce()
     {

@@ -57,6 +57,24 @@ msgstr "Relever : {1}"
 msgid "Raise ramp"
 msgstr "Relever la rampe"
 
+msgid "Dock at wall"
+msgstr "Accoster au mur"
+
+msgid "There is no wall there to dock at."
+msgstr "Il n'y a pas de mur où accoster ici."
+
+msgid "The wall there is too high for the ramp."
+msgstr "Le mur est trop haut pour la rampe à cet endroit."
+
+msgid "There is no place at that wall where the ramp comes to lie on its top."
+msgstr "Il n'y a aucun endroit sur ce mur où la rampe puisse se poser au sommet."
+
+msgid "{1} could not line up with the wall."
+msgstr "{1} n'a pas pu s'aligner avec le mur."
+
+msgid "{1} can't dock at a wall from here."
+msgstr "{1} ne peut pas accoster à un mur d'ici."
+
 msgid "Recover"
 msgstr "Récupérer"
 
@@ -860,3 +878,21 @@ msgstr "État des véhicules"
 
 msgid "{1}%"
 msgstr "{1} %"
+
+msgid "Extend braces"
+msgstr "Déployer les étais"
+
+msgid "Retract braces"
+msgstr "Rentrer les étais"
+
+msgid "The braces do not reach the ground here."
+msgstr "Les étais n'atteignent pas le sol ici."
+
+msgid "The braces can only be moved with the ramp raised."
+msgstr "Les étais ne peuvent être actionnés que lorsque la rampe est relevée."
+
+msgid "The braces can only be extended when the vehicle stands still."
+msgstr "Les étais ne peuvent être déployés que lorsque le véhicule est à l'arrêt."
+
+msgid "The ramp can only be lowered once the braces are set."
+msgstr "La rampe ne peut être abaissée qu'une fois les étais en place."

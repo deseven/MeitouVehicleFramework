@@ -148,12 +148,18 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     public string? AnchorRefusal { get; init; }
     public string? RampRefusal { get; init; }
     /// <summary>
-    /// Whether its deck is open: any of its ramps is fully down and staying down.
+    /// Whether its deck's doorways are open (<see cref="Vehicle.DoorsOpen"/>).
+    /// </summary>
+    public bool DoorsOpen { get; init; }
+    /// <summary>
+    /// Whether its deck is open: any of its ramps is fully down and staying down, or its doorways are open.
     /// </summary>
     public bool DeckOpen
     {
         get
         {
+            if (DoorsOpen) return true;
+
             foreach (var r in Ramps)
                 if (r.Open) return true;
 
@@ -224,6 +230,14 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// Its health left, 0 to 1.
     /// </summary>
     public float Health { get; init; } = 1;
+    /// <summary>
+    /// Each armour plate's health left, 0 (broken) to 1, in the definition's order (<see cref="VehicleDefinition.Plates"/>).
+    /// </summary>
+    public float[] Plates { get; init; } = [];
+    /// <summary>
+    /// Its braces (null: it has none).
+    /// </summary>
+    public BracesView? Braces { get; init; }
     /// <summary>
     /// Whether it is broken (it needs repair before it drives).
     /// </summary>
@@ -515,11 +529,22 @@ public static class VehicleSnapshots
 public readonly record struct SlotView(SlotDefinition Slot, ComponentDefinition? Component);
 
 /// <summary>
+/// A vehicle's braces as the display reads them: how far they are on their way (0 drawn in, 1 standing), whether they are going down or down, where
+/// each leg stands on the ground (world; none before they were first ordered down), how much farther down the steps out of its deck's doorways reach
+/// for it (units) and why they can't be moved now (<see cref="VehicleBraces.Refusal"/>; null: they can).
+/// </summary>
+public readonly record struct BracesView(float Share, bool Down, IReadOnlyList<Vector3> Feet, float Steps, string? Refusal);
+
+/// <summary>
 /// One of a vehicle's ramps as the display reads it: how far it is lowered (0 raised, 1 lowered), whether it is going down or down, and its fit
 /// to the ground (<see cref="VehicleSnapshot.RampFit"/>).
 /// </summary>
 public readonly record struct RampView(float Lowered, bool Down, float Fit)
 {
+    /// <summary>
+    /// How far up from its free edge it is left at each side (units; <see cref="RampState.OffSides"/>).
+    /// </summary>
+    public Vector2 OffSides { get; init; }
     /// <summary>
     /// Whether it is fully down and staying down.
     /// </summary>
@@ -626,6 +651,12 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     public int Still { get; init; }
     public bool Held { get; init; }
     /// <summary>
+    /// Its load as last counted and the mass its body was last given (<see cref="VehicleWeights"/>; null: none, or an older save: counted anew),
+    /// so a load kept within the least change goes on as it was.
+    /// </summary>
+    public float? Load { get; init; }
+    public float? BodyMass { get; init; }
+    /// <summary>
     /// Whether a balanced vehicle lay fallen (<see cref="Vehicle.Down"/>).
     /// </summary>
     public bool Down { get; init; }
@@ -637,6 +668,14 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// The ticks a hull has lain tilted past the recovery tilt (<see cref="Vehicle.TiltedTicks"/>; null: none).
     /// </summary>
     public int? Tilted { get; init; }
+    /// <summary>
+    /// The damage each armour plate has taken (<see cref="Vehicle.PlateDamage"/>; null: none).
+    /// </summary>
+    public float[]? Plates { get; init; }
+    /// <summary>
+    /// Its braces while they are out (<see cref="BraceState.Write"/>; null: drawn in).
+    /// </summary>
+    public float[]? Braces { get; init; }
     /// <summary>
     /// A hull's screw as it turns (<see cref="Vehicle.ScrewShare"/>; null: idle).
     /// </summary>
@@ -687,6 +726,13 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// had idled and whether it had a driver (<see cref="VehicleEngines"/>).
     /// </summary>
     public int[]? Engine { get; init; }
+    /// <summary>
+    /// An air vehicle that fell (<see cref="FlightPhase.Falling"/>), its rotor's speed then, and the share of its engine's power it had
+    /// (<see cref="FlightState.Power"/>; null: full, or an older save).
+    /// </summary>
+    public bool Falling { get; init; }
+    public float? Rotor { get; init; }
+    public float? Power { get; init; }
     /// <summary>
     /// Its lights are switched off.
     /// </summary>

@@ -7,7 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// Characters repairing a vehicle, as a door is repaired (no materials): a <see cref="RepairVehicleOrder"/> sends each
 /// to the body's side (one on its deck or beside it already stays), and there it works (the medic clip, <see cref="CharacterCold.ModClip"/>)
-/// with its Engineering, taking damage off until the vehicle is whole; a broken one works again from <see cref="VehicleDefinition.BrokenAt"/>. A walker that stops elsewhere, gets another
+/// with its Engineering, taking damage off until the vehicle is whole, its body's first and then its armour plates'; a broken one works again from <see cref="VehicleDefinition.BrokenAt"/>. A walker that stops elsewhere, gets another
 /// order or sits down gives up. A character with the game's Engineer job does the same by itself when the job finds no building work
 /// (the job's extra work, <see cref="Ai.ChooserRegistry.JobWork"/>: <see cref="CanRun"/>, <see cref="Start"/>): the nearest standing,
 /// damaged vehicle in the job's range, as the job's task. Not saved. Serial phases.
@@ -79,7 +79,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
     /// </summary>
     public void Order(World world, IReadOnlyList<CharacterId> who, VehicleId vehicle)
     {
-        if (vehicles.Find(vehicle) is not { Damage: > 0, Destroyed: false } v || Submerged(v)) return;
+        if (vehicles.Find(vehicle) is not { Destroyed: false } v || !(VehicleArmour.Wear(v) > 0) || Submerged(v)) return;
 
         var table = world.Characters;
         foreach (var id in who)
@@ -115,7 +115,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
         {
             var job = _jobs[k];
             if (!table.TryResolveNext(job.Character, out int slot) || table.Cold(slot) is not { Riding: null } cold || !table.Next[slot].Alive
-                || cold.Medical is { Incapacitated: true } || vehicles.Find(job.Vehicle) is not { Damage: > 0, Destroyed: false } v
+                || cold.Medical is { Incapacitated: true } || vehicles.Find(job.Vehicle) is not { Destroyed: false } v || !(VehicleArmour.Wear(v) > 0)
                 || Submerged(v))
             {
                 _jobs.RemoveAt(k);
@@ -173,7 +173,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
     /// </summary>
     Vehicle? Pick(World world, int slot, CharacterCold cold)
     {
-        if (cold.Deck is { } place) return vehicles.Find(place.Vehicle) is { Damage: >= LeastDamage } own && Standing(own) ? own : null;
+        if (cold.Deck is { } place) return vehicles.Find(place.Vehicle) is { } own && VehicleArmour.Wear(own) >= LeastDamage && Standing(own) ? own : null;
 
         var at = world.Characters.Next[slot].Position;
         Vehicle? best = null;
@@ -181,7 +181,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
         foreach (var v in vehicles.All)
         {
             float d = Vector3.DistanceSquared(at, v.Position);
-            if (v.Damage < LeastDamage || !Standing(v) || d >= nearest) continue;
+            if (VehicleArmour.Wear(v) < LeastDamage || !Standing(v) || d >= nearest) continue;
 
             (best, nearest) = (v, d);
         }
@@ -255,7 +255,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
         if (cold.Deck is null && face.LengthSquared() > 1e-4f) hot.Yaw = MathF.Atan2(face.X, face.Y);
 
         float rate = Rate(cold.Stats?[StatsEnumerated.Engineering] ?? 0);
-        v.Damage = MathF.Max(0, v.Damage - rate * v.Definition.Health * world.TickSeconds);
+        VehicleArmour.Mend(v, rate * v.Definition.Health * world.TickSeconds);
         if (v.Broken && v.Damage < v.Definition.BrokenAt * v.Definition.Health) VehicleSystem.Mend(world, v);
     }
 

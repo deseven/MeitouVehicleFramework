@@ -63,6 +63,11 @@ internal static class LegDrawing
     }
 
     /// <summary>
+    /// The turn of a rod hanging from <paramref name="from"/> to <paramref name="to"/> along its local -y on a body turned <paramref name="rotation"/>.
+    /// </summary>
+    public static Quaternion Hanging(Vector3 from, Vector3 to, Quaternion rotation) => Bone(from, to, Vector3.Transform(Vector3.UnitZ, rotation));
+
+    /// <summary>
     /// The turn that takes the local y to <paramref name="y"/> and z to <paramref name="z"/> (both unit, at right angles).
     /// </summary>
     static Quaternion Basis(Vector3 y, Vector3 z)
