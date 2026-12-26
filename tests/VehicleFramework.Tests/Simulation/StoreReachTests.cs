@@ -1,5 +1,4 @@
 using System.Numerics;
-using HarmonyLib;
 using Meitou.Data.Fcs;
 using Meitou.Simulation;
 using Meitou.Simulation.Items;
@@ -10,13 +9,12 @@ namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
 /// How far a vehicle's inventories are used from (<see cref="VehicleReach"/>): opened from anywhere, leaving whoever opens them to what it is
-/// doing, and items passing between a character and the vehicle only near its body or from its seats (the engine's own moves, through
-/// <see cref="StoreReachPatch"/>).
+/// doing, and items passing between a character and the vehicle only near its body or from its seats (the engine's own moves).
 /// </summary>
 public class StoreReachTests
 {
     /// <summary>
-    /// The engine's own limit, to one spot beside the vehicle: a character farther than it moves items only through the patch.
+    /// The engine's own limit, to one spot beside the vehicle: a character farther than it moves items only as the vehicle reaches it.
     /// </summary>
     const float EngineReach = ContainerAccess.TradingRange;
 
@@ -24,8 +22,6 @@ public class StoreReachTests
     {
         [TestVehicles.Car] = TestVehicles.CarDefinition with { Inventory = new InventoryDefinition(10, 10) },
     };
-
-    static StoreReachTests() => Assert.True(StoreReachPatch.Apply(new Harmony("vehicle-framework-tests")));
 
     static ItemInstance Iron() => new() { Record = "test-iron", Name = "Iron", Type = FcsRecordType.Item, Width = 1, Height = 1 };
 
@@ -134,10 +130,10 @@ public class StoreReachTests
         var store = ItemOwner.AtSite(key);
 
         Assert.Empty(Paused(sim, tick => new OpenContainerOrder([far], key) { Tick = tick }));
-        Assert.Equal([StoreReachPatch.TooFar], Paused(sim, tick => new LiftItem(far, store, Token(car.Inventories[0], stored), 1) { Tick = tick }));
+        Assert.Equal([VehicleReach.OutOfReach], Paused(sim, tick => new LiftItem(far, store, Token(car.Inventories[0], stored), 1) { Tick = tick }));
         Assert.Null(sim.World.Player.Held);
         Assert.Empty(Paused(sim, tick => new LiftItem(far, ItemOwner.Of(far), Token(Own(sim, far), carried), 1) { Tick = tick }));
-        Assert.Equal([StoreReachPatch.TooFar], Paused(sim, tick => new PlaceHeld(store, "main", 5, 5) { Tick = tick }));
+        Assert.Equal([VehicleReach.OutOfReach], Paused(sim, tick => new PlaceHeld(store, "main", 5, 5) { Tick = tick }));
         Assert.Null(sim.World.Player.Held);
         Assert.Equal([stored], car.Inventories[0].Items);
         Assert.Equal([carried], Own(sim, far).Items);
@@ -149,5 +145,31 @@ public class StoreReachTests
         Assert.Empty(Paused(sim, tick => new LiftItem(near, store, Token(car.Inventories[0], stored), 1) { Tick = tick }));
         Assert.Empty(Paused(sim, tick => new PlaceHeld(ItemOwner.Of(near), "main", 0, 0) { Tick = tick }));
         Assert.Equal([stored], Own(sim, near).Items);
+    }
+
+    [Fact]
+    public void NothingPassesToAVehicleInTheAirFromTheGroundUnderIt()
+    {
+        using var sim = new SimWorld(definitions: Stored);
+        var car = sim.Get(sim.Spawn(TestVehicles.Car));
+        var under = sim.AddCharacter(-car.Definition.Size.X / 2 - 10, 0, player: true);
+        var (stored, carried) = (Iron(), Iron());
+        sim.InTick(_ => Assert.True(car.Inventories[0].Add(stored) && Own(sim, under).Add(carried)));
+        string key = VehicleInventories.Key(car.Id);
+        var store = ItemOwner.AtSite(key);
+        car.Position += new Vector3(0, VehicleReach.Items + 50, 0);
+        Assert.Empty(Paused(sim, tick => new OpenContainerOrder([under], key) { Tick = tick }));
+        Assert.Equal(key, sim.World.Player.OpenContainer);
+
+        // It stands where the engine reaches the store from: only the vehicles' own rule keeps it off.
+        var spot = sim.Vehicles.Container(sim.World, key)!.Position;
+        var at = sim.World.Characters.Next[Slot(sim, under)].Position;
+        Assert.True(Vector2.Distance(new(spot.X, spot.Z), new(at.X, at.Z)) < EngineReach);
+
+        Assert.Equal([VehicleReach.OutOfReach], Paused(sim, tick => new LiftItem(under, store, Token(car.Inventories[0], stored), 1) { Tick = tick }));
+        Assert.Empty(Paused(sim, tick => new LiftItem(under, ItemOwner.Of(under), Token(Own(sim, under), carried), 1) { Tick = tick }));
+        Assert.Equal([VehicleReach.OutOfReach], Paused(sim, tick => new PlaceHeld(store, "main", 5, 5) { Tick = tick }));
+        Assert.Equal([stored], car.Inventories[0].Items);
+        Assert.Equal([carried], Own(sim, under).Items);
     }
 }

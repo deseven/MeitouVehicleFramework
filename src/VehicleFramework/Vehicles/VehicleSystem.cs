@@ -2014,14 +2014,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     const string MainGrid = "main";
 
     /// <summary>
-    /// The rule of a vehicle's containers for a move by hand. A components inventory's slots: what goes in is what
-    /// <see cref="Refusal"/> lets in, and nothing comes out of a vehicle under way. A main grid: the ammo store takes only
-    /// ammunition, a storage only what it is for (<see cref="InventoryDefinition.Only"/>). Another mod's container, and a move
+    /// The rule of a vehicle's containers for a move by hand, by one who reaches them (<see cref="VehicleReach"/>). A components inventory's
+    /// slots: what goes in is what <see cref="Refusal"/> lets in, and nothing comes out of a vehicle under way. A main grid: the ammo store
+    /// takes only ammunition, a storage only what it is for (<see cref="InventoryDefinition.Only"/>). Another mod's container, and a move
     /// already refused, are left as they are.
     /// </summary>
     public string? Refuses(World world, in Items.ContainerSectionAsk ask)
     {
         if (ask.Refusal is not null) return ask.Refusal;
+        if (VehicleReach.TooFar(world, this, ask) is { } far) return far;
         if (ask.Section.Name == MainGrid) return ask.Use == Items.StorageUse.Put ? Unsuited(ask.Site, ask.Item.Record) : null;
         if (VehicleComponents.Of(this, ask.Site) is not { } v) return null;
 

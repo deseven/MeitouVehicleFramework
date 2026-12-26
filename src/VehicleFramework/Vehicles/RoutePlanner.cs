@@ -160,6 +160,10 @@ internal static class RoutePlanner
             {
                 plans[k] = One(world, coarse, fine, ask, way, shut, before, k, progress, watch, cancelled, wait);
             }
+            catch (ObjectDisposedException) when (outer())
+            {
+                // A load in the middle of the plan: its world is gone, and the heightmap closed with it.
+            }
             catch (Exception e)
             {
                 // On a thread of its own a fault would end the game: the candidate is lost, the others go on.

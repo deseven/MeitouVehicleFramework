@@ -113,7 +113,7 @@ internal static class CoarsePaths
                     float slope = MathF.Max(toCorner / (Cell * 0.70710678f), edge / Cell);
                     block.Heights[k * Side + i] = middle;
 
-                    var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x, z);
+                    var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x, z, slope);
                     block.Types[k * Side + i] = (byte)type;
                     block.Costs[k * Side + i] = feet is null ? GroundMap.Cost(slope, WorldWater.Height - middle, 1, deep)
                         : slope > feet[type] * SheerFrom || WorldWater.Height - middle > deep ? GroundMap.Closed

@@ -50,7 +50,8 @@ internal static class TripPaths
     const int CancelPollMask = 4095;
 
     /// <summary>
-    /// A cell: its middle's height, its ground type there, and its squares' steepness (<see cref="Scale"/>; 255: deep water).
+    /// A cell: its middle's height, its ground type there (as steep as its squares are on average), and its squares' steepness
+    /// (<see cref="Scale"/>; 255: deep water).
     /// </summary>
     public readonly record struct Info(float Height, byte Type, ulong SlopesLow, ulong SlopesHigh)
     {
@@ -118,6 +119,7 @@ internal static class TripPaths
                 for (int i = 0; i <= Sub; i++) heights[k * (Sub + 1) + i] = terrain.RoughHeightAt(x0 + i * step, z0 + k * step);
 
             ulong low = 0, high = 0;
+            float slopes = 0;
             for (int k = 0; k < Sub; k++)
             {
                 for (int i = 0; i < Sub; i++)
@@ -125,6 +127,7 @@ internal static class TripPaths
                     int c = k * (Sub + 1) + i;
                     float a = heights[c], b = heights[c + 1], d = heights[c + Sub + 1], e = heights[c + Sub + 2];
                     float rise = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(e - d)), MathF.Max(MathF.Abs(d - a), MathF.Abs(e - b)));
+                    slopes += rise / step;
                     bool drowned = WorldWater.Height - (a + b + d + e) / 4 > deep;
                     ulong slope = drowned ? 255UL : (ulong)MathF.Min(MaxSlope, rise / step * Scale);
                     int square = k * Sub + i;
@@ -134,7 +137,7 @@ internal static class TripPaths
             }
 
             float middle = heights[Sub / 2 * (Sub + 1) + Sub / 2];
-            var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x0 + Cell / 2, z0 + Cell / 2);
+            var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x0 + Cell / 2, z0 + Cell / 2, slopes / (Sub * Sub));
             var info = new Info(middle, (byte)type, low, high);
             _cells[(x, z)] = info;
             return info;

@@ -104,12 +104,7 @@ sealed class VehicleToolsWindow(VehicleFrameworkMod framework, Func<WorldSnapsho
     internal void Register(ModContext mod)
     {
         _mod = mod;
-        ListPicks.Install(mod, VehicleToolsLayout.Screen);
-        mod.AddWindow(VehicleToolsLayout.Screen, VehicleToolsLayout.Build(), Bind, e =>
-        {
-            if (e.Action == "select") ListPicks.Release(e.Screen, e.Widget);
-            Act(e.Widget, e.Action, e.Text);
-        });
+        mod.AddWindow(VehicleToolsLayout.Screen, VehicleToolsLayout.Build(), Bind, e => Act(e.Widget, e.Action, e.Text));
         mod.AddDebugCommand("Vehicles: spawn, cheats", _ =>
         {
             Open();
@@ -356,7 +351,7 @@ sealed class VehicleToolsWindow(VehicleFrameworkMod framework, Func<WorldSnapsho
     {
         bind.Place(widget, x, y, width, height);
         bind.Bindings.Lists[widget] = rows;
-        bind.Bindings.SelectedItems[widget] = rows.FindIndex(r => r.Id == picked);
+        bind.SelectItem(widget, rows.FindIndex(r => r.Id == picked));
     }
 
     #endregion

@@ -9,8 +9,8 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// How far a vehicle's inventories (its storage's grids, its ammo store, its components) are used from. A store is opened from anywhere
 /// (<see cref="Open"/>; decided by the user); an item passes between a character and the vehicle only within <see cref="Items"/> of its body or from
-/// its own seats (<see cref="Reaches(World, VehicleSystem, int, string)"/>: the engine's sections ask it, its main grids through
-/// <see cref="StoreReachPatch"/>).
+/// its own seats (<see cref="Reaches(World, VehicleSystem, int, string)"/>, which the engine asks; what it lets through past that,
+/// <see cref="TooFar"/> refuses).
 /// </summary>
 static class VehicleReach
 {
@@ -29,8 +29,24 @@ static class VehicleReach
     /// Whether the character in <paramref name="slot"/> moves items in and out of the vehicle's inventory <paramref name="site"/> names from
     /// where it is.
     /// </summary>
-    internal static bool Reaches(World world, VehicleSystem vehicles, int slot, string site) =>
-        (StoreOf(vehicles, site) ?? VehicleComponents.Of(vehicles, site)) is { } v && Reaches(world, v, slot);
+    internal static bool Reaches(World world, VehicleSystem vehicles, int slot, string site) => Of(vehicles, site) is { } v && Reaches(world, v, slot);
+
+    /// <summary>
+    /// The vehicle any of whose inventories <paramref name="site"/> names; null for any other key.
+    /// </summary>
+    static Vehicle? Of(VehicleSystem vehicles, string site) => StoreOf(vehicles, site) ?? VehicleComponents.Of(vehicles, site);
+
+    /// <summary>
+    /// What the engine says when a character is too far from a container.
+    /// </summary>
+    internal const string OutOfReach = "Out of trading range.";
+
+    /// <summary>
+    /// Why the distance forbids a move by hand the engine asks about (null: it doesn't, or the container is no vehicle's). The engine also takes
+    /// whoever stands near the spot beside the vehicle for in reach, however high above it the vehicle flies.
+    /// </summary>
+    internal static string? TooFar(World world, VehicleSystem vehicles, in ContainerSectionAsk ask) =>
+        Of(vehicles, ask.Site) is { } v && world.Characters.TryResolveNext(ask.Actor, out int slot) && !Reaches(world, v, slot) ? OutOfReach : null;
 
     /// <summary>
     /// Whether the character in <paramref name="slot"/> sits in <paramref name="v"/> or is within <see cref="Items"/> of its body.

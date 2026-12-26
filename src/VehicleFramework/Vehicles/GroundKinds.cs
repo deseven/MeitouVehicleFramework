@@ -29,8 +29,18 @@ internal sealed class GroundKinds(IGroundTypes? types)
     /// How many single points of a loaded map may be waited for in all (a point without an answer is the sea or the world's edge).
     /// </summary>
     const int MaxPointWaits = 50;
+    /// <summary>
+    /// The steps the steepness (1 − the normal's up) is told apart in, and what a sample says whose slopes are of no other type.
+    /// </summary>
+    const int Steps = 200;
+    const byte Never = 255;
 
-    readonly ConcurrentDictionary<(int X, int Z), byte[]> _chunks = new();
+    /// <summary>
+    /// The ground at a point: its type where it is level and where it is steep, and from which step of <see cref="Steps"/> on it is steep.
+    /// </summary>
+    readonly record struct Sample(byte Level, byte Steep, byte From);
+
+    readonly ConcurrentDictionary<(int X, int Z), Sample[]> _chunks = new();
     readonly Lock _fill = new();
     readonly ConcurrentDictionary<(int X, int Z), bool> _warming = new();
 
@@ -65,9 +75,10 @@ internal sealed class GroundKinds(IGroundTypes? types)
     }
 
     /// <summary>
-    /// The terrain's type at a point (dirt without a host, or where the host's map could not be read).
+    /// The terrain's type at a point where it rises <paramref name="slope"/> (rise over run), as a wheel meets it there (dirt without a host, or
+    /// where the host's map could not be read).
     /// </summary>
-    public GroundType At(float x, float z)
+    public GroundType At(float x, float z, float slope)
     {
         if (types is null) return GroundType.Dirt;
 
@@ -75,13 +86,14 @@ internal sealed class GroundKinds(IGroundTypes? types)
         if (!_chunks.TryGetValue(key, out var chunk)) chunk = Fill(key);
 
         int i = Math.Clamp((int)((x - key.Item1 * Chunk) / Step), 0, Side - 1), k = Math.Clamp((int)((z - key.Item2 * Chunk) / Step), 0, Side - 1);
-        return (GroundType)chunk[k * Side + i];
+        var sample = chunk[k * Side + i];
+        return (GroundType)(sample.From != Never && (1 - 1 / MathF.Sqrt(1 + slope * slope)) * Steps >= sample.From ? sample.Steep : sample.Level);
     }
 
     /// <summary>
     /// Reads a square from the host, one thread at a time, waiting for its map to load; kept unless the map never came.
     /// </summary>
-    byte[] Fill((int X, int Z) key)
+    Sample[] Fill((int X, int Z) key)
     {
         lock (_fill)
         {
@@ -101,21 +113,23 @@ internal sealed class GroundKinds(IGroundTypes? types)
                 if (!loaded) Thread.Sleep(WaitMillis);
             }
 
-            var chunk = new byte[Side * Side];
-            int spare = MaxPointWaits;
+            var chunk = new Sample[Side * Side];
+            int spare = MaxPointWaits, from = Never;
             for (int k = 0; k < Side; k++)
             {
                 for (int i = 0; i < Side; i++)
                 {
                     float x = key.X * Chunk + (i + 0.5f) * Step, z = key.Z * Chunk + (k + 0.5f) * Step;
-                    var type = types!.Terrain(x, z);
+                    var type = types!.Terrain(x, z, 0);
                     while (type is null && loaded && spare-- > 0)
                     {
                         Thread.Sleep(WaitMillis);
-                        type = types.Terrain(x, z);
+                        type = types.Terrain(x, z, 0);
                     }
 
-                    chunk[k * Side + i] = (byte)(type ?? GroundType.Dirt);
+                    var (level, steep) = (type ?? GroundType.Dirt, type is null ? GroundType.Dirt : types.Terrain(x, z, 1) ?? type.Value);
+                    if (steep != level) from = Turns(x, z, level, from);
+                    chunk[k * Side + i] = new Sample((byte)level, (byte)steep, steep == level ? Never : (byte)from);
                 }
             }
 
@@ -127,5 +141,25 @@ internal sealed class GroundKinds(IGroundTypes? types)
 
             return chunk;
         }
+    }
+
+    /// <summary>
+    /// The first step of <see cref="Steps"/> at which the ground at a point is no longer of its <paramref name="level"/> type: tried first where
+    /// it was at the point before (<paramref name="last"/>), as it is the same all over a biome.
+    /// </summary>
+    int Turns(float x, float z, GroundType level, int last)
+    {
+        bool Steep(int step) => types!.Terrain(x, z, step / (float)Steps) != level;
+        if (last is > 0 and <= Steps && Steep(last) && !Steep(last - 1)) return last;
+
+        var (before, turned) = (0, Steps);
+        while (turned - before > 1)
+        {
+            int middle = (before + turned) / 2;
+            if (Steep(middle)) turned = middle;
+            else before = middle;
+        }
+
+        return turned;
     }
 }

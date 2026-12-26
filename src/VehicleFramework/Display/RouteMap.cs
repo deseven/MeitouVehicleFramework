@@ -50,7 +50,10 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     string _frame = "", _mark = "", _reading = "";
     Vector2 _low, _high;
     PlanProgress? _shown;
-    readonly HiddenInterface _interface = new(UiPatches.Hide);
+    /// <summary>
+    /// The game's interface hidden under the map. Once the player brings it back (F7, Esc) it stays, until the next plan's map.
+    /// </summary>
+    ModHiddenHold? _hidden;
     /// <summary>
     /// The game held paused while the map shows a plan in the works: the world does not go on round the waiting vehicle.
     /// </summary>
@@ -79,30 +82,52 @@ sealed class RouteMap(ModContext mod) : IUiExtension
     }
 
     /// <summary>
-    /// The map with the newest plan's candidates, or an empty node; hides the game's interface while it shows and puts it back after.
+    /// The newest plan when its map is to be seen: one in the works for long enough, or the one shown already until it has faded out; null for none.
     /// </summary>
-    UiNode Build(UiFrameContext context)
+    PlanProgress? Due()
     {
         var plan = PlanProgress.Latest;
-        long now = Environment.TickCount64;
-        float fade = plan is { Done: true } ? 1 - (now - plan.DoneAt) / (FadeSeconds * 1000) : 1;
-        bool show = plan is { Cancelled: false } && fade > 0 && (ReferenceEquals(plan, _shown) || !plan.Done && now - plan.StartedAt > ShowAfter * 1000);
-        if (!show || plan is null || plan.Done)
+        if (plan is not { Cancelled: false } || Fade(plan) <= 0) return null;
+        if (ReferenceEquals(plan, _shown)) return plan;
+
+        return !plan.Done && Environment.TickCount64 - plan.StartedAt > ShowAfter * 1000 ? plan : null;
+    }
+
+    /// <summary>
+    /// How much of the map is left to see: all of it until the plan is done, then it fades out.
+    /// </summary>
+    static float Fade(PlanProgress plan) => plan.Done ? 1 - (Environment.TickCount64 - plan.DoneAt) / (FadeSeconds * 1000) : 1;
+
+    /// <summary>
+    /// Once a frame: the game goes on when the plan is done, and the interface comes back when its map is over. Only drawing the map hides and
+    /// pauses, but letting go can't wait for it: the engine's --no-gpu loop draws nothing of a hidden interface, and a clean cinema picture neither.
+    /// </summary>
+    internal void Update()
+    {
+        var plan = Due();
+        if (plan is null || plan.Done)
         {
             _pause?.Release();
             _pause = null;
         }
 
-        if (!show || plan is null)
-        {
-            _interface.PutBack();
-            _shown = null;
-            return new UiNode("vehicle-routes") { Visible = false, Pickable = false };
-        }
+        if (plan is not null) return;
+
+        _hidden?.Release();
+        (_hidden, _shown) = (null, null);
+    }
+
+    /// <summary>
+    /// The map with the newest plan's candidates, or an empty node; hides the game's interface and holds the game paused as it starts to show.
+    /// </summary>
+    UiNode Build(UiFrameContext context)
+    {
+        Update();
+        if (Due() is not { } plan) return new UiNode("vehicle-routes") { Visible = false, Pickable = false };
 
         if (!ReferenceEquals(plan, _shown))
         {
-            _interface.Hide();
+            if (_hidden is not { Held: true }) _hidden = mod.Interface.HoldHidden();
             (_shown, _low, _high) = (plan, plan.From, plan.From);
         }
 
@@ -113,7 +138,7 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         var (corner, span) = Region(plan, candidates, ref _low, ref _high);
         var root = new UiNode("vehicle-routes")
         {
-            Flow = UiFlow.Absolute, Pickable = false, ShowWithHudHidden = true, Animated = true, Layer = UiOverlayLayer.Popup, Opacity = Math.Clamp(fade, 0, 1),
+            Flow = UiFlow.Absolute, Pickable = false, ShowWithHudHidden = true, Animated = true, Layer = UiOverlayLayer.Popup, Opacity = Math.Clamp(Fade(plan), 0, 1),
         };
         var map = new UiNode("vehicle-routes-map")
         {
@@ -131,7 +156,7 @@ sealed class RouteMap(ModContext mod) : IUiExtension
         Vector2 Place(Vector2 world) => new Vector2(FramePadding) + (world - corner) / span * side;
 
         // The ground being read for the searches: its squares lit, pulsing, until they are in.
-        float pulse = 0.5f + 0.5f * MathF.Sin(now / PulseScale);
+        float pulse = 0.5f + 0.5f * MathF.Sin(Environment.TickCount64 / PulseScale);
         int square = 0;
         foreach (var reading in GroundKinds.Reading())
         {

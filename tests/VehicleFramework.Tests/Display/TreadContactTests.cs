@@ -1,5 +1,4 @@
 using System.Numerics;
-using Meitou.Data.World;
 using Meitou.Game.Rendering.Terrain;
 using VehicleFramework.Display;
 using VehicleFramework.Vehicles;
@@ -7,12 +6,12 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Display;
 
 /// <summary>
-/// What of a vehicle presses the ground trails, where and how wide: its wheels, its track units and its long belts.
+/// What of a vehicle presses the ground trails, where and how wide: its wheels, its track units, its long belts and a walker's feet.
 /// </summary>
 public class TreadContactTests
 {
     const float Tolerance = 1e-3f, BeltWidth = 4, BeltX = 10, Mass = 6000;
-    static readonly Vector3 Place = new(300, WorldWater.Height + 50, -200);
+    static readonly Vector3 Place = new(300, 50, -200);
 
     static readonly WheelDefinition Tyre = new(new Vector3(6, -3, 8), 3) { Width = 2, Mesh = "tyre" };
 
@@ -38,11 +37,12 @@ public class TreadContactTests
         }),
     ];
 
-    static VehicleSnapshot Standing(WheelDefinition[] wheels, float yaw = 0, params GroundType?[] grounds) =>
+    /// <summary>
+    /// A vehicle on those of its wheels that <paramref name="stand"/> (all, unless told), the others hanging.
+    /// </summary>
+    static VehicleSnapshot Standing(WheelDefinition[] wheels, float yaw = 0, params bool[] stand) =>
         new(new VehicleId(1), new VehicleDefinition("tracked") { Mass = Mass, Wheels = wheels }, Place, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw),
-            [.. wheels.Select((_, w) => (w < grounds.Length ? grounds[w] : GroundType.Sand) is { } ground
-                ? new WheelView(0, 0, 1) { Grounded = true, Ground = ground }
-                : new WheelView(0, 0, 3))], []);
+            [.. wheels.Select((_, w) => w >= stand.Length || stand[w] ? new WheelView(0, 0, 1) { Grounded = true } : new WheelView(0, 0, 3))], []);
 
     static List<TreadContact> Contacts(VehicleSnapshot v)
     {
@@ -88,7 +88,7 @@ public class TreadContactTests
     {
         var contact = Assert.Single(Contacts(Standing([Tyre with { Width = 3, Mesh = frame, Track = Unit }])));
 
-        Assert.True(contact.Soft > 0);
+        Assert.True(contact.Stands);
         Assert.Equal(3, contact.Furrow(contact.At - Vector3.UnitX, Mass).Width);
     }
 
@@ -105,7 +105,7 @@ public class TreadContactTests
         var contacts = Contacts(Standing(Belted(mesh, zs)));
 
         Assert.Equal(2, contacts.Count);
-        Assert.All(contacts, c => Assert.True(c.Soft > 0));
+        Assert.All(contacts, c => Assert.True(c.Stands));
         Assert.All(contacts, c => Assert.Equal(BeltWidth, c.Width));
         Assert.All(contacts, c => Assert.Equal(Place.X + BeltX, c.At.X, Tolerance));
         Assert.Equal(Place.Z + 10, contacts.Max(c => c.At.Z + c.Run / 2), Tolerance);
@@ -114,14 +114,13 @@ public class TreadContactTests
     }
 
     [Fact]
-    public void ABeltStandsWhileAnyOfItsWheelsIsOnSoftGround()
+    public void AHalfOfABeltStandsWhileAnyOfItsWheelsDoes()
     {
-        float[] zs = [10, 4, -12, -20];
-        GroundType? hangs = null;
+        var wheels = Belted(null, 10, 4, -12, -20);
 
-        Assert.Contains(Contacts(Standing(Belted(null, zs), 0, hangs, GroundType.Sand, hangs, hangs)), c => c.Soft > 0);
-        Assert.Contains(Contacts(Standing(Belted(null, zs), 0, GroundType.Concrete, GroundType.Concrete, GroundType.Concrete, GroundType.Sand)), c => c.Soft > 0);
-        Assert.All(Contacts(Standing(Belted(null, zs), 0, hangs, GroundType.Concrete, GroundType.Concrete, hangs)), c => Assert.Equal(0, c.Soft));
+        Assert.All(Contacts(Standing(wheels, 0, false, true, false, false)), c => Assert.Equal(!c.Rear, c.Stands));
+        Assert.All(Contacts(Standing(wheels, 0, false, false, false, true)), c => Assert.Equal(c.Rear, c.Stands));
+        Assert.All(Contacts(Standing(wheels, 0, false, false, false, false)), c => Assert.False(c.Stands));
     }
 
     [Theory]
@@ -168,5 +167,20 @@ public class TreadContactTests
 
         Assert.True(Depth(belt, Mass) < Depth(tyre, Mass));
         Assert.True(Depth(belt, 2 * Mass) > Depth(belt, Mass));
+    }
+
+    [Fact]
+    public void AFootsPrintLiesUnderItsSoleAsItIsDrawn()
+    {
+        var leg = new LegDefinition(new Vector3(10, 0, 0)) { Sole = new Vector2(11, 20), SoleAhead = 3 };
+        var foot = new LegView(new Vector3(12, -33, 4), 0.7f, Vector3.UnitY, true);
+
+        var print = TyreTracks.Print(leg, foot, Mass);
+        var drawn = LegDrawing.Of(leg, foot, Vector3.Zero, Quaternion.Identity);
+        Vector2 Sole(float x, float z) => Flat(drawn.Ankle + Vector3.Transform(new Vector3(x, -leg.Ankle, leg.SoleAhead + z), drawn.Foot));
+
+        Assert.True(Vector2.Distance(Sole(0, 0), print.Centre) < Tolerance, $"the print at {print.Centre}, the sole at {Sole(0, 0)}");
+        Assert.True(Vector2.Distance(Sole(0, 10), print.Centre + print.Along * print.Length / 2) < Tolerance, "the toes are elsewhere");
+        Assert.Equal(11, print.Width);
     }
 }

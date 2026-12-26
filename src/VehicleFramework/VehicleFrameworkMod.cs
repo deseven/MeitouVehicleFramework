@@ -146,7 +146,6 @@ public sealed class VehicleFrameworkMod : IMod
         if (CombatTrace.On) context.AddSystem("vehicle-combat-trace", _ => new CombatTrace(), SystemAnchor.End);
         FoliageCollision.Install(context, _settings.TreeCollisions);
         FoliagePosts.Install(context);
-        StoreReachPatch.Install(context);
         _display = new VehicleDisplay(context, _settings, _blastEffects, _waves);
         _display.Register(settings);
         var tools = new VehicleTools(this, _display);
@@ -207,7 +206,7 @@ public sealed class VehicleFrameworkMod : IMod
         if (build.Find<Movement.MovementSystem>() is null) return null;
 
         var o = build.Options;
-        return new VehicleSystem(_definitions, o.RagdollEnvironment, AshGround.Over(o.GroundTypes), o.SynchronousPaths, build.Data, crashRolls, _listeners, _components, _fuels)
+        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes is { } ground ? new AshGround(ground) : null, o.SynchronousPaths, build.Data, crashRolls, _listeners, _components, _fuels)
         {
             Waves = _waves,
             SearchLimit = () => _settings.SearchLimit,

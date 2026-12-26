@@ -55,12 +55,13 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
     VehicleMechanismAudio Mechanisms => field ??= new VehicleMechanismAudio(_otherSounds);
     ShellDrawing Shells => field ??= new ShellDrawing(mod);
     StepSounds Steps => field ??= new StepSounds(mod, _otherSounds);
-    TyreTracks Tracks { get; } = new();
+    TyreTracks Tracks { get; } = new(mod);
     /// <summary>
     /// The drawn water handed to the simulation each frame, for the hulls to float on.
     /// </summary>
     internal WaveSampler Waves { get; } = new(mod, waves);
     readonly VehicleNav _nav = new(mod);
+    readonly RouteMap _routeMap = new(mod);
     /// <summary>
     /// The frames counted, and the vehicle whose panel the host last asked for and in which frame: the host asks for the selected object's panel
     /// every frame, so a vehicle asked for in this frame or the last is the selected one.
@@ -79,18 +80,14 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
         var menus = new VehicleMenus(mod, this, _revs);
         mod.AddObjectPanels(menus.Panel);
         mod.AddUi(menus);
-        UiPatches.Install(mod);
-        mod.AddUi(new RouteMap(mod));
-        var routes = new MapRoutes(mod, settings, () => Shown);
-        mod.AddUi(routes);
-        MapPatch.Install(mod, routes.Draw);
+        mod.AddUi(_routeMap);
+        mod.AddUi(new MapRoutes(settings));
         Info.Register();
         Picker.Register();
         Hud.Register(registered);
         Toolbar.Register(registered);
         mod.AddPlacementRule(new PlacementRule { Refuse = Refuse });
         VehicleConsole.Register(mod, Info);
-        TyreTracks.Install(mod);
         VehicleMarker.Install(mod);
         mod.AddKeyAction("test-break", "Break vehicle (test, Shift; +Ctrl: in 5 s)", context => Test(context, destroy: false), Meitou.Game.Host.Input.Key.Z);
         mod.AddKeyAction("test-destroy", "Destroy vehicle (test, Shift; +Ctrl: in 5 s)", context => Test(context, destroy: true), Meitou.Game.Host.Input.Key.X);
@@ -184,6 +181,7 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
         Steps.Update(frame);
         if (settings.Tracks) Tracks.Update(frame);
         _nav.Update(frame.Snapshot);
+        _routeMap.Update();
         Info.Sync();
         Picker.Sync(frame);
         Toolbar.Update(frame);

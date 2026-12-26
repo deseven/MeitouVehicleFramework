@@ -1,12 +1,11 @@
 using System.Numerics;
-using Meitou.Data.World;
 using Meitou.Game.Rendering.Terrain;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// Where a wheel, a track unit or one half of a long belt's sole may press the ground, and the furrow it leaves (<see cref="TyreTracks"/>).
+/// Where a wheel, a track unit or one half of a long belt's sole meets the ground, and the furrow it leaves (<see cref="TyreTracks"/>).
 /// </summary>
 /// <param name="Wheel">The vehicle's wheel it is, or that carries the belt.</param>
 /// <param name="Rear">The rear half of a long belt.</param>
@@ -14,8 +13,8 @@ namespace VehicleFramework.Display;
 /// <param name="Along">The body's forward direction seen from above (shorter on a slope, as the sole then is).</param>
 /// <param name="Run">How long a stretch of belt lies there (units); 0: a wheel or a track unit.</param>
 /// <param name="Width">The tread's or the belt's width (units).</param>
-/// <param name="Soft">How soft the ground there is (0: it stands on none that takes a track).</param>
-readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Along, float Run, float Width, float Soft)
+/// <param name="Stands">Whether it stands on something; what that takes of it is the engine's to say.</param>
+readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Along, float Run, float Width, bool Stands)
 {
     /// <summary>
     /// How much a furrow reaches past its ends (units), so the next joins it.
@@ -23,7 +22,7 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
     const float Overlap = 0.5f;
 
     /// <summary>
-    /// Every contact of a vehicle's wheels and belts, those that press nothing now with no <see cref="Soft"/>. A wheel that is not drawn has
+    /// Every contact of a vehicle's wheels and belts, those that hang now too (<see cref="Stands"/>). A wheel that is not drawn has
     /// none: it stands for what else carries the body there (those who pull it). Nor has one under a long belt: the belt lies between them and
     /// the ground, and a furrow of each wheel's would only press the same strip again.
     /// </summary>
@@ -37,7 +36,7 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
             var wheel = wheels[w];
             if (wheel.Track is { Long: true } track) Belt(v, w, track, along, into);
             else if ((wheel.Mesh is not null || wheel.Track is not null) && !UnderBelt(v.Definition, w))
-                into.Add(new TreadContact(w, false, v.World(Foot(v, w)), along, 0, wheel.TreadWidth, Softness(v, w)));
+                into.Add(new TreadContact(w, false, v.World(Foot(v, w)), along, 0, wheel.TreadWidth, v.Wheels[w].Grounded));
         }
     }
 
@@ -67,20 +66,21 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
     /// </summary>
     static TreadContact Half(VehicleSnapshot v, int w, TrackDefinition track, Vector2 along, float middle, float end)
     {
-        float height = 0, soft = 0;
+        float height = 0;
+        bool stands = false;
         int count = 0;
         foreach (var round in track.Wheels)
         {
             if (Place(v, round) is not { } z || (end < middle ? z > middle : z < middle)) continue;
 
             height += Foot(v, round.Rides!.Value).Y;
-            soft = MathF.Max(soft, Softness(v, round.Rides.Value));
+            stands |= v.Wheels[round.Rides.Value].Grounded;
             count++;
         }
 
         var carrier = v.Definition.Wheels[w];
         var at = v.World(new Vector3(carrier.Mount.X, height / count, (middle + end) / 2));
-        return new TreadContact(w, end < middle, at, along, MathF.Abs(end - middle), carrier.TreadWidth, soft);
+        return new TreadContact(w, end < middle, at, along, MathF.Abs(end - middle), carrier.TreadWidth, stands);
     }
 
     /// <summary>
@@ -98,9 +98,6 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
     static Vector3 Foot(VehicleSnapshot v, int w) =>
         v.Definition.Wheels[w].Mount - new Vector3(0, v.Wheels[w].Drop + v.Definition.Wheels[w].Radius, 0);
 
-    static float Softness(VehicleSnapshot v, int w) =>
-        v.Wheels[w].Grounded && v.World(Foot(v, w)).Y > WorldWater.Height ? TyreTracks.Softness(v.Wheels[w].Ground) : 0;
-
     /// <summary>
     /// The furrow from where the contact was to where it is, under a vehicle of <paramref name="mass"/> (kg, its load included). It points the
     /// way the contact went; a belt dragged aside sweeps a strip wider by how much of its run lies across that way. A belt spreads its weight: it
@@ -114,6 +111,6 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
         float width = Width + Run * MathF.Abs(way.X * Along.Y - way.Y * Along.X);
         float borne = Run > 0 ? mass * Width / (Width + Run) : mass;
         var centre = new Vector2(At.X + from.X, At.Z + from.Z) / 2;
-        return new TrailStamp(centre, way, length + 2 * Overlap, width, TyreTracks.Depth(borne, Soft), TrailKind.Drag);
+        return new TrailStamp(centre, way, length + 2 * Overlap, width, TyreTracks.Depth(borne), TrailKind.Drag);
     }
 }

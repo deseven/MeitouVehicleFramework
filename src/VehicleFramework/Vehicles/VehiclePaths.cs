@@ -274,7 +274,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine($"vehicles  route plan failed: {e}");
+                if (!_disposed) Console.Error.WriteLine($"vehicles  route plan failed: {e}");
                 // The plan's map shows (and holds the game paused) until its progress is done.
                 progress.Finish(-1, []);
             }

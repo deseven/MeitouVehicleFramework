@@ -363,11 +363,12 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 int corner = (k + margin) * wide + i + margin;
                 float a = heights[corner], b = heights[corner + 1], c = heights[corner + wide], d = heights[corner + wide + 1];
                 grounds[k * Side + i] = (a + b + c + d) / 4;
+                float slope = new Vector2(b - a + d - c, c - a + d - b).Length() / (2 * Cell);
                 if (feet is not null)
                 {
                     int cell = k * Side + i;
                     float over = WorldWater.Height - Ground(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell);
-                    kinds[cell] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, over);
+                    kinds[cell] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, over, slope);
                     (block[cell], sheer![cell]) = Trodden(feet, heights, corner, wide, (GroundType)kinds[cell], over);
                     continue;
                 }
@@ -379,7 +380,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 float ridge = MathF.Max(MathF.Max(Ridge(heights, corner, wide, _reach.Span), Ridge(heights, corner + 1, wide, _reach.Span)),
                     MathF.Max(Ridge(heights, corner + wide, wide, _reach.Span), Ridge(heights, corner + wide + 1, wide, _reach.Span)));
                 block[k * Side + i] = ridge > _reach.Clearance || rise > _reach.Step ? Closed : Cost(MathF.Min(rise / Cell, Steep), depth, bend, _reach.Depth);
-                kinds[k * Side + i] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, depth);
+                kinds[k * Side + i] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, depth, slope);
             }
         }
 
@@ -437,14 +438,14 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
     /// <summary>
     /// The ground's type at a point as a wheel there meets it (<see cref="VehicleDynamics.Surfaces"/>): water under the water level, else
-    /// the terrain's.
+    /// the terrain's where it rises <paramref name="slope"/>.
     /// </summary>
-    GroundType Type(float x, float z, float depth)
+    GroundType Type(float x, float z, float depth, float slope)
     {
         if (depth > 0) return GroundType.Water;
         if (types is null) return GroundType.Dirt;
 
-        return types.At(x, z);
+        return types.At(x, z, slope);
     }
 
     /// <summary>
