@@ -6,7 +6,7 @@ namespace VehicleFramework.Vehicles;
 /// The generators built on its deck add what the game has them make now (wind, fuel, their switch), engine or no engine, and are
 /// used first: what they cover costs the drive nothing. The batteries built there give what the generators and the engine do not
 /// cover, each up to its rate while it holds charge, and charge from what is left over (the engine's spare too, at the drive's
-/// cost, though no driver keeps an engine running to charge them), by the game's own figures.
+/// cost: a driver keeps a running engine on until they are charged, <see cref="Charges"/>), by the game's own figures.
 /// What draws: its lamps while they shine (<see cref="VehicleLight.Draw"/>), each weapon station while somebody sits at it (its armed
 /// weapons' <see cref="WeaponDefinition.Draw"/>) and the buildings it carries on its deck that draw power as the game has them (a lamp by
 /// night, a turret always; switched off at the building, none). When more is asked than the generator makes, whole consumers go
@@ -59,13 +59,13 @@ internal static class VehicleElectrics
 
     /// <summary>
     /// What the batteries on <paramref name="v"/>'s deck give now together at most (units): each its rate while it is switched on
-    /// and holds charge, as the game counts one on a grid.
+    /// and holds charge, as the game counts one on a grid, and here for more than <paramref name="lasting"/> seconds at that rate.
     /// </summary>
-    static float DeckStores(World world, Vehicle v)
+    static float DeckStores(World world, Vehicle v, float lasting = 0)
     {
         float gives = 0;
         foreach (string id in v.Cargo)
-            if (Machine(world, v, id) is { Data.IsBattery: true } battery) gives += Gives(battery);
+            if (Machine(world, v, id) is { Data.IsBattery: true } battery && battery.Charge > lasting) gives += Gives(battery);
 
         return gives;
     }
@@ -126,18 +126,41 @@ internal static class VehicleElectrics
     }
 
     /// <summary>
-    /// The electricity asked for aboard <paramref name="v"/> that its driver keeps the engine running for (units): the manned
-    /// turrets' and the deck's buildings', less what the deck's generators and batteries give. Not the lamps': they go out with the engine.
+    /// The electricity asked for aboard <paramref name="v"/> that its driver keeps the engine running for (units, <see cref="Asks"/>), less what
+    /// the deck's generators and batteries give. A battery about to run out counts as empty, so that the engine has started by then. None of an
+    /// engine that makes no electricity.
     /// </summary>
-    public static float Wanted(World world, Vehicle v)
+    public static float Wanted(World world, Vehicle v, bool night) =>
+        Free(v) || EngineMakes(v, runs: true) <= 0 ? 0
+            : MathF.Max(0, Asks(world, v, night) - DeckMakes(world, v) - DeckStores(world, v, 2 * VehicleEngines.StartFor(v.Definition)));
+
+    /// <summary>
+    /// What <paramref name="v"/>'s lamps, manned turrets and the buildings on its deck ask for now (units). The lamps shine only while somebody
+    /// drives: nobody leaves the engine on for them (decided by the user).
+    /// </summary>
+    static float Asks(World world, Vehicle v, bool night)
     {
-        if (Free(v)) return 0;
+        float asked = LampsAsk(v, night);
+        for (int i = 0; i < v.Stations.Length; i++) asked += VehicleWeapons.Asks(v, i);
+        foreach (string id in v.Cargo) asked += Carried(world, v, id)?.Draw ?? 0;
 
-        float wanted = 0;
-        for (int i = 0; i < v.Stations.Length; i++) wanted += VehicleWeapons.Asks(v, i);
-        foreach (string id in v.Cargo) wanted += Carried(world, v, id)?.Draw ?? 0;
+        return asked;
+    }
 
-        return MathF.Max(0, wanted - DeckMakes(world, v) - DeckStores(world, v));
+    /// <summary>
+    /// Whether <paramref name="v"/>'s engine, running, charges the batteries on its deck: one switched on is not full, the generators there leave
+    /// too little for it, and the engine makes more than is asked for (<see cref="Asks"/>).
+    /// </summary>
+    public static bool Charges(World world, Vehicle v, bool night)
+    {
+        float takes = 0;
+        foreach (string id in v.Cargo)
+            if (Machine(world, v, id) is { Data.IsBattery: true, PowerOn: true } battery && battery.Charge < battery.Store) takes += MathF.Max(0, battery.Rated);
+
+        if (takes <= 0 || Free(v)) return false;
+
+        float spare = DeckMakes(world, v) - Asks(world, v, night);
+        return takes > spare && spare + EngineMakes(v, runs: true) > 0;
     }
 
     /// <summary>

@@ -236,10 +236,11 @@ internal static class VehicleRiders
     /// <summary>
     /// Puts the character in <paramref name="seat"/> of <paramref name="v"/> (its slot <paramref name="slot"/>, -1 when it is gone) out of the
     /// vehicle, on its feet beside it, for <paramref name="why"/>. A driver getting out drops the vehicle's goal: it brakes to a stop and waits
-    /// for the next one's order.
+    /// for the next one's order, and, getting out by itself, sees to the engine (<see cref="VehicleEngines.GetOut"/>).
     /// </summary>
     public static void Leave(World world, Vehicle v, int seat, int slot, LeaveReason why)
     {
+        if (why is not (LeaveReason.Gone or LeaveReason.Down)) VehicleEngines.GetOut(v, seat);
         var rider = Out(world, v, seat, slot, why);
         Listeners(world)?.Left(world, v.Id, rider, seat);
     }
@@ -330,7 +331,7 @@ internal static class VehicleRiders
 
     /// <summary>
     /// Moves the rider in <paramref name="slot"/> from its seat to the free seat <paramref name="seat"/> of the same vehicle, at once; a driver
-    /// moving to another seat drops the goal, as one getting out does. The listeners are told it left its seat and took the other.
+    /// moving to another seat drops the goal and sees to the engine, as one getting out does. The listeners are told it left its seat and took the other.
     /// </summary>
     public static void Switch(World world, Vehicle v, int seat, int slot)
     {
@@ -338,6 +339,7 @@ internal static class VehicleRiders
         if (cold.Riding is not { } riding || riding.Vehicle != v.Id || riding.Seat == seat) return;
 
         int from = riding.Seat;
+        VehicleEngines.GetOut(v, from);
         v.Riders[from] = CharacterId.None;
         (v.Passive[seat], v.Passive[from], v.Covered[from]) = (v.Passive[from], false, 0);
         VehicleShelter.Set(world, v, from, world.Characters.IdOf(slot), false);

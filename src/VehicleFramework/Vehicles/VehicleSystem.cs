@@ -1101,8 +1101,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         bool sent = v.Route.Goal is not null || v.Route.Final is not null;
         if (v.Definition.Powerless && sent) Refuse(world, v, PowerlessText(v.Definition));
         else if (v.Dry && sent) Refuse(world, v, DryText(v.Definition, FuelTanks.Of(v).Any(t => FuelTanks.Litres(v, t) > 0)));
-        bool runs = VehicleEngines.Step(world, v);
-        VehicleElectrics.Step(world, v, runs, Night(world));
+        bool night = Night(world), runs = VehicleEngines.Step(world, v, night);
+        VehicleElectrics.Step(world, v, runs, night);
         v.Attainable = v.Definition.Medium == VehicleMedium.Water ? HullDynamics.Attainable(v.Definition, v.Watts, v.Mass) : TopSpeeds.Attainable(v.Definition, v.Mass, v.Watts);
         VehicleDeckRoutes.Follow(world, this, v);
         v.Route.SinceOrder += PlayerSeconds(world);

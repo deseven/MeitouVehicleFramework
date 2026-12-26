@@ -299,6 +299,11 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public bool EngineResumed { get; set; }
     /// <summary>
+    /// Whether its driver left the seat by itself since the engine's last step (<see cref="VehicleEngines.GetOut"/>). Not saved: riders get out
+    /// before that step in the same tick.
+    /// </summary>
+    public bool EngineOffAsked { get; set; }
+    /// <summary>
     /// Whether its engine drives it now: running, its start over (<see cref="VehicleEngines.Step"/>'s answer at the last tick).
     /// </summary>
     public bool EngineRuns { get; set; }

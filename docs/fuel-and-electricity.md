@@ -58,4 +58,4 @@ One unit is the game's own power unit, the one its buildings are given in, and t
 - **What draws on it**, first to last: the lamps at night (`VehicleLight.Draw`), the [weapons](weapons.md) somebody works (`WeaponDefinition.Draw`), the powered buildings on the deck.
 - **When it runs short**, the last in that order go without. The window says which.
 - **With no generator** only lamps and weapons that draw nothing work, so leave `Draw` at 0 for a lantern or a hand-worked turret.
-- Worked weapons and the deck's buildings keep a parked vehicle's engine running, and so burning fuel. Lamps don't.
+- Worked weapons and the deck's buildings keep a parked vehicle's engine running, and so burning fuel. While a driver is aboard, lamps and batteries still charging do too.

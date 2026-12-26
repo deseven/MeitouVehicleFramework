@@ -43,7 +43,8 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 ### Electricity
 - An engine makes electricity while it runs, at the cost of some drive power. Generators and batteries built on a deck add to it.
 - It feeds the lamps, the weapons that need it and the powered buildings on a deck. When it runs short, the buildings are cut off first and the lamps last.
-- Only a driver starts or stops the engine. With nobody at the wheel it stays as it was left, so leave it running if parked turrets need power.
+- Only the driver starts and stops the engine. They start it on getting in, for an order, or when the lamps, a manned turret or a building on the deck lack power, and stop it once the deck's batteries are charged and nothing has needed it for 10 to 30 seconds.
+- A driver getting out stops it too, unless a turret or a building (not just the lamps) still needs it. It then runs until a driver is back.
 
 ### Weapons
 - Mounts take the game's turrets or a mod's own guns, Gatling guns and launchers, and are worked by a gunner or by the driver. Aim goes by the shooter's Turrets skill.

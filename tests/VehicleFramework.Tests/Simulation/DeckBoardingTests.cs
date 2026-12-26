@@ -8,8 +8,8 @@ namespace VehicleFramework.Tests.Simulation;
 /// Cars driven aboard a carrier by a move order to a point on its deck and off it by one to the ground (<see cref="VehicleDeckRoutes"/>): over a
 /// back, a front, a port and a starboard ramp from different places and headings, several together and parked apart facing out, turned about
 /// on a deck with one ramp and off it nose first (backing off one too narrow to turn on), up a slope to a raised level, refused with a reason
-/// when they can't, an order to a carried car leaving its carrier alone, the carrier's own driver told to its deck staying put, and the same
-/// run twice the same.
+/// when they can't, an order to a carried car leaving its carrier alone, a carried car's engine off on the way, the carrier's own driver told
+/// to its deck staying put, and the same run twice the same.
 /// </summary>
 public class DeckBoardingTests
 {
@@ -548,6 +548,32 @@ public class DeckBoardingTests
         Assert.Null(sim.Get(car).Route.Final);
         Assert.Null(c.Route.Goal);
         Assert.NotNull(sim.Get(car).Carrier);
+    }
+
+    /// <summary>
+    /// The deck's motion is no reason for a carried car's driver to keep the engine on.
+    /// </summary>
+    [Fact]
+    public void ACarriedCarsDriverStopsItsEngineOnTheWay()
+    {
+        var (sim, c) = Carrier(Back, 0);
+        using var _ = sim;
+        var (id, driver) = Car(sim, 0, -450, 0);
+        Order(sim, OnDeck(c, 0, 60), driver);
+        Assert.True(Done(sim, 120, id));
+        var captain = sim.AddCharacter(80, 0, player: true);
+        Assert.True(sim.Seat(c.Id, captain));
+        Ramp(sim, c, false, 0);
+        sim.RunSeconds(2);
+        var car = sim.Get(id);
+        Assert.NotNull(car.Carrier);
+
+        Order(sim, new Vector3(0, SimWorld.Ground, 20_000), captain);
+        sim.RunSeconds(VehicleEngines.IdleMost + 2);
+
+        Assert.True(VehicleExits.Moving(c) && car.GroundSpeed > VehicleExits.ExitSpeed, $"the carrier goes at {c.GroundSpeed}, its car at {car.GroundSpeed}");
+        Assert.Equal(driver, car.Driver);
+        Assert.False(car.EngineOn);
     }
 
     #endregion
