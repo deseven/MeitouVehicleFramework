@@ -307,4 +307,30 @@ public class WalkerRiseTests
 
         AssertStands(walker);
     }
+
+    /// <summary>
+    /// A body that is no number ends the whole program in the next physics step (a stack overflow in Bepu's tree): the vehicle's own and a fallen
+    /// walker's leg are put back before it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFallenWalkerWhoseBodyBreaksIsPutBack(bool leg)
+    {
+        var (sim, walker) = Down(Legged("four"), 0, 92);
+        using var _ = sim;
+        var scene = sim.Vehicles.Scene!.Simulation;
+        Assert.NotNull(walker.Limbs);
+        ref var bodies = ref scene.Bodies.ActiveSet;
+        for (int i = 0; i < bodies.Count; i++)
+        {
+            var handle = bodies.IndexToHandle[i];
+            if (handle.Value == walker.Body.Value != leg) scene.Bodies[handle].Velocity.Linear.Y = float.NaN;
+        }
+
+        var lay = walker.Position;
+        sim.RunSeconds(1);
+        Assert.True(Vector3.Distance(lay, walker.Position) < walker.Definition.Size.Length(), $"it is at {walker.Position}, it lay at {lay}");
+        Assert.All(walker.Walk!.Legs, l => Assert.True(float.IsFinite(l.Foot.LengthSquared()), $"a foot at {l.Foot}"));
+    }
 }

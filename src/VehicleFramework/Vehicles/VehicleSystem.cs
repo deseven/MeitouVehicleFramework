@@ -370,6 +370,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// </summary>
     void Shove(Vehicle v, Vector3 velocity, Vector3? at = null)
     {
+        if (!float.IsFinite(velocity.LengthSquared()) || at is { } hit && !float.IsFinite(hit.LengthSquared())) return;
+
         Hold(v, false);
         var body = _physics!.Simulation.Bodies[v.Body];
         if (at is { } point && !body.Kinematic) HullInertia.Strike(v, body, velocity * v.Mass, point - body.Pose.Position);
@@ -384,6 +386,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// </summary>
     void Place(Vehicle v, PlaceVehicle place)
     {
+        if (!float.IsFinite(place.Position.LengthSquared() + place.Velocity.LengthSquared()) || !(place.Rotation.LengthSquared() is > 0 and < float.PositiveInfinity)) return;
+
         var rotation = Quaternion.Normalize(place.Rotation);
         VehicleAnchors.Stow(v);
         VehicleLoads.LetGo(_physics!, v);
@@ -969,12 +973,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         float dt = world.TickSeconds / Steps;
         var surfaces = new VehicleDynamics.Surfaces(_ground, world.Walkability);
+        foreach (var v in _vehicles) Mend(v);
         for (int step = 0; step < Steps; step++)
         {
             foreach (var v in _vehicles)
                 if (!v.Held) StepOne(v, surfaces, v.Watts, dt, (world.Tick + step / (float)Steps) * world.TickSeconds, world.Tick + step / (double)Steps);
 
+            foreach (var v in _vehicles) Mend(v);
             _physics!.Step(dt);
+            foreach (var v in _vehicles) Mend(v);
             foreach (var v in _vehicles)
                 if (v.Limbs is { } limbs && v.Walk is { } walk) limbs.Follow(v, _physics, walk);
         }
@@ -1830,6 +1837,26 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// The speed (units a second, 1 km/s) and spin (radians a second) past which a body counts as broken by the solver (<see cref="Blown"/>).
     /// </summary>
     const float BlownSpeed = 10000, BlownSpin = 200;
+
+    /// <summary>
+    /// Puts <paramref name="v"/> back if its body or a fallen walker's leg broke (<see cref="Blown"/>), the legs to be locked anew as they last lay.
+    /// Round every physics step and not once a tick: Bepu's tree overflows the stack on a body that is no number, which ends the game without a word
+    /// in its log.
+    /// </summary>
+    void Mend(Vehicle v)
+    {
+        var body = _physics!.Simulation.Bodies[v.Body];
+        bool blown = Blown(body);
+        if (v.Limbs is { } limbs && v.Walk is { } walk && (blown || limbs.Any(_physics, Blown)))
+        {
+            if (!blown) Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: a leg's body broke; made again at {v.Position}");
+            limbs.Remove(_physics);
+            v.Limbs = null;
+            for (int i = 0; i < walk.Legs.Length; i++) walk.Legs[i].Jointed = false;
+        }
+
+        if (blown) Restore(v, body);
+    }
 
     /// <summary>
     /// Puts a body the solver broke (<see cref="Blown"/>) back where the vehicle was a tick ago, standing still, and logs what it had.

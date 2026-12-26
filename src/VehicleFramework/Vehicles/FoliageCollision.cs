@@ -329,7 +329,7 @@ static class FoliageCollision
         try
         {
             if (path.Length > 0 && CollisionPaths.Resolve(install, path) is { } file && made(OgreMeshReader.ReadFile(file).TriangleCorners()) is { Length: > 0 } points
-                && points.Max(p => p.Length()) is var reach && float.IsFinite(reach))
+                && points.All(p => float.IsFinite(p.LengthSquared())) && points.Max(p => p.Length()) is var reach)
                 return new Shape(points, reach);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OgreFormatException or ArgumentException or IndexOutOfRangeException

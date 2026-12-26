@@ -233,6 +233,17 @@ internal sealed class WalkerLimbs(WalkerDefinition walker, int legs)
     }
 
     /// <summary>
+    /// Whether <paramref name="is"/> holds for any of the legs' bodies.
+    /// </summary>
+    public bool Any(VehiclePhysics physics, Func<BodyReference, bool> @is)
+    {
+        foreach (var (upper, lower) in _bodies)
+            if (@is(physics.Simulation.Bodies[upper]) || @is(physics.Simulation.Bodies[lower])) return true;
+
+        return false;
+    }
+
+    /// <summary>
     /// Takes the legs' bodies out of the scene; their state stays.
     /// </summary>
     public void Remove(VehiclePhysics physics)

@@ -27,6 +27,22 @@ public class ShoveTests
     }
 
     /// <summary>
+    /// Another mod's blow that is no number is no blow.
+    /// </summary>
+    [Fact]
+    public void AShoveThatIsNoNumberIsLeftOut()
+    {
+        using var sim = new SimWorld();
+        var id = sim.Spawn(TestVehicles.Car);
+        sim.RunSeconds(1);
+        var (car, at) = (sim.Get(id), sim.Get(id).Position);
+        sim.Send(tick => new ShoveVehicle(id, new Vector3(float.NaN, 0, 0)) { Tick = tick });
+        sim.Send(tick => new ShoveVehicle(id, new Vector3(0, Up, 0)) { Tick = tick, At = new Vector3(0, float.NaN, 0) });
+        sim.RunSeconds(Flight);
+        Assert.True(Vector3.Distance(at, car.Position) < 0.5f, $"the car went from {at} to {car.Position}");
+    }
+
+    /// <summary>
     /// A settled car shoved up, through its centre or under the given side; its rotation before and after, and how far it rose.
     /// </summary>
     static (Quaternion Before, Quaternion After, float Rose) Shoved(int? side)

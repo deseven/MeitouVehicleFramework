@@ -22,6 +22,11 @@ public sealed class VehicleFrameworkMod : IMod
     public IReadOnlyDictionary<string, VehicleDefinition> Definitions => _definitions;
 
     /// <summary>
+    /// Whether the registered vehicles are in the log already (<see cref="LogVehicles"/>).
+    /// </summary>
+    bool _logged;
+
+    /// <summary>
     /// The registered components by id (their items' records).
     /// </summary>
     readonly Dictionary<string, ComponentDefinition> _components = [with(StringComparer.Ordinal)];
@@ -153,6 +158,8 @@ public sealed class VehicleFrameworkMod : IMod
             context.AddSystem("vehicle-casualties", _ => new CasualtyWatch(), SystemAnchor.End);
             context.AddUi(new CasualtyCounter());
         }
+        context.Log($"version {context.Manifest.Version?.ToString() ?? "unknown"}");
+        context.Log($"settings: {string.Join(", ", settings.Settings.Where(s => s.Visible).Select(s => $"{s.Key} {s.Get()}"))}");
     }
 
     /// <summary>
@@ -165,6 +172,16 @@ public sealed class VehicleFrameworkMod : IMod
         if (definition.Problem() is { } problem) throw new ArgumentException($"Vehicle '{definition.Id}': {problem}", nameof(definition));
         if (!_definitions.TryAdd(definition.Id, definition))
             throw new InvalidOperationException($"The vehicle '{definition.Id}' is registered already.");
+    }
+
+    /// <summary>
+    /// Logs the registered vehicles, once: with the first world, as every mod has registered its own by then.
+    /// </summary>
+    void LogVehicles()
+    {
+        if (_logged) return;
+        _logged = true;
+        Texts.Mod?.Log($"{_definitions.Count} vehicles registered: {string.Join(", ", _definitions.Keys)}");
     }
 
     /// <summary>
@@ -186,6 +203,7 @@ public sealed class VehicleFrameworkMod : IMod
     /// </summary>
     VehicleSystem? Build(SystemBuildContext build, RngPurpose crashRolls)
     {
+        LogVehicles();
         if (build.Find<Movement.MovementSystem>() is null) return null;
 
         var o = build.Options;
