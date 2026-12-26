@@ -38,17 +38,33 @@ public static class TopSpeeds
     }
 
     /// <summary>
-    /// The top speed of a hull going astern (units per second): where its screw's push there, <see cref="WaterHull.Astern"/> of its push
-    /// ahead, meets the same resistance; a paddled hull's its pace times the cube root of that share. Any other vehicle's is its
-    /// <see cref="VehicleDefinition.TopSpeed"/>.
+    /// The top speed of <paramref name="d"/> going backwards (units per second). A hull's is where its screw's push there,
+    /// <see cref="WaterHull.Astern"/> of its push ahead, meets the same resistance; a paddled hull's its pace times the cube root of that share. On
+    /// wheels or legs it is where the drive gives no more that way: a walker's <see cref="WalkerDefinition.BackShare"/> of its top speed, any
+    /// other's <see cref="VehicleDefinition.BackShare"/> of it (null: <see cref="ReverseShare"/>, and no less than drivers back it at by
+    /// themselves, <see cref="VehicleDriver.BackingSpeed"/>; just that on two wheels in line, which have no reverse gear: its rider walks it back).
+    /// An air vehicle's is its <see cref="VehicleDefinition.TopSpeed"/>.
     /// </summary>
     public static float Astern(VehicleDefinition d)
     {
-        if (d.Medium != VehicleMedium.Water) return d.TopSpeed;
-
-        float share = (d.Hull ?? new WaterHull()).Astern;
-        return d.Power.Source == PowerSource.Engine ? MathF.Min(d.TopSpeed, Hull(d, d.Power.Watts, share)) : d.TopSpeed * MathF.Cbrt(share);
+        switch (d.Medium)
+        {
+            case VehicleMedium.Water:
+                float share = (d.Hull ?? new WaterHull()).Astern;
+                return d.Power.Source == PowerSource.Engine ? MathF.Min(d.TopSpeed, Hull(d, d.Power.Watts, share)) : d.TopSpeed * MathF.Cbrt(share);
+            case VehicleMedium.Ground when (d.Walker?.BackShare ?? d.BackShare) is { } given:
+                return given * d.TopSpeed;
+            case VehicleMedium.Ground:
+                return MathF.Min(d.TopSpeed, MathF.Max(d.Balance is null ? ReverseShare * d.TopSpeed : 0, VehicleDriver.BackingSpeed));
+            default:
+                return d.TopSpeed;
+        }
     }
+
+    /// <summary>
+    /// A reverse gear's top as a share of the top speed: about a car's, whose reverse is geared as its first.
+    /// </summary>
+    const float ReverseShare = 0.25f;
 
     static float Engine(VehicleDefinition d)
     {
@@ -125,9 +141,9 @@ public static class TopSpeeds
     }
 
     /// <summary>
-    /// The speed past which a ground vehicle's drive gives nothing (units per second): a real limit of its drive, never its figure. An
-    /// engine's gearing's top gear at its redline (<see cref="Gearing.TopSpeed"/>: a rev limiter, which gravity can still take it past);
-    /// muscle's its puller's or rider's own pace, the <see cref="VehicleDefinition.TopSpeed"/> given.
+    /// The speed past which a ground vehicle's drive gives nothing going ahead (units per second; backwards: <see cref="Astern"/>): a real limit
+    /// of its drive, never its figure. An engine's gearing's top gear at its redline (<see cref="Gearing.TopSpeed"/>: a rev limiter, which gravity
+    /// can still take it past); muscle's its puller's or rider's own pace, the <see cref="VehicleDefinition.TopSpeed"/> given.
     /// </summary>
     internal static float DriveLimit(VehicleDefinition d) =>
         d.Power.Source == PowerSource.Engine ? d.Gearing?.TopSpeed ?? float.PositiveInfinity : d.TopSpeed;

@@ -134,7 +134,7 @@ public sealed record WalkerDefinition
     /// </summary>
     public float Acceleration { get; init; } = 40;
     /// <summary>
-    /// The fastest the combat AI backs it, a share of its top speed: its gait runs backward as it runs ahead.
+    /// The fastest it goes backwards, a share of its top speed: its gait runs backward as it runs ahead.
     /// </summary>
     public float BackShare { get; init; } = 0.66f;
     /// <summary>

@@ -8,7 +8,7 @@ namespace VehicleFramework.Tests.Simulation;
 /// A hull's helmsman by its zones (<see cref="HelmZones"/>, <see cref="VehicleDriver"/>): sent alone to a point abeam a hull with thrusters
 /// slides there with its heading kept and touches it, one without navigates; to a point close astern it backs, to one far astern it comes
 /// round; slid onto a shore it stops against it, done and not stuck; under direct control each zone gives its own helm; two worlds stay in
-/// step. And every vehicle's direct control backs to a point behind within its own length, no less than 10 m as before.
+/// step. And every vehicle's direct control backs to a point as near behind it as a hull's.
 /// </summary>
 public class HelmTests(ITestOutputHelper output)
 {
@@ -308,7 +308,7 @@ public class HelmTests(ITestOutputHelper output)
         using var _ = sim;
         var size = v.Definition.Size;
         // Just inside the side zone's outer edge, then wandering a little past it: it keeps sliding.
-        var inside = new Vector3(size.X / 2 + 1.95f * size.X, 0, 0);
+        var inside = new Vector3(size.X / 2 + HelmZones.Reach(size) - 0.05f * size.X, 0, 0);
         for (int k = 0; k < 5; k++) Steer(sim, v, v.Position + Vector3.Transform(inside, v.Rotation));
         Assert.Equal(Helm.Strafe, v.Route.Helm);
         for (int k = 0; k < 20; k++)
@@ -341,36 +341,48 @@ public class HelmTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Whether <paramref name="definition"/>'s driver, steered by hand at a point <paramref name="behind"/> units behind its body, backs to it.
+    /// Whether <paramref name="definition"/>'s driver, steered by hand at a point <paramref name="behind"/> units behind its body, backs to it; one
+    /// that <paramref name="backs"/> already, to a point nearer behind it.
     /// </summary>
-    static bool BacksTo(string id, VehicleDefinition definition, float behind)
+    static bool BacksTo(string id, VehicleDefinition definition, float behind, bool backs = false)
     {
         using var sim = new SimWorld(definitions: new Dictionary<string, VehicleDefinition>(TestVehicles.All) { [id] = definition });
         var vehicle = sim.Spawn(id);
         Assert.True(sim.Seat(vehicle, sim.AddCharacter(-40, 0)));
         sim.RunSeconds(2);
         var v = sim.Get(vehicle);
-        var goal = v.Position - Vector3.Normalize(v.Forward with { Y = 0 }) * (definition.Size.Z / 2 + behind);
-        for (int k = 0; k < 3; k++) Steer(sim, v, goal);
+        Vector3 Behind(float far) => v.Position - Vector3.Normalize(v.Forward with { Y = 0 }) * (definition.Size.Z / 2 + far);
+        if (backs) Steer(sim, v, Behind(behind / 2));
+        for (int k = 0; k < 3; k++) Steer(sim, v, Behind(behind));
         return v.Route.Backing;
     }
 
     [Fact]
-    public void DirectControlBacksWithinTwoOfTheBodysLengthsNoLessThanTenMetres()
+    public void DirectControlBacksWithinOneAndAHalfOfTheBodysLengthsNoLessThanTenMetres()
     {
-        // A car 2.4 m long backs as it always did: within 10 m.
+        // A car 2.4 m long.
         var car = TestVehicles.CarDefinition;
         Assert.True(BacksTo(TestVehicles.Car, car, 90));
         Assert.False(BacksTo(TestVehicles.Car, car, 110));
-        // A 30 m truck backs within two of its lengths.
+        // A 30 m truck.
         var truck = car with { Size = car.Size with { Z = 300 } };
-        Assert.True(BacksTo(TestVehicles.Car, truck, 550));
-        Assert.False(BacksTo(TestVehicles.Car, truck, 630));
-        Assert.Equal(600, VehicleDriver.BackReach(truck));
+        Assert.True(BacksTo(TestVehicles.Car, truck, 430));
+        Assert.False(BacksTo(TestVehicles.Car, truck, 470));
         // A walker as well.
         var walker = TestVehicles.WalkerDefinition;
         Assert.True(BacksTo(TestVehicles.Walker, walker, 90));
         Assert.False(BacksTo(TestVehicles.Walker, walker, 110));
-        Assert.Equal(500, VehicleDriver.BackReach(walker with { Size = walker.Size with { Z = 250 } }));
+    }
+
+    /// <summary>
+    /// The point of full power lies on the border for a short vehicle: it backs on to 2 m past that, and no further.
+    /// </summary>
+    [Theory]
+    [InlineData(TestVehicles.Car)]
+    [InlineData(TestVehicles.Walker)]
+    public void OneThatBacksGoesOnBackingALittleFurther(string kind)
+    {
+        Assert.True(BacksTo(kind, TestVehicles.All[kind], 115, backs: true));
+        Assert.False(BacksTo(kind, TestVehicles.All[kind], 125, backs: true));
     }
 }

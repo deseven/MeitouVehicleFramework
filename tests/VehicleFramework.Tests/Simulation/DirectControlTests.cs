@@ -5,8 +5,8 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
-/// What a vehicle does while the button is held on a point and once it is let go (<see cref="VehicleDriver"/>): it comes to the point and stays
-/// there, and let go it stops wherever it is.
+/// What a vehicle does while the button is held on a point and once it is let go (<see cref="VehicleDriver"/>): how far the point is sets how hard
+/// it is driven and nothing else does, and let go it stops wherever it is.
 /// </summary>
 public class DirectControlTests(ITestOutputHelper output)
 {
@@ -174,42 +174,162 @@ public class DirectControlTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A hull held on a point comes to it whatever side of it that lies on, and does not leave it again: on full throttle to the last metres one
-    /// ran far past, and a point beside it was circled for good.
+    /// The button held on a point that goes along with the vehicle, as under a camera that follows it: <paramref name="far"/> units off its body,
+    /// <paramref name="degrees"/> to the left of the way it faces now.
+    /// </summary>
+    static void Along(SimWorld sim, Vehicle v, CharacterId driver, float degrees, float far, float seconds, Action? each = null)
+    {
+        float way = v.Yaw + degrees * MathF.PI / 180;
+        for (float time = 0; time < seconds; time += sim.World.TickSeconds)
+        {
+            float off = way - v.Yaw;
+            var half = v.Definition.Size / 2;
+            float body = MathF.Min(half.X / MathF.Max(MathF.Abs(MathF.Sin(off)), 1e-3f), half.Z / MathF.Max(MathF.Abs(MathF.Cos(off)), 1e-3f));
+            Hold(sim, driver, v.Position + new Vector3(MathF.Sin(way), 0, MathF.Cos(way)) * (body + far), sim.World.TickSeconds / 2, each);
+        }
+    }
+
+    static float Turned(float from, float to) => MathF.Abs(MathF.IEEERemainder(to - from, MathF.Tau)) * 180 / MathF.PI;
+
+    /// <summary>
+    /// How far off its body the point is sets how fast it goes, ahead and backwards, and nothing more is had from beyond the point of full power.
     /// </summary>
     [Theory]
-    [InlineData(TestVehicles.Boat, 0, 3.5f, 60)]
-    [InlineData(TestVehicles.Boat, 2.5f, 1.2f, 60)]
-    [InlineData(TestVehicles.Boat, 2.3f, 0, 60)]
-    [InlineData(TestVehicles.Boat, -4.5f, 0, 60)]
-    [InlineData(TestVehicles.Boat, 0, -4.5f, 60)]
-    [InlineData(Ship, 0, 3.5f, 150)]
-    [InlineData(Ship, 2.3f, 0, 150)]
-    [InlineData(Ship, -4.5f, 0, 150)]
-    [InlineData(Ship, 0, -2, 150)]
-    [InlineData(Plain, 0, 1.5f, 150)]
-    [InlineData(Plain, 2.3f, 0, 180)]
-    [InlineData(Plain, -4.5f, 0, 180)]
-    [InlineData(Barge, 0, 1.5f, 200)]
-    [InlineData(Barge, 2.3f, 0, 200)]
-    [InlineData(Barge, 0, -2, 200)]
-    public void AHullComesToTheHeldPointAndStaysThere(string kind, float widths, float lengths, float seconds)
+    [InlineData(TestVehicles.Car, 40)]
+    [InlineData(TestVehicles.Crawler, 40)]
+    [InlineData(TestVehicles.Walker, 25)]
+    [InlineData(TestVehicles.Boat, 40)]
+    public void ItGoesAsFastAsThePointIsFar(string kind, float seconds)
     {
-        const float There = 15;
+        float Settles(float degrees, float far)
+        {
+            var (sim, v, driver) = Manned(kind);
+            using var _ = sim;
+            // One backs to a point near behind it and goes on backing with it a little further.
+            Along(sim, v, driver, degrees, 55, 1);
+            Along(sim, v, driver, degrees, far, seconds);
+            float most = degrees == 0 ? v.Makes : TopSpeeds.Astern(v.Definition);
+            output.WriteLine($"{kind} {(degrees == 0 ? "ahead" : "backwards")}, the point {far / 10:0.0} m off: {v.Speed / 10:0.0} of {most / 10:0.0} m/s");
+            Assert.Equal(degrees == 0 ? 1 : -1, MathF.Sign(v.Speed));
+            return MathF.Abs(v.Speed) / most;
+        }
+
+        foreach (float degrees in (float[])[0, 180])
+        {
+            Assert.InRange(Settles(degrees, 55), 0.42f, 0.55f);
+            // The boat's stern squats: it makes a little less than its figure backwards.
+            Assert.InRange(Settles(degrees, 100), 0.85f, 1.1f);
+        }
+
+        Assert.InRange(Settles(0, 1000), 0.95f, 1.1f);
+    }
+
+    /// <summary>
+    /// Asked for full power it gives all of it, whatever is ahead: it slows neither for a turn nor for the point itself, until that is nearer than
+    /// the point of full power.
+    /// </summary>
+    [Theory]
+    [InlineData(TestVehicles.Car)]
+    [InlineData(TestVehicles.Crawler)]
+    [InlineData(TestVehicles.Bike)]
+    [InlineData(TestVehicles.Walker)]
+    [InlineData(TestVehicles.Boat)]
+    public void AtFullPowerNothingSlowsIt(string kind)
+    {
+        var (sim, v, driver) = Manned(kind);
+        using var _ = sim;
+        void Pulls() => Assert.True(v.Input is { Throttle: 1, Brake: 0 }, $"{v.Input} at {v.Speed}");
+        Along(sim, v, driver, 0, 600, 10);
+        foreach (float degrees in (float[])[80, -120]) Along(sim, v, driver, degrees, 600, 3, Pulls);
+
+        var goal = Ahead(v, 1500);
+        for (int tick = 0; tick < 600 && Outside(v, goal) > 130; tick++) Hold(sim, driver, goal, sim.World.TickSeconds / 2, Pulls);
+        Assert.True(Outside(v, goal) <= 130, $"still {Outside(v, goal)} off the point");
+    }
+
+    /// <summary>
+    /// What turns on the spot stands and turns to a point aside before it sets off, and under way turns as it goes; anything else sets off at once.
+    /// </summary>
+    [Theory]
+    [InlineData(TestVehicles.Crawler, true)]
+    [InlineData(TestVehicles.Walker, true)]
+    [InlineData(Ship, true)]
+    [InlineData(TestVehicles.Car, false)]
+    [InlineData(Plain, false)]
+    public void WhatTurnsOnTheSpotDoesSoFromAStandstillOnly(string kind, bool spot)
+    {
+        var (sim, v, driver) = Manned(kind);
+        using var _ = sim;
+        var from = v.Position;
+        float yaw = v.Yaw, round = -1, time = 0, seconds = kind is Ship or Plain ? 120 : 20;
+        Along(sim, v, driver, 100, 600, seconds, () =>
+        {
+            time += sim.World.TickSeconds;
+            if (round < 0 && Turned(yaw, v.Yaw) > 60) round = Vector3.Distance(from, v.Position) / v.Definition.Size.Z;
+        });
+        output.WriteLine($"{kind}: {round:0.00} lengths from where it stood when it had turned, then at {v.Speed / 10:0.0} m/s");
+        Assert.True(round >= 0, $"turned by {Turned(yaw, v.Yaw)}");
+        Assert.Equal(spot, round < 0.3f);
+        Assert.True(v.Speed > 0.3f * v.Makes, $"goes at {v.Speed}");
+        if (kind is Ship or Plain) return;
+
+        // Under way.
+        float full = v.Speed, least = full;
+        Along(sim, v, driver, 80, 600, 5, () => least = MathF.Min(least, v.Speed));
+        Assert.True(least > 0.4f * full, $"slowed from {full} to {least}");
+    }
+
+    /// <summary>
+    /// A hull never goes astern toward a point beside it, not even one it can only circle.
+    /// </summary>
+    [Theory]
+    [InlineData(TestVehicles.Boat)]
+    [InlineData(Plain)]
+    public void AHullGoesAheadToAPointBesideIt(string kind)
+    {
         var (sim, v, driver) = Manned(kind);
         using var _ = sim;
         var size = v.Definition.Size;
-        var goal = v.Position + Vector3.Transform(new Vector3(widths * size.X, 0, lengths * size.Z), v.Rotation);
-        float time = 0, came = -1, off = 0;
-        Hold(sim, driver, goal, seconds, () =>
+        for (float time = 0; time < 20; time += 0.1f)
         {
-            time += sim.World.TickSeconds;
-            float far = Outside(v, goal);
-            if (came < 0 && far < There) came = time;
-            if (came >= 0) off = MathF.Max(off, far);
-        });
-        output.WriteLine($"{kind} at {widths} widths, {lengths} lengths: there in {came:0} s, then at most {off / 10:0.0} m off");
-        Assert.True(came >= 0, $"it never came nearer than {Outside(v, goal)}");
-        Assert.True(off < There + 0.1f * size.Z, $"it left the point by {off}");
+            Hold(sim, driver, v.Position + Vector3.Transform(new Vector3(2.5f * size.X, 0, 0), v.Rotation), 0.1f);
+            Assert.True(v.Input.Throttle >= 0 && !v.Route.Backing, $"{v.Input}");
+        }
+
+        Assert.True(v.Speed > 1, $"goes at {v.Speed}");
+    }
+
+    /// <summary>
+    /// Beside it a hull with thrusters slides with all they give, however near its side the point is.
+    /// </summary>
+    [Fact]
+    public void AHullSlidesAtFullPowerFromTheFirstMetreOn()
+    {
+        var (sim, v, driver) = Manned(Ship);
+        using var _ = sim;
+        foreach (float far in (float[])[15, 0.9f * HelmZones.Reach(v.Definition.Size)])
+        foreach (int side in (int[])[1, -1])
+        {
+            Along(sim, v, driver, 90 * side, far, 5);
+            Assert.Equal(Helm.Strafe, v.Route.Helm);
+            Assert.Equal(side, v.Input.Side, 0.01f);
+        }
+    }
+
+    /// <summary>
+    /// With the point at its body it stops, from any speed.
+    /// </summary>
+    [Theory]
+    [InlineData(TestVehicles.Car)]
+    [InlineData(TestVehicles.Walker)]
+    [InlineData(TestVehicles.Boat)]
+    public void WithThePointAtItsBodyItStops(string kind)
+    {
+        var (sim, v, driver) = Manned(kind);
+        using var _ = sim;
+        Along(sim, v, driver, 0, 600, 8);
+        Assert.True(v.Speed > 30, $"goes at {v.Speed}");
+        Along(sim, v, driver, 0, 5, 10);
+        Assert.True(v.Route.Steering && v.GroundSpeed < 2, $"still goes at {v.GroundSpeed}");
     }
 }

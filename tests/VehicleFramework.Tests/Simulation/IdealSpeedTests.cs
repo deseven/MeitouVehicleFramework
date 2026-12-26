@@ -75,8 +75,8 @@ public class IdealSpeedTests
     }
 
     /// <summary>
-    /// Down a long hill gravity takes it past its figure, its driver letting it run to a share over what it makes on the level and braking
-    /// there, and sent to a goal on the flat below at that speed it still stops there.
+    /// Down a long hill gravity takes it past its figure, and under direct control past what its driver lets it run to by itself too: only the
+    /// player holds it back. Sent to a goal on the flat below at that speed it still stops there.
     /// </summary>
     [Fact]
     public void DownhillItRunsPastItsFigureAndStillStopsAtItsGoal()
@@ -91,7 +91,7 @@ public class IdealSpeedTests
         });
 
         Assert.True(fastest > figure + 10, $"went no faster than {fastest} downhill, its figure {figure}");
-        Assert.True(fastest < ceiling + 10, $"ran away at {fastest}, its driver's ceiling {ceiling}");
+        Assert.True(fastest > ceiling, $"held at {fastest}, its driver's ceiling {ceiling}");
 
         var goal = new Vector3(car.Position.X, SimWorld.Ground + Hill(0, 6000), 9000);
         sim.Send(tick => new MoveOrder([driver], goal) { Tick = tick });

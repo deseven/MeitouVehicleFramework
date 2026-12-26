@@ -424,7 +424,7 @@ internal static class VehicleDynamics
     /// </summary>
     readonly struct Tyre(VehicleDefinition definition, float mass, DriveInput input, float watts, float dt)
     {
-        readonly float pullSpeed = TopSpeeds.PullSpeed(definition), limit = TopSpeeds.DriveLimit(definition);
+        readonly float pullSpeed = TopSpeeds.PullSpeed(definition), limit = TopSpeeds.DriveLimit(definition), back = TopSpeeds.Astern(definition);
 
         /// <summary>
         /// The sum of the wheels' shares of the weight (<see cref="WheelDefinition.Share"/>).
@@ -551,9 +551,9 @@ internal static class VehicleDynamics
         }
 
         /// <summary>
-        /// A driven wheel's pull: its share of the power over the speed, in the throttle's direction (none past its drive's limit,
-        /// <see cref="TopSpeeds.DriveLimit"/>: the top gear's redline, a puller's pace; never the figure shown), and a skid-steered one's
-        /// share of the turn.
+        /// A driven wheel's pull: its share of the power over the speed, in the throttle's direction (none past its drive's limit that way,
+        /// <see cref="TopSpeeds.DriveLimit"/>: the top gear's redline, a puller's pace; never the figure shown; or <see cref="TopSpeeds.Astern"/>),
+        /// and a skid-steered one's share of the turn.
         /// </summary>
         float Drive(WheelDefinition wheel, float forward)
         {
@@ -561,7 +561,7 @@ internal static class VehicleDynamics
 
             // Under the gearing's pull speed the pull is first gear's, the power over it (TopSpeeds.PullSpeed).
             float most = watts * wheel.Share / MathF.Max(MathF.Abs(forward), pullSpeed);
-            float drive = input.Throttle == 0 || forward * MathF.Sign(input.Throttle) > limit ? 0 : input.Throttle * most;
+            float drive = input.Throttle == 0 || forward * MathF.Sign(input.Throttle) > (input.Throttle < 0 ? back : limit) ? 0 : input.Throttle * most;
             if (YawForce == 0) return drive;
 
             // A skid-steered side: its drive with the turn's share, within the engine's power the way it rolls (none past its limit) and

@@ -17,28 +17,29 @@ internal enum Helm : byte
 /// <summary>
 /// The zones round a hull that decide how its helmsman takes a point (decided with the user), for a move order and for direct control alike,
 /// in the hull's own measures (its body box: beam and length), so they are the same shape for a kayak and a 90 m barge. Beside each side a strafe
-/// zone reaches <see cref="StrafeBeams"/> beams out, bounded fore and aft by lines at 45 degrees running outward from the bow and stern corners (a
-/// trapezoid longer than the hull); behind the stern the astern zone is the wedge between the two aft lines, <see cref="AsternLengths"/>
-/// lengths deep (no less than <see cref="LeastAstern"/>) and no wider than the hull and both side zones; over the hull's own footprint the point is aboard; everything else (ahead,
-/// beyond the zones on every side, far astern) is navigated to. Without thrusters (<see cref="HullDynamics.Strafes"/>) a strafe zone is
-/// navigated to too (it comes round to the point, or is done within its arrival slack beside it); the astern zone is every hull's. A zone
-/// once taken is kept while the point stays within <see cref="HoldBeams"/> of it, so a point on a border does not flip the helm from tick
-/// to tick.
+/// zone reaches <see cref="StrafeBeams"/> beams out (no less than <see cref="LeastStrafe"/>), bounded fore and aft by lines at 45 degrees running
+/// outward from the bow and stern corners (a trapezoid longer than the hull); behind the stern the astern zone is the wedge between the two aft
+/// lines, <see cref="AsternLengths"/> lengths deep (no less than <see cref="LeastAstern"/>) and no wider than the hull and both side zones; over
+/// the hull's own footprint the point is aboard; everything else (ahead, beyond the zones on every side, far astern) is navigated to. Without
+/// thrusters (<see cref="HullDynamics.Strafes"/>) a strafe zone is navigated to too (it comes round to the point, or is done within its arrival
+/// slack beside it); the astern zone is every hull's. A zone once taken is kept while the point stays within <see cref="HoldBeams"/> of it
+/// (astern at least <see cref="LeastHold"/>), so a point on a border does not flip the helm from tick to tick.
 /// </summary>
 internal static class HelmZones
 {
     /// <summary>
     /// How far out from the hull's side a strafe zone reaches (beams), and how deep the astern zone is (lengths): decided by the user.
     /// </summary>
-    internal const float StrafeBeams = 2, AsternLengths = 2;
+    internal const float StrafeBeams = 1.5f, AsternLengths = 1.5f;
     /// <summary>
-    /// The least depth of the astern zone (units, 10 m; <see cref="VehicleDriver.BackReach"/> is the same rule for every vehicle).
+    /// The least of either (units, 5 and 10 m): decided by the user.
     /// </summary>
-    internal const float LeastAstern = 100;
+    internal const float LeastStrafe = 50, LeastAstern = 100;
     /// <summary>
-    /// How far past its border (beams) a zone already taken still holds the point.
+    /// How far past its border a zone already taken still holds the point (beams), and the least of it at the astern zone's end (units, 2 m): a
+    /// short vehicle asked to back at full power has the point just there (<see cref="VehicleDriver"/>), and turned round instead (user).
     /// </summary>
-    internal const float HoldBeams = 0.25f;
+    internal const float HoldBeams = 0.25f, LeastHold = 20;
 
     /// <summary>
     /// The zone of <paramref name="local"/> (the point in the hull's own frame: x across, y along with + the bow) for a hull whose body is
@@ -46,12 +47,11 @@ internal static class HelmZones
     /// </summary>
     public static Helm Of(Vector2 local, Vector3 size, bool strafes, Helm was = Helm.Navigate)
     {
-        float hold = HoldBeams * size.X;
-        if (was is Helm.Strafe && strafes && Within(local, size, Helm.Strafe, hold)) return Helm.Strafe;
-        if (was is Helm.Astern && Within(local, size, Helm.Astern, hold)) return Helm.Astern;
-        if (Within(local, size, Helm.Aboard, 0)) return Helm.Aboard;
-        if (Within(local, size, Helm.Astern, 0)) return Helm.Astern;
-        return strafes && Within(local, size, Helm.Strafe, 0) ? Helm.Strafe : Helm.Navigate;
+        if (was is Helm.Strafe && strafes && Within(local, size, Helm.Strafe, held: true)) return Helm.Strafe;
+        if (was is Helm.Astern && Within(local, size, Helm.Astern, held: true)) return Helm.Astern;
+        if (Within(local, size, Helm.Aboard)) return Helm.Aboard;
+        if (Within(local, size, Helm.Astern)) return Helm.Astern;
+        return strafes && Within(local, size, Helm.Strafe) ? Helm.Strafe : Helm.Navigate;
     }
 
     /// <summary>
@@ -64,27 +64,33 @@ internal static class HelmZones
     }
 
     /// <summary>
-    /// Whether <paramref name="local"/> lies in <paramref name="zone"/> grown by <paramref name="grow"/> (units) past each of its borders.
+    /// Whether <paramref name="local"/> lies in <paramref name="zone"/>, for one already taken (<paramref name="held"/>) grown past its borders.
     /// </summary>
-    static bool Within(Vector2 local, Vector3 size, Helm zone, float grow)
+    static bool Within(Vector2 local, Vector3 size, Helm zone, bool held = false)
     {
-        float half = size.X / 2, length = size.Z / 2, reach = StrafeBeams * size.X;
+        float half = size.X / 2, length = size.Z / 2, grow = held ? HoldBeams * size.X : 0, reach = Reach(size) + grow;
         // How far out past the hull's side, and how far astern of its stern.
         float beside = MathF.Abs(local.X) - half, astern = -length - local.Y;
         // A 45-degree border moved out by grow moves by grow √2 along either axis.
         float slant = grow * MathF.Sqrt(2);
         return zone switch
         {
-            Helm.Aboard => beside <= grow && MathF.Abs(local.Y) <= length + grow,
-            Helm.Strafe => beside > -grow && beside <= reach + grow && MathF.Abs(local.Y) <= length + MathF.Max(beside, 0) + slant,
-            Helm.Astern => astern > MathF.Max(beside, 0) - slant && astern <= Depth(size) + grow && beside <= reach + grow,
+            Helm.Aboard => beside <= 0 && MathF.Abs(local.Y) <= length,
+            Helm.Strafe => beside > -grow && beside <= reach && MathF.Abs(local.Y) <= length + MathF.Max(beside, 0) + slant,
+            Helm.Astern => astern > MathF.Max(beside, 0) - slant && astern <= Depth(size, held) && beside <= reach,
             _ => false,
         };
     }
 
     /// <summary>
-    /// How deep the astern zone of a hull of <paramref name="size"/> reaches behind its stern (units).
+    /// How far a strafe zone of a hull of <paramref name="size"/> reaches out from its side (units).
     /// </summary>
-    internal static float Depth(Vector3 size) => MathF.Max(AsternLengths * size.Z, LeastAstern);
+    internal static float Reach(Vector3 size) => MathF.Max(StrafeBeams * size.X, LeastStrafe);
 
+    /// <summary>
+    /// How far behind a body of <paramref name="size"/> a point is backed to (units), further for one <paramref name="held"/> (backed to already):
+    /// how deep a hull's astern zone is, and what direct control goes by for every other vehicle.
+    /// </summary>
+    internal static float Depth(Vector3 size, bool held = false) =>
+        MathF.Max(AsternLengths * size.Z, LeastAstern) + (held ? MathF.Max(HoldBeams * size.X, LeastHold) : 0);
 }

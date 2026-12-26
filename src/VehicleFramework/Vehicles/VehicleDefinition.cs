@@ -2500,6 +2500,13 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float TopSpeed { get; init; } = 160;
     /// <summary>
+    /// How fast the drive takes a ground vehicle backwards at most, as a share of its <see cref="TopSpeed"/> (over 0, at most 1: as fast as ahead).
+    /// Null: a quarter, as a car's reverse gear, and no less than 3 m/s; 3 m/s for one that balances (<see cref="Balance"/>), walked back by its
+    /// rider. A walker has its own (<see cref="WalkerDefinition.BackShare"/>), and a hull's follows from its screw
+    /// (<see cref="WaterHull.Astern"/>). What it comes to: <see cref="TopSpeeds.Astern"/>.
+    /// </summary>
+    public float? BackShare { get; init; }
+    /// <summary>
     /// The brakes' deceleration on firm ground (units per second squared, 0.8 g; the tyres' grip may hold less, as a car's brakes lock its wheels).
     /// A water vehicle's: the least its brake slows it (its engine stopped, nobody paddling); a screw turning astern brakes it harder by its power (<see cref="WaterHull.Astern"/>).
     /// </summary>
@@ -3084,6 +3091,7 @@ public sealed record VehicleDefinition(string Id)
         if (SlotProblem() is { } slotProblem) return slotProblem;
         if (!(Resistance >= 0) || !float.IsFinite(Resistance)) return "The resistance cannot be negative.";
         if (!(LeastClimb is >= 0 and < 90)) return "The least climb must be 0 to 90 degrees.";
+        if (BackShare is { } back && !(back is > 0 and <= 1)) return "The share it backs at must be over 0 and at most 1.";
         if (Gearing?.Problem() is { } gearing) return gearing;
         if (!(PictureSize >= 0) || !float.IsFinite(PictureSize)) return "The picture's size cannot be negative.";
         if (Slots.Count == 0) return Templates.Count > 0 ? "A vehicle without slots has no templates." : WithInstalled(Installed).FitProblem();

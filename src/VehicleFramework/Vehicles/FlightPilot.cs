@@ -504,8 +504,8 @@ internal static partial class FlightPilot
 
     /// <summary>
     /// On its way: straight at the goal, slowing to stop there and for ground it cannot climb over in time; there, it hovers, and in
-    /// <see cref="FlightMode.Land"/> looks for its spot. Flown by hand (<see cref="VehicleRoute.Steering"/>) it never arrives: faster the
-    /// farther the point, and when the orders end it stops where it is (<see cref="LetGo"/>).
+    /// <see cref="FlightMode.Land"/> looks for its spot. Flown by hand (<see cref="VehicleRoute.Steering"/>) it never arrives and slows for
+    /// nothing: the farther the point the faster (<see cref="Power"/>), and when the orders end it stops where it is (<see cref="LetGo"/>).
     /// </summary>
     static void Cruise(World world, VehicleSystem system, VehiclePhysics physics, Vehicle v, FlightState f, float dt)
     {
@@ -537,7 +537,7 @@ internal static partial class FlightPilot
         float far = to.Length();
         var way = far > 1 ? to / far : Heading(v);
         float speed;
-        if (route.Steering) speed = far < ManualNear ? 0 : v.Makes * MathF.Min(1, far / ManualFull);
+        if (route.Steering) speed = v.Makes * Power(far);
         else
         {
             if (far < ArriveRadius && v.GroundSpeed < ArriveSpeed)
@@ -617,16 +617,18 @@ internal static partial class FlightPilot
 
         // What holds it back lets go only gently: a limit that came and went as the things ahead were learned (a cell of the
         // survey, a look's hit) had it brake hard and then throw its nose down to speed up again, over and over while it climbed.
-        f.LimitCap = limit < f.LimitCap ? limit : MathF.Min(limit, MathF.Max(f.LimitCap, v.GroundSpeed) + LimitEase * dt);
+        // Flown by hand it climbs for what lies ahead but slows for nothing: that is the player's to do (user).
+        f.LimitCap = route.Steering ? float.MaxValue
+            : limit < f.LimitCap ? limit : MathF.Min(limit, MathF.Max(f.LimitCap, v.GroundSpeed) + LimitEase * dt);
         speed = MathF.Min(MathF.Min(speed, f.LimitCap), MathF.Min(v.SpeedCap, f.WedgeCap));
 
-        // It flies no faster than it sees, until it is well over the tallest thing it has met lately: what stands that high it
-        // has passed over without looking, and what stands higher is the risk it takes.
+        // Sent somewhere it flies no faster than it sees, until it is well over the tallest thing it has met lately: what stands that
+        // high it has passed over without looking, and what stands higher is the risk it takes.
         float terrain = MathF.Max(world.Walkability.TerrainHeight(v.Position.X, v.Position.Z), WorldWater.Height);
         bool over = f.Tall >= SightTall && v.Position.Y + FlightSpots.Bottom(d) - terrain >= f.Tall + TallOver - TallNear;
         // A wedge's follower trusts its leader's sight (the leader sees for them all, as wide as they fly): alone on its flank,
         // where the scene is built later, it fell to a crawl by itself, dropped far behind and raced back, again and again.
-        if (!over && f.Slot is null)
+        if (!over && f.Slot is null && !route.Steering)
         {
             // Down at once, up only gently: the scene's edge comes and goes tile by tile, and its speed went with it.
             float sight = Sight(world, system, physics, v, way);
@@ -661,12 +663,18 @@ internal static partial class FlightPilot
     internal static SteeredCourse? Course(Vehicle v, FlightState f, Vector3 goal)
     {
         var to = Flat(goal - v.Position);
-        float far = to.Length();
-        if (f.Slot is not null || far < ManualNear) return null;
+        float far = to.Length(), power = Power(far);
+        if (f.Slot is not null || power <= 0) return null;
 
         var way = to / far;
-        return new SteeredCourse(far > NoseReach || v.Definition.Flight!.Gas is not null ? Heading(v) : way, way);
+        return new SteeredCourse(far > NoseReach || v.Definition.Flight!.Gas is not null ? Heading(v) : way, way) { Power = power };
     }
+
+    /// <summary>
+    /// How hard it is flown by hand with the point <paramref name="far"/> off its middle, as a share of what it makes:
+    /// <see cref="VehicleDriver"/>'s rule, on a scale of its own (<see cref="ManualFull"/>).
+    /// </summary>
+    static float Power(float far) => far < ManualNear ? 0 : MathF.Min(1, far / ManualFull);
 
     /// <summary>
     /// The player's hand lets go of it: it stops (<see cref="VehicleRoute.Stopping"/>), and only then hovers over its place or looks for a spot to

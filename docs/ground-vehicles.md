@@ -9,6 +9,8 @@ How fast a vehicle goes is an outcome: its power against its weight, the ground'
 
 `TopSpeed` is a figure for ideal conditions, not a limit: the same vehicle is slower uphill or laden and faster downhill. The real limits are a gearbox's redline (`Gearing.TopSpeed`, from a component) and, for a vehicle moved by muscle, the pace of whoever moves it.
 
+Backwards it goes at `BackShare` of its `TopSpeed` at most. Left out, that is what a reverse gear gives, or a walking pace for a motorcycle, which has none. The player backs it that fast under direct control; drivers by themselves stay slow.
+
 ## Wheels
 | Field | What it does |
 |---|---|

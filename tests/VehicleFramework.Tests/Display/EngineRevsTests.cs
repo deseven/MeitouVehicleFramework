@@ -7,7 +7,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Display;
 
 /// <summary>
-/// A hull's engine heard unloaded with its screw out of the water, and steady at idle however the waves move the hull.
+/// A hull's engine heard unloaded with its screw out of the water, and steady at idle however the waves move the hull; a car's through its gears.
 /// </summary>
 public class EngineRevsTests
 {
@@ -52,6 +52,37 @@ public class EngineRevsTests
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// Run up to its top speed ahead a car's engine drops at every gear it shifts up; backwards there is one gear, and it only ever rises.
+    /// </summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0.4f, true)]
+    [InlineData(-1, false)]
+    [InlineData(-0.4f, false)]
+    public void ItShiftsUpAheadAndNeverBackwards(float throttle, bool shifts)
+    {
+        var car = TestVehicles.CarDefinition with { TopSpeed = 280, EngineSound = new EngineSoundDefinition(800, 4000) };
+        var revs = new EngineRevs();
+        var engine = new EngineRevs.Engine(car.EngineSound!);
+        const float frame = 1 / 60f, seconds = 20;
+        float most = throttle > 0 ? car.TopSpeed : -TopSpeeds.Astern(car), before = 0;
+        bool shifted = false;
+        for (float t = 0; t < seconds; t += frame)
+        {
+            var v = new VehicleSnapshot(new VehicleId(1), car, Vector3.Zero, Quaternion.Identity, [], new CharacterId[car.Seats.Count])
+            {
+                EngineOn = true, EngineAge = 100, Throttle = throttle, Speed = most * t / seconds,
+            };
+            revs.Follow(engine, v, frame, 1);
+            shifted |= engine.Rpm < before - 1;
+            before = engine.Rpm;
+        }
+
+        Assert.Equal(shifts, shifted);
+        Assert.True(engine.Rpm > 0.9f * car.EngineSound!.MaxRpm, $"at its fastest it runs at {engine.Rpm}");
     }
 
     static float Swing(IEnumerable<float> values) => values.Max() - values.Min();

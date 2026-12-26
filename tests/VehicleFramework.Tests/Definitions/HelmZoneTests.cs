@@ -23,6 +23,12 @@ public class HelmZoneTests
         new(side * (size.X / 2 + beams * size.X), along * size.Z);
 
     /// <summary>
+    /// The same a share <paramref name="reaches"/> of the strafe zone's reach out from the side, and <paramref name="beams"/> further.
+    /// </summary>
+    static Vector2 Out(Vector3 size, float reaches, float along = 0, float side = 1, float beams = 0) =>
+        Beside(size, reaches * HelmZones.Reach(size) / size.X + beams, along, side);
+
+    /// <summary>
     /// A point a share <paramref name="depths"/> of the astern zone's depth astern of the stern, and <paramref name="beams"/> further.
     /// </summary>
     static Vector2 Astern(Vector3 size, float depths, float beams = 0) => new(0, -size.Z / 2 - depths * HelmZones.Depth(size) - beams * size.X);
@@ -34,11 +40,11 @@ public class HelmZoneTests
     public void Abeam_is_strafed_to_with_thrusters_and_navigated_to_without(Vector3 size)
     {
         foreach (float side in (float[])[1, -1])
-        foreach (float beams in (float[])[0.05f, 0.5f, 1, 1.95f])
+        foreach (float reaches in (float[])[0.05f, 0.5f, 0.97f])
         foreach (float along in (float[])[-0.45f, 0, 0.45f])
         {
-            Assert.Equal(Helm.Strafe, HelmZones.Of(Beside(size, beams, along, side), size, strafes: true));
-            Assert.Equal(Helm.Navigate, HelmZones.Of(Beside(size, beams, along, side), size, strafes: false));
+            Assert.Equal(Helm.Strafe, HelmZones.Of(Out(size, reaches, along, side), size, strafes: true));
+            Assert.Equal(Helm.Navigate, HelmZones.Of(Out(size, reaches, along, side), size, strafes: false));
         }
     }
 
@@ -61,8 +67,8 @@ public class HelmZoneTests
             Assert.Equal(Helm.Navigate, HelmZones.Of(Ahead(size, 3), size, strafes));
             Assert.Equal(Helm.Navigate, HelmZones.Of(Astern(size, 1, 0.05f), size, strafes));
             Assert.Equal(Helm.Navigate, HelmZones.Of(Astern(size, 3), size, strafes));
-            Assert.Equal(Helm.Navigate, HelmZones.Of(Beside(size, 2.1f, 0), size, strafes));
-            Assert.Equal(Helm.Navigate, HelmZones.Of(Beside(size, 2.1f, 0, -1), size, strafes));
+            Assert.Equal(Helm.Navigate, HelmZones.Of(Out(size, 1.03f), size, strafes));
+            Assert.Equal(Helm.Navigate, HelmZones.Of(Out(size, 1.03f, side: -1), size, strafes));
         }
     }
 
@@ -94,11 +100,10 @@ public class HelmZoneTests
     [MemberData(nameof(Hulls))]
     public void The_astern_zone_ends_as_wide_as_the_hull_and_both_side_zones(Vector3 size)
     {
-        float depth = 0.95f * HelmZones.Depth(size);
-        if (depth <= HelmZones.StrafeBeams * size.X) return;   // a short, wide hull: the wedge does not open that far
-
-        Assert.Equal(Helm.Astern, HelmZones.Of(new Vector2(size.X / 2 + 1.95f * size.X, -size.Z / 2 - depth), size, true));
-        Assert.Equal(Helm.Navigate, HelmZones.Of(new Vector2(size.X / 2 + 2.05f * size.X, -size.Z / 2 - depth), size, true));
+        float depth = 0.95f * HelmZones.Depth(size), reach = HelmZones.Reach(size);
+        Assert.True(depth > reach, "too short and wide: the wedge does not open that far");
+        Assert.Equal(Helm.Astern, HelmZones.Of(new Vector2(size.X / 2 + 0.97f * reach, -size.Z / 2 - depth), size, true));
+        Assert.Equal(Helm.Navigate, HelmZones.Of(new Vector2(size.X / 2 + 1.03f * reach, -size.Z / 2 - depth), size, true));
     }
 
     [Theory]
@@ -106,7 +111,7 @@ public class HelmZoneTests
     public void A_zone_taken_holds_a_point_just_past_its_border(Vector3 size)
     {
         // Just past the side zone's outer edge, and just ahead of its fore line.
-        foreach (var point in (Vector2[])[Beside(size, 2.1f, 0), new(size.X / 2 + size.X, size.Z / 2 + 1.15f * size.X)])
+        foreach (var point in (Vector2[])[Out(size, 1, beams: 0.1f), new(size.X / 2 + size.X, size.Z / 2 + 1.15f * size.X)])
         {
             Assert.Equal(Helm.Navigate, HelmZones.Of(point, size, true));
             Assert.Equal(Helm.Strafe, HelmZones.Of(point, size, true, Helm.Strafe));
@@ -123,20 +128,19 @@ public class HelmZoneTests
         Assert.Equal(Helm.Strafe, HelmZones.Of(new Vector2(size.X / 2 + 0.5f * size.X, -size.Z / 2 - 0.6f * size.X), size, true, Helm.Strafe));
 
         // Well past them it lets go.
-        Assert.Equal(Helm.Navigate, HelmZones.Of(Beside(size, 2.7f, 0), size, true, Helm.Strafe));
-        Assert.Equal(Helm.Navigate, HelmZones.Of(Astern(size, 1, 0.6f), size, true, Helm.Astern));
+        Assert.Equal(Helm.Navigate, HelmZones.Of(Out(size, 1, beams: 0.6f), size, true, Helm.Strafe));
+        Assert.Equal(Helm.Navigate, HelmZones.Of(new Vector2(0, -size.Z / 2 - HelmZones.Depth(size, held: true) - 1), size, true, Helm.Astern));
         Assert.Equal(Helm.Astern, HelmZones.Of(new Vector2(size.X / 2 + 0.5f * size.X, -size.Z / 2 - 1.2f * size.X), size, true, Helm.Strafe));
     }
 
     [Fact]
-    public void The_astern_zone_is_two_lengths_deep_and_no_less_than_ten_metres()
+    public void The_zones_are_one_and_a_half_beams_and_lengths_and_no_less_than_five_and_ten_metres()
     {
-        Assert.Equal(2 * 906, HelmZones.Depth(new Vector3(280, 55, 906)), 0.01f);
-        Assert.Equal(2 * 220, HelmZones.Depth(new Vector3(60, 40, 220)), 0.01f);
-        Assert.Equal(100, HelmZones.Depth(new Vector3(8, 4, 45)));
-        // A skiff backs to a point 5 m astern, as it always did under direct control.
-        var skiff = new Vector3(15, 8, 36);
-        Assert.Equal(Helm.Astern, HelmZones.Of(new Vector2(0, -18 - 50), skiff, false));
+        Vector3 kayak = new(8, 4, 45), ship = new(60, 40, 220), barge = new(280, 55, 906);
+        Assert.Equal((420, 90, 50), (HelmZones.Reach(barge), HelmZones.Reach(ship), HelmZones.Reach(kayak)));
+        Assert.Equal((1359, 330, 100), (HelmZones.Depth(barge), HelmZones.Depth(ship), HelmZones.Depth(kayak)));
+        // One backing already goes on for 2 m more at least: at 10 m the point asks for full power just there.
+        Assert.Equal((1429, 350, 120), (HelmZones.Depth(barge, held: true), HelmZones.Depth(ship, held: true), HelmZones.Depth(kayak, held: true)));
     }
 
     [Fact]

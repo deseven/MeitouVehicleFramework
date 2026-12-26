@@ -70,9 +70,9 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 - Vehicles sent by one order go together, and stop as a whole when any of them can't go on (user).
 - A move order is not acted on at once: the vehicle goes on with what it was doing until the button shows to be a click (then a planned move) or held (then direct control, with nothing planned). A stop, a refusal and the combat AI's letting go don't wait (user). `PlayerMoves` alone tells the two apart; everything after it is told which it is.
 - What the game gives a collision keeps it. Of the rest everything stops a vehicle but what is listed in `DriveThrough` (user), and of a plant only its trunk (user). The shapes are rough on purpose: few triangles matter more than a good fit (user). A vehicle found inside a rock or a tree after a load is moved beside it (user).
-- Direct control is simple: straight at the point, no path and no stuck handling. In flight it has no protection either: the player may fly into the ground (user). It is for placing a vehicle by hand: let go, the vehicle stops with all it has and never goes on to the last point (user).
-- A point within two lengths behind a vehicle is backed to, and one within two beams beside a hull with thrusters is slid to (user).
-- Under direct control nothing slows a walker or keeps it off an edge or ground too steep for it: that is the player's to do, falls included. A planned route goes round such ground, and an ordered walker slows for it (user).
+- Direct control has no hidden rules: straight at the point, no path, no stuck handling and no protection, on land, on water and in flight alike. How far the point is from the body is how hard the vehicle is driven (`VehicleDriver.Power`), and nothing slows it for a turn, an edge, steep ground or the point itself: planning ahead is the player's, falls and crashes included. A planned route goes round such ground, and an ordered driver slows for it (user).
+- Direct control is for placing a vehicle by hand: let go, the vehicle stops with all it has and never goes on to the last point (user).
+- A point close behind a vehicle is backed to, and one close beside a hull with thrusters is slid to (`HelmZones`, user).
 - A vehicle that lacks a required component, has too little power or is out of fuel is refused orders with the reason. Its seats, storage, damage and repair work as ever.
 
 **Combat**

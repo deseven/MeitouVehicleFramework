@@ -84,8 +84,42 @@ public class SteeredCourseTests
         var side = Vector3.Transform(new Vector3(MathF.Sign(left), 0, 0), v.Rotation);
         Assert.True(Vector2.Dot(course.SetsOff, Flat(side)) > 0.99f, $"sets off {course.SetsOff}, its side {side}");
 
+        // Always with all its thrusters give.
+        Assert.Equal(1, course.Power);
+
         Hold(sim, v, driver, new Vector3(left, 0, 0), 4);
         Assert.True(Vector3.Dot(v.Velocity, side) > MathF.Abs(v.Speed), $"goes at {v.Velocity}");
+    }
+
+    /// <summary>
+    /// Its power grows evenly from a metre off its body to its width of it, no less than 10 m and no more than 20.
+    /// </summary>
+    [Theory]
+    [InlineData(80, 9, 0)]
+    [InlineData(80, 55, 0.5f)]
+    [InlineData(80, 100, 1)]
+    [InlineData(150, 80, 0.5f)]
+    [InlineData(150, 150, 1)]
+    [InlineData(280, 105, 0.5f)]
+    [InlineData(280, 200, 1)]
+    [InlineData(280, 5000, 1)]
+    public void ItsPowerIsHowFarThePointIsFromItsBody(float width, float far, float power)
+    {
+        var definitions = TestVehicles.All.ToDictionary();
+        definitions[TestVehicles.Boat] = Ship with { Size = Ship.Size with { X = width } };
+        using var sim = new SimWorld(definitions: definitions, shape: HullRide.Deep);
+        var v = sim.Get(sim.Spawn(TestVehicles.Boat));
+        var driver = sim.AddCharacter(-30, 0, player: true);
+        Assert.True(sim.Seat(v.Id, driver));
+        sim.RunSeconds(3);
+        foreach (int way in (int[])[1, -1])
+        {
+            if (way < 0 && far > HelmZones.Depth(v.Definition.Size)) continue;
+
+            Hold(sim, v, driver, new Vector3(0, 0, way * (v.Definition.Size.Z / 2 + far)), PlayerMoves.HoldSeconds + 0.1f);
+            float shown = VehicleDriver.Course(v)?.Power ?? 0;
+            Assert.Equal(power, shown, 0.02f);
+        }
     }
 
     [Fact]
@@ -100,6 +134,7 @@ public class SteeredCourseTests
         Hold(sim, v, driver, new Vector3(40, 0, 0), 0.1f);
         var near = Assert.NotNull(VehicleDriver.Course(v));
         Assert.Equal(near.SetsOff, near.EndsUp);
+        Assert.True(far.Power == 1 && near.Power < 0.2f, $"{far}, {near}");
     }
 
     [Fact]

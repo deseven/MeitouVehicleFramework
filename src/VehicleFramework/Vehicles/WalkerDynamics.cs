@@ -685,7 +685,8 @@ internal static partial class WalkerDynamics
     /// <summary>
     /// Its own speed for this step. Its power pays first for the cost of walking (on the ground its feet stand on) and the grade it climbs;
     /// its resistance at speed (<see cref="TopSpeeds.Along"/>) takes its share, and what is left drives it, no harder than
-    /// <see cref="WalkerDefinition.Acceleration"/> and no faster than its gait's <see cref="WalkerDefinition.Pace"/>. Power short of
+    /// <see cref="WalkerDefinition.Acceleration"/> and no faster than its gait's <see cref="WalkerDefinition.Pace"/> (backwards than
+    /// <see cref="TopSpeeds.Astern"/>). Power short of
     /// that slows it to the speed it holds. With no throttle it slows by the cost of walking alone (it stands on a slope), and by its brake.
     /// What its engine is asked for (<see cref="Vehicle.DriveWork"/>) is what its way took of that: held to its pace or before a wall it is
     /// less than its power, and none where the slope or its speed carries it.
@@ -713,7 +714,7 @@ internal static partial class WalkerDynamics
             float grade = Vector2.Dot(under.Grade, forward) * way;
             climb = gravity * grade / MathF.Sqrt(1 + grade * grade);
             float gain = along < 0 ? MathF.Min(walker.Acceleration, pull) + cost + drag : pull - cost - drag - climb;
-            if (gain > 0) gain = along >= top ? 0 : MathF.Abs(throttle) * MathF.Min(walker.Acceleration, gain);
+            if (gain > 0) gain = along >= (way < 0 ? TopSpeeds.Astern(d) : top) ? 0 : MathF.Abs(throttle) * MathF.Min(walker.Acceleration, gain);
             speed += way * gain * dt;
         }
 

@@ -73,8 +73,7 @@ public class TopSpeedTests
     }
 
     /// <summary>
-    /// A hull's speed ahead and astern are where its screw's push that way meets its resistance, astern under its speed ahead; any other's
-    /// astern is its top speed.
+    /// A hull's speed ahead and astern are where its screw's push that way meets its resistance, astern under its speed ahead.
     /// </summary>
     [Fact]
     public void AHullsSpeedAsternIsItsPushAsternAgainstItsDrag()
@@ -90,7 +89,23 @@ public class TopSpeedTests
         }
         Assert.True(TopSpeeds.Astern(boat) < boat.TopSpeed);
         Assert.Equal(boat.TopSpeed, TopSpeeds.Astern(boat with { Hull = hull with { Astern = 1 } }), 0.01f);
-        Assert.Equal(Car().TopSpeed, TopSpeeds.Astern(Car()));
+    }
+
+    /// <summary>
+    /// On wheels it is the share of its top speed it is given, any share; with none given, a quarter, but no slower than drivers back by
+    /// themselves and no faster than ahead; and that slow on two wheels in line, which have no reverse gear.
+    /// </summary>
+    [Fact]
+    public void AVehicleOnWheelsBacksAtTheShareGivenOrAtAReverseGears()
+    {
+        var car = Car();
+        Assert.Equal(100, TopSpeeds.Astern(car with { TopSpeed = 400 }));
+        Assert.Equal(VehicleDriver.BackingSpeed, TopSpeeds.Astern(car with { TopSpeed = 80 }));
+        Assert.Equal(20, TopSpeeds.Astern(car with { TopSpeed = 20 }));
+        Assert.Equal(VehicleDriver.BackingSpeed, TopSpeeds.Astern(car with { TopSpeed = 400, Balance = new BalanceDefinition() }));
+        foreach (float share in (float[])[0.05f, 0.5f, 1]) Assert.Equal(share * 400, TopSpeeds.Astern(car with { TopSpeed = 400, BackShare = share }), 0.01f);
+        foreach (float share in (float[])[0, -0.5f, 1.1f, float.NaN]) Assert.NotNull((car with { BackShare = share }).Problem());
+        Assert.Null((car with { BackShare = 1 }).Problem());
     }
 
     /// <summary>

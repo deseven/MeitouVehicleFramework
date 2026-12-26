@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Reflection;
 using HarmonyLib;
+using Meitou.Game.Rendering.Gpu;
 using Meitou.Game.Rendering.Overlays;
 using Meitou.Modding;
 using VehicleFramework.Vehicles;
@@ -24,14 +25,21 @@ enum MarkerLook
 /// (<see cref="VehicleSnapshot.Steered"/>), so the player sees whether the held button steers yet or the click was an order. An arrow shows the
 /// vehicle's course (<see cref="VehicleSnapshot.Course"/>, <see cref="CourseArrow"/>): its tail points the way it sets off (its nose's, its stern's
 /// when it backs, sideways when it slides), its head, at the point, the way it ends up going; it lies level in the world, so it reads against the
-/// vehicle beside it. A vehicle that stops, the point being at its body, has a stop sign turned to the eye (<see cref="StopSign"/>, decided with the
-/// user). Both are drawn over the scene. Fails safe: without the patches the game's marker stays as it is.
+/// vehicle beside it. How hard the vehicle is driven (<see cref="SteeredCourse.Power"/>) is how much of the tail is lit, from the head back: all of
+/// the arrow is blue at full power, the rest of the tail dark and see-through at less (decided with the user). A vehicle that stops, the point being
+/// at its body, has a stop sign turned to the eye (<see cref="StopSign"/>, decided with the user). Both are drawn over the scene. Fails safe: without
+/// the patches the game's marker stays as it is.
 /// </summary>
 static class VehicleMarker
 {
     const string DrawMethod = "Draw", AppendMethod = "Append", MeshField = "_marker", MeshFile = "position.mesh";
 
     static readonly Vector3 Blue = new(0.2f, 0.6f, 1);
+    /// <summary>
+    /// The unlit part of the arrow's tail: its colour, and how much of what is under it that covers.
+    /// </summary>
+    static readonly Vector3 Dark = new(0.03f, 0.06f, 0.1f);
+    const float DarkCover = 0.5f;
     /// <summary>
     /// The brightest of the red, green and blue of the marker's own colour where nothing hides it; behind something it is darker.
     /// </summary>
@@ -59,10 +67,17 @@ static class VehicleMarker
     /// </summary>
     sealed record Driven(bool Steered, SteeredCourse? Course);
 
+    /// <summary>
+    /// The renderer's own draw of a part of its vertices.
+    /// </summary>
+    delegate void DrawPart(MarkerRenderer renderer, IGpuCommandList cmd, (int First, int Count) mesh, Vector3 relative, Matrix4x4 turn, Vector4 c,
+        float contrast);
+
     static ModContext? _log;
     static volatile bool _on, _fresh;
     static bool _ran;
     static AccessTools.FieldRef<MarkerRenderer, (int First, int Count)>? _mesh;
+    static DrawPart? _draw;
     /// <summary>
     /// The arrows' vertices in the renderer's buffer, from the one bent furthest to the right on, and the stop sign's (none: it was made before the
     /// patch, and direct control shows by the colour alone).
@@ -91,8 +106,8 @@ static class VehicleMarker
         try
         {
             const BindingFlags Own = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-            var draw = Single(DrawMethod, ("mesh", typeof((int, int))), ("relative", typeof(Vector3)), ("turn", typeof(Matrix4x4)), ("c", typeof(Vector4)),
-                ("contrast", typeof(float)));
+            var draw = Single(DrawMethod, ("cmd", typeof(IGpuCommandList)), ("mesh", typeof((int, int))), ("relative", typeof(Vector3)),
+                ("turn", typeof(Matrix4x4)), ("c", typeof(Vector4)), ("contrast", typeof(float)));
             var append = Single(AppendMethod, ("data", typeof(List<float>)), ("name", typeof(string)));
             if (draw is null || append is null || typeof(MarkerRenderer).GetField(MeshField, Own)?.FieldType != typeof((int, int)))
             {
@@ -101,6 +116,7 @@ static class VehicleMarker
             }
 
             _mesh = AccessTools.FieldRefAccess<MarkerRenderer, (int First, int Count)>(MeshField);
+            _draw = draw.CreateDelegate<DrawPart>();
             mod.Harmony.Patch(append, postfix: new HarmonyMethod(typeof(VehicleMarker), nameof(AfterAppend)));
             mod.Harmony.Patch(draw, prefix: new HarmonyMethod(typeof(VehicleMarker), nameof(BeforeDraw)));
             _on = true;
@@ -186,10 +202,11 @@ static class VehicleMarker
     }
 
     /// <summary>
-    /// The prefix (rendering), for the marker's own mesh only: the other things drawn so stay. An attack move's keeps its red and its form.
+    /// The prefix (rendering), for the marker's own mesh only: the other things drawn so stay, the arrow's dark part that is drawn from here too.
+    /// An attack move's keeps its red and its form.
     /// </summary>
-    static void BeforeDraw(MarkerRenderer __instance, ref (int First, int Count) mesh, ref Vector3 relative, ref Matrix4x4 turn, ref Vector4 c,
-        ref float contrast)
+    static void BeforeDraw(MarkerRenderer __instance, IGpuCommandList cmd, ref (int First, int Count) mesh, ref Vector3 relative, ref Matrix4x4 turn,
+        ref Vector4 c, ref float contrast)
     {
         if (!_on) return;
 
@@ -226,6 +243,11 @@ static class VehicleMarker
                     turn = Matrix4x4.CreateScale(ArrowShare * distance) * Matrix4x4.CreateRotationY(about) * Tilt(relative);
                     // As bright and as clear behind the scene as before it: level, half of it lay in any slope.
                     c = new Vector4(Blue, __instance.Strength);
+                    int dark = CourseArrow.Unlit(_course?.Power ?? 1);
+                    if (dark == 0) return;
+
+                    _draw!(__instance, cmd, (mesh.First, dark), relative, turn, new Vector4(Dark, DarkCover * __instance.Strength), contrast);
+                    mesh = (mesh.First + dark, mesh.Count - dark);
                     return;
                 }
 

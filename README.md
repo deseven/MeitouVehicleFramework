@@ -19,7 +19,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 
 ### Driving
 - Move orders as for any character: vehicles find their way round terrain, buildings, water and each other
-- Direct control with a held right button, to place a vehicle by hand: an arrow where you point shows how it goes there (ahead, turning, backing or sideways), and it stops when you let go
+- Direct control with a held right button, to place a vehicle by hand: the further away you point, the harder it drives, an arrow shows how it goes there (ahead, turning, backing or sideways) and how hard, and it stops when you let go
 - Convoys: columns on the ground and at sea, wedges in the air, all at the pace of the slowest
 - Settings of each vehicle's own: speed limit, flying height, and what its crew does when attacked
 

@@ -189,10 +189,21 @@ sealed class EngineRevs
         float share = Math.Clamp(MathF.Max(speed, PullShare * throttle) + PullBoost * throttle, 0, 1);
         if (v.Definition.Medium == VehicleMedium.Ground)
         {
-            // Through the gears: the speed's share of the gear's span, and in first the clutch's slip while it pulls away.
-            int gears = Gears(v);
-            Shift(e, speed, throttle, seconds, gears);
-            share = Math.Clamp(MathF.Max(speed / GearTop(e.Gear, gears), e.Gear == 0 ? Slip * throttle : 0), 0, 1);
+            // Through the gears: the speed's share of the gear's span, and in first the clutch's slip while it pulls away. Backwards there is only
+            // one gear, but for legs, whose gait runs the same either way.
+            if (v.Speed < 0 && v.Definition.Walker is null)
+            {
+                e.Gear = 0;
+                speed = MathF.Abs(v.Speed) / MathF.Max(TopSpeeds.Astern(v.Definition), 1);
+            }
+            else
+            {
+                int gears = Gears(v);
+                Shift(e, speed, throttle, seconds, gears);
+                speed /= GearTop(e.Gear, gears);
+            }
+
+            share = Math.Clamp(MathF.Max(speed, e.Gear == 0 ? Slip * throttle : 0), 0, 1);
         }
 
         return engine.IdleRpm + (engine.MaxRpm - engine.IdleRpm) * share;

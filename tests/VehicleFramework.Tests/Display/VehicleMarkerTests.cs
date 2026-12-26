@@ -48,15 +48,20 @@ public class VehicleMarkerTests
     static Vector2 Way(float degrees) => new(MathF.Sin(degrees * MathF.PI / 180), MathF.Cos(degrees * MathF.PI / 180));
 
     /// <summary>
+    /// The corners of the head's seven triangles.
+    /// </summary>
+    const int HeadCorners = 21;
+
+    /// <summary>
     /// The arrow as it lies in the world: which way its tail and its head point.
     /// </summary>
     static (Vector2 Tail, Vector2 Head) Lying(int bend, float turn)
     {
         var data = CourseArrow.Make(bend * CourseArrow.Step);
         var points = Enumerable.Range(0, data.Length / 6).Select(i => new Vector3(data[i * 6], data[i * 6 + 1], data[i * 6 + 2])).ToList();
-        // The tip is at the origin, the head's base the first two corners of the arrow. The tail's end comes last, its first two corners across it.
-        var head = -(points[0] + points[1]) / 2;
-        var across = points[^6] - points[^5];
+        // The tail's end comes first, its first two corners across it. The head comes last, the first two of its corners its base; the tip is at the origin.
+        var across = points[0] - points[1];
+        var head = -(points[^HeadCorners] + points[^(HeadCorners - 1)]) / 2;
         return (Flat(new Vector3(-across.Z, 0, across.X)), Flat(head));
 
         Vector2 Flat(Vector3 way)
@@ -109,6 +114,34 @@ public class VehicleMarkerTests
             Assert.All(corners, p => Assert.InRange(p.Length(), 0, 1.1f));
             Assert.Contains(Vector3.Zero, corners);
         }
+    }
+
+    /// <summary>
+    /// The lit part is the head and the share of the shaft next to it that the power is, the rest one dark piece from the tail's end on.
+    /// </summary>
+    [Theory]
+    [InlineData(0.01f)]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.9f)]
+    [InlineData(1)]
+    public void AsMuchOfItsTailIsLitAsItIsDrivenHard(float power)
+    {
+        // To a piece of it and the slope of its end.
+        const float Piece = 0.03f;
+        int dark = CourseArrow.Unlit(power);
+        var straight = Corners(CourseArrow.Make(0));
+        Assert.Equal(0, dark % 3);
+        Assert.True(dark <= straight.Count - HeadCorners);
+        // A straight one lies along z, its tail's end at -1.
+        float tail = straight.Min(p => p.Z), head = straight[^HeadCorners].Z, cut = float.Lerp(head, tail, power);
+        Assert.All(straight[..dark], p => Assert.True(p.Z < cut + Piece, $"dark at {p.Z}, lit from {cut}"));
+        Assert.All(straight[dark..], p => Assert.True(p.Z > cut - Piece, $"lit at {p.Z}, dark to {cut}"));
+        Assert.Equal(power == 1, dark == 0);
+
+        // A bent one is cut across its shaft too: the two parts meet in one line.
+        var bent = Corners(CourseArrow.Make(CourseArrow.Bends * CourseArrow.Step));
+        if (dark > 0) Assert.InRange(bent[..dark].Intersect(bent[dark..]).Count(), 4, 6);
     }
 
     [Fact]

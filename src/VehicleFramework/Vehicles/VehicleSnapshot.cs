@@ -47,7 +47,13 @@ public readonly record struct LegView(Vector3 Foot, float Yaw, Vector3 Normal, b
 /// it <paramref name="SetsOff"/> (its nose's, its stern's when it backs, sideways when it slides) and the way it <paramref name="EndsUp"/> going,
 /// toward the point. The same where it does not turn.
 /// </summary>
-public readonly record struct SteeredCourse(Vector2 SetsOff, Vector2 EndsUp);
+public readonly record struct SteeredCourse(Vector2 SetsOff, Vector2 EndsUp)
+{
+    /// <summary>
+    /// How hard it is driven, as a share (0 to 1) of what it makes the way it goes.
+    /// </summary>
+    public float Power { get; init; } = 1;
+}
 
 /// <summary>
 /// A vehicle as a tick publishes it: its definition, where its origin is and how it is turned, its wheels in the
