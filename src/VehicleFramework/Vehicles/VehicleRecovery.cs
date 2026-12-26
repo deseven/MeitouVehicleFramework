@@ -83,12 +83,31 @@ internal static class VehicleRecovery
         }
     }
 
-    internal static bool Level(IWalkability walk, VehicleDefinition d, Vector3 p, float yaw)
+    /// <summary>
+    /// Whether the ground at <paramref name="p"/> is walkable, dry and level enough for <paramref name="d"/> facing <paramref name="yaw"/> to stand on:
+    /// for a walker no steeper than it gets up on that <paramref name="type"/> of ground (<see cref="WalkerDynamics.Gets"/>), by the plane through what
+    /// lies under it, and no rougher than it steps over.
+    /// </summary>
+    internal static bool Level(IWalkability walk, VehicleDefinition d, Vector3 p, float yaw, GroundType type = GroundType.Dirt)
     {
         if (!walk.IsWalkable(p.X, p.Z) || walk.TerrainHeight(p.X, p.Z) < WorldWater.Height) return false;
 
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
         var half = d.Size / 2;
+        if (d.Walker is { } walker)
+        {
+            var plane = new GroundPlane();
+            float middle = walk.GroundHeight(p.X, p.Z);
+            for (int k = 0; k < 9; k++)
+            {
+                var off = Vector3.Transform(new Vector3((k % 3 - 1) * half.X, 0, (k / 3 - 1) * half.Z), turn);
+                plane.Add(new Vector2(off.X, off.Z), walk.GroundHeight(p.X + off.X, p.Z + off.Z) - middle);
+            }
+
+            var (grade, _, rough) = plane.Fit(Vector2.Zero, 1);
+            return grade.Length() <= WalkerDynamics.Gets(d, type) && rough <= walker.StepHeight;
+        }
+
         float low = float.MaxValue, high = float.MinValue;
         foreach (var (sx, sz) in (ReadOnlySpan<(float, float)>)[(-1, -1), (1, -1), (-1, 1), (1, 1)])
         {
@@ -97,7 +116,6 @@ internal static class VehicleRecovery
             (low, high) = (MathF.Min(low, y), MathF.Max(high, y));
         }
 
-        // A walker stands on a slope half as steep as its soles hold: one that fell on a hillside found no spot as level as wheels need.
-        return high - low <= (d.Walker is { } walker ? MathF.Tan(walker.AnkleTilt / 2) : LevelShare) * d.Size.Z;
+        return high - low <= LevelShare * d.Size.Z;
     }
 }

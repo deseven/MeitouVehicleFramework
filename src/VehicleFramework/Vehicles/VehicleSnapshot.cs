@@ -34,7 +34,13 @@ public readonly record struct WheelView(float Steer, float Spin, float Drop)
 /// <summary>
 /// A walker's foot as drawn: its sole's middle (world), its heading, its sole's up and whether it stands on the ground.
 /// </summary>
-public readonly record struct LegView(Vector3 Foot, float Yaw, Vector3 Normal, bool Planted, Vector3 Bend = default, GroundType Ground = default);
+public readonly record struct LegView(Vector3 Foot, float Yaw, Vector3 Normal, bool Planted, Vector3 Bend = default, GroundType Ground = default)
+{
+    /// <summary>
+    /// The way its toes point while the walker is down (world; zero: along its heading).
+    /// </summary>
+    public Vector3 Toes { get; init; }
+}
 
 /// <summary>
 /// The course of a vehicle under direct control, as its driver takes the point it is steered at (flat unit vectors in the world, X and Z): the way
@@ -384,12 +390,16 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// <summary>
     /// Whether its seats can be used: not broken and not overturned.
     /// </summary>
-    public bool Usable => !Broken && (Definition.Balance is not null || Rises || Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast);
+    public bool Usable => !Broken && (Definition.Balance is not null || Rises || Afoot || Vector3.Transform(Vector3.UnitY, Rotation).Y >= VehicleRecovery.UprightLeast);
 
     /// <summary>
     /// Whether it is a fallen walker that could get up from how it lies: it is boarded as it lies.
     /// </summary>
     public bool Rises { get; init; }
+    /// <summary>
+    /// Whether it is a walker that is not down: however far it leans with a hillside, it is not overturned.
+    /// </summary>
+    public bool Afoot { get; init; }
 
     /// <summary>
     /// Whether its menu offers Recover (<see cref="VehicleSystem.Recoverable"/>).

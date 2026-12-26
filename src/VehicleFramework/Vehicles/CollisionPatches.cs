@@ -9,9 +9,10 @@ namespace VehicleFramework.Vehicles;
 /// 32 gathers besides the loaded zones' (a gather is one zone's collision of one kind) and drops the least recently asked for: once the
 /// askers want more than that together, it reads the same zones over and over, one at a time, and hardly any patch gets whole (a plan of
 /// 10 s took minutes). A patch reaches into four zones at most, so its buildings are read first and kept, then its foliage (two kinds of
-/// the host's): 8 gathers at a time, 24 for all askers. Safe on any thread.
+/// the host's): 8 gathers at a time, 24 for all askers. A block has the collision <paramref name="round"/> it too (units; a walker's feet reach
+/// past its cells). Safe on any thread.
 /// </summary>
-internal sealed class CollisionPatches(Ragdolls.IRagdollEnvironment statics)
+internal sealed class CollisionPatches(Ragdolls.IRagdollEnvironment statics, float round = 0)
 {
     /// <summary>
     /// Blocks along a patch's side (a power of two: <see cref="Shift"/>), a block's edge (units), the patches kept at most (the least
@@ -75,8 +76,8 @@ internal sealed class CollisionPatches(Ragdolls.IRagdollEnvironment statics)
             int generation = statics.Generation;
             if (_patches.TryGetValue(key, out var known) && known.Generation == generation) return known;
 
-            var min = new Vector3((key.X << Shift) * Edge, 0, (key.Z << Shift) * Edge);
-            var max = min + new Vector3(Side * Edge, 0, Side * Edge);
+            var min = new Vector3((key.X << Shift) * Edge - round, 0, (key.Z << Shift) * Edge - round);
+            var max = min + new Vector3(Side * Edge + 2 * round, 0, Side * Edge + 2 * round);
             var buildings = new List<Vector3>();
             var foliage = new List<Vector3>();
             int tries = 0;
@@ -113,16 +114,16 @@ internal sealed class CollisionPatches(Ragdolls.IRagdollEnvironment statics)
     }
 
     /// <summary>
-    /// Files each triangle under every block of the patch its bounds touch.
+    /// Files each triangle under every block of the patch its bounds touch or come within the round of.
     /// </summary>
-    static void Sort(List<Vector3> triangles, Dictionary<(int X, int Z), List<Vector3>> into, (int X, int Z) key)
+    void Sort(List<Vector3> triangles, Dictionary<(int X, int Z), List<Vector3>> into, (int X, int Z) key)
     {
         int x0 = key.X << Shift, z0 = key.Z << Shift;
         for (int t = 0; t + 2 < triangles.Count; t += 3)
         {
             var (a, b, c) = (triangles[t], triangles[t + 1], triangles[t + 2]);
-            var low = Vector3.Min(a, Vector3.Min(b, c));
-            var high = Vector3.Max(a, Vector3.Max(b, c));
+            var low = Vector3.Min(a, Vector3.Min(b, c)) - new Vector3(round);
+            var high = Vector3.Max(a, Vector3.Max(b, c)) + new Vector3(round);
             int bx0 = Math.Max(x0, (int)MathF.Floor(low.X / Edge)), bx1 = Math.Min(x0 + Side - 1, (int)MathF.Floor(high.X / Edge));
             int bz0 = Math.Max(z0, (int)MathF.Floor(low.Z / Edge)), bz1 = Math.Min(z0 + Side - 1, (int)MathF.Floor(high.Z / Edge));
             for (int bz = bz0; bz <= bz1; bz++)

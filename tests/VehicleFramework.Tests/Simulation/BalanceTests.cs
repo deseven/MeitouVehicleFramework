@@ -295,9 +295,9 @@ public class BalanceTests
     [Fact]
     public void ABikeTurnedInTheAirComesDownUpright()
     {
-        // Off an edge 2 m high, the turn asked once it has left the ground.
+        // Off an edge 1 m high, the turn asked once it has left the ground: from a higher one it comes down on its nose, and falls or not by chance.
         const float edge = 1500;
-        using var sim = new SimWorld(shape: (_, z) => z < edge ? 0 : -20);
+        using var sim = new SimWorld(shape: (_, z) => z < edge ? 0 : -10);
         var id = sim.Spawn(TestVehicles.Bike);
         var rider = sim.AddCharacter(-20, 0);
         Assert.True(sim.Seat(id, rider));

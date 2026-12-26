@@ -10,8 +10,8 @@ namespace VehicleFramework.Vehicles;
 /// vehicle to its goal however far, over as much of the world as it takes (it widens by itself: the cells are worked out as the search
 /// reaches them, up to <see cref="MaxExpansions"/>). A cell costs more the more of it is steeper than the vehicle drives up, is closed
 /// where most of it is cliff or deep water, is not entered where the ground rises into it more than the vehicle climbs, and costs less on
-/// a road. It gives the far searches (<see cref="CoarsePaths"/>) the points to head for: the navmesh's way is a walker's, up slopes no car
-/// takes. Safe on any thread.
+/// a road. A walker's costs by what its feet take (<see cref="WalkerFooting"/>), the same whichever way it goes. It gives the far searches
+/// (<see cref="CoarsePaths"/>) the points to head for: the navmesh's way is one for people, up slopes no car takes. Safe on any thread.
 /// </summary>
 internal static class TripPaths
 {
@@ -69,6 +69,26 @@ internal static class TripPaths
 
             return count;
         }
+    }
+
+    /// <summary>
+    /// What a cell costs a walker's <paramref name="feet"/>: the mean of its squares', <see cref="HardCost"/> more one steeper than they take;
+    /// infinite where most are.
+    /// </summary>
+    static float Trodden(in Info info, WalkerFooting feet)
+    {
+        const int Squares = Sub * Sub;
+        float limit = feet[(GroundType)info.Type], sum = 0;
+        int sheer = 0;
+        for (int k = 0; k < Squares; k++)
+        {
+            byte kept = (byte)((k < 8 ? info.SlopesLow : info.SlopesHigh) >> (8 * (k & 7)));
+            float share = kept == 255 ? float.PositiveInfinity : kept / Scale / limit;
+            if (share > 1) sheer++;
+            sum += share > 1 ? 1 + HardCost : feet.Cost(share);
+        }
+
+        return sheer >= ClosedShare * Squares ? float.PositiveInfinity : sum / Squares;
     }
 
     /// <summary>
@@ -149,11 +169,11 @@ internal static class TripPaths
 
     /// <summary>
     /// The way from <paramref name="from"/> to <paramref name="goal"/> for a vehicle that drives up <paramref name="climb"/> (rise over
-    /// run by ground type), the round patches of <paramref name="closed"/> shut; to the cell reached nearest the goal when none leads
-    /// there. Given up (empty) once <paramref name="cancelled"/>.
+    /// run by ground type), or a walker with these <paramref name="feet"/>, the round patches of <paramref name="closed"/> shut; to the cell
+    /// reached nearest the goal when none leads there. Given up (empty) once <paramref name="cancelled"/>.
     /// </summary>
     public static Found Find(Map map, Vector3 from, Vector3 goal, float[] climb, IReadOnlyList<(Vector2 At, float Radius)> closed, Func<bool> cancelled,
-        IReadOnlySet<(int X, int Z)>? taken = null, int most = MaxExpansions, Action<List<Vector3>>? probe = null)
+        IReadOnlySet<(int X, int Z)>? taken = null, int most = MaxExpansions, Action<List<Vector3>>? probe = null, WalkerFooting? feet = null)
     {
         var start = CellOf(from);
         var end = CellOf(goal);
@@ -188,7 +208,7 @@ internal static class TripPaths
                     var next = (X: cell.X + dx, Z: cell.Z + dz);
                     if (done.Contains(next)) continue;
 
-                    float cost = Cost(map, here, next, dx != 0 && dz != 0, climb, closed, roads);
+                    float cost = Cost(map, here, next, dx != 0 && dz != 0, climb, closed, roads, feet, next == end);
                     if (float.IsPositiveInfinity(cost)) continue;
                     if (taken is not null && taken.Contains(next)) cost *= TakenCost;
 
@@ -205,23 +225,65 @@ internal static class TripPaths
     }
 
     /// <summary>
-    /// What the step into <paramref name="next"/> costs from the cell <paramref name="here"/> (infinite: not taken).
+    /// How much open ground round a walker's goal is looked through for the walker before the goal counts as not shut in (cells: a mountain's top).
     /// </summary>
-    static float Cost(Map map, Info here, (int X, int Z) next, bool diagonal, float[] climb, IReadOnlyList<(Vector2 At, float Radius)> closed, bool roads)
+    const int ShutCells = 20_000;
+
+    /// <summary>
+    /// Whether ground too steep for a walker's <paramref name="feet"/> shuts <paramref name="goal"/> in, away from <paramref name="from"/>. Its
+    /// cells are open or closed whichever way it goes, so the ground round the goal tells; a search from the other side looked through all the
+    /// world for a way first (half a minute).
+    /// </summary>
+    public static bool Shut(Map map, Vector3 from, Vector3 goal, float[] climb, WalkerFooting feet)
+    {
+        var start = CellOf(from);
+        var end = CellOf(goal);
+        var seen = new HashSet<(int X, int Z)> { end };
+        var queue = new Queue<(int X, int Z)>([end]);
+        while (queue.TryDequeue(out var cell))
+        {
+            if (cell == start || seen.Count > ShutCells) return false;
+
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    var next = (X: cell.X + dx, Z: cell.Z + dz);
+                    if (seen.Contains(next)) continue;
+
+                    // The goal is entered however steep the ground is there (Cost), so it is left as well.
+                    var here = cell == end ? map.At(next.X, next.Z) : map.At(cell.X, cell.Z);
+                    if (float.IsPositiveInfinity(Cost(map, here, next, dx != 0 && dz != 0, climb, [], false, feet, next == start))) continue;
+
+                    seen.Add(next);
+                    queue.Enqueue(next);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// What the step into <paramref name="next"/> costs from the cell <paramref name="here"/> (infinite: not taken). A walker's goal
+    /// (<paramref name="last"/>) is entered however steep the ground round it is: the near searches find its feet the way there.
+    /// </summary>
+    static float Cost(Map map, Info here, (int X, int Z) next, bool diagonal, float[] climb, IReadOnlyList<(Vector2 At, float Radius)> closed, bool roads,
+        WalkerFooting? feet, bool last)
     {
         var info = map.At(next.X, next.Z);
         const float Squares = Sub * Sub;
-        if (info.Steeper(Steep) / Squares >= ClosedShare) return float.PositiveInfinity;
+        if (feet is null && info.Steeper(Steep) / Squares >= ClosedShare) return float.PositiveInfinity;
 
-        float limit = climb[info.Type], length = diagonal ? 1.4142135f : 1;
-        float uphill = ClimbLimits.Cost((info.Height - here.Height) / (Cell * length), limit);
+        float limit = climb[info.Type], length = diagonal ? 1.4142135f : 1, grade = (info.Height - here.Height) / (Cell * length);
+        float uphill = feet is null ? ClimbLimits.Cost(grade, limit) : last ? 1 + HardCost : MathF.Abs(grade) > limit ? float.PositiveInfinity : Trodden(info, feet);
         if (float.IsPositiveInfinity(uphill)) return float.PositiveInfinity;
 
         var middle = new Vector2((next.X + 0.5f) * Cell, (next.Z + 0.5f) * Cell);
         foreach (var (at, radius) in closed)
             if (Vector2.DistanceSquared(middle, at) <= radius * radius) return float.PositiveInfinity;
 
-        float cost = (1 + HardCost * info.Steeper(limit) / Squares) * uphill * ClimbLimits.Bog(limit);
+        float cost = feet is null ? (1 + HardCost * info.Steeper(limit) / Squares) * uphill * ClimbLimits.Bog(limit) : uphill;
         if (roads && !map.OnRoad(next.X, next.Z)) cost *= RoadCells.OffRoad;
 
         return cost * length;

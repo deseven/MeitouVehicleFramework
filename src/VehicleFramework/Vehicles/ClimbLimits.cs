@@ -7,6 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// counts it. On a grade the load moves to the rear wheels by the height of the centre of mass; the driven wheels push with at most the
 /// ground's grip times the tyre's times their load, against the grade's pull and every wheel's rolling resistance. A rear-drive car on sand
 /// holds about 10 degrees, the same with all wheels driven about 20; the searches took 30 for all and sent it up dunes it spun its wheels on.
+/// A walker's are what its feet take (<see cref="WalkerFooting"/>).
 /// </summary>
 internal static class ClimbLimits
 {
@@ -65,8 +66,10 @@ internal static class ClimbLimits
     /// </summary>
     public static float[] Of(VehicleDefinition d, float mass)
     {
-        var response = d.Ground ?? (d.Walker is null ? GroundResponse.Default : WalkerDynamics.Feet);
-        float push = d.Power.WattsFor(Strength) * VehicleDynamics.UnitsPerWatt / (ClimbSpeed * mass * VehiclePhysics.Gravity);
+        if (d.Walker is not null) return WalkerFooting.Of(d).Limits();
+
+        var response = d.Ground ?? GroundResponse.Default;
+        float push = Push(d, mass);
         var limits = new float[GroundResponse.Count];
         for (int type = 0; type < limits.Length; type++)
         {
@@ -79,6 +82,18 @@ internal static class ClimbLimits
 
         return limits;
     }
+
+    /// <summary>
+    /// What the power of <paramref name="d"/> pushes <paramref name="mass"/> with at <see cref="ClimbSpeed"/> (a share of its weight).
+    /// </summary>
+    static float Push(VehicleDefinition d, float mass) => d.Power.WattsFor(Strength) * VehicleDynamics.UnitsPerWatt / (ClimbSpeed * mass * VehiclePhysics.Gravity);
+
+    /// <summary>
+    /// The grade the power of a walker of <paramref name="d"/> weighing <paramref name="mass"/> takes it up on <paramref name="type"/> of ground
+    /// (rise over run).
+    /// </summary>
+    internal static float Pushes(VehicleDefinition d, float mass, GroundType type) =>
+        MathF.Max(Least, (Push(d, mass) - (d.Ground ?? WalkerDynamics.Feet)[type].Rolling) * Share);
 
     /// <summary>
     /// The climb limit under which a ground type is one the vehicle bogs down on (rise over run: 10 degrees), and what such ground
@@ -113,9 +128,6 @@ internal static class ClimbLimits
     /// </summary>
     static bool Holds(VehicleDefinition d, GroundGrip ground, float grade)
     {
-        // A walker's feet stand on the slope with all its weight, as far as its soles lie flat on it.
-        if (d.Walker is { } walker) return grade <= MathF.Tan(walker.AnkleTilt) && ground.Grip >= grade;
-
         var centre = d.CentreOfMass;
         float height = centre.Y - d.Wheels.Min(w => w.Mount.Y - w.Radius - w.Travel * w.Rest);
         float count = d.Wheels.Count, sum = 0, squares = 0;

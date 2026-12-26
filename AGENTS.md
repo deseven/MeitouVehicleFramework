@@ -21,7 +21,7 @@ How one system works, why, and what was tried and failed is not here but in the 
 `build.sh`, `workshop.py`, `Directory.Build.props`, `global.json` and `.gitignore` are identical copies in the other Meitou mods: a change goes to all of them.
 
 Main types by area (in `Vehicles/` unless noted):
-- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `VehicleBalance` (two wheels in line), `WalkerDynamics` (legs), `HullDynamics` with `HullPlane`, `HullShape` and `HullSea` (water), `FlightDynamics` (air).
+- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `VehicleBalance` (two wheels in line), `WalkerDynamics` with `WalkerStance` (legs) and `RunGait` (their run), `HullDynamics` with `HullPlane`, `HullShape` and `HullSea` (water), `FlightDynamics` (air).
 - Finding the way: `RoutePlanner`, `GroundPaths`, `GroundMap`; `SeaChart`, `WaterPaths`, `HelmZones`; `FlightPilot`, `FlightSurvey`, `FlightSpots`; `VehicleDriver` follows it and does direct control.
 - Groups and settings: `VehicleConvoys`, `VehicleColumns`, `FlightWedges`; `SpeedLimits`, `FlightHeights`, `CombatStance`.
 - Combat: `VehicleCombat` with `GroundTactics`, `AirTactics`, `MechFight`; `WeaponDefinition`, `WeaponAiming`, `VehicleWeapons`, `VehicleShells`.
@@ -56,6 +56,7 @@ Main types by area (in `Vehicles/` unless noted):
 - Who drives or works a weapon now: `Vehicle.Driver`, `Steers`, `Mans`. `VehicleDefinition.Drives` only says what a seat is for, and somebody who is down does nothing from it.
 - Whether a vehicle can go on: `Vehicle.Able`. How fast it goes at best now: `Vehicle.Makes`; how fast it may be taken: `Ceiling` and `SpeedCap`, never the player's limit itself.
 - What a hull has in the water, for the live step and the plans alike: `HullShape`.
+- What ground a walker's feet hold on: `WalkerDynamics.Hold`; what of it its plans take, at what cost and pace: `WalkerFooting`.
 - Who reaches a vehicle's inventories: `VehicleReach`. Whether a weapon has ammunition: `VehicleWeapons.Fed`. Where a carriage points: `WeaponAiming`.
 - Where a deck's floor is: `FloorAt` or `FloorOr`, never its `Height`. Ramp code works in the ramp's own frame (`RampDefinition.ToRamp`), since a ramp may be on any side.
 - Whether Recover is offered: `VehicleSystem.Recoverable`. How a rider is thrown: `VehicleRiders.Throw`.
@@ -71,6 +72,7 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 - What the game gives a collision keeps it. Of the rest everything stops a vehicle but what is listed in `DriveThrough` (user), and of a plant only its trunk (user). The shapes are rough on purpose: few triangles matter more than a good fit (user). A vehicle found inside a rock or a tree after a load is moved beside it (user).
 - Direct control is simple: straight at the point, no path and no stuck handling. In flight it has no protection either: the player may fly into the ground (user). It is for placing a vehicle by hand: let go, the vehicle stops with all it has and never goes on to the last point (user).
 - A point within two lengths behind a vehicle is backed to, and one within two beams beside a hull with thrusters is slid to (user).
+- Under direct control nothing slows a walker or keeps it off an edge or ground too steep for it: that is the player's to do, falls included. A planned route goes round such ground, and an ordered walker slows for it (user).
 - A vehicle that lacks a required component, has too little power or is out of fuel is refused orders with the reason. Its seats, storage, damage and repair work as ever.
 
 **Combat**

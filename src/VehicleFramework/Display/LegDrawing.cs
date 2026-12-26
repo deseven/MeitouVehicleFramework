@@ -28,8 +28,8 @@ internal static class LegDrawing
     {
         var hip = position + Vector3.Transform(leg.Hip, rotation);
         var up = view.Normal.LengthSquared() > 0 ? Vector3.Normalize(view.Normal) : Vector3.UnitY;
-        var heading = new Vector3(MathF.Sin(view.Yaw), 0, MathF.Cos(view.Yaw));
-        var toes = Vector3.Normalize(heading - up * Vector3.Dot(heading, up));
+        var ahead = Toes(view);
+        var toes = Vector3.Normalize(ahead - up * Vector3.Dot(ahead, up));
         var foot = Basis(up, toes);
         var ankle = view.Foot + up * leg.Ankle - toes * leg.SoleAhead;
 
@@ -40,7 +40,7 @@ internal static class LegDrawing
         ankle = hip + down * far;
 
         // The knee bends toward the body's front (or its back), in the plane of the leg; the bones keep their fronts to the body's.
-        // A loose leg's knee goes the way the simulation found for it (LegView.Bend).
+        // The knee of a loose leg and of a running one goes the way the simulation has it (LegView.Bend).
         float side = leg.Knee == KneeBend.Backward ? -1 : 1;
         var front = (view.Bend.LengthSquared() > 1e-6f ? view.Bend : WalkerDynamics.KneeWay(leg, rotation)) * side;
         var bend = front - down * Vector3.Dot(front, down);
@@ -73,13 +73,19 @@ internal static class LegDrawing
     }
 
     /// <summary>
+    /// The way a foot's toes point: as they lie on a walker that is down, else along its heading.
+    /// </summary>
+    static Vector3 Toes(LegView view) => view.Toes != Vector3.Zero ? view.Toes : new Vector3(MathF.Sin(view.Yaw), 0, MathF.Cos(view.Yaw));
+
+    /// <summary>
     /// A foot between two snapshots.
     /// </summary>
     public static LegView Mix(LegView a, LegView b, float alpha)
     {
-        var normal = Vector3.Lerp(a.Normal, b.Normal, alpha);
+        Vector3 normal = Vector3.Lerp(a.Normal, b.Normal, alpha), toes = a.Toes == b.Toes ? a.Toes : Vector3.Lerp(Toes(a), Toes(b), alpha);
         return new LegView(Vector3.Lerp(a.Foot, b.Foot, alpha), Interp.LerpAngle(a.Yaw, b.Yaw, alpha),
-            normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : b.Normal, b.Planted, Vector3.Lerp(a.Bend, b.Bend, alpha), b.Ground);
+            normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : b.Normal, b.Planted, Vector3.Lerp(a.Bend, b.Bend, alpha), b.Ground)
+            { Toes = toes.LengthSquared() > 1e-3f ? toes : b.Toes };
     }
 
     /// <summary>

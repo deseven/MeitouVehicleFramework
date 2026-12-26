@@ -59,10 +59,7 @@ internal sealed class WalkerLimbs(WalkerDefinition walker, int legs)
             if (fresh) Lock(leg, ref state, hip, pose, motion);
 
             // The sole is fixed to the shin as it was.
-            var up = state.Normal.LengthSquared() > 1e-6f ? Vector3.Normalize(state.Normal) : Vector3.UnitY;
-            var heading = new Vector3(MathF.Sin(state.Yaw), 0, MathF.Cos(state.Yaw));
-            var toes = heading - up * Vector3.Dot(heading, up);
-            toes = toes.LengthSquared() > 1e-6f ? Vector3.Normalize(toes) : Vector3.Normalize(Vector3.Cross(up, Vector3.UnitX));
+            var (up, toes) = Sole(state);
             var shin = Quaternion.Conjugate(state.Lower.Orientation);
             limbs._soles[i] = (Vector3.Transform(state.Foot - state.Lower.Position, shin), Vector3.Transform(up, shin), Vector3.Transform(toes, shin));
 
@@ -159,6 +156,16 @@ internal sealed class WalkerLimbs(WalkerDefinition walker, int legs)
     internal static float Tall(LegDefinition leg) => MathF.Max(leg.Ankle, 1);
 
     /// <summary>
+    /// The up of a sole as <paramref name="state"/> has it and the way its toes point (unit, square to it).
+    /// </summary>
+    internal static (Vector3 Up, Vector3 Toes) Sole(in LegState state)
+    {
+        var up = state.Normal.LengthSquared() > 1e-6f ? Vector3.Normalize(state.Normal) : Vector3.UnitY;
+        var toes = Square(state.Toes != Vector3.Zero ? state.Toes : new Vector3(MathF.Sin(state.Yaw), 0, MathF.Cos(state.Yaw)), up);
+        return (up, toes != Vector3.Zero ? toes : Vector3.Normalize(Vector3.Cross(up, Vector3.UnitX)));
+    }
+
+    /// <summary>
     /// A sole's box: its middle and turn, standing at <paramref name="foot"/> with its up <paramref name="normal"/>, headed <paramref name="yaw"/>.
     /// </summary>
     internal static RigidPose SoleBox(LegDefinition leg, Vector3 foot, Vector3 normal, float yaw)
@@ -204,11 +211,7 @@ internal sealed class WalkerLimbs(WalkerDefinition walker, int legs)
             var (at, up, toes) = _soles[i];
             (up, toes) = (Vector3.Transform(up, turn), Vector3.Transform(toes, turn));
             state.Foot = state.Lower.Position + Vector3.Transform(at, turn);
-            state.Normal = up;
-            // The level heading the display makes these toes of again on this sole.
-            float lean = MathF.Abs(up.Y) > 1e-3f ? up.Y : MathF.CopySign(1e-3f, up.Y);
-            var heading = toes - up * (toes.Y / lean);
-            if (heading.X * heading.X + heading.Z * heading.Z > 1e-8f) state.Yaw = MathF.Atan2(heading.X, heading.Z);
+            (state.Normal, state.Toes, state.Yaw) = (up, toes, Heading(up, toes) ?? state.Yaw);
 
             var hip = origin + Vector3.Transform(leg.Hip, body.Pose.Orientation);
             var knee = state.Lower.Position + Vector3.Transform(new Vector3(0, leg.Shin / 2, 0), turn);
@@ -217,6 +220,16 @@ internal sealed class WalkerLimbs(WalkerDefinition walker, int legs)
             var way = reach.LengthSquared() > 1e-6f ? Square(knee - hip, Vector3.Normalize(reach)) : Vector3.Zero;
             if (way != Vector3.Zero) state.Bend = way;
         }
+    }
+
+    /// <summary>
+    /// The level heading (<see cref="LegState.Yaw"/>) the display makes a sole's <paramref name="toes"/> of again on its <paramref name="up"/>; null: none.
+    /// </summary>
+    internal static float? Heading(Vector3 up, Vector3 toes)
+    {
+        float lean = MathF.Abs(up.Y) > 1e-3f ? up.Y : MathF.CopySign(1e-3f, up.Y);
+        var heading = toes - up * (toes.Y / lean);
+        return heading.X * heading.X + heading.Z * heading.Z > 1e-8f ? MathF.Atan2(heading.X, heading.Z) : null;
     }
 
     /// <summary>

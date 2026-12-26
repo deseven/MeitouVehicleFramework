@@ -127,7 +127,7 @@ internal static class RoutePlanner
         GroundMap.Patient = wait;
         try
         {
-            if (!ask.Placed) ask = ask with { Goal = GoalFit.Find(fine, given, ask.Room, ask.Climb, [.. ask.Blocks, .. ask.Taken]) };
+            if (!ask.Placed) ask = ask with { Goal = GoalFit.Find(fine, given, ask.Room, ask.Climb, [.. ask.Blocks, .. ask.Taken], ask.From) };
         }
         finally
         {
@@ -146,6 +146,8 @@ internal static class RoutePlanner
         float limit = wait ? ask.Limit : float.PositiveInfinity;
         bool Late() => System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds >= limit;
         cancelled = () => Volatile.Read(ref stop) || Late() || outer();
+        // No way across the world leads to a goal shut in: its searches only look for the nearest place to it.
+        bool shut = fine.Feet is { } feet && TripPaths.Shut(world, ask.From, ask.Goal, ask.Climb, feet);
         void Run(int k, TripPaths.Found way, HashSet<(int X, int Z)> before)
         {
             // The host keeps the collision of 24 zones at a time besides the loaded ones, and one candidate driving ahead asks for up to
@@ -156,7 +158,7 @@ internal static class RoutePlanner
 
             try
             {
-                plans[k] = One(world, coarse, fine, ask, way, before, k, progress, watch, cancelled, wait);
+                plans[k] = One(world, coarse, fine, ask, way, shut, before, k, progress, watch, cancelled, wait);
             }
             catch (Exception e)
             {
@@ -175,13 +177,13 @@ internal static class RoutePlanner
         var threads = new List<Thread>();
         var ways = new List<string>();
         var taken = new HashSet<(int X, int Z)>();
-        int budget = FirstBudget;
+        int budget = shut ? MinBudget : FirstBudget;
         for (int k = 0; k < count && !cancelled(); k++)
         {
             int candidate = k;
             var before = new HashSet<(int X, int Z)>(taken);
             var way = TripPaths.Find(world, ask.From, ask.Goal, ask.Climb, [], cancelled, before, budget,
-                progress is null ? null : reach => progress.Probe(candidate, reach));
+                progress is null ? null : reach => progress.Probe(candidate, reach), fine.Feet);
             progress?.Probe(k, null);
             ways.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"way {k}: found at {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds:0.0}s reached={way.Reached} cells-worked-out={way.Expanded}"));
@@ -189,7 +191,7 @@ internal static class RoutePlanner
 
             var cells = way.Points.Select(TripPaths.CellOf).ToList();
             if (k > 0 && cells.Count(taken.Contains) > SameWay * cells.Count) break;
-            if (k == 0) budget = Budget(way);
+            if (k == 0) budget = Budget(way, shut);
 
             foreach (var (x, z) in cells)
                 for (int dz = -1; dz <= 1; dz++)
@@ -261,9 +263,10 @@ internal static class RoutePlanner
 
     /// <summary>
     /// The cells another search for the same trip may work out: several times what the first took, and no fewer than a floor. A goal
-    /// the closed patches cut off made a search work out the whole world, on every worker at once, for minutes and gigabytes.
+    /// the closed patches cut off made a search work out the whole world, on every worker at once, for minutes and gigabytes. One
+    /// <paramref name="shut"/> in has the floor.
     /// </summary>
-    static int Budget(TripPaths.Found first) => Math.Max(MinBudget, first.Expanded * BudgetFactor);
+    static int Budget(TripPaths.Found first, bool shut) => shut ? MinBudget : Math.Max(MinBudget, first.Expanded * BudgetFactor);
 
     /// <summary>
     /// How many candidates at the goal make the rest not worth waiting for, and from when on (s) one is enough.
@@ -297,7 +300,7 @@ internal static class RoutePlanner
     /// round that (keeping off what the candidates before it took, <paramref name="taken"/>), driven on from where it leaves the last
     /// one: what is driven up to there stays.
     /// </summary>
-    static Plan One(TripPaths.Map world, CoarsePaths.Map coarse, GroundMap fine, Ask ask, TripPaths.Found first, HashSet<(int X, int Z)> taken, int index,
+    static Plan One(TripPaths.Map world, CoarsePaths.Map coarse, GroundMap fine, Ask ask, TripPaths.Found first, bool shut, HashSet<(int X, int Z)> taken, int index,
         PlanProgress? progress, Watch watch, Func<bool> cancelled, bool wait)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -326,7 +329,7 @@ internal static class RoutePlanner
             if (reached) progress?.Reach(index, points);
 
             log.Add(PlanClock.Report());
-            var (seconds, risk) = reached ? Drive(ask, points, costs) : (0, 0);
+            var (seconds, risk) = reached ? Drive(ask, fine.Feet, points, costs) : (0, 0);
             return new(points, costs, reached, why, stages, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds)
             {
                 Log = log,
@@ -335,6 +338,17 @@ internal static class RoutePlanner
                 Risk = risk,
                 Score = reached ? seconds * (1 + RiskWeight * risk) : float.MaxValue,
             };
+        }
+
+        // A walker's: whether it goes along its ways in short stages, and the nearest place to the goal it got to by any of them.
+        bool closely = false;
+        (List<Vector3> Points, List<float> Costs)? nearest = null;
+        Plan Fail(string why)
+        {
+            if (nearest is not { } end) return Done(false, why);
+
+            (points, costs) = end;
+            return Done(true, "");
         }
 
         var way = first;
@@ -347,7 +361,7 @@ internal static class RoutePlanner
                 $"trip {trip} reached={way.Reached} points={way.Points.Count} length={FarCheck.Length(way.Points):0} cells-worked-out={way.Expanded} closed-patches={tripBarriers.Count} kept-points={points.Count}"));
             if (way.Points.Count < 2) return Done(false, "no way across the world");
 
-            var stopped = Stages(coarse, fine, ask, way.Points, points, costs, barriers, log, ref stages, along, watch, cancelled, wait, out string why,
+            var stopped = Stages(coarse, fine, ask, way.Points, points, costs, barriers, log, ref stages, along, ref closely, ref nearest, watch, cancelled, wait, out string why,
                 progress is null ? null : driven => progress.Driven(index, driven));
             if (stopped is not { } at) return Done(why.Length == 0, why);
 
@@ -360,17 +374,17 @@ internal static class RoutePlanner
                 if (Vector2.Distance(was, end) <= round) radius = MathF.Max(radius, round * 2);
 
             deadEnds.Add((end, radius));
-            if (deadEnds.Count >= MostDeadEnds) return Done(false, why + "; too many ways ended nowhere");
+            if (deadEnds.Count >= MostDeadEnds) return Fail(why + "; too many ways ended nowhere");
 
             var closed = Ahead(way.Points, end);
             float room = MathF.Min(Vector2.Distance(closed, Flat(ask.From)), Vector2.Distance(closed, Flat(ask.Goal))) - BarrierMargin;
             tripBarriers.Add((closed, MathF.Min(radius, MathF.Max(0, room))));
 
             long worldClock = PlanClock.Start();
-            var next = TripPaths.Find(world, ask.From, ask.Goal, ask.Climb, tripBarriers, cancelled, taken, Budget(first));
+            var next = TripPaths.Find(world, ask.From, ask.Goal, ask.Climb, tripBarriers, cancelled, taken, Budget(first, shut), feet: fine.Feet);
             PlanClock.Stop(PlanClock.Work.World, worldClock);
             if (cancelled()) return Done(false, "cancelled");
-            if (!next.Reached) return Done(false, why + "; no other way across the world");
+            if (!next.Reached) return Fail(why + "; no other way across the world");
 
             (int keep, along) = Shared(way.Points, next.Points, points);
             var left = points.GetRange(keep - 1, points.Count - keep + 1);
@@ -451,16 +465,17 @@ internal static class RoutePlanner
     const float LeastSpeed = 15, HardCost = 6;
 
     /// <summary>
-    /// The time the driver takes for a path as it counts its speed (the top speed over the root of each stretch's ground cost, each
-    /// bend at the speed its radius allows; s), and the share of its length over hard ground, each stretch by how hard.
+    /// The time the driver takes for a path as it counts its speed (the top speed over the root of each stretch's ground cost, a walker's as its
+    /// <paramref name="feet"/> take it, each bend at the speed its radius allows; s), and the share of its length over hard ground, each stretch
+    /// by how hard.
     /// </summary>
-    static (float Seconds, float Risk) Drive(Ask ask, List<Vector3> points, List<float> costs)
+    static (float Seconds, float Risk) Drive(Ask ask, WalkerFooting? feet, List<Vector3> points, List<float> costs)
     {
         float seconds = 0, hard = 0, total = 0, grip = VehicleDriver.CornerGrip * VehiclePhysics.Gravity;
         for (int k = 1; k < points.Count; k++)
         {
             float length = Vector2.Distance(Flat(points[k - 1]), Flat(points[k]));
-            float speed = ask.TopSpeed / MathF.Sqrt(MathF.Max(1, costs[k]));
+            float speed = feet?.Pace(ask.TopSpeed, feet.Share(costs[k])) ?? ask.TopSpeed / MathF.Sqrt(MathF.Max(1, costs[k]));
             if (k + 1 < points.Count && VehicleDriver.BendRadius(Flat(points[k - 1]), Flat(points[k]), Flat(points[k + 1]), ask.Length) is { } radius)
                 speed = MathF.Min(speed, MathF.Sqrt(grip * radius));
 
@@ -476,11 +491,14 @@ internal static class RoutePlanner
     /// Drives the way across the world (<paramref name="guide"/>) stage by stage into <paramref name="points"/>. Null: done, with
     /// <paramref name="why"/> empty when it ends at the goal, else why it cannot; else where a stage stopped short and where it headed
     /// (another way across the world is worth trying). <paramref name="along"/>: how far along the guide its targets are looked for
-    /// from (a candidate that goes on from what it has driven of another way).
+    /// from (a candidate that goes on from what it has driven of another way). A walker, whose way round a ridge may be a long one, goes
+    /// <paramref name="closely"/> along the guide once a stage stopped short: a far search sees no farther than its window, and what stops a short
+    /// stage lies on the guide, where the next way is to go round it. <paramref name="nearest"/>: what it had driven where it first got near
+    /// the goal without reaching it.
     /// </summary>
     static (Vector3 End, Vector3 Toward)? Stages(CoarsePaths.Map coarse, GroundMap fine, Ask ask, IReadOnlyList<Vector3> guide, List<Vector3> points,
-        List<float> costs, List<(Vector2 At, float Radius)> barriers, List<string> log, ref int stages, float along, Watch watch, Func<bool> cancelled, bool wait, out string why,
-        Action<List<Vector3>>? driven = null)
+        List<float> costs, List<(Vector2 At, float Radius)> barriers, List<string> log, ref int stages, float along, ref bool closely,
+        ref (List<Vector3> Points, List<float> Costs)? nearest, Watch watch, Func<bool> cancelled, bool wait, out string why, Action<List<Vector3>>? driven = null)
     {
         var check = new FarCheck.Ask(ask.HalfWidth, ask.Blocks, ask.Climb)
         {
@@ -494,9 +512,16 @@ internal static class RoutePlanner
             Cancelled = cancelled,
             Turn = ask.Circle,
         };
-        int waits = 0;
-        bool lastTried = false;
+        int waits = 0, sure = points.Count;
+        bool lastTried = false, walker = fine.Feet is not null;
         why = "";
+        void Closely(ref bool closely)
+        {
+            (closely, lastTried) = (true, false);
+            points.RemoveRange(sure, points.Count - sure);
+            costs.RemoveRange(sure, costs.Count - sure);
+        }
+
         for (int stage = 0; stage < MaxStages;)
         {
             if (cancelled())
@@ -507,9 +532,10 @@ internal static class RoutePlanner
 
             var from = points[^1];
             float left = Vector2.Distance(Flat(from), Flat(ask.Goal));
+            var target = Target(ask, closely, guide, from, ref along, out float place);
 
             // Within a near search's reach: the last leg, to the goal itself. When it finds no way there, one more far stage goes round.
-            if (left <= GroundPaths.Reach && !lastTried)
+            if (left <= GroundPaths.Reach && !lastTried && target == ask.Goal)
             {
                 var last = GroundPaths.Find(fine, new GroundPaths.Ask(from, Heading(points, ask.Forward), ask.Goal, true, null, ask.HalfWidth,
                     ask.Circle, ask.Blocks) { Climb = ask.Climb, Roads = ask.Roads, Tilt = ask.Tilt });
@@ -519,15 +545,18 @@ internal static class RoutePlanner
                     continue;
                 }
 
+                bool near = left <= NearGoal && points.Count > 1;
                 if (last.Final) Add(points, costs, last.Points, last.Costs);
-                if (last.Final || left <= NearGoal && points.Count > 1) return null;
+                if (last.Final || near && (!walker || closely)) return null;
 
-                lastTried = true;
+                if (near) nearest ??= ([.. points], [.. costs]);
+                if (walker && !closely && points.Count > 1) Closely(ref closely);
+                else lastTried = true;
+
                 stage++;
                 continue;
             }
 
-            var target = Target(ask, guide, from, ref along);
             var found = CoarsePaths.Find(coarse, fine, from, target, barriers, null, check with { Forward = Heading(points, ask.Forward) });
             if (found.Unread)
             {
@@ -548,6 +577,8 @@ internal static class RoutePlanner
 
             var end = found.DrivenPoints.Count > 1 ? found.DrivenPoints[^1] : from;
             bool there = found.Reached && found.DrivenPoints.Count > 1 && Vector2.Distance(Flat(end), Flat(found.Points[^1])) <= StageShort;
+            // A walker's fine cells may lead on where the far ones of a slope are closed: to a goal on it, or past a point of the guide.
+            there |= walker && !lastTried && found.DrivenPoints.Count > 1 && Vector2.Distance(Flat(end), Flat(target)) <= (target == ask.Goal ? GroundPaths.Reach : StageShort);
             if (RouteTrace.On)
             {
                 log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
@@ -557,6 +588,12 @@ internal static class RoutePlanner
             Add(points, costs, found.DrivenPoints, found.DrivenCosts);
             driven?.Invoke(points);
             if (found.DrivenPoints.Count > 1) watch.Advance();
+            if (!there && walker && !closely)
+            {
+                Closely(ref closely);
+                continue;
+            }
+
             if (!there)
             {
                 why = $"no way on from {At(end)}";
@@ -564,6 +601,10 @@ internal static class RoutePlanner
             }
 
             lastTried = false;
+            if (target == ask.Goal) continue;
+
+            sure = points.Count;
+            if (closely) along = MathF.Max(along, place - StageShort);
         }
 
         why = "too long a way";
@@ -679,7 +720,8 @@ internal static class RoutePlanner
 
     /// <summary>
     /// Whether the body drives the straight line from <paramref name="a"/> to <paramref name="b"/> (<see cref="Pull"/>'s rules), over
-    /// ground costing no more than <paramref name="worst"/>.
+    /// ground costing no more than <paramref name="worst"/>. A walker's map holds its rule for slopes in its closed cells, and those closed for its
+    /// feet alone (<see cref="GroundMap.CellAt"/>) may lie beside the line.
     /// </summary>
     static bool Clear(GroundMap fine, Ask ask, Vector3 a, Vector3 b, float worst)
     {
@@ -707,12 +749,14 @@ internal static class RoutePlanner
             for (int k = -room; k <= room; k++)
             {
                 var side = p + across * (k * GroundMap.Cell);
-                if (fine.CellAt(GroundMap.CellOf(side.X), GroundMap.CellOf(side.Y)).Cost == GroundMap.Closed) return false;
+                var beside = fine.CellAt(GroundMap.CellOf(side.X), GroundMap.CellOf(side.Y));
+                if (beside.Cost == GroundMap.Closed && (k == 0 || !beside.Sheer)) return false;
             }
 
             int x = GroundMap.CellOf(p.X), z = GroundMap.CellOf(p.Y);
             var cell = fine.CellAt(x, z);
             if (cell.Cost / GroundMap.Unit > worst * CostSlack) return false;
+            if (fine.Feet is not null) continue;
 
             // Ground steeper than it drives up, whichever way it falls; and the climb along the line over the last cells.
             float limit = ask.Climb[cell.Type];
@@ -774,11 +818,13 @@ internal static class RoutePlanner
     /// <summary>
     /// A stage's target from <paramref name="from"/>: the goal within a far search's reach or without a guide, else the point that reach
     /// along the guide past the place on it nearest <paramref name="from"/> (looked for from <paramref name="along"/> on: the way never
-    /// turns back along the guide).
+    /// turns back along the guide). <paramref name="closely"/>: the guide's point as far along as the search's window holds the way there however it
+    /// winds (<see cref="CoarsePaths.Margin"/>). <paramref name="place"/>: how far along the guide it lies.
     /// </summary>
-    static Vector3 Target(Ask ask, IReadOnlyList<Vector3> guide, Vector3 from, ref float along)
+    static Vector3 Target(Ask ask, bool closely, IReadOnlyList<Vector3> guide, Vector3 from, ref float along, out float place)
     {
-        if (guide.Count < 2 || Vector2.Distance(Flat(from), Flat(ask.Goal)) <= CoarsePaths.Reach) return ask.Goal;
+        place = 0;
+        if (guide.Count < 2 || !closely && Vector2.Distance(Flat(from), Flat(ask.Goal)) <= CoarsePaths.Reach) return ask.Goal;
 
         float start = 0, best = float.MaxValue, at = along;
         for (int k = 0; k + 1 < guide.Count; k++)
@@ -788,9 +834,9 @@ internal static class RoutePlanner
             if (start + length >= along && length > 0)
             {
                 float t = Math.Clamp(Vector2.Dot(Flat(from) - a, b - a) / (length * length), 0, 1);
-                float place = MathF.Max(along, start + t * length);
-                float distance = Vector2.Distance(Flat(from), Vector2.Lerp(a, b, (place - start) / length));
-                if (distance < best) (best, at) = (distance, place);
+                float beside = MathF.Max(along, start + t * length);
+                float distance = Vector2.Distance(Flat(from), Vector2.Lerp(a, b, (beside - start) / length));
+                if (distance < best) (best, at) = (distance, beside);
             }
 
             start += length;
@@ -798,7 +844,7 @@ internal static class RoutePlanner
         }
 
         along = at;
-        float to = along + CoarsePaths.Reach;
+        float to = place = along + (closely ? CoarsePaths.Margin : CoarsePaths.Reach);
         for (int k = 0; k + 1 < guide.Count; k++)
         {
             float length = Vector2.Distance(Flat(guide[k]), Flat(guide[k + 1]));

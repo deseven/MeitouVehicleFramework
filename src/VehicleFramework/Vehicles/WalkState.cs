@@ -21,6 +21,11 @@ internal struct LegState
     /// </summary>
     public Vector3 Normal;
     /// <summary>
+    /// The way the toes of a walker that is down point (world, unit; zero: along <see cref="Yaw"/>): no heading says it of a sole that stands on its
+    /// heel or its toes, as one does that lies on its back or its face.
+    /// </summary>
+    public Vector3 Toes;
+    /// <summary>
     /// Whether it stands on the ground and carries the body.
     /// </summary>
     public bool Planted;
@@ -49,11 +54,16 @@ internal struct LegState
     /// </summary>
     public float Push;
     /// <summary>
-    /// The legs of a walker that collapsed (<see cref="WalkerDynamics.Loose"/>): whether its joints are locked, where its
-    /// foot was from the body then (vehicle space) and the way its knee bends (world, unit; zero: as its leg is built).
+    /// The way its knee bends (world, unit; zero: as its leg is built): a running walker's (<see cref="LegJoints.Knee"/>) and that of one
+    /// that falls, is down or gets up. Its leg is drawn by it, and stands in others' way so.
+    /// </summary>
+    public Vector3 Bend;
+    /// <summary>
+    /// The legs of a walker that collapsed (<see cref="WalkerDynamics.Loose"/>): whether its joints are locked and where its
+    /// foot was from the body then (vehicle space).
     /// </summary>
     public bool Locked;
-    public Vector3 Rest, Bend;
+    public Vector3 Rest;
     /// <summary>
     /// The legs of a walker that falls or is down as bodies (<see cref="WalkerLimbs"/>): whether it is one, where its thigh and its
     /// shin are and how they move, and how its hip and its knee were turned as they locked (radians).
@@ -66,6 +76,15 @@ internal struct LegState
     /// Whether its step met another vehicle that did not give way (<see cref="WalkerLegs"/>): it comes down where it is at its next step.
     /// </summary>
     public bool Blocked;
+    /// <summary>
+    /// The foothold its step goes to instead of its own aim (<see cref="WalkerDynamics.Gait"/>), and whether it has one.
+    /// </summary>
+    public Vector3 Mark;
+    public bool Marked;
+    /// <summary>
+    /// The slope of the ground under a planted foot (world, level gradient: rise per unit along x and z), however far its ankle tilts.
+    /// </summary>
+    public Vector2 Slope;
 }
 
 /// <summary>
@@ -75,9 +94,13 @@ internal sealed class WalkState(int legs)
 {
     public LegState[] Legs { get; } = new LegState[legs];
     /// <summary>
-    /// Whether it is down: its legs gave up, it lies until it is recovered.
+    /// Whether it is down: its legs gave up, it lies until it has got up or is recovered.
     /// </summary>
     public bool Fallen;
+    /// <summary>
+    /// Its run on legs that carry it (<see cref="WalkerDynamics.Run"/>), from a little before it begins until its walk goes on; null: it walks.
+    /// </summary>
+    public RunState? Run;
     /// <summary>
     /// The group of legs that stepped last (-1: none since it was put down).
     /// </summary>
@@ -95,6 +118,10 @@ internal sealed class WalkState(int legs)
     /// </summary>
     public float Speed;
     /// <summary>
+    /// How fast that speed changes, evened out over a moment (units per second each second): its feet land where its body will be.
+    /// </summary>
+    public float Pull;
+    /// <summary>
     /// Its own turn (radians per second about up): what it set its body to, whatever physics did to it since.
     /// </summary>
     public float Turn;
@@ -104,19 +131,23 @@ internal sealed class WalkState(int legs)
     /// </summary>
     public float Asked;
     /// <summary>
-    /// The legs whose footing went wrong this step (a bit each). Set every step, never kept.
+    /// Getting up (<see cref="WalkerDynamics.Rise"/>): what it is at, and the seconds it has been at that (0: it is not getting up). Where its
+    /// origin and its turn are while it rolls, and where they were as it began to stand up; then also where it will stand and its heading there.
     /// </summary>
-    public int Troubled;
-    /// <summary>
-    /// Getting up (<see cref="WalkerDynamics.Rise"/>): the seconds it has been at it (0: it is not), where its origin and its turn
-    /// were as it started, and where it will stand and its heading there.
-    /// </summary>
+    public RiseStage Stage;
     public float Rise;
     public Vector3 RiseFrom, RiseTo;
     public Quaternion RiseTurn = Quaternion.Identity;
     public float RiseYaw;
     /// <summary>
-    /// The seconds it has lain still, down; and whether it could get up from how and where it lies (worked out before every tick).
+    /// Rolling onto its belly: about which axis (<see cref="WalkerDynamics.RollAxes"/>, counted from 1; 0: it need not), how fast (radians per second) and
+    /// the seconds it has lain at rest on a side of the way.
+    /// </summary>
+    public int RollWay;
+    public float RollSpin, RollStill;
+    /// <summary>
+    /// The seconds it has lain still, down; and whether it could get up from how and where it lies, or has not lain still long enough to tell (worked out
+    /// before every tick).
     /// </summary>
     public float Lain;
     public bool Rises;
@@ -177,7 +208,25 @@ internal sealed class WalkState(int legs)
     public Vector2? StrikeAsk;
 
     /// <summary>
-    /// Whether it stands still on all its feet (or lies): nothing of its gait or a fall under way.
+    /// The slope a walker that stands by itself (<see cref="WalkerStance"/>) lies along (world, level gradient: rise per unit along x and z).
     /// </summary>
-    public bool Settled => Fallen || !Toppling && Stagger.LengthSquared() < 1 && Legs.All(l => l.Planted);
+    public Vector2 Lies;
+    /// <summary>
+    /// How fast it slides down ground its feet don't hold on (world, level; units per second).
+    /// </summary>
+    public Vector2 Slide;
+    /// <summary>
+    /// The seconds no foot of it has been on the ground nor on its way there.
+    /// </summary>
+    public float Aloft;
+    /// <summary>
+    /// How it stands on that slope, and where each foot in the air comes down (null: planted, or hanging). Set every step, never kept.
+    /// </summary>
+    public WalkerStance.Posture Stance;
+    public readonly Vector3?[] Aims = new Vector3?[legs];
+
+    /// <summary>
+    /// Whether it stands still on all its feet (or lies): nothing of its gait, a slide or a fall under way.
+    /// </summary>
+    public bool Settled => Fallen || !Toppling && Run is not { On: true } && Stagger.LengthSquared() < 1 && Slide == Vector2.Zero && Legs.All(l => l.Planted);
 }

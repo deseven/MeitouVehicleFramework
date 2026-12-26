@@ -7,6 +7,7 @@ using BepuPhysics.Constraints;
 using BepuPhysics.Trees;
 using BepuUtilities;
 using BepuUtilities.Memory;
+using Meitou.Data.World;
 using Meitou.Simulation.Physics;
 
 namespace VehicleFramework.Vehicles;
@@ -41,16 +42,26 @@ internal struct VehicleTag
     /// Whether its shape has its wheels too (<see cref="VehiclePhysics.Lay"/>).
     /// </summary>
     public bool Lying;
+    /// <summary>
+    /// Whether it falls or tumbles (a walker that goes down): what it lands flat on holds it by less than its whole friction (<see cref="VehicleContacts"/>).
+    /// </summary>
+    public bool Tumbles;
 }
 
 /// <summary>
 /// The vehicles' contact rules: a vehicle body touches the statics and the other vehicles, with an ordinary friction (a wall-like contact a lower
 /// one and springier); not its own ramp's plate,
 /// nor the vehicle carrying it on its deck, and its skirt touches no statics.
+/// Bepu gives a contact on one face the mean of its points' friction, not their sum (on several faces, as on most open ground, each point has its
+/// own): a box flat on a floor was held by a quarter of it, slid up to four times as far and down a gentle slope for good. So its friction is given
+/// times its points. Given only where three of them or more touch, it did not stop what slides: that rides on its front edge. A wall-like contact
+/// and a body that tumbles (<see cref="VehicleTag.Tumbles"/>) are left with the mean.
+/// What touches under water holds by less (<see cref="VehiclePhysics.WetFriction"/>): with all its friction a ship run aground hardly ever got off.
 /// </summary>
 internal struct VehicleContacts : INarrowPhaseCallbacks
 {
     public CollidableProperty<VehicleTag> Tags;
+    Simulation _simulation;
 
     /// <summary>
     /// A contact whose normal's up part is under this (45 degrees from flat) is wall-like.
@@ -61,7 +72,11 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     /// </summary>
     const float ContactFrequency = 30;
 
-    public readonly void Initialize(Simulation simulation) => Tags.Initialize(simulation);
+    public void Initialize(Simulation simulation)
+    {
+        Tags.Initialize(simulation);
+        _simulation = simulation;
+    }
 
     /// <summary>
     /// One of the two must move; two bodies of one vehicle never touch.
@@ -90,7 +105,8 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     }
 
     /// <summary>
-    /// Every contact gets <see cref="VehiclePhysics.Friction"/> and a stiff spring.
+    /// A contact gets <see cref="VehiclePhysics.Friction"/>, all of it however many points it has, and a stiff spring; a wall-like one its own.
+    /// Under water the friction of both is less.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly bool ConfigureContactManifold<TManifold>(int workerIndex, CollidablePair pair, ref TManifold manifold,
@@ -102,10 +118,31 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
         // contact spring allowed to push out fast); the ground and what the body lies on keep the stiff, damped contact.
         bool wall = manifold.Count > 0 && MathF.Abs(Wall(ref manifold)) < WallNormalY;
         if (Touching(ref manifold)) Touch(pair);
+        float friction = wall ? VehiclePhysics.WallFriction
+            : VehiclePhysics.Friction * (manifold.Convex && !Tumbles(pair.A) && !Tumbles(pair.B) ? manifold.Count : 1);
+        friction *= float.Lerp(1, VehiclePhysics.WetFriction, UnderWater(pair, ref manifold));
         pairMaterial = wall
-            ? new PairMaterialProperties(VehiclePhysics.WallFriction, VehiclePhysics.WallRecovery, new SpringSettings(ContactFrequency, VehiclePhysics.WallDamping))
-            : new PairMaterialProperties(VehiclePhysics.Friction, VehiclePhysics.RecoverySpeed, new SpringSettings(ContactFrequency, 1));
+            ? new PairMaterialProperties(friction, VehiclePhysics.WallRecovery, new SpringSettings(ContactFrequency, VehiclePhysics.WallDamping))
+            : new PairMaterialProperties(friction, VehiclePhysics.RecoverySpeed, new SpringSettings(ContactFrequency, 1));
         return true;
+    }
+
+    readonly bool Tumbles(CollidableReference one) => one.Mobility != CollidableMobility.Static && Tags[one.BodyHandle].Tumbles;
+
+    /// <summary>
+    /// The share of the manifold's points below the water's level (its waves left out). They are measured from the pair's A, which is never a static.
+    /// </summary>
+    readonly float UnderWater<TManifold>(CollidablePair pair, ref TManifold manifold) where TManifold : unmanaged, IContactManifold<TManifold>
+    {
+        float level = WorldWater.Height - _simulation.Bodies[pair.A.BodyHandle].Pose.Position.Y;
+        int under = 0;
+        for (int i = 0; i < manifold.Count; i++)
+        {
+            manifold.GetContact(i, out var offset, out _, out _, out _);
+            if (offset.Y < level) under++;
+        }
+
+        return manifold.Count == 0 ? 0 : (float)under / manifold.Count;
     }
 
     /// <summary>
@@ -295,7 +332,13 @@ internal struct RoomSweep : ISweepHitHandler
 /// What a ray straight down meets first (<see cref="VehiclePhysics.Top"/>): its height, and whether it is another vehicle's body
 /// (<see cref="Vehicle"/> its id's value) or a static, a building's or the foliage's (<see cref="Building"/>) or the ground's.
 /// </summary>
-internal readonly record struct TopHit(float Y, int Vehicle, bool Building);
+internal readonly record struct TopHit(float Y, int Vehicle, bool Building)
+{
+    /// <summary>
+    /// The up of its surface there.
+    /// </summary>
+    public Vector3 Up { get; init; }
+}
 
 /// <summary>
 /// A ray against the statics and the other vehicles' solid bodies (not a skirt): the nearest hit.
@@ -305,6 +348,7 @@ internal struct TopRay : IRayHitHandler
     public CollidableProperty<VehicleTag> Tags;
     public int Own;
     public float T;
+    public Vector3 Normal;
     public CollidableReference Hit;
 
     public readonly bool AllowTest(CollidableReference collidable) =>
@@ -317,7 +361,7 @@ internal struct TopRay : IRayHitHandler
     {
         if (t >= T) return;
 
-        (T, Hit) = (t, collidable);
+        (T, Normal, Hit) = (t, normal, collidable);
         maximumT = t;
     }
 }
@@ -335,9 +379,13 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public const float Gravity = 98.1f, AngularDamping = 0.5f;
     /// <summary>
-    /// The body's friction against walls and the ground it scrapes, and the largest speed a contact pushes apart with (2 m/s).
+    /// The body's friction on what it lies on and scrapes over, and the largest speed a contact pushes apart with (2 m/s).
     /// </summary>
     public const float Friction = 0.6f, RecoverySpeed = 20;
+    /// <summary>
+    /// The share of its friction a contact keeps under water (user): a hull lies on the bed with 0.36 then, about what salvors reckon with on sand.
+    /// </summary>
+    public const float WetFriction = 0.6f;
     /// <summary>
     /// A wall-like contact's friction, the speed it may push apart at (6 m/s) and its spring's damping ratio (under 1: it gives some back).
     /// </summary>
@@ -495,6 +543,11 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
+    /// How far the bottom ends of a ground vehicle's main box are cut away (units).
+    /// </summary>
+    internal static float Cut(VehicleDefinition definition) => MathF.Min(definition.Size.Z / 4, definition.Size.Y / MathF.Tan(Chamfer));
+
+    /// <summary>
     /// A ground vehicle's main box with its bottom front and rear edges cut away at <see cref="Chamfer"/> (as a vehicle's approach and departure
     /// angles): a nose or tail meeting the ground at a slant slides on a sloped face instead of digging a corner in, whose box face then met
     /// the terrain as a wall and stopped the body dead. The cut takes at most a quarter of the length off each end.
@@ -502,7 +555,7 @@ internal sealed class VehiclePhysics : IDisposable
     CompoundChild Chamfered(VehicleDefinition definition)
     {
         var half = definition.Size / 2;
-        float cut = MathF.Min(half.Z / 2, definition.Size.Y / MathF.Tan(Chamfer));
+        float cut = Cut(definition);
         Span<Vector3> corners = stackalloc Vector3[8];
         int k = 0;
         foreach (float x in (ReadOnlySpan<float>)[-half.X, half.X])
@@ -594,6 +647,11 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public void SetCarrier(BodyHandle body, int carrier) => _tags[body].Carrier = carrier;
 
+    /// <summary>
+    /// Sets whether <paramref name="body"/> tumbles (<see cref="VehicleTag.Tumbles"/>).
+    /// </summary>
+    public void SetTumbles(BodyHandle body, bool tumbles) => _tags[body].Tumbles = tumbles;
+
     public void RemoveBody(BodyHandle body)
     {
         var shape = Simulation.Bodies[body].Collidable.Shape;
@@ -630,10 +688,13 @@ internal sealed class VehiclePhysics : IDisposable
         Simulation.RayCast(new Vector3(x, nearY + TopOver, z), -Vector3.UnitY, TopOver + TopUnder, ref ray);
         if (ray.T == float.MaxValue) return null;
 
-        float y = nearY + TopOver - ray.T;
-        return ray.Hit.Mobility == CollidableMobility.Static
-            ? new TopHit(y, 0, Tiles.IsBuilding(ray.Hit.StaticHandle))
-            : new TopHit(y, _tags[ray.Hit.BodyHandle].Owner, false);
+        return Met(ray, nearY + TopOver - ray.T);
+    }
+
+    TopHit Met(in TopRay ray, float y)
+    {
+        bool ground = ray.Hit.Mobility == CollidableMobility.Static;
+        return new TopHit(y, ground ? 0 : _tags[ray.Hit.BodyHandle].Owner, ground && Tiles.IsBuilding(ray.Hit.StaticHandle)) { Up = ray.Normal.Y < 0 ? -ray.Normal : ray.Normal };
     }
 
     /// <summary>
@@ -653,11 +714,7 @@ internal sealed class VehiclePhysics : IDisposable
 
         var down = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
         Simulation.RayCast(new Vector3(x, nearY, z), -Vector3.UnitY, TopUnder, ref down);
-        if (down.T == float.MaxValue) return top;
-
-        return down.Hit.Mobility == CollidableMobility.Static
-            ? new TopHit(nearY - down.T, 0, Tiles.IsBuilding(down.Hit.StaticHandle))
-            : new TopHit(nearY - down.T, _tags[down.Hit.BodyHandle].Owner, false);
+        return down.T == float.MaxValue ? top : Met(down, nearY - down.T);
     }
 
     /// <summary>

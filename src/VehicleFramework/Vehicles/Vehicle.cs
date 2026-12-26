@@ -53,6 +53,12 @@ internal struct WheelState
 internal record struct DriveInput(float Throttle, float Brake, float Steer, float Side = 0, bool Slide = false)
 {
     /// <summary>
+    /// Whether the player drives it by hand (<see cref="VehicleDriver.Direct"/>): a walker's legs then hold nothing back
+    /// (<see cref="WalkerDynamics.Drive"/>).
+    /// </summary>
+    public bool ByHand { get; init; }
+
+    /// <summary>
     /// Brakes held, wheels straight.
     /// </summary>
     public static DriveInput Hold => new(0, 1, 0);

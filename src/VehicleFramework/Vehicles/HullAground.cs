@@ -10,8 +10,9 @@ namespace VehicleFramework.Vehicles;
 /// it goes back to its driver with the spot closed for its searches and its way asked again; still on when the time is up, or aground
 /// <see cref="MostGroundings"/> times on one order already, the order ends and its player is told it ran aground
 /// (<see cref="RouteFailure.Aground"/>). A hull left to its driver on the bed backed off and went ahead again for good: its way off was
-/// longer than the driver's "near one spot", so its tries never added up, and nothing told the player. Not a hull that beaches (it lands on
-/// purpose), nor one steered by hand, by the combat AI, on a deck's lane or laid against a shore by its helmsman on purpose
+/// longer than the driver's "near one spot", so its tries never added up, and nothing told the player. One that beaches too: its order ends as
+/// it lands, so aground under one it is on its way off, and its driver, backing with its rudder hard over, turned it round the end that lay on the
+/// beach until it lay across. Not one steered by hand, by the combat AI, on a deck's lane or laid against a shore by its helmsman on purpose
 /// (<see cref="Helm.Strafe"/>, <see cref="Helm.Astern"/>).
 /// </summary>
 internal static class HullAground
@@ -51,7 +52,7 @@ internal static class HullAground
     {
         var d = v.Definition;
         var route = v.Route;
-        if (d.Medium != VehicleMedium.Water || d.Hull is { Beaches: true } || route.Goal is null || route.Steering || route.Tactic is not null
+        if (d.Medium != VehicleMedium.Water || route.Goal is null || route.Steering || route.Tactic is not null
             || route.Forced != 0 || route.Helm is Helm.Strafe or Helm.Astern)
         {
             (route.Grounded, route.Refloat) = (0, 0);

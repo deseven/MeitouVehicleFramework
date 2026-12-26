@@ -276,7 +276,7 @@ internal static class VehicleDriver
         if (route.Stopping && Stilled(v)) route.Stopping = false;
         if (route.Stopping) return Stop(v);
         if (route.Goal is not { } goal) return Coasts(v) ? default : DriveInput.Hold;
-        if (route.Steering && !following && route.Forced == 0) return Direct(v, route, goal, dt);
+        if (route.Steering && !following && route.Forced == 0) return Direct(v, route, goal, dt) with { ByHand = true };
         // A hull sent alone goes by its helm's zones: a point abeam it slides to on its thrusters, one close astern it backs to.
         if (water && Helmed(v, goal, bed) is Helm.Strafe or Helm.Astern) return Manoeuvre(v, route, goal, dt);
 
@@ -364,7 +364,8 @@ internal static class VehicleDriver
         (route.Helm, route.Backing) = Takes(v, goal, far);
         if (d.Medium == VehicleMedium.Water) return Steered(v, route, goal, far, dt);
 
-        float way = route.Backing ? -1 : 1, speed = v.Speed * way;
+        // A walker's is what its legs make: along the nose of its body, tilted and coming down over an edge, it seemed faster, and it was braked.
+        float way = route.Backing ? -1 : 1, speed = (v.Walk?.Speed ?? v.Speed) * way;
         float share = Math.Clamp((far - DirectStop) / (DirectFull - DirectStop), 0, 1);
         if (share <= 0)
         {
@@ -404,7 +405,8 @@ internal static class VehicleDriver
         // Full throttle only with room to stop for the point from what it makes: nearer, it eases off as it does for any other speed.
         float hold = wanted > StuckSpeed ? Holding(v, speed, wanted, way) : 0;
         float throttle = wanted >= top && StopSpeed(v, far, way) >= v.Makes ? 1 : Math.Clamp(hold + (wanted - speed) * Gain(false), 0, 1);
-        float brake = Brake(v, speed, wanted, way);
+        // Nothing pulls a walker down a slope but its own legs: it goes as fast as it is asked to.
+        float brake = Brake(v, speed, wanted, way, holds: d.Walker is null);
         if (!route.Backing && Tippy(v)) brake = MathF.Min(brake, TipBrake(v, Downhill(v, way) / MathF.Max(d.Braking, 1)));
         route.Stall = MathF.Abs(v.Speed) < StuckSpeed && wanted > StuckSpeed && brake <= 0 ? route.Stall + dt : 0;
         throttle = MathF.Max(throttle, MathF.Min(1, route.Stall * StallGain));
@@ -918,7 +920,10 @@ internal static class VehicleDriver
     /// </summary>
     static float Outside(Vehicle v, Vector3 point)
     {
-        var local = Vector3.Transform(point - v.Position, Quaternion.Conjugate(v.Rotation));
+        // A walker's footprint lies level under it: its body, high on its legs, pitches with the ground, and by that a point at its feet lay
+        // ahead of it down a slope and behind it up one, so it sped up or stood still by itself.
+        var turned = v.Definition.Walker is null ? v.Rotation : Quaternion.CreateFromAxisAngle(Vector3.UnitY, v.Yaw);
+        var local = Vector3.Transform(point - v.Position, Quaternion.Conjugate(turned));
         var half = v.Definition.Size / 2;
         return new Vector2(MathF.Max(0, MathF.Abs(local.X) - half.X), MathF.Max(0, MathF.Abs(local.Z) - half.Z)).Length();
     }
@@ -969,8 +974,9 @@ internal static class VehicleDriver
     /// Whether the driver is done short of the goal (engine choice): within <see cref="ArriveSlack"/> of it, with the goal
     /// more than <see cref="SlackAngle"/> off the nose or no nearer for <see cref="SlackSeconds"/>; an order that started within it, within
     /// <see cref="ShortSlack"/> and <see cref="ShortSeconds"/>; a place among several within <see cref="GroupSlack"/>, a placed goal
-    /// (<see cref="VehicleRoute.Placed"/>) within the short slack. Not on the way to a deck's lane (its lead-in point must be met), nor for a hull
-    /// that beaches (it lands on the shore), nor while steering.
+    /// (<see cref="VehicleRoute.Placed"/>) within the short slack. A walker never went past: it turns on the spot and goes its way however that
+    /// winds, and only what is left of it counts as nearer (it stopped 50 m short where its way bent off). Not on the way to a deck's lane (its
+    /// lead-in point must be met), nor for a hull that beaches (it lands on the shore), nor while steering.
     /// </summary>
     static bool Near(Vehicle v, VehicleRoute route, Vector3 goal, float dt)
     {
@@ -993,13 +999,23 @@ internal static class VehicleDriver
             return false;
         }
 
-        if (distance < route.Nearest - SlackGain) (route.Nearest, route.NoCloser) = (distance, 0);
+        bool walks = v.Walk is not null;
+        float left = walks ? PlanLeft(v, goal) : distance;
+        if (left < route.Nearest - SlackGain) (route.Nearest, route.NoCloser) = (left, 0);
         // Held back by another vehicle (GroundAvoidance) it is not done: it waits.
-        else if (v.Avoid.Cap == float.MaxValue) route.NoCloser += dt;
+        else if (v.Avoid.Cap == float.MaxValue && !(walks && Pivots(v, route))) route.NoCloser += dt;
+
+        if (walks) return route.NoCloser > seconds;
 
         var (angle, _) = Pursuit(v, Flat(v.Position), Flat(goal));
         return MathF.Abs(angle) > SlackAngle && PlanLeft(v, goal) <= distance * RoundShare || route.NoCloser > seconds;
     }
+
+    /// <summary>
+    /// Whether a walker turns on the spot to the next point of its path (<see cref="SkidPivot"/>).
+    /// </summary>
+    static bool Pivots(Vehicle v, VehicleRoute route) =>
+        route.Next < route.Path.Count && MathF.Abs(Pursuit(v, Flat(v.Position), Flat(route.Path[route.Next])).Angle) > SkidPivot;
 
     /// <summary>
     /// Whether a straight leg's end is reached: on its last stretch, the body's middle within <see cref="Touch"/> of the line across that stretch
@@ -1097,7 +1113,7 @@ internal static class VehicleDriver
 
     /// <summary>
     /// Whether a band <paramref name="half"/> wide each side of the line from <paramref name="a"/> to <paramref name="b"/> crosses no closed cell
-    /// (cells not worked out yet count as open).
+    /// (cells not worked out yet count as open, and sheer ones beside the line, <see cref="GroundMap.CellAt"/>).
     /// </summary>
     static bool Clear(GroundMap map, Vector2 a, Vector2 b, float half)
     {
@@ -1114,7 +1130,7 @@ internal static class VehicleDriver
             for (int s = -lanes; s <= lanes; s++)
             {
                 var q = p + side * (s / (float)lanes);
-                if (map.TryAt(q.X, q.Y, out byte cost) && cost == GroundMap.Closed) return false;
+                if (map.TryAt(q.X, q.Y, out byte cost) && cost == GroundMap.Closed && (s == 0 || !map.Sheer(q.X, q.Y))) return false;
             }
         }
 
@@ -1335,7 +1351,7 @@ internal static class VehicleDriver
 
     /// <summary>
     /// The fastest the vehicle may go now for what its path has ahead: each stretch's ground (the top speed over the
-    /// root of its cost, on the combat AI's leg as its fight takes it, <see cref="VehicleRoute.Roughness"/>: steep or wet ground is taken slower, ground tilted across the way as its tip asks, <see cref="TiltSpeed"/>, and
+    /// root of its cost, on the combat AI's leg as its fight takes it, <see cref="VehicleRoute.Roughness"/>: steep or wet ground is taken slower, by a walker as its feet ask, <see cref="FootSpeed"/>, ground tilted across the way as its tip asks, <see cref="TiltSpeed"/>, and
     /// crests without leaving the ground, <see cref="CrestSpeed"/>) and
     /// each bend (the speed of its grip sideways on its radius, <see cref="Grip"/>, <see cref="BendRadius"/>), reached by braking from here on half its brakes less what the slope pulls it on downhill (at least a fifth
     /// of its brakes: on a long descent the brakes it counted on were not there and it ran wide at the bend below). No cap without a path of
@@ -1358,10 +1374,10 @@ internal static class VehicleDriver
             var to = Flat(path[k]);
             // A slope ahead that leaves it less braking: what lies past it is braked for before it.
             if (tippy) byGround = MathF.Min(byGround, SlopeSpeed(v, map!, from, to, far, ref braking));
-            // A walker's legs take a slope as it comes: its own power slows it there (WalkerDynamics.Drive).
-            if (d.Walker is null)
-                if (route.Costs[k] > route.Roughness)
-                    byGround = MathF.Min(byGround, Reached(MathF.Max(MathF.Min(route.RoughFloor, d.TopSpeed), d.TopSpeed / MathF.Sqrt(route.Costs[k] / route.Roughness)), braking, far));
+            if (d.Walker is null && route.Costs[k] > route.Roughness)
+                byGround = MathF.Min(byGround, Reached(MathF.Max(MathF.Min(route.RoughFloor, d.TopSpeed), d.TopSpeed / MathF.Sqrt(route.Costs[k] / route.Roughness)), braking, far));
+            // A convoy with wheels in it has their map, whose ways are gentle enough for any walker.
+            if (d.Walker is not null && map?.Feet is { } feet) byGround = MathF.Min(byGround, FootSpeed(v, map, feet, from, to, far, braking));
             if (map is not null && MindsGround(v)) byGround = MathF.Min(byGround, MathF.Min(TiltSpeed(v, map, from, to, far, braking), CrestSpeed(v, map, from, to, far, braking)));
             far += Vector2.Distance(from, to);
             if (k + 1 < path.Count && BendRadius(from, to, Flat(path[k + 1]), d.Size.Z) is { } radius)
@@ -1607,6 +1623,27 @@ internal static class VehicleDriver
     }
 
     /// <summary>
+    /// The fastest a walker goes from <paramref name="from"/> to <paramref name="to"/> for the ground under its feet: each cell on its way at the
+    /// pace it takes such ground at (<see cref="WalkerFooting.Pace"/>); reached by braking as <see cref="TiltSpeed"/>. By the cost of the whole
+    /// leg, its worst cell's, one steep spot held it to a walk for hundreds of metres.
+    /// </summary>
+    static float FootSpeed(Vehicle v, GroundMap map, WalkerFooting feet, Vector2 from, Vector2 to, float far, float braking)
+    {
+        var along = to - from;
+        float length = along.Length(), slowest = float.MaxValue, stops = v.Speed * v.Speed / (2 * braking) + v.Definition.Size.Z - far;
+        for (float d = 0; d <= MathF.Min(length, stops); d += GroundMap.Cell)
+        {
+            var p = from + along * (d / MathF.Max(length, 1));
+            if (!map.TryAt(p.X, p.Y, out byte cost) || cost <= GroundMap.Unit) continue;
+
+            float share = cost == GroundMap.Closed ? float.PositiveInfinity : feet.Share(map.Roughness(p.X, p.Y, cost / GroundMap.Unit));
+            slowest = MathF.Min(slowest, Reached(feet.Pace(v.Definition.TopSpeed, share), braking, far + d));
+        }
+
+        return slowest;
+    }
+
+    /// <summary>
     /// The share of gravity a crest's curve may ask of <paramref name="v"/>: <see cref="CrestShare"/> or its tip, a balanced vehicle's
     /// <see cref="BalancedCrestShare"/>.
     /// </summary>
@@ -1773,14 +1810,15 @@ internal static class VehicleDriver
 
     /// <summary>
     /// The brake for going <paramref name="speed"/> the way <paramref name="way"/> (1 ahead, -1 backing) when it wants <paramref name="wanted"/>:
-    /// <see cref="BrakeGain"/> of the excess, and from close under the wanted speed on, what holds the slope's pull downhill.
+    /// <see cref="BrakeGain"/> of the excess, and from close under the wanted speed on, what holds the slope's pull downhill
+    /// (<paramref name="holds"/>).
     /// </summary>
-    static float Brake(Vehicle v, float speed, float wanted, float way)
+    static float Brake(Vehicle v, float speed, float wanted, float way, bool holds = true)
     {
         float excess = speed - wanted;
         if (excess < -SlopeBand) return 0;
 
-        float hold = Downhill(v, way) / MathF.Max(v.Definition.Braking, 1);
+        float hold = holds ? Downhill(v, way) / MathF.Max(v.Definition.Braking, 1) : 0;
         return Math.Clamp(excess * BrakeGain + hold, 0, 1);
     }
 

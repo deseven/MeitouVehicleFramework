@@ -6,15 +6,25 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A walker's legs and body (<see cref="WalkerDefinition"/>), one physics step at a time. Standing, the body is carried: each step its
-/// velocity is set to what the walker does (its speed along its heading, its turn, the height its legs stand at over the ground under its
-/// hips, an attitude that follows that ground and leans with its stagger, its speeding up and its turns), and the physics only answers
-/// what it meets. What the physics did to that velocity by the next step (a crash, a blast, a wall) is a knock: it slows it or throws it
-/// aside (its stagger, which its feet step to catch) and costs it balance, as its bad footings do. With no balance left it topples: a real
-/// body tipping about its feet, then down for good. The feet step in their groups' turn, each put down where its hip will be over it
-/// halfway through its next stand, for as long as it moves or stands askew; the legs carry nothing themselves. As a fully physical
-/// pendulum all the time it was slow, unsteady and thrown into the air by uneven ground.
+/// velocity is set to what the walker does (its speed along its heading, its turn, the height its legs carry it at, an attitude that
+/// follows the ground and leans with its stagger, its speeding up and its turns), and the physics only answers what it meets. What the
+/// physics did to that velocity by the next step (a crash, a blast, a wall) is a knock: it slows it or throws it aside (its stagger, which
+/// its feet step to catch) and costs it balance. With no balance left it topples: a real body tipping about its feet, then down for good.
+/// The feet step in their groups' turn, each put down where its hip will be over it halfway through its next stand, for as long as it moves
+/// or stands askew; the legs carry nothing themselves. As a fully physical pendulum all the time it was slow, unsteady and thrown into the
+/// air by uneven ground.
+/// <para>
+/// So it walks. At a run a body carried on rails seemed to glide (user): there the legs of one on two of them, or on four in two groups, do
+/// carry it (<see cref="Run"/>, <see cref="RunState"/>), from a step of its walk on and until it is slow enough to walk again.
+/// </para>
+/// <para>
+/// One on two legs or three is carried over the ground under its hips and loses balance by its bad footings too. One on four or more
+/// (<see cref="WalkerStance.Stands"/>) is carried over the plane its feet stand on, which its feet's single footings hardly move, puts them
+/// down the slope under its weight and on the best ground near where they step (<see cref="Gait.Foothold"/>), and falls only by where its
+/// weight is (<see cref="Tip"/>).
+/// </para>
 /// </summary>
-internal static class WalkerDynamics
+internal static partial class WalkerDynamics
 {
     /// <summary>
     /// The sole's corners, in the sole's halves (x across, y along).
@@ -38,14 +48,32 @@ internal static class WalkerDynamics
     /// </summary>
     const float LiftShare = 0.1f, MoveShare = 0.8f;
     /// <summary>
-    /// How far a stepping foot trails behind where it left and reaches out past where it lands to be at rest on the ground there, at
-    /// most (shares of the way it is carried from its hip in the step), and the most of the body's speed it lands at rest for.
+    /// The same for a run that leaves the ground, whose foot has time: carried forward all the way through its step.
     /// </summary>
-    const float LeaveTrail = 0.6f, LandReach = 2, LandMatch = 0.85f;
+    const float LeapLift = 0.04f, LeapMove = 0.96f;
     /// <summary>
-    /// The gliding step's lift over a step (its highest, 1, a quarter into it), and the shortest a step is taken to last (seconds).
+    /// The share of a step with no foot on the ground from which it is run fully as one that leaves it.
     /// </summary>
-    const float GlideArc = 256f / 27, ShortestSwing = 0.05f;
+    const float LeapFull = 0.4f;
+    /// <summary>
+    /// How far a stepping foot trails behind where it left and reaches out past where it lands, to leave and touch the ground at rest on it
+    /// (shares of the way it is carried from its hip in the step), and how much of the body's speed it is at rest for there.
+    /// </summary>
+    const float LeaveOut = 0.09f, LandOut = 0.25f, LandMatch = 0.85f;
+    /// <summary>
+    /// The highest of x (1 - x) (1 - x).
+    /// </summary>
+    const float TrailPeak = 4f / 27;
+    /// <summary>
+    /// How fast a foot comes back to its step's way (in what is left of the step), and the fastest it is lifted and let down over it (units per
+    /// second).
+    /// </summary>
+    const float WayBack = 3, LiftRate = 250;
+    /// <summary>
+    /// The gliding step's lift over a step (its highest, 1, a quarter into it), the shortest a step is taken to last and the longest pause between
+    /// two that is none (seconds).
+    /// </summary>
+    const float GlideArc = 256f / 27, ShortestSwing = 0.05f, NoPause = 1e-3f;
     /// <summary>
     /// The share of a step over which a foot's lift comes in.
     /// </summary>
@@ -64,6 +92,10 @@ internal static class WalkerDynamics
     /// </summary>
     const float Overstretch = 1.04f;
     /// <summary>
+    /// How far stretched a runner's leg takes off, whatever the time (a share of its full length).
+    /// </summary>
+    const float Straight = 0.995f;
+    /// <summary>
     /// The speed under which it stands whatever its capture point (units per second), how far off its place under the hip a foot stands before it steps again
     /// (a share of its stride) and how far turned from the body (radians).
     /// </summary>
@@ -75,10 +107,11 @@ internal static class WalkerDynamics
     /// </summary>
     const float HeightRate = 14, MostRise = 60, MostSink = 80, MostCrouch = 0.25f, MostBounce = 300;
     /// <summary>
-    /// The body rides its legs as a mass on springs, bouncing once or so a step: the springs' damping (a share of critical; the attitude's
-    /// own), the shortest and longest a bounce takes (seconds, its legs' rhythm between) and how fast a surge dies away (per second).
+    /// The body rides its legs as a mass on springs, bouncing once or so a step: the springs' damping (a share of critical; that of a run whose
+    /// steps leap, which has its bounce from the leap; the attitude's own), the shortest and longest a bounce takes (seconds, its legs' rhythm
+    /// between) and how fast a surge dies away (per second).
     /// </summary>
-    const float BounceDamping = 0.35f, RockDamping = 0.45f, QuickestBounce = 0.3f, SlowestBounce = 1, SurgeFade = 6;
+    const float BounceDamping = 0.35f, LeapDamping = 0.7f, RockDamping = 0.45f, QuickestBounce = 0.3f, SlowestBounce = 1, SurgeFade = 6;
     /// <summary>
     /// The most a step bounces the body: as far as it falls back in the step at this share of gravity.
     /// </summary>
@@ -91,7 +124,8 @@ internal static class WalkerDynamics
         WalkSurge = 0.05f, RunSurge = 0.06f;
     /// <summary>
     /// How a standing leg carries the body (shares of its standing height): walking, it rides over the foot and dips as far as the foot
-    /// is ahead or behind at most; running, it gives under the body in the middle of its stance as a spring.
+    /// is ahead or behind at most; running, it gives under the body in the middle of its stance as a spring (leaping, by what it lands with:
+    /// <see cref="Leap"/>).
     /// </summary>
     const float WalkDip = 0.07f, RunSquash = 0.02f;
     /// <summary>
@@ -157,15 +191,19 @@ internal static class WalkerDynamics
     /// </summary>
     const float SpinNoise = 0.05f, SpinTake = 0.3f, SpinKnock = 3;
     /// <summary>
+    /// How fast <see cref="WalkState.Pull"/> follows the change of its speed (per second).
+    /// </summary>
+    const float PullRate = 10;
+    /// <summary>
     /// How fast its turn comes to the one asked (in turn rates per second).
     /// </summary>
     const float TurnPull = 3;
     /// <summary>
     /// The balance a footing costs: a trip on what a foot doesn't step over (at full speed; a share of it standing), a foot put down off
-    /// the ground's plane by more than <see cref="RoughFree"/> of its leg (per leg length past it, at full speed; half standing), a sole on
-    /// ground steeper than its ankle takes (per ankle tilt past it) and a foot that finds no ground in its reach (per second).
+    /// the ground's plane by more than <see cref="RoughFree"/> of its leg (per leg length past it, at full speed; half standing) and a foot that
+    /// finds no ground in its reach (per second).
     /// </summary>
-    const float TripCost = 0.6f, TripStanding = 0.3f, RoughFree = 0.15f, RoughCost = 2.5f, SteepCost = 1.5f, HangCost = 0.6f;
+    const float TripCost = 0.6f, TripStanding = 0.3f, RoughFree = 0.15f, RoughCost = 2.5f, HangCost = 0.6f;
     /// <summary>
     /// How fast it starts to topple (radians per second), and the seconds after which one that toppled and stopped short of its fall
     /// tilt (against a wall) is down anyway.
@@ -182,10 +220,6 @@ internal static class WalkerDynamics
     /// </summary>
     const float MissCost = 1.5f, MissFrom = 0.3f;
 
-    /// <summary>
-    /// The share of a leg's bad footing that costs a walker on four legs or more its balance while one other leg is in trouble too.
-    /// </summary>
-    const float TwoLegs = 0.5f;
     /// <summary>
     /// Stepping down: the share of its leg's length a foot is aimed within, and in how many cuts its step is shortened toward its hip.
     /// </summary>
@@ -265,29 +299,51 @@ internal static class WalkerDynamics
     static SupportPolygon Support => t_support ??= new SupportPolygon();
 
     /// <summary>
-    /// Builds <see cref="Support"/> of the points of <paramref name="walk"/>'s planted soles that rest on the ground.
+    /// Builds <see cref="Support"/> of the points of <paramref name="walk"/>'s planted soles that rest on the ground, and given its
+    /// <paramref name="body"/> of the soles in the air: each where that will have it as it comes down (counted where that is on the
+    /// ground, a runner's feet were always far ahead of it).
     /// </summary>
-    static void Soles(WalkerDefinition walker, WalkState walk)
+    static void Soles(WalkerDefinition walker, WalkState walk, Frame? body = null)
     {
         var support = Support;
         support.Clear();
         for (int i = 0; i < walk.Legs.Length; i++)
         {
             var state = walk.Legs[i];
-            if (!state.Planted) continue;
+            var foot = state.Foot;
+            if (!state.Planted)
+            {
+                if (body is not { } frame || walk.Aims[i] is not { } aim) continue;
+
+                // Its stagger dies away until then.
+                float left = MathF.Max(0, state.Lasts - state.Swung), fades = left - (1 - MathF.Exp(-StaggerFade * left)) / StaggerFade;
+                foot = aim - Onward(walk, frame, left).Way + new Vector3(walk.Stagger.X, 0, walk.Stagger.Y) * fades;
+            }
 
             var heading = Quaternion.CreateFromAxisAngle(Vector3.UnitY, state.Yaw);
             for (int k = 0; k < 5; k++)
             {
-                if ((state.Rests & (1 << k)) == 0) continue;
+                if (state.Planted && (state.Rests & (1 << k)) == 0) continue;
 
                 var place = k < 4 ? Corners[k] * walker.Legs[i].Sole / 2 : Vector2.Zero;
-                var rest = state.Foot + Vector3.Transform(new Vector3(place.X, 0, place.Y), heading);
+                var rest = foot + Vector3.Transform(new Vector3(place.X, 0, place.Y), heading);
                 support.Add(new Vector2(rest.X, rest.Z));
             }
         }
 
         support.Build();
+    }
+
+    /// <summary>
+    /// How far the body goes in <paramref name="seconds"/> and how fast it goes then (level; and its own speed), that changing as it does now until
+    /// it stands. Its stagger is counted on as it is, though it dies away: feet put down that much further out catch it better.
+    /// </summary>
+    static (Vector3 Way, Vector3 Velocity, float Speed) Onward(WalkState walk, in Frame frame, float seconds)
+    {
+        float changes = walk.Speed * walk.Pull > 0 ? seconds : walk.Pull != 0 ? MathF.Min(seconds, -walk.Speed / walk.Pull) : 0, more = walk.Pull * changes;
+        var forward = Level(frame.Forward);
+        var (along, level) = (new Vector3(forward.X, 0, forward.Y), frame.Velocity.Linear with { Y = 0 });
+        return (level * seconds + along * (more * (seconds - changes / 2)), level + along * more, walk.Speed + more);
     }
 
     /// <summary>
@@ -332,90 +388,6 @@ internal static class WalkerDynamics
         (state.Phase, state.Fallen) = (LongestPhase, Fallen(walker, rotation));
         if (state.Fallen) Limp(d, state, position, rotation);
         return state;
-    }
-
-    /// <summary>
-    /// The shares of getting up: until <see cref="RiseTurned"/> the body is turned upright and brought over its feet, as low as
-    /// its knees bend, while its feet are set under it a group at a time (from <see cref="RiseFeetFrom"/> on); then it stands up.
-    /// <see cref="RiseBump"/> of its body's height is how far it is lifted over the straight way while it turns, so that it does
-    /// not go through the ground, and <see cref="RiseLift"/> step heights how high a foot is lifted on its way.
-    /// </summary>
-    const float RiseTurned = 0.55f, RiseFeetFrom = 0.1f, RiseBump = 0.2f, RiseLift = 2;
-
-    /// <summary>
-    /// A fallen walker starts to get up, to stand with its origin at <paramref name="origin"/> heading <paramref name="yaw"/>: its
-    /// legs are no bodies any more, each foot starts from where it lies.
-    /// </summary>
-    public static void Rise(Vehicle v, VehiclePhysics physics, Vector3 origin, float yaw)
-    {
-        if (v.Walk is not { Fallen: true } walk) return;
-
-        v.Limbs?.Remove(physics);
-        v.Limbs = null;
-        var body = physics.Simulation.Bodies[v.Body];
-        var frame = new Frame(v.Definition, body.Pose, body.Velocity);
-        for (int i = 0; i < walk.Legs.Length; i++)
-        {
-            ref var leg = ref walk.Legs[i];
-            (leg.From, leg.FromYaw, leg.Planted, leg.Swings, leg.Jointed, leg.Locked, leg.Push, leg.Rests, leg.Blocked) = (leg.Foot, leg.Yaw, false, false, false, false, 0, 0, false);
-        }
-
-        (walk.Rise, walk.RiseFrom, walk.RiseTurn, walk.RiseTo, walk.RiseYaw) = (1e-4f, frame.Origin, frame.Pose.Orientation, origin, yaw);
-        (walk.Toppling, walk.Balance, walk.Stagger, walk.Speed, walk.Turn, walk.Striking, walk.StrikeAsk) = (false, 0, Vector2.Zero, 0, 0, -1, null);
-    }
-
-    /// <summary>
-    /// One step of getting up: the body is carried along its way (not by physics: it is set there), the feet to their places.
-    /// At the end it stands as one put there, on the feet it set down.
-    /// </summary>
-    static void Rising(Vehicle v, WalkerDefinition walker, WalkState walk, VehiclePhysics physics, BodyReference body, float dt)
-    {
-        var d = v.Definition;
-        walk.Rise += dt;
-        float s = MathF.Min(1, walk.Rise / MathF.Max(walker.RiseSeconds, 0.1f));
-        float turned = Smooth(Math.Clamp(s / RiseTurned, 0, 1)), up = Smooth(Math.Clamp((s - RiseTurned) / (1 - RiseTurned), 0, 1));
-        var upright = Quaternion.CreateFromAxisAngle(Vector3.UnitY, walk.RiseYaw);
-        float drop = walker.Legs.Min(l => walker.Rise(l, walker.Stand) - walker.Rise(l, walker.Fold));
-        var crouch = walk.RiseTo - Vector3.UnitY * drop;
-        var at = Vector3.Lerp(walk.RiseFrom, crouch, turned) + Vector3.UnitY * (RiseBump * d.Size.Y * MathF.Sin(MathF.PI * turned));
-        at = Vector3.Lerp(at, walk.RiseTo, up);
-        var turn = Quaternion.Normalize(Quaternion.Slerp(walk.RiseTurn, upright, turned));
-        body.Pose = new RigidPose(at + Vector3.Transform(d.CentreOfMass, turn), turn);
-        body.Velocity = default;
-        body.Awake = true;
-
-        var centre = walk.RiseTo + Vector3.Transform(d.CentreOfMass, upright);
-        int groups = Math.Max(1, walker.Groups);
-        for (int i = 0; i < walk.Legs.Length; i++)
-        {
-            ref var state = ref walk.Legs[i];
-            var leg = walker.Legs[i];
-            if (state.Planted) continue;
-
-            float window = (RiseTurned - RiseFeetFrom) / groups, from = RiseFeetFrom + window * Math.Clamp(leg.Group, 0, groups - 1);
-            float p = Math.Clamp((s - from) / window, 0, 1);
-            if (p <= 0) continue;
-
-            var place = Place(d, walker, i, centre, walk.RiseYaw);
-            place.Y = physics.Floor(place.X, place.Z, walk.RiseTo.Y, v.Id.Value)?.Y ?? walk.RiseTo.Y - VehicleFitting.Stance(d);
-            float heading = walk.RiseYaw + leg.Toes;
-            if (p < 1)
-            {
-                float along = Smooth(p);
-                state.Foot = Vector3.Lerp(state.From, place, along) + Vector3.UnitY * (RiseLift * walker.StepHeight * MathF.Sin(MathF.PI * p));
-                state.Yaw = state.FromYaw + Turn(heading - state.FromYaw) * along;
-                state.Normal = Vector3.Normalize(Vector3.Lerp(state.Normal, Vector3.UnitY, along));
-                continue;
-            }
-
-            (state.Foot, state.Yaw, state.Normal, state.Planted, state.Rests, state.Bend) = (place, heading, Vector3.UnitY, true, 0b11111, default);
-        }
-
-        if (s < 1) return;
-
-        (walk.Fallen, walk.Rise, walk.Lain, walk.Rises, walk.Phase, walk.Swinging, walk.Set, walk.Lift, walk.Surge, walk.Rocking) =
-            (false, 0, 0, false, LongestPhase, -1, Vector3.Zero, 0, 0, Vector3.Zero);
-        v.Crash.Clear();
     }
 
     /// <summary>
@@ -502,7 +474,7 @@ internal static class WalkerDynamics
 
         if (walk.Fallen && walk.Rise > 0)
         {
-            Rising(v, walker, walk, physics, body, dt);
+            Rising(v, walker, walk, physics, ground, body, dt);
             return;
         }
 
@@ -530,19 +502,36 @@ internal static class WalkerDynamics
         }
 
         var under = Under(v, walker, physics, frame, forward);
+        if (Running(v, walker, walk, physics, ground, body, frame, input, power, under, dt)) return;
+
+        bool stands = WalkerStance.Stands(walker);
+        if (stands) walk.Stance = WalkerStance.On(d, Turned(walk.Lies, forward));
         float speed = walk.Speed;
         Drive(v, walker, walk, input, power, under, dt);
+        walk.Pull += ((walk.Speed - speed) / dt - walk.Pull) * (1 - MathF.Exp(-PullRate * dt));
         float turn = Turning(walker, walk, input, dt);
+        Slip(v, walker, walk, dt);
         (walk.Surge, walk.KickSurge) = (walk.Surge * MathF.Exp(-SurgeFade * dt) + walk.KickSurge, 0);
         float going = walk.Speed + walk.Surge;
-        var planned = new Vector3(forward.X * going + walk.Stagger.X, 0, forward.Y * going + walk.Stagger.Y);
-        var carried = new Frame(d, frame.Pose, new BodyVelocity(planned, Vector3.UnitY * turn));
+        var level = forward * going + walk.Stagger + walk.Slide;
+        var carried = new Frame(d, frame.Pose, new BodyVelocity(new Vector3(level.X, 0, level.Y), Vector3.UnitY * turn));
+        // Its feet step by its way without the surge, which comes and goes within a step: every push and landing shook the feet in the air.
+        level -= forward * walk.Surge;
+        var steady = new Frame(d, frame.Pose, new BodyVelocity(new Vector3(level.X, 0, level.Y), Vector3.UnitY * turn));
 
         Soles(walker, walk);
-        float highest = new Gait(v, walker, walk, physics, ground, carried, input, under.Grade, dt).Step();
-        Carry(v, walker, walk, body, carried, under, highest, (walk.Speed - speed) / dt, dt);
+        float highest = new Gait(v, walker, walk, physics, ground, steady, input, under.Grade, dt).Step();
+        float plane = stands ? Lie(walker, walk, carried, under, dt) : 0;
+        Carry(v, walker, walk, body, carried, under, plane, highest, (walk.Speed - speed) / dt, dt);
+        if (stands) Tip(walker, walk, carried, plane, dt);
         walk.Stagger *= MathF.Exp(-StaggerFade * dt);
     }
+
+    /// <summary>
+    /// Takes the motion out of <paramref name="walk"/> whose body was held and has none left: its steps go on from rest. Else it took the loss for a blow and fell.
+    /// </summary>
+    internal static void Rest(WalkState walk) =>
+        (walk.Speed, walk.Surge, walk.Lift, walk.Turn, walk.Pull, walk.Stagger, walk.Slide, walk.Set, walk.Rocking, walk.Run) = (0, 0, 0, 0, 0, Vector2.Zero, Vector2.Zero, Vector3.Zero, Vector3.Zero, null);
 
     /// <summary>
     /// The level unit vector along <paramref name="v"/>'s horizontal part (x, z; its heading's forward where it has none).
@@ -551,9 +540,10 @@ internal static class WalkerDynamics
 
     /// <summary>
     /// What cost a walker balance, for the trace: a knock on the body (a blow, a leg's push back off whoever it struck, a collision), a twist,
-    /// a standing leg torn off its footing, bad footing, being destroyed.
+    /// a standing leg torn off its footing, a trip, a step into nothing, a foot put down high or low, a slide, its weight out of what its feet
+    /// span, being destroyed.
     /// </summary>
-    internal enum Drain { Knock, Spin, Torn, Footing, Destroyed, Count }
+    internal enum Drain { Knock, Spin, Torn, Trip, Miss, Rough, Slide, Tip, Destroyed, Count }
 
     /// <summary>
     /// Costs <paramref name="walk"/> <paramref name="amount"/> of its balance, thrown <paramref name="toward"/> (level), for <paramref name="why"/>.
@@ -596,22 +586,38 @@ internal static class WalkerDynamics
     /// <summary>
     /// The ground round the walker: the height its body stands at over it (its origin's, the mean of what each hip's place asks, there or
     /// where it will be in <see cref="LookAhead"/>, the lower) and its slope (level gradient: rise per unit along x and z), from what lies
-    /// under its hips' places and ahead, behind and to its sides; and how steeply it goes down ahead.
+    /// under its feet's places and half a stride ahead of them and behind (the plane through all of it: its rise from one point to another
+    /// was any bump's there); how high that plane is under its middle and how far off it the ground lies (r.m.s.); and how steeply it goes
+    /// down ahead; how low its centre of mass may be for its belly to clear what lies under it.
     /// </summary>
-    readonly record struct Ground(float Height, Vector2 Grade, float Down, bool Wall = false);
+    readonly record struct Ground(float Height, Vector2 Grade, float Middle, float Rough, float Down, bool Wall, float Clear);
 
     /// <summary>
-    /// How much steeper than its ankles tilt the ground may rise from where it stands to where a foot is put (a step's rise at
-    /// the least) before it is a wall: no foot is put on it, its body is not lifted for it, and it stops short of it. Taken for
-    /// ground, a cliff's top had its legs reach up the wall and it fell.
+    /// How much steeper than its legs take (<see cref="Steepest"/>) the ground may rise from where it stands before it is a wall, unless it is
+    /// no higher than a step up (<see cref="StepUp"/>): no foot is put on it, its body is not lifted for it, and it stops short of it. Taken
+    /// for ground, a cliff's top had its legs reach up the wall and it fell.
     /// </summary>
-    const float WallOver = 1.5f;
-    const int WallSamples = 4;
+    const float WallOver = 1.1f;
+    /// <summary>
+    /// How far apart the ground ahead is looked at for a wall (units), and at how many places a lane.
+    /// </summary>
+    const float WallStep = 25;
+    const int LeastWallLooks = 4, MostWallLooks = 12;
+    /// <summary>
+    /// How high over the ground it stands on (a share of its legs' reach) and how steep (rise per unit) what stops one driven by hand is.
+    /// </summary>
+    const float SheerOver = 0.75f, SheerFrom = 2;
 
     /// <summary>
     /// The most the ground may rise over <paramref name="far"/> units from where a walker stands and still be stepped on.
     /// </summary>
-    static float Climbable(WalkerDefinition walker, float far) => MathF.Max(walker.StepHeight, WallOver * MathF.Tan(walker.AnkleTilt) * far);
+    static float Climbable(VehicleDefinition d, float far) => MathF.Max(StepUp(d.Walker!), WallOver * Steepest(d) * far);
+
+    /// <summary>
+    /// The highest a walker steps up (units): from a leg stretched out to one folded as far as it stands on (<see cref="WalkerDefinition.Fold"/>).
+    /// </summary>
+    internal static float StepUp(WalkerDefinition walker) =>
+        MathF.Max(walker.StepHeight, walker.Rise(walker.Legs[0], 1) - walker.Rise(walker.Legs[0], walker.Fold));
 
     static Ground Under(Vehicle v, WalkerDefinition walker, VehiclePhysics physics, in Frame frame, Vector2 forward)
     {
@@ -621,25 +627,29 @@ internal static class WalkerDynamics
         var c = new Vector2(centre.X, centre.Z);
         float here = Top(c);
         // What rises as a wall from where it stands counts no higher than ground it could step on.
-        float At(Vector2 p) => MathF.Min(Top(p), here + Climbable(walker, Vector2.Distance(p, c)));
+        float At(Vector2 p) => MathF.Min(Top(p), here + Climbable(v.Definition, Vector2.Distance(p, c)));
 
-        float yaw = MathF.Atan2(forward.X, forward.Y), height = 0, along = 0, across = 0;
+        float yaw = MathF.Atan2(forward.X, forward.Y), height = 0, along = 1, across = 1;
+        var plane = new GroundPlane();
         for (int i = 0; i < walker.Legs.Count; i++)
         {
             var leg = walker.Legs[i];
             var place = Place(v.Definition, walker, i, centre, yaw);
             var ahead = place + frame.Velocity.Linear * LookAhead;
-            float lowest = MathF.Min(At(new Vector2(place.X, place.Z)), At(new Vector2(ahead.X, ahead.Z)));
+            float at = At(new Vector2(place.X, place.Z)), lowest = MathF.Min(at, At(new Vector2(ahead.X, ahead.Z)));
             height += lowest + walker.HipHeight(leg) - leg.Hip.Y;
-            along = MathF.Max(along, walker.Stride(leg) / 2);
+            float half = MathF.Max(1, walker.Stride(leg) / 2);
+            along = MathF.Max(along, half);
             across = MathF.Max(across, MathF.Abs(leg.Hip.X));
+            var from = new Vector2(place.X, place.Z) - c;
+            plane.Add(from, at - here);
+            plane.Add(from + forward * half, At(c + from + forward * half) - here);
+            plane.Add(from - forward * half, At(c + from - forward * half) - here);
         }
 
         var side = new Vector2(forward.Y, -forward.X);
-        along = MathF.Max(along, 1);
-        across = MathF.Max(across, 1);
-        float rise = (At(c + forward * along) - At(c - forward * along)) / (2 * along);
-        float tilt = (At(c + side * across) - At(c - side * across)) / (2 * across);
+        var (grade, middle, rough) = plane.Fit(Vector2.Zero, 1);
+
         // How steeply the ground goes down the way it goes, at its steepest within as far ahead as it takes to slow down (0: not down).
         float going = Vector2.Dot(new Vector2(frame.Velocity.Linear.X, frame.Velocity.Linear.Z), forward);
         float far = along + going * going / (2 * v.Definition.Braking);
@@ -650,20 +660,26 @@ internal static class WalkerDynamics
             down = MathF.Max(down, (here - At(c + forward * (MathF.Sign(going) * reach))) / reach);
         }
 
-        // A wall the way it goes (or is asked to), in the lanes of its middle and its outer feet, within where it stops.
-        bool wall = false;
-        float way = going != 0 ? MathF.Sign(going) : MathF.Sign(v.Input.Throttle), nose = v.Definition.Size.Z / 2;
-        for (int k = 1; k <= WallSamples && way != 0 && !wall; k++)
+        // A wall the way it goes (or is asked to), in the lanes of its middle and its outer feet, within where it stops: from here, and from any
+        // point on the way to the next (ground that steepens is no wall from its foot, and it was on it before it knew). By hand only what is
+        // sheer and higher than its legs lift it is one: its feet have nowhere to go there.
+        bool wall = false, hand = v.Input.ByHand;
+        float way = going != 0 ? MathF.Sign(going) : MathF.Sign(v.Input.Throttle), nose = v.Definition.Size.Z / 2, stops = nose + far + along;
+        int looks = Math.Clamp((int)(stops / WallStep), LeastWallLooks, MostWallLooks);
+        for (int lane = -1; lane <= 1 && way != 0 && !wall; lane++)
         {
-            float reach = nose + (far - along + 2 * along) * k / WallSamples;
-            for (int lane = -1; lane <= 1 && !wall; lane++)
+            var from = c + side * (lane * across);
+            float start = Top(from), last = start, gone = 0;
+            for (int k = 1; k <= looks && !wall; k++)
             {
-                var from = c + side * (lane * across);
-                wall = Top(from + forward * (way * reach)) > Top(from) + Climbable(walker, reach);
+                float reach = nose + (stops - nose) * k / looks, top = Top(from + forward * (way * reach));
+                wall = hand ? top - here > SheerOver * walker.Reach(walker.Legs[0]) && top - last > SheerFrom * (reach - gone)
+                    : top > start + Climbable(v.Definition, reach) || top > last + Climbable(v.Definition, reach - gone);
+                (last, gone) = (top, reach);
             }
         }
 
-        return new Ground(height / walker.Legs.Count, forward * rise + side * tilt, down, wall);
+        return new Ground(height / walker.Legs.Count, grade, here + middle, rough, down, wall, Clear(v, physics, frame, forward));
     }
 
     /// <summary>
@@ -703,24 +719,8 @@ internal static class WalkerDynamics
 
         float slowing = ((way == 0 ? cost + drag : 0) + Math.Clamp(input.Brake, 0, 1) * d.Braking) * dt;
         speed = MathF.Abs(speed) <= slowing ? 0 : speed - MathF.Sign(speed) * slowing;
-        // Down a slope it holds back: while a foot steps the body goes on down past the one that stands, no lower over it than
-        // its knee bends, and the ground where the step ends must still be within the leg's length. Let run, it outran its
-        // steps and fell.
-        float down = MathF.Max(under.Down, -Vector2.Dot(under.Grade, new Vector2(MathF.Sin(v.Yaw), MathF.Cos(v.Yaw))) * MathF.Sign(speed));
-        float room = walker.Reach(walker.Legs[0]) - walker.Rise(walker.Legs[0], walker.Fold);
-        // By the time its steps take at the speed held (a run's are quick): by its walk's slow steps a gentle dip a long way
-        // ahead held a runner to a third of its speed on any rolling ground.
-        float held = top;
-        for (int pass = 0; pass < DownPasses && down > 1e-3f; pass++)
-            held = MathF.Min(top, DownPace * room / (down * Rhythm.At(walker, held).Step));
-        // Backing it is held slower on steep ground, where it holds its footing less well than going ahead.
-        if (speed < 0)
-        {
-            float steep = MathF.Max(MathF.Abs(Vector2.Dot(under.Grade, new Vector2(MathF.Sin(v.Yaw), MathF.Cos(v.Yaw)))), under.Down);
-            held = MathF.Min(held, top * float.Lerp(1, BackSteepShare, Math.Clamp((steep - BackSteepFrom) / (BackSteepTo - BackSteepFrom), 0, 1)));
-        }
-
-        if (MathF.Abs(speed) > held) speed = MathF.Sign(speed) * MathF.Max(held, MathF.Min(MathF.Abs(speed), MathF.Abs(walk.Speed) - d.Braking * dt));
+        // By hand nothing holds it back (user): whether it goes too fast for its legs is the player's to judge.
+        if (!input.ByHand) speed = Minded(v, walker, walk, under, speed, top, dt);
         // Before a wall it stops as hard as it brakes and does not set off toward it.
         if (under.Wall) speed = MathF.Sign(walk.Speed) * MathF.Max(0, MathF.Abs(walk.Speed) - d.Braking * dt);
         speed = Math.Clamp(speed, -top, top);
@@ -731,6 +731,41 @@ internal static class WalkerDynamics
         }
 
         walk.Speed = speed;
+    }
+
+    /// <summary>
+    /// The fastest its walk's steps follow the ground down at <paramref name="speed"/>, up to <paramref name="top"/>: while a foot steps the
+    /// body goes on down past the one that stands, no lower over it than its knee bends, and the ground where the step ends must still be
+    /// within the leg's length. Let run, it outran its steps and fell.
+    /// </summary>
+    static float Steady(Vehicle v, WalkerDefinition walker, WalkState walk, in Ground under, float speed, float top)
+    {
+        float down = MathF.Max(under.Down, -Vector2.Dot(under.Grade, new Vector2(MathF.Sin(v.Yaw), MathF.Cos(v.Yaw))) * MathF.Sign(speed));
+        float room = walker.Reach(walker.Legs[0]) - walker.Rise(walker.Legs[0], walker.Fold);
+        // By the time its steps take at the speed held (a run's are quick): by its walk's slow steps a gentle dip a long way
+        // ahead held a runner to a third of its speed on any rolling ground.
+        float held = top;
+        for (int pass = 0; pass < DownPasses && down > 1e-3f; pass++)
+            held = MathF.Min(top, DownPace * room / (down * Rhythm.At(walker, held, share: Share(walker, walk)).Held));
+
+        return held;
+    }
+
+    /// <summary>
+    /// The <paramref name="speed"/> its walk holds to for the ground ahead, up to <paramref name="top"/>, unless the player drives it by hand
+    /// (<see cref="DriveInput.ByHand"/>).
+    /// </summary>
+    static float Minded(Vehicle v, WalkerDefinition walker, WalkState walk, in Ground under, float speed, float top, float dt)
+    {
+        float held = Steady(v, walker, walk, under, speed, top);
+        // Backing it is held slower on steep ground, where it holds its footing less well than going ahead.
+        if (speed < 0)
+        {
+            float steep = MathF.Max(MathF.Abs(Vector2.Dot(under.Grade, new Vector2(MathF.Sin(v.Yaw), MathF.Cos(v.Yaw)))), under.Down);
+            held = MathF.Min(held, top * float.Lerp(1, BackSteepShare, Math.Clamp((steep - BackSteepFrom) / (BackSteepTo - BackSteepFrom), 0, 1)));
+        }
+
+        return MathF.Abs(speed) > held ? MathF.Sign(speed) * MathF.Max(held, MathF.Min(MathF.Abs(speed), MathF.Abs(walk.Speed) - v.Definition.Braking * dt)) : speed;
     }
 
     /// <summary>
@@ -746,9 +781,10 @@ internal static class WalkerDynamics
         // before the turn was asked) it turns no faster than that step keeps up with: turned at once, the feet that stood
         // through it were left in the places of those that stepped.
         walk.Asked = MathF.Max(MathF.Abs(wanted), MathF.Abs(now));
-        float slowest = 0;
+        // Of the step the time the others stand: running, its flights before and after are no part of that.
+        float slowest = 0, flights = walker.Groups * walker.Running(MathF.Abs(walk.Speed)) * walker.Air;
         foreach (var leg in walk.Legs)
-            if (leg.Swings) slowest = MathF.Max(slowest, leg.Lasts);
+            if (leg.Swings) slowest = MathF.Max(slowest, leg.Lasts - flights);
         if (slowest > 0) wanted = Math.Clamp(wanted, -walker.TurnIn(slowest), walker.TurnIn(slowest));
 
         return walk.Turn = now + Math.Clamp(wanted - now, -most, most);
@@ -763,10 +799,11 @@ internal static class WalkerDynamics
     /// second each second), its turn, its run, its sway and into a slope along its heading, and rocked by its feet. Gravity and the
     /// angular damping the step will take are given back in advance: its fall in the air is reckoned here.
     /// </summary>
-    static void Carry(Vehicle v, WalkerDefinition walker, WalkState walk, BodyReference body, in Frame frame, Ground under, float highest,
+    static void Carry(Vehicle v, WalkerDefinition walker, WalkState walk, BodyReference body, in Frame frame, in Ground under, float plane, float highest,
         float pulled, float dt)
     {
         var d = v.Definition;
+        bool stands = WalkerStance.Stands(walker);
         var rhythm = Rhythm.Of(v, walker, walk);
         float run = rhythm.Run, deepest = under.Height - MostCrouch * VehicleFitting.Stance(d);
         var forward = Level(frame.Forward);
@@ -808,13 +845,31 @@ internal static class WalkerDynamics
         float omega = Bounce(rhythm), rise;
         // In the air it flies as a thrown body does, the flight its rhythm gives (taken off as the last step started) and no other: taking
         // the rise it left the ground with, a stretched leg's pull down sent it into the ground.
-        if (flying) rise = VehiclePhysics.Gravity * (MathF.Max(0, -rhythm.Pause) / 2 - walk.Phase);
-        else if (!standing) rise = Math.Clamp((height + offset - y) * HeightRate, -MostSink, MostRise);
+        var leap = Leap.At(rhythm, walk.Phase);
+        if (!standing && !flying) rise = Math.Clamp((height + offset - y) * HeightRate, -MostSink, MostRise);
+        else if (stands)
+        {
+            // Over the plane its feet stand on, which moves smoothly. What its legs reach it eases into and is not stopped at: with six feet on
+            // rough ground one of them or another held its body at every other step, and it shook.
+            var (asked, bottom, top) = Borne(d, walk, frame, plane, forward, rhythm);
+            asked = MathF.Max(asked, under.Clear);
+            float now = walk.Lift, follows = Vector2.Dot(walk.Lies, new Vector2(frame.Velocity.Linear.X, frame.Velocity.Linear.Z));
+            float sprung = now + Sprung(rhythm, asked - y, follows - now, leap) * dt + walk.KickUp;
+            float most = follows + leap.Rise + ReachRate * (MathF.Min(top, highest == float.MaxValue ? highest : highest + offset) - y);
+            float least = follows + leap.Rise + ReachRate * (bottom - y);
+            rise = walk.Lift = Math.Clamp(MathF.Max(MathF.Min(sprung, most), least), now + (MathF.Min(leap.Pull, 0) - MostDrop) * dt, now + (MathF.Max(leap.Pull, 0) + MostPush) * dt);
+        }
+        else if (flying)
+        {
+            float now = walk.Lift, follows = Vector2.Dot(under.Grade, new Vector2(frame.Velocity.Linear.X, frame.Velocity.Linear.Z));
+            rise = now + Sprung(rhythm, height + offset - y, follows - now, leap) * dt;
+        }
         else
         {
             var level = new Vector2(frame.Velocity.Linear.X, frame.Velocity.Linear.Z);
             float now = walk.Lift, follows = Vector2.Dot(under.Grade, level);
-            float sprung = now + (omega * omega * (height + offset - y) + 2 * BounceDamping * omega * (follows - now)) * dt + walk.KickUp;
+            // Pushed no harder than its legs do it: up a slope, held low by the leg behind it, it was thrown up as the next one landed.
+            float sprung = now + MathF.Min(Sprung(rhythm, height + offset - y, follows - now, leap), MathF.Max(leap.Pull, 0) + MostPush) * dt + walk.KickUp;
             float top = MathF.Max(MathF.Min(reached, ceiling), folded), bottom = MathF.Min(deepest, top);
             rise = Math.Clamp(sprung, (bottom + offset - y) / dt, (top + offset - y) / dt);
             // Held by a limit, the spring keeps its own speed but no more than toward it: it neither plunges on past it nor winds up.
@@ -822,7 +877,7 @@ internal static class WalkerDynamics
         }
 
         rise = Math.Clamp(rise, -MostBounce, MostBounce);
-        if (flying || !standing) walk.Lift = rise;
+        if (!standing) walk.Lift = rise;
         walk.KickUp = 0;
 
         // Over the foot that stands through this step, out and back as the step goes.
@@ -840,7 +895,8 @@ internal static class WalkerDynamics
         // On legs fore and aft its body lies along the slope: held nearer level, its fore feet did not reach the ground going down.
         bool long_ = walker.ForeAndAft;
         if (!long_) lean += along * (Math.Clamp(rising, -MostHill, MostHill) * HillLean);
-        var up = Vector3.Normalize(Vector3.UnitY - along * (rising * (long_ ? 1 : PitchShare)) - across * (tilting * RollShare) + lean);
+        var up = Vector3.Normalize(stands ? new Vector3(-walk.Lies.X, 1, -walk.Lies.Y) + lean
+            : Vector3.UnitY - along * (rising * (long_ ? 1 : PitchShare)) - across * (tilting * RollShare) + lean);
 
         // Its attitude springs toward that, rocked by its feet.
         float rock = MathF.Max(omega, AttitudeRate);
@@ -856,6 +912,39 @@ internal static class WalkerDynamics
     }
 
     /// <summary>
+    /// How hard the body is pulled up (units per second each second) toward a height <paramref name="off"/> over it and a rise
+    /// <paramref name="slow"/> over its own, going as <paramref name="leap"/> has it meanwhile.
+    /// </summary>
+    static float Sprung(in Rhythm rhythm, float off, float slow, in Leap leap)
+    {
+        float omega = Bounce(rhythm);
+        return leap.Pull + omega * omega * (off + leap.Height) + 2 * float.Lerp(BounceDamping, LeapDamping, rhythm.Leaps) * omega * (slow + leap.Rise);
+    }
+
+    /// <summary>
+    /// The body's way up and down in a run that leaves the ground, at <paramref name="phase"/> seconds into a step: how far it is over the
+    /// height it lands and takes off at (units), its rise (units per second) and what changes that (units per second each second). In the air
+    /// it goes as a thrown body does; on the legs it lands on it goes down and up again as on a spring, deepest in the middle of their stand,
+    /// so that it leaves the ground as fast as it came down.
+    /// </summary>
+    internal readonly record struct Leap(float Height, float Rise, float Pull)
+    {
+        public static Leap At(in Rhythm rhythm, float phase)
+        {
+            float air = rhythm.Air;
+            if (air <= 0) return default;
+
+            const float Gravity = VehiclePhysics.Gravity;
+            float off = Gravity * air / 2;
+            if (phase < air) return new Leap(Gravity * phase * (air - phase) / 2, off - Gravity * phase, -Gravity);
+
+            float quick = MathF.PI / rhythm.Stance;
+            var (sin, cos) = MathF.SinCos(quick * MathF.Min(phase - air, rhythm.Stance));
+            return new Leap(-off / quick * sin, -off * cos, off * quick * sin);
+        }
+    }
+
+    /// <summary>
     /// How fast the body bounces on its legs (radians per second): about once a step.
     /// </summary>
     static float Bounce(in Rhythm rhythm) => MathF.Tau / Math.Clamp(rhythm.Swing + rhythm.Pause, QuickestBounce, SlowestBounce);
@@ -868,19 +957,19 @@ internal static class WalkerDynamics
     static (float Wanted, float Most) Carried(WalkerDefinition walker, int i, in LegState state, in Frame frame, Vector2 forward, in Rhythm rhythm)
     {
         var limb = walker.Legs[i];
+        Vector3 raised = Ankle(limb, state), hip = frame.World(limb.Hip);
+        float reach = walker.Reach(limb), level = new Vector2(hip.X - raised.X, hip.Z - raised.Z).Length();
+        float most = raised.Y + MathF.Sqrt(MathF.Max(0, reach * reach - level * level));
         // A foot pushing off lifts the body walking; running, its leg gives instead (the body bounced at every step).
-        var ankle = Vector3.Lerp(Ankle(limb, state), Ankle(limb, state with { Push = 0 }), rhythm.Run);
-        var hip = frame.World(limb.Hip);
-        float reach = walker.Reach(limb), level = new Vector2(hip.X - ankle.X, hip.Z - ankle.Z).Length();
-        float most = MathF.Sqrt(MathF.Max(0, reach * reach - level * level));
+        var ankle = Vector3.Lerp(raised, Ankle(limb, state with { Push = 0 }), rhythm.Run);
         float half = MathF.Max(1, walker.Travel(rhythm.Run) / 2);
         // From where the foot stands of itself (a splayed one's place is not under its hip: taken from the hip, its legs fore and aft
         // each asked another height and the body dropped as one of them stepped).
         var place = frame.World(limb.Hip + new Vector3(limb.Splay.X, 0, limb.Splay.Y));
         float u = Vector2.Dot(new Vector2(place.X - ankle.X, place.Z - ankle.Z), forward) / half, near = MathF.Min(u * u, 1);
         float walking = walker.Rise(limb, walker.Stand) * (1 - WalkDip * near);
-        float running = walker.Rise(limb, walker.Stand - WalkerDefinition.RunCrouch) * (1 - RunSquash * (1 - near));
-        return (ankle.Y + float.Lerp(walking, running, rhythm.Run) - limb.Hip.Y, ankle.Y + most - limb.Hip.Y);
+        float running = walker.Rise(limb, walker.Stand - WalkerDefinition.RunCrouch) * (1 - RunSquash * (1 - rhythm.Leaps) * (1 - near));
+        return (ankle.Y + float.Lerp(walking, running, rhythm.Run) - limb.Hip.Y, most - limb.Hip.Y);
     }
 
     /// <summary>
@@ -912,34 +1001,42 @@ internal static class WalkerDynamics
     /// <see cref="WalkerDefinition.RunFrom"/> and <see cref="WalkerDefinition.RunFull"/>), how long a foot is in the air in a step, the
     /// pause from one step's start to the next's past that (under 0: the next starts before it lands), and how long a foot stands. A foot
     /// stands as long as the body takes to go over it (<see cref="WalkerDefinition.KeepUp"/> of its travel), no longer than its walk's
-    /// stance, and its steps follow one another as quickly as keeps a foot always down. Only where that would be quicker than its
-    /// quickest steps (<see cref="WalkerDefinition.Quickest"/>) its feet are in the air together for the rest of a step.
+    /// stance, and the next lands as it leaves; running, its body flies between the two (<see cref="WalkerDefinition.Air"/>, as far as it
+    /// runs), in which the feet have time for a long stride.
     /// </summary>
     internal readonly record struct Rhythm(float Run, float Swing, float Pause, float Stance)
     {
         /// <summary>
-        /// The time from one step's start to the next's.
+        /// The time from one step's start to the next's, the part of it no foot is on the ground and the part one is.
         /// </summary>
         public float Step => Swing + Pause;
+        public float Air => MathF.Max(0, Step - Stance);
+        public float Held => Step - Air;
 
-        public static Rhythm Of(Vehicle v, WalkerDefinition walker, WalkState walk) => At(walker, MathF.Abs(walk.Speed), walk.Asked);
+        /// <summary>
+        /// How much it goes as one that leaps from step to step (0: a foot is always down, 1: fully).
+        /// </summary>
+        public float Leaps => Math.Clamp(Air / (LeapFull * Step), 0, 1);
 
-        public static Rhythm At(WalkerDefinition walker, float speed, float turn = 0)
+        public static Rhythm Of(Vehicle v, WalkerDefinition walker, WalkState walk) => At(walker, MathF.Abs(walk.Speed), walk.Asked, Share(walker, walk));
+
+        /// <summary>
+        /// The gait of <paramref name="walker"/> at <paramref name="speed"/> and <paramref name="turn"/>, its steps <paramref name="share"/> of their length.
+        /// </summary>
+        public static Rhythm At(WalkerDefinition walker, float speed, float turn = 0, float share = 1)
         {
             int groups = walker.Groups, others = groups - 1;
             float run = walker.Running(speed);
             float walking = walker.Stance(walker.Swing, walker.Double);
-            float stance = speed > 1 ? MathF.Min(walking, WalkerDefinition.KeepUp * walker.Travel(run) / speed) : walking;
+            float stance = speed > 1 ? MathF.Min(walking, WalkerDefinition.KeepUp * share * walker.Travel(run) / speed) : walking;
             // Turning, no longer than leaves each foot inside its room round the body: its steps quicken with its turn (at
             // its walk's rhythm a turn on the spot left the feet of four legs in each other's places).
             if (turn > 1e-3f) stance = MathF.Min(stance, MathF.Max(walker.QuickStance, walker.TurnIn(1) / turn));
             if (walker.Runs) stance = MathF.Max(stance, walker.LeastStance);
             // Its walk's swing with what is left of the stance as pauses; shorter than that, one foot down as the other comes up,
-            // and running, all in the air between steps for its flight's share of one. Its steps follow as quickly as its speed
-            // takes its body over its feet: held to a slow rhythm and the rest of its speed made up in the air, it slid along
-            // over legs that did not keep up with the ground.
-            float step = stance >= others * walker.Swing ? walker.Swing + (stance - others * walker.Swing) / groups : stance / (others - walker.Flight * run);
-            if (walker.Runs) step = MathF.Max(step, walker.Quickest);
+            // and running, all in the air in between. A foot always stands as long as its body goes over it: held to a slow rhythm
+            // and the rest of its speed made up in the air, it slid along over legs that did not keep up with the ground.
+            float step = (stance >= others * walker.Swing ? walker.Swing + (stance - others * walker.Swing) / groups : stance / others) + run * walker.Air;
             float swing = groups * step - stance;
             return new Rhythm(run, swing, step - swing, stance);
         }
@@ -960,8 +1057,9 @@ internal static class WalkerDynamics
         }
 
         if (walk.Toward.LengthSquared() < 1e-8f) walk.Toward = forward;
+        walk.Run = null;
         // A kick under way or asked ends with the fall: left set, its gait never stepped again once it got up.
-        (walk.Toppling, walk.Phase, walk.Swinging, walk.Stagger, walk.Striking, walk.StrikeAsk) = (true, 0, -1, Vector2.Zero, -1, null);
+        (walk.Toppling, walk.Phase, walk.Swinging, walk.Stagger, walk.Striking, walk.StrikeAsk, walk.Slide, walk.Aloft) = (true, 0, -1, Vector2.Zero, -1, null, Vector2.Zero, 0);
         body.Awake = true;
         // It falls from how it went, not from how its legs were moving its body just then: brought up at once onto a foot that
         // landed high (on another vehicle) and let go with that speed, it was thrown tens of metres into the air.
@@ -1062,7 +1160,7 @@ internal static class WalkerDynamics
                 // On the ground its sole lies flat; in the air its ankle is locked as the rest.
                 var normal = Vector3.Lerp(state.Normal, lies ? Vector3.UnitY : frame.Up, turned);
                 (state.Foot, state.Normal) = (at, normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : frame.Up);
-                state.Yaw += Turn(yaw + leg.Toes - state.Yaw) * turned;
+                (state.Yaw, state.Toes) = (state.Yaw + Turn(yaw + leg.Toes - state.Yaw) * turned, default);
             }
 
             state.Bend = Bend(v, leg, state, physics, hip, frame.Pose.Orientation);
@@ -1135,7 +1233,51 @@ internal static class WalkerDynamics
     internal static Vector3 Ankle(LegDefinition leg, in LegState state)
     {
         var (foot, normal) = Sole(leg, state);
-        return foot + normal * leg.Ankle - Vector3.Transform(Vector3.UnitZ, Quaternion.CreateFromAxisAngle(Vector3.UnitY, state.Yaw)) * leg.SoleAhead;
+        var toes = state.Toes != Vector3.Zero ? state.Toes : Vector3.Transform(Vector3.UnitZ, Quaternion.CreateFromAxisAngle(Vector3.UnitY, state.Yaw));
+        return foot + normal * leg.Ankle - toes * leg.SoleAhead;
+    }
+
+    /// <summary>
+    /// The same as it is drawn: behind the sole's middle along the sole, however that is turned.
+    /// </summary>
+    internal static Vector3 Drawn(LegDefinition leg, in LegState state)
+    {
+        var (foot, up) = Sole(leg, state);
+        var ahead = new Vector3(MathF.Sin(state.Yaw), 0, MathF.Cos(state.Yaw));
+        return foot + up * leg.Ankle - Vector3.Normalize(ahead - up * Vector3.Dot(ahead, up)) * leg.SoleAhead;
+    }
+
+    /// <summary>
+    /// How fast an ankle turns a sole onto the ground it comes down on, and how fast a foot's heel comes up as its walk pushes off (radians per second, for legs of five metres; slower on
+    /// longer ones, <see cref="RunGait.Slow"/>): laid down or tipped up at once, a foot seemed to twitch.
+    /// </summary>
+    const float AnkleSettles = 6, PushTurns = 6;
+
+    static float Slow(WalkerDefinition walker) => MathF.Sqrt(RunGait.SizeOf(walker));
+
+    /// <summary>
+    /// A sole's up on its way from <paramref name="from"/> to <paramref name="to"/>, turned by <paramref name="most"/> radians at most.
+    /// </summary>
+    static Vector3 Tilted(Vector3 from, Vector3 to, float most)
+    {
+        if (from.LengthSquared() < 1e-6f || to.LengthSquared() < 1e-6f) return to;
+
+        (from, to) = (Vector3.Normalize(from), Vector3.Normalize(to));
+        float angle = MathF.Acos(Math.Clamp(Vector3.Dot(from, to), -1, 1));
+        if (angle <= most || angle > 3) return to;
+
+        var side = Vector3.Normalize(to - from * Vector3.Dot(to, from));
+        return Vector3.Normalize(from * MathF.Cos(most) + side * MathF.Sin(most));
+    }
+
+    /// <summary>
+    /// A sole that has come down goes on lying down on the ground it found under it, as far as its ankle tilts.
+    /// </summary>
+    static void Settle(WalkerDefinition walker, ref LegState state, float dt)
+    {
+        float slope = state.Slope.Length(), most = MathF.Tan(walker.AnkleTilt);
+        var tilt = slope > most ? state.Slope * (most / slope) : state.Slope;
+        state.Normal = Tilted(state.Normal, new Vector3(-tilt.X, 1, -tilt.Y), AnkleSettles / Slow(walker) * dt);
     }
 
     /// <summary>
@@ -1154,12 +1296,14 @@ internal static class WalkerDynamics
     }
 
     /// <summary>
-    /// What the display draws of a leg's foot: its sole as it is (<see cref="Sole"/>).
+    /// What the display draws of a leg's foot: its sole as it is (<see cref="Sole"/>), <paramref name="sunk"/> units into the ground's slope
+    /// (<see cref="Sunk"/>).
     /// </summary>
-    public static LegView View(LegDefinition leg, in LegState state)
+    public static LegView View(LegDefinition leg, in LegState state, float sunk = 0)
     {
         var (foot, normal) = Sole(leg, state);
-        return new LegView(foot, state.Yaw, normal, state.Planted, state.Bend, state.Ground);
+        if (sunk > 0) foot -= Vector3.Normalize(new Vector3(-state.Slope.X, 1, -state.Slope.Y)) * sunk;
+        return new LegView(foot, state.Yaw, normal, state.Planted, state.Bend, state.Ground) { Toes = state.Toes };
     }
 
     /// <summary>
@@ -1178,733 +1322,11 @@ internal static class WalkerDynamics
             {
                 Foot = hip - up * (walker.Reach(leg) + leg.Ankle) + Vector3.Transform(Vector3.UnitZ * leg.SoleAhead, rotation),
                 Yaw = yaw + leg.Toes, Normal = up, Planted = false, Rests = 0, Swings = false, Push = 0, Locked = false, Bend = Vector3.Zero,
+                Toes = Vector3.Transform(new Vector3(MathF.Sin(leg.Toes), 0, MathF.Cos(leg.Toes)), rotation),
             };
         }
 
         walk.Swinging = -1;
-    }
-
-    /// <summary>
-    /// The feet's stepping in one physics step: the feet in the air carried on toward where they land, the feet that hang let down, and a
-    /// new step started when the last one's time and pause are over and the walker moves, turns or stands askew. Running, the next step
-    /// starts before the last one lands.
-    /// </summary>
-    readonly struct Gait(Vehicle v, WalkerDefinition walker, WalkState walk, VehiclePhysics physics, VehicleDynamics.Surfaces ground,
-        in Frame frame, DriveInput input, Vector2 grade, float dt)
-    {
-        readonly Frame _frame = frame;
-        readonly Rhythm _rhythm = Rhythm.Of(v, walker, walk);
-
-        /// <summary>
-        /// How fast it goes as a share of its top speed (0 to 1).
-        /// </summary>
-        float Going => Math.Clamp(MathF.Abs(walk.Speed) / MathF.Max(v.Definition.TopSpeed, 1), 0, 1);
-
-        Vector2 Way => Level(_frame.Velocity.Linear.LengthSquared() > 1 ? _frame.Velocity.Linear : _frame.Forward);
-
-
-        /// <summary>
-        /// Steps the feet; returns the highest the body's origin may stand for its stepping feet to reach where they land (no limit: the
-        /// largest float).
-        /// </summary>
-        public float Step()
-        {
-            var (seconds, pause) = (_rhythm.Swing, _rhythm.Pause);
-            var ask = walk.StrikeAsk;
-            walk.StrikeAsk = null;
-            walk.Troubled = 0;
-            float clock = dt * Hurry();
-            walk.Phase = MathF.Min(walk.Phase + clock, LongestPhase);
-            Unplant();
-            Push();
-            for (int i = 0; i < walk.Legs.Length; i++)
-                if (!walk.Legs[i].Planted && !walk.Legs[i].Swings) Hang(i);
-
-            bool stepping = false;
-            float highest = float.MaxValue;
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                ref var state = ref walk.Legs[i];
-                if (!state.Swings) continue;
-
-                state.Swung += clock;
-                float progress = MathF.Min(state.Swung / MathF.Max(state.Lasts, ShortestSwing), 1);
-                if (i == walk.Striking)
-                {
-                    if (!state.Planted) Striking(i, progress);
-                    if (state.Planted || progress >= 1) (state.Swings, walk.Striking) = (false, -1);
-                    continue;
-                }
-
-                if (!state.Planted) highest = MathF.Min(highest, Swing(i, progress));
-                if (state.Planted || progress >= 1) state.Swings = false;
-                stepping |= state.Swings;
-            }
-
-            // No step while a leg kicks: the others hold it up.
-            if (ask is { } target && walk.Striking < 0 && !stepping) Strike(target);
-            if (walk.Striking >= 0) return highest;
-
-            // On more than two groups a foot left so far behind that its leg is nearly straight steps out of its turn at once: waiting for it, it held the body down as it went on (speeding up, its turn comes too late).
-            int due = -1;
-            if (walker.Groups > 2)
-            {
-                float most = DueStretch;
-                for (int i = 0; i < walk.Legs.Length; i++)
-                {
-                    if (!walk.Legs[i].Planted) continue;
-
-                    float stretch = Vector3.Distance(Hip(i), Ankle(walker.Legs[i], walk.Legs[i])) / walker.Reach(walker.Legs[i]);
-                    if (stretch > most) (most, due) = (stretch, walker.Legs[i].Group);
-                }
-
-                // Two of the others stay down for it.
-                int stand = 0;
-                for (int i = 0; i < walk.Legs.Length; i++)
-                    if (walk.Legs[i].Planted && walker.Legs[i].Group != due) stand++;
-                if (stand < 2) due = -1;
-            }
-
-            if (due < 0 && (walk.Phase < seconds + pause || stepping && pause >= 0 || !Wants())) return highest;
-
-            int group = due >= 0 ? due : walk.Next;
-            // Never all feet up but running: a group steps only while another one stands, or steps itself.
-            bool others = false, busy = false;
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                var state = walk.Legs[i];
-                if (walker.Legs[i].Group != group) others |= state.Planted || state.Swings;
-                else busy |= state.Swings;
-            }
-
-            if (!others || busy) return highest;
-
-            // On more than two groups two feet of the others stay down for any step: stepping in turn however few stood (a step
-            // out of its turn just before), it was left on one foot.
-            if (walker.Groups > 2)
-            {
-                int stand = 0;
-                for (int i = 0; i < walk.Legs.Length; i++)
-                    if (walk.Legs[i].Planted && walker.Legs[i].Group != group) stand++;
-                if (stand < 2) return highest;
-            }
-
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                if (walker.Legs[i].Group != group) continue;
-
-                ref var leg = ref walk.Legs[i];
-                var (foot, normal) = Sole(walker.Legs[i], leg);
-                (leg.Foot, leg.Normal) = (foot, normal);
-                (leg.From, leg.FromYaw, leg.Planted, leg.Rests, leg.Swings, leg.Swung, leg.Lasts) = (foot, leg.Yaw, false, 0, true, 0, seconds);
-            }
-
-            (walk.Swinging, walk.Phase, walk.Next) = (group, 0, (group + 1) % walker.Groups);
-            Kick(group, 1);
-            return highest;
-        }
-
-        /// <summary>
-        /// Starts a kick at <paramref name="target"/> (world x, z) with the leg whose hip is nearest it, if it stands still and steady on all
-        /// its feet, that leg reaches it, and its body stays over the others' feet without it.
-        /// </summary>
-        void Strike(Vector2 target)
-        {
-            if (!Kicks(walker) || MathF.Abs(walk.Speed) > StrikeStill || MathF.Abs(walk.Turn) > StrikeTurn || walk.Balance > StrikeSteady) return;
-            foreach (var l in walk.Legs)
-                if (!l.Planted || l.Swings) return;
-
-            int best = -1;
-            float nearest = float.MaxValue;
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                var hip = Hip(i);
-                float far = Vector2.Distance(new Vector2(hip.X, hip.Z), target);
-                if (far < nearest && far <= walker.Reach(walker.Legs[i])) (best, nearest) = (i, far);
-            }
-
-            if (best < 0) return;
-
-            ref var state = ref walk.Legs[best];
-            state.Planted = false;
-            Soles(walker, walk);
-            var centre = _frame.Pose.Position;
-            if (Support.Count < 3 || Support.Outside(new Vector2(centre.X, centre.Z)) > 0)
-            {
-                state.Planted = true;
-                Soles(walker, walk);
-                return;
-            }
-
-            var top = Hip(best);
-            var at = new Vector3(target.X, 0, target.Y);
-            at.Y = (GroundAt(at, top.Y)?.Y ?? state.Foot.Y) + StrikeHeight;
-            float reach = StrikeOut * walker.Reach(walker.Legs[best]), far2 = Vector3.Distance(at, top);
-            if (far2 > reach) at = top + (at - top) * (reach / far2);
-
-            (state.From, state.FromYaw, state.Rests, state.Swings, state.Swung, state.Lasts, state.Push) = (state.Foot, state.Yaw, 0, true, 0, StrikeSeconds, 0);
-            (walk.Striking, walk.StrikeAt) = (best, at);
-        }
-
-        /// <summary>
-        /// A kicking foot at <paramref name="progress"/> of its kick: drawn up toward its hip, struck out at its point, and brought back down
-        /// where it stood, where it lands at the end; never into the ground nor out of its leg's reach.
-        /// </summary>
-        void Striking(int i, float progress)
-        {
-            ref var state = ref walk.Legs[i];
-            var leg = walker.Legs[i];
-            var hip = Hip(i);
-            float reach = walker.Reach(leg);
-            var raised = state.From + (hip - state.From) * StrikeDraw + _frame.Up * (StrikeRaise * reach);
-            Vector3 at;
-            if (progress < StrikeWind) at = Vector3.Lerp(state.From, raised, Smooth(progress / StrikeWind));
-            else if (progress < StrikeWind + StrikeBlow) at = Vector3.Lerp(raised, walk.StrikeAt, (progress - StrikeWind) / StrikeBlow);
-            else
-            {
-                float back = Smooth((progress - StrikeWind - StrikeBlow) / (1 - StrikeWind - StrikeBlow));
-                at = Vector3.Lerp(walk.StrikeAt, state.From, back) + _frame.Up * (StrikeRaise * reach * MathF.Sin(MathF.PI * back) / 2);
-            }
-
-            float far = Vector3.Distance(at, hip);
-            if (far > StrikeOut * reach) at = hip + (at - hip) * (StrikeOut * reach / far);
-            if (progress < 1 && GroundAt(at, hip.Y) is { } under && under.Y > at.Y) at.Y = under.Y;
-            (state.Foot, state.Yaw, state.Normal) = (at, state.FromYaw, _frame.Up);
-            if (progress >= 1) Land(i, state.From, state.FromYaw);
-        }
-
-        /// <summary>
-        /// How much faster than time its steps go: quicker (up to <see cref="MostHurry"/>) while a standing foot is further behind
-        /// its place than its step leaves it (<see cref="WalkerDefinition.Behind"/>). Its steps are timed as they start: sped up
-        /// under them, it left its standing feet far behind, in the places the next legs' feet step to.
-        /// </summary>
-        float Hurry()
-        {
-            if (MathF.Abs(walk.Speed) < 1) return 1;
-
-            var way = Way * MathF.Sign(walk.Speed);
-            float yaw = _frame.Yaw, over = 0;
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                if (!walk.Legs[i].Planted) continue;
-
-                var behind = Flat(Place(i, yaw) - walk.Legs[i].Foot);
-                float room = MathF.Max(1, WalkerDefinition.KeepUp * walker.Behind(walker.Legs[i], _rhythm.Run));
-                over = MathF.Max(over, (Vector2.Dot(new Vector2(behind.X, behind.Z), way) - room) / (HurryOver * room));
-            }
-
-            return 1 + (MostHurry - 1) * Math.Clamp(over, 0, 1);
-        }
-
-        /// <summary>
-        /// What legs of <paramref name="group"/> pushing off (<paramref name="way"/> 1) or landing (-1) do to the body: up and nose up and
-        /// on, or down, nose down, rolled over their side and held back; the more the faster it goes and runs (<see cref="WalkBounce"/>).
-        /// </summary>
-        void Kick(int group, float way)
-        {
-            float speed = MathF.Abs(walk.Speed), fastest = MathF.Max(v.Definition.TopSpeed, 1);
-            float strength = Math.Clamp(speed / fastest, 0, 1), run = _rhythm.Run, omega = Bounce(_rhythm);
-            if (strength <= 0) return;
-
-            float hips = 0, reach = 0;
-            int legs = 0;
-            for (int i = 0; i < walker.Legs.Count; i++)
-                if (walker.Legs[i].Group == group) (hips, reach, legs) = (hips + walker.Legs[i].Hip.X, MathF.Max(reach, walker.Reach(walker.Legs[i])), legs + 1);
-
-            // By the share of its weight the group carries (half: all of it), and its attitude by how far it leans at all: one foot of
-            // four stepping nodded and bounced the body as one of two does, four times a cycle.
-            strength *= MathF.Min(1, 2f * legs / walker.Legs.Count);
-            float spin = walker.Lean;
-
-            var forward = Level(_frame.Forward);
-            var along = new Vector3(forward.X, 0, forward.Y) * MathF.Sign(walk.Speed);
-            var side = Vector3.Transform(Vector3.UnitX, _frame.Pose.Orientation) with { Y = 0 };
-            side = side.LengthSquared() > 1e-8f ? Vector3.Normalize(side) * MathF.Sign(hips) : Vector3.Zero;
-            float Share(float walking, float running) => strength * float.Lerp(walking, running, run);
-
-            // No further than gravity brings it back down within a step: quick steps bounce it less.
-            walk.KickUp += way * MathF.Min(Share(WalkBounce, RunBounce) * reach, BounceG * VehiclePhysics.Gravity / (omega * omega)) * omega;
-            walk.KickSurge += way * Share(WalkSurge, RunSurge) * speed * MathF.Sign(walk.Speed);
-            walk.KickSpin -= Vector3.Cross(Vector3.UnitY, along) * (way * Share(WalkNod, RunNod) * omega * spin);
-            if (way < 0) walk.KickSpin += Vector3.Cross(Vector3.UnitY, side) * (Share(WalkRoll, RunRoll) * omega * spin);
-        }
-
-        /// <summary>
-        /// A standing leg stretched past its length (left behind, or the body lifted off it) loses its foot's hold and hangs, while other
-        /// feet stand; the last one tears off its footing, and it falls.
-        /// </summary>
-        void Unplant()
-        {
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                ref var state = ref walk.Legs[i];
-                var leg = walker.Legs[i];
-                if (!state.Planted || Vector3.Distance(Hip(i), Ankle(leg, state)) <= walker.Reach(leg) * Overstretch) continue;
-
-                bool others = false;
-                for (int k = 0; k < walk.Legs.Length; k++) others |= k != i && walk.Legs[k].Planted;
-                if (others) state.Planted = false;
-                else
-                {
-                    // The last one. Left behind by a body that sped up under a step timed for a slower pace, the foot in the air
-                    // hurries down to catch it; with none coming, or stretched beyond that (the body cannot go down to it: its
-                    // knees bend no further, or it has gone on over an edge), it is torn off its footing and falls.
-                    bool caught = false;
-                    for (int k = 0; k < walk.Legs.Length && Vector3.Distance(Hip(i), Ankle(leg, state)) <= walker.Reach(leg) * Torn; k++)
-                    {
-                        ref var other = ref walk.Legs[k];
-                        if (!other.Swings) continue;
-
-                        other.Lasts = MathF.Min(other.Lasts, other.Swung + CatchSeconds);
-                        caught = true;
-                    }
-
-                    if (!caught) Disturb(walk, MissCost, Way, Drain.Torn);
-                }
-            }
-        }
-
-        Vector3 Hip(int i) => _frame.World(walker.Legs[i].Hip);
-
-        /// <summary>
-        /// Each standing foot's heel lifted as far as its foot is behind its hip past <see cref="PushFrom"/> of half its travel, the more
-        /// the faster it goes and runs: it pushes off toward its next step.
-        /// </summary>
-        void Push()
-        {
-            var forward = Way;
-            float half = MathF.Max(1, walker.Travel(_rhythm.Run) / 2), going = Math.Clamp(MathF.Abs(walk.Speed) / 20, 0, 1);
-            float most = going * float.Lerp(WalkPush, RunPush, _rhythm.Run) * MathF.Sign(walk.Speed);
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                ref var state = ref walk.Legs[i];
-                if (!state.Planted) continue;
-
-                var behind = Hip(i) - state.Foot;
-                float u = Vector2.Dot(new Vector2(behind.X, behind.Z), forward) / half;
-                // Onto its toes: a foot that points out to its side has none ahead to roll onto.
-                state.Push = MathF.Max(0, most * MathF.Max(0, MathF.Cos(walker.Legs[i].Toes)) * Smooth(Math.Clamp((u - PushFrom) / (1 - PushFrom), 0, 1)));
-            }
-        }
-
-        /// <summary>
-        /// Whether it should step: it is asked to move or turn, it moves, or a foot stands off its place or turned from the body.
-        /// </summary>
-        bool Wants()
-        {
-            if (input.Throttle != 0 || input.Steer != 0) return true;
-            // Standing, it steps when it can't come to rest over its feet: its capture point (where the pendulum stops) is off them.
-            var velocity = _frame.Velocity.Linear with { Y = 0 };
-            if (velocity.Length() > StillSpeed)
-            {
-                var centre = _frame.Pose.Position;
-                float tall = MathF.Max(1, centre.Y - walk.Legs.Where(l => l.Planted).Select(l => l.Foot.Y).DefaultIfEmpty(centre.Y).Min());
-                var capture = centre + velocity * MathF.Sqrt(tall / VehiclePhysics.Gravity);
-                if (Support.Count == 0 || Support.Outside(new Vector2(capture.X, capture.Z)) > 0) return true;
-            }
-
-            float yaw = _frame.Yaw;
-            for (int i = 0; i < walk.Legs.Length; i++)
-            {
-                var leg = walker.Legs[i];
-                var place = Place(i, yaw);
-                if (Flat(walk.Legs[i].Foot - place).Length() > OffPlace * walker.Stride(leg)) return true;
-                if (MathF.Abs(Turn(walk.Legs[i].Yaw - yaw - leg.Toes)) > OffTurn) return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Where a foot of leg <paramref name="i"/> stands, heading <paramref name="yaw"/>: under its hip, put down behind it on a slope
-        /// up ahead and ahead of it on one down (<see cref="HillShift"/>), so that the body stands out over its feet toward the hill.
-        /// </summary>
-        Vector3 Place(int i, float yaw)
-        {
-            var place = WalkerDynamics.Place(v.Definition, walker, i, _frame.Pose.Position, yaw);
-            var ahead = new Vector2(MathF.Sin(yaw), MathF.Cos(yaw));
-            float rising = Math.Clamp(Vector2.Dot(grade, ahead), -MostHill, MostHill);
-            float back = rising * HillShift * walker.HipHeight(walker.Legs[i]);
-            return place - new Vector3(ahead.X, 0, ahead.Y) * back;
-        }
-
-        /// <summary>
-        /// A swinging foot at <paramref name="progress"/> of its step: its aim (where its hip will be halfway through its next stand)
-        /// moved until late in the step, lifted and carried there. What stands in its way higher than it lifts catches it early in the step,
-        /// and it comes down where it was; later it lands on it.
-        /// </summary>
-        float Swing(int i, float progress)
-        {
-            ref var state = ref walk.Legs[i];
-            var leg = walker.Legs[i];
-            if (state.Blocked)
-            {
-                // Another vehicle stood in its way: it comes down where it is, on that or beside it, and the machine trips over it.
-                state.Blocked = false;
-                Trouble(i, TripCost * float.Lerp(TripStanding, 1, Going), Way);
-                Land(i, state.Foot with { Y = GroundAt(state.Foot, state.Foot.Y + walker.StepHeight)?.Y ?? state.Foot.Y }, state.Yaw);
-                return float.MaxValue;
-            }
-
-            var aim = Aim(i);
-            float along = Smooth(Math.Clamp((progress - LiftShare) / MoveShare, 0, 1));
-            float run = _rhythm.Run, high = walker.StepHeight + walker.RunLift * run * walker.Reach(leg);
-            // Gliding in, it is highest a quarter into the step and carried on low; stomping, highest in the middle (earlier running).
-            float glide = GlideArc * MathF.Pow(1 - progress, 3) * progress;
-            float stomp = MathF.Sin(MathF.PI * MathF.Pow(progress, float.Lerp(1, RunKick, run)));
-            // Eased off the ground: lifted at once, it jumped up in the first moment of its step.
-            float arc = float.Lerp(glide, stomp, walker.Stomp);
-            // Backing, it lifts its foot higher and highest in the middle of the step: carried low, its heel caught the ground on its
-            // way and tripped it on every slope from 23 degrees (gliding ahead, its toes went on over it).
-            if (walk.Speed < 0) (arc, high) = (MathF.Max(arc, stomp), high * BackLift);
-            float lift = high * arc * Smooth(MathF.Min(1, progress / LiftEase));
-
-            // Where the hip will be when it lands, and how high over the aim that leaves it with the knee still bent.
-            var level = _frame.Velocity.Linear with { Y = 0 };
-            // The hip where the aim takes it to be (turning with it), not straight on: off its aim, it pulled the body down suddenly.
-            var hip = Hip(i) + aim.Under - Place(i, _frame.Yaw);
-            float off = Flat(hip - aim.At).Length(), comfort = Comfort * walker.Reach(leg);
-            float highest = aim.At.Y + leg.Ankle + MathF.Sqrt(MathF.Max(0, comfort * comfort - off * off)) - leg.Hip.Y;
-            // The body comes down to that evenly over the rest of the step: held to it from the step's start, going down a slope
-            // it sat down as each step began and stood up again on the foot it landed.
-            float body = _frame.Origin.Y, rest = state.Lasts - state.Swung;
-            if (body > highest && rest > dt) highest += (body - highest) * (rest - dt) / rest;
-            // From where it left to its aim, both as they lie from its hip (carried on with the body): from where they lie on the ground,
-            // a fast runner's foot trailed past its reach and then went far ahead of its hip, at its aim before its hip came near. Still
-            // on the ground as it leaves and lands: it trails a little early in the step and reaches out and is drawn back late; carried
-            // on with the body to the end, it stopped dead as it touched down. Only as far as its leg has room for (LeaveTrail,
-            // LandReach): at rest whatever its speed, a fast one's foot trailed and reached out past its leg's length.
-            var way = Flat(aim.At - level * state.Lasts - state.From);
-            float matched = level.Length() * state.Lasts, least = MathF.Max(way.Length(), 1e-3f);
-            float leaving = MathF.Min(1, LeaveTrail * least / MathF.Max(matched, 1e-3f)), landing = MathF.Min(LandMatch, LandReach * least / MathF.Max(matched, 1e-3f));
-            float trail = progress * (1 - progress) * (1 - progress) * leaving - progress * progress * (1 - progress) * landing;
-            var at = Vector3.Lerp(state.From + level * state.Swung, aim.At - level * (state.Lasts * (1 - progress)), along)
-                - level * (state.Lasts * trail);
-            at.Y = float.Lerp(state.From.Y, aim.At.Y, along);
-            at.Y += Tucked(i, at, lift);
-            float yaw = state.FromYaw + Turn(aim.Yaw - state.FromYaw) * along;
-
-            float under = GroundAt(at, at.Y + walker.StepHeight)?.Y ?? float.MinValue;
-            if (under > at.Y + CatchSlack)
-            {
-                // Caught: early in the step it trips and comes down where it was; late, it lands on what it met.
-                if (progress < CatchUntil) Trouble(i, TripCost * float.Lerp(TripStanding, 1, Going), Way);
-                var stop = progress < CatchUntil ? state.Foot : at;
-                Land(i, stop with { Y = under }, progress < CatchUntil ? state.Yaw : yaw);
-                return highest;
-            }
-
-            (state.Foot, state.Yaw, state.Normal) = (at, yaw, Pitched(_frame.Up, yaw, progress, run, state.Push));
-            // Coming down over ground further under its hip than its leg is long, however low its standing legs let the body
-            // down by then (judged by where the hip is now, every step down a slope was a miss), it steps into nothing and goes
-            // over the way it went, now: carried on to the end of its step, it left the foot that stood far behind first.
-            if (progress >= MissFrom && Lowest(i) - aim.At.Y - leg.Ankle > walker.Reach(leg) * Overstretch)
-            {
-                state.Swings = false;
-                Trouble(i, MissCost, Way);
-            }
-            else if (progress >= 1) Land(i, aim.At, aim.Yaw);
-            return highest;
-        }
-
-        /// <summary>
-        /// A swinging foot's sole's up at <paramref name="progress"/> of its step: its toes go down as it leaves the ground (from the
-        /// <paramref name="push"/> it left with), then up before it lands, and flat as it lands; the more so the more it runs (<see cref="ToeDown"/>, <see cref="ToeUp"/>).
-        /// </summary>
-        static Vector3 Pitched(Vector3 up, float yaw, float progress, float run, float push)
-        {
-            float scale = float.Lerp(WalkToes, 1, run);
-            float angle = progress < ToeTurn
-                ? MathF.Max(push * (1 - progress / ToeTurn), scale * ToeDown * MathF.Sin(MathF.PI * progress / ToeTurn))
-                : -scale * ToeUp * MathF.Sin(MathF.PI * (progress - ToeTurn) / (1 - ToeTurn));
-            var toes = new Vector3(MathF.Sin(yaw), 0, MathF.Cos(yaw));
-            toes = Vector3.Normalize(toes - up * Vector3.Dot(toes, up));
-            return Vector3.Normalize(up * MathF.Cos(angle) + toes * MathF.Sin(angle));
-        }
-
-        /// <summary>
-        /// How much of <paramref name="lift"/> a stepping foot at <paramref name="at"/> (not yet lifted) takes: no more than leaves
-        /// its knee under its hip (<see cref="KneeUnder"/>). A leg folded short by a high step under a low body, its knee
-        /// came up beside the body and into it (a knee that bends backward, behind it).
-        /// </summary>
-        float Tucked(int i, Vector3 at, float lift)
-        {
-            var leg = walker.Legs[i];
-            if (leg.Knee == KneeBend.Outward || !(lift > 0)) return lift;
-
-            var hip = Hip(i);
-            var way = KneeWay(leg, _frame.Pose.Orientation);
-            float under = hip.Y - KneeUnder * leg.Thigh;
-            if (Knee(lift) <= under) return lift;
-
-            float low = 0, high = lift;
-            for (int pass = 0; pass < 5; pass++)
-            {
-                float mid = (low + high) / 2;
-                if (Knee(mid) <= under) low = mid;
-                else high = mid;
-            }
-
-            return low;
-
-            float Knee(float raised)
-            {
-                var reach = at + new Vector3(0, raised + leg.Ankle, 0) - hip;
-                float far = Math.Clamp(reach.Length(), MathF.Abs(leg.Thigh - leg.Shin) + 0.1f, leg.Thigh + leg.Shin - 0.1f);
-                var down = Vector3.Normalize(reach);
-                var bend = way - down * Vector3.Dot(way, down);
-                if (bend.LengthSquared() < 1e-6f) return hip.Y;
-
-                float cos = Math.Clamp((leg.Thigh * leg.Thigh + far * far - leg.Shin * leg.Shin) / (2 * leg.Thigh * far), -1, 1);
-                return (hip + down * (leg.Thigh * cos) + Vector3.Normalize(bend) * (leg.Thigh * MathF.Sqrt(1 - cos * cos))).Y;
-            }
-        }
-
-        /// <summary>
-        /// Where a swinging foot lands and its heading there: its place under the hip as it will be its landing share into the foot's next
-        /// stand (<see cref="WalkerDefinition.Landing"/>: halfway walking, less running; the body's motion and turn carried on until then),
-        /// no further from the hip's place at landing than its stride lets it.
-        /// </summary>
-        (Vector3 At, float Yaw, Vector3 Under) Aim(int i)
-        {
-            ref var state = ref walk.Legs[i];
-            var leg = walker.Legs[i];
-            float seconds = state.Lasts, stand = _rhythm.Stance;
-            // What is truly left: a step ends within a physics step past its time, and taken as none left then, its aim leapt ahead.
-            float left = seconds - state.Swung;
-            float turn = Vector3.Dot(_frame.Velocity.Angular, Vector3.UnitY);
-            var velocity = _frame.Velocity.Linear with { Y = 0 };
-            float yaw = _frame.Yaw;
-            var landing = Place(i, yaw + turn * left) + velocity * left;
-            // Ahead by the way it goes in its share of a stand (half walking, less running: it lands near under the hip and pushes off
-            // far behind); braking, and always across, by as far as puts it over the foot when it gets
-            // there (the pendulum's capture point), so it stops there instead of swaying on.
-            float catching = MathF.Sqrt(MathF.Max(1, _frame.Pose.Position.Y - state.From.Y) / VehiclePhysics.Gravity);
-            var forward = new Vector3(MathF.Sin(yaw), 0, MathF.Cos(yaw));
-            var right = Vector3.Cross(Vector3.UnitY, forward);
-            float reach = float.Lerp(stand * walker.Landing(leg, _rhythm.Run), catching, Math.Clamp(input.Brake, 0, 1));
-            var ahead = Flat(Place(i, yaw + turn * (left + stand / 2)) - Place(i, yaw + turn * left))
-                + forward * (Vector3.Dot(velocity, forward) * reach) + right * (Vector3.Dot(velocity, right) * catching);
-            float most = walker.Ahead(leg, _rhythm.Run);
-            if (ahead.Length() > most) ahead = Vector3.Normalize(ahead) * most;
-            // Across, a foot steps out no further than half its stride and in no further than its share of the way to the middle: the
-            // legs don't cross.
-            float side = MathF.Sign(leg.Hip.X), across = Vector3.Dot(ahead, right) * side;
-            float limited = Math.Clamp(across, -InnerShare * MathF.Abs(leg.Hip.X), OuterShare * walker.Stride(leg));
-            ahead += right * ((limited - across) * side);
-
-            // A step carries the foot along no further than twice from as far behind its hip to as far ahead as a step puts it and on by
-            // what its pace covers in the step (cut to just that, a fast runner's every landing fell short and its feet drifted behind
-            // it), and across no further than its stride and half again.
-            var at = landing + ahead;
-            var travel = Flat(at - state.From);
-            float onward = Vector3.Dot(travel, forward), sideways = Vector3.Dot(travel, right);
-            float longest = 2 * (most + walker.Behind(leg, _rhythm.Run)) + MathF.Max(walker.Pace, velocity.Length()) * seconds, widest = SideTravel * walker.Stride(leg);
-            at = state.From + forward * Math.Clamp(onward, -longest, longest) + right * Math.Clamp(sideways, -widest, widest);
-            at = Apart(i, at, forward, right);
-            at.Y = GroundAt(at, state.From.Y + walker.StepHeight + walker.Reach(leg))?.Y ?? state.From.Y;
-            // Never up a wall: where the ground at its aim stands higher over where the foot left than it could climb, the step
-            // ends short of it, at worst where it began.
-            for (int cut = 1; cut <= DownCuts && at.Y > state.From.Y + Climbable(walker, Flat(at - state.From).Length()); cut++)
-            {
-                at = Vector3.Lerp(at, state.From, cut / (float)DownCuts);
-                at.Y = cut == DownCuts ? state.From.Y : GroundAt(at, state.From.Y + walker.StepHeight + walker.Reach(leg))?.Y ?? state.From.Y;
-            }
-
-            // Down a slope it steps shorter: no further ahead than its leg reaches the ground from as low as its standing legs let
-            // the hip down. At its full stride every step down a steep slope came down out of reach, and it fell.
-            float low = Lowest(i) - leg.Ankle, within = walker.Reach(leg) * DownReach;
-            // From the hip itself as it will be: the foot's place under it lies off it on a slope.
-            var over = Hip(i) + velocity * left;
-            for (int cut = 1; cut <= DownCuts && Fits(at) is false; cut++)
-            {
-                var nearer = Vector3.Lerp(at, over, cut / (float)DownCuts);
-                nearer.Y = GroundAt(nearer, state.From.Y + walker.StepHeight + walker.Reach(leg))?.Y ?? state.From.Y;
-                if (Fits(nearer) || cut == DownCuts && nearer.Y > at.Y) at = nearer;
-            }
-
-            return (at, yaw + leg.Toes + turn * (left + stand / 2), landing);
-
-            bool Fits(Vector3 spot) => spot.Y >= low || Flat(spot - over).LengthSquared() + (low - spot.Y) * (low - spot.Y) <= within * within;
-        }
-
-        /// <summary>
-        /// Where leg <paramref name="i"/> puts its foot instead of <paramref name="at"/> to keep it off the feet of the legs before
-        /// and behind it: where its sole would come within their sizes of one of them as that stands now, it lands beside it, out
-        /// to its own side. Aimed by its own hip alone, a long stride put a hind foot into the fore leg of its side. Put down
-        /// short of the other foot instead, it stood too far behind its hip and its leg ran out of length.
-        /// </summary>
-        Vector3 Apart(int i, Vector3 at, Vector3 forward, Vector3 right)
-        {
-            var leg = walker.Legs[i];
-            for (int k = 0; k < walk.Legs.Length; k++)
-            {
-                var other = walker.Legs[k];
-                if (k == i || !walk.Legs[k].Planted || leg.Hip.Z + leg.Splay.Y == other.Hip.Z + other.Splay.Y) continue;
-                // One that steps next and leaves before this one lands is out of its way by then: avoided as it stands, the
-                // foot went out to its side on every running step and jumped back the moment the other left.
-                if (other.Group == walk.Next && _rhythm.Swing + _rhythm.Pause <= walk.Legs[i].Lasts) continue;
-
-                var off = Flat(at - walk.Legs[k].Foot);
-                float across = Vector3.Dot(off, right), along = Vector3.Dot(off, forward);
-                float wide = FootClear * (leg.Sole.X + other.Sole.X) / 2, far = FootClear * (leg.Sole.Y + other.Sole.Y) / 2;
-                if (MathF.Abs(across) >= wide || MathF.Abs(along) >= far) continue;
-
-                float side = MathF.Sign(leg.Hip.X + leg.Splay.X - other.Hip.X - other.Splay.X);
-                // Feet in one line: in toward the hip for a splayed leg (out, it ran out of length), out for one under its hip.
-                if (side == 0) side = leg.Splay.X != 0 ? -MathF.Sign(leg.Splay.X) : MathF.Sign(leg.Hip.X);
-                at += right * (wide * side - across);
-            }
-
-            return at;
-        }
-
-        /// <summary>
-        /// The lowest the hip of leg <paramref name="i"/> gets while the standing legs hold: as low as their knees bend
-        /// (<see cref="WalkerDefinition.Fold"/>), no higher than it is.
-        /// </summary>
-        float Lowest(int i)
-        {
-            float low = float.MinValue, origin = _frame.Origin.Y;
-            for (int k = 0; k < walk.Legs.Length; k++)
-                if (walk.Legs[k].Planted) low = MathF.Max(low, Ankle(walker.Legs[k], walk.Legs[k]).Y + walker.Rise(walker.Legs[k], walker.Fold) - (Hip(k).Y - origin));
-            return low == float.MinValue ? Hip(i).Y : MathF.Min(Hip(i).Y, low + Hip(i).Y - origin);
-        }
-
-        /// <summary>
-        /// A foot that hangs (it lost the ground: stretched past its length, or put down out of its reach) is carried to its place under
-        /// the hip as fast as a step carries it, lifted clear of the ground and no lower than the leg reaches, and stands there once the
-        /// ground is within its reach.
-        /// </summary>
-        void Hang(int i)
-        {
-            ref var state = ref walk.Legs[i];
-            var leg = walker.Legs[i];
-            var hip = Hip(i);
-            var way = Flat(Place(i, _frame.Yaw) - state.Foot);
-            float fastest = 2 * walker.Stride(leg) / _rhythm.Swing * dt, far = way.Length();
-            var at = far > fastest ? state.Foot + way * (fastest / far) : state.Foot + way;
-            float lowest = hip.Y - walker.Reach(leg) - leg.Ankle;
-            var top = GroundAt(at, hip.Y);
-            bool there = far <= fastest;
-            at.Y = there || top is not { } under ? lowest : MathF.Max(lowest, under.Y + walker.StepHeight);
-            (state.Foot, state.Yaw, state.Normal) = (at, _frame.Yaw + leg.Toes, _frame.Up);
-            if (there && top is { } ground && ground.Y >= lowest) Land(i, at with { Y = ground.Y }, _frame.Yaw + leg.Toes);
-            // At its place with no ground in its reach: it stands on what it has left.
-            else if (there) Trouble(i, HangCost * dt, Way);
-        }
-
-        /// <summary>
-        /// Puts a foot down at <paramref name="at"/> heading <paramref name="yaw"/>: its sole laid on the ground under its corners and
-        /// middle as flat as its ankle tilts (on the highest of them), the points that rest on the ground found, and its ground's type.
-        /// It stands only where its leg reaches; else it hangs.
-        /// </summary>
-        void Land(int i, Vector3 at, float yaw)
-        {
-            ref var state = ref walk.Legs[i];
-            var leg = walker.Legs[i];
-            var heading = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
-            var half = leg.Sole / 2;
-            Span<float> heights = stackalloc float[5];
-            Span<Vector2> places = stackalloc Vector2[5];
-            bool building = false;
-            for (int k = 0; k < 5; k++)
-            {
-                places[k] = k < 4 ? Corners[k] * half : Vector2.Zero;
-                var point = at + Vector3.Transform(new Vector3(places[k].X, 0, places[k].Y), heading);
-                var top = GroundAt(point, at.Y + walker.StepHeight);
-                heights[k] = top?.Y ?? at.Y;
-                if (k == 4) building = top is { Building: true };
-            }
-
-            // The plane through the five, least squares (the corners lie symmetric round the middle).
-            float mean = 0, sx = 0, sz = 0;
-            for (int k = 0; k < 5; k++) (mean, sx, sz) = (mean + heights[k] / 5, sx + places[k].X * heights[k], sz + places[k].Y * heights[k]);
-            float bx = sx / (4 * half.X * half.X), bz = sz / (4 * half.Y * half.Y);
-            float steepness = 1 - Vector3.Normalize(new Vector3(-bx, 1, -bz)).Y;
-            float slope = MathF.Sqrt(bx * bx + bz * bz), most = MathF.Tan(walker.AnkleTilt);
-            var downhill = Vector3.Transform(new Vector3(-bx, 0, -bz), heading);
-            float steeper = MathF.Atan(slope) - walker.AnkleTilt;
-            if (slope > most) (bx, bz) = (bx * most / slope, bz * most / slope);
-
-            float rise = float.MinValue;
-            for (int k = 0; k < 5; k++) rise = MathF.Max(rise, heights[k] - (mean + bx * places[k].X + bz * places[k].Y));
-            mean += rise;
-            byte rests = 0;
-            for (int k = 0; k < 5; k++)
-                if (heights[k] >= mean + bx * places[k].X + bz * places[k].Y - RestSlack) rests |= (byte)(1 << k);
-
-            var normal = Vector3.Transform(Vector3.Normalize(new Vector3(-bx, 1, -bz)), heading);
-            (state.Foot, state.Yaw, state.Normal, state.Rests) = (at with { Y = mean }, yaw, normal, rests);
-            state.Ground = ground.At(state.Foot, building, steepness);
-            state.Push = 0;
-            state.Planted = Vector3.Distance(Hip(i), Ankle(leg, state)) <= walker.Reach(leg) * Overstretch;
-            // Coming down out of its leg's reach (the ground fell away further than its knees let the body down): it steps into
-            // nothing and goes over the way it went.
-            if (!state.Planted && state.Swings && state.Foot.Y < Hip(i).Y) Trouble(i, MissCost, Way);
-            if (state.Planted) Footing(i, steeper, new Vector2(downhill.X, downhill.Z));
-            if (state.Planted && state.Swings) Kick(leg.Group, -1);
-        }
-
-        /// <summary>
-        /// What a foot just put down costs the balance: standing on ground steeper than its ankle takes, and put down off the ground's plane
-        /// through the other standing feet (a step up or down, a rock), the more so the faster it goes.
-        /// </summary>
-        void Footing(int i, float steeper, Vector2 downhill)
-        {
-            var foot = walk.Legs[i].Foot;
-            if (steeper > 0) Trouble(i, SteepCost * steeper / walker.AnkleTilt, downhill);
-
-            float off = 0;
-            for (int k = 0; k < walk.Legs.Length; k++)
-            {
-                if (k == i || !walk.Legs[k].Planted) continue;
-
-                var other = walk.Legs[k].Foot;
-                off = MathF.Max(off, MathF.Abs(foot.Y - other.Y - Vector2.Dot(grade, new Vector2(foot.X - other.X, foot.Z - other.Z))));
-            }
-
-            float rough = off / walker.Reach(walker.Legs[i]) - RoughFree;
-            if (rough > 0) Trouble(i, RoughCost * rough * float.Lerp(0.5f, 1, Going), Way);
-        }
-
-        /// <summary>
-        /// What the bad footing of leg <paramref name="i"/> (a trip, a step into nothing, a steep or rough landing, a foot that
-        /// hangs) costs the balance. On four legs one leg's costs nothing, whatever it is; with a second one in trouble
-        /// (this step, or hanging) it costs <see cref="TwoLegs"/> of it; with a third it falls. On more legs one more for each
-        /// further pair: on six, three landing badly at once is a tripod's every step on rough ground, and it fell on that. That a
-        /// single leg costs nothing is decided by the user; a blow always costs.
-        /// </summary>
-        void Trouble(int i, float amount, Vector2 toward)
-        {
-            if (walk.Legs.Length < 4)
-            {
-                Disturb(walk, amount, toward, Drain.Footing);
-                return;
-            }
-
-            walk.Troubled |= 1 << i;
-            int others = 0;
-            for (int k = 0; k < walk.Legs.Length; k++)
-                if (k != i && ((walk.Troubled >> k & 1) != 0 || !walk.Legs[k].Planted && !walk.Legs[k].Swings)) others++;
-            // A side with no foot on the ground and none on its way down holds nothing up: decided by the user, whatever the count. A leg on the
-            // middle line is on neither side.
-            int side = WalkerDefinition.Side(walker.Legs[i]);
-            bool held = side == 0;
-            for (int k = 0; k < walk.Legs.Length && !held; k++)
-                held = WalkerDefinition.Side(walker.Legs[k]) == side && (walk.Legs[k].Planted || walk.Legs[k].Swings);
-            if (!held)
-            {
-                Disturb(walk, 1, toward, Drain.Footing);
-                return;
-            }
-
-            // As many legs as step together but one may be in trouble for nothing (one of four, two of six).
-            int free = walk.Legs.Length / 2 - 1;
-            if (others >= free) Disturb(walk, others == free ? amount * TwoLegs : 1, toward, Drain.Footing);
-        }
-
-        TopHit? GroundAt(Vector3 point, float over) => physics.Floor(point.X, point.Z, over, v.Id.Value);
     }
 
     static float Smooth(float t) => t * t * (3 - 2 * t);

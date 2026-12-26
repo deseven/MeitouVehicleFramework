@@ -524,8 +524,9 @@ internal sealed class CombatTrace : ITickSystem, ICombatHitObserver, IKnockoutOb
         {
             Begin(world.Tick, "balance").I("v", v.Id.Value).N("bal", walk.Balance).N("speed", v.GroundSpeed / Unit).N("turn", walk.Turn)
                 .N("knock", drained[(int)WalkerDynamics.Drain.Knock]).N("spin", drained[(int)WalkerDynamics.Drain.Spin])
-                .N("torn", drained[(int)WalkerDynamics.Drain.Torn]).N("footing", drained[(int)WalkerDynamics.Drain.Footing])
-                .S("intent", Name(fight.Intent)).I("near", fight.Picture.Near).B("toppling", walk.Toppling).End();
+                .N("torn", drained[(int)WalkerDynamics.Drain.Torn])
+                .N("footing", drained[(int)WalkerDynamics.Drain.Trip] + drained[(int)WalkerDynamics.Drain.Miss] + drained[(int)WalkerDynamics.Drain.Rough] + drained[(int)WalkerDynamics.Drain.Slide])
+                .N("tip", drained[(int)WalkerDynamics.Drain.Tip]).S("intent", Name(fight.Intent)).I("near", fight.Picture.Near).B("toppling", walk.Toppling).End();
         }
 
         Array.Clear(drained);

@@ -7,7 +7,8 @@ namespace VehicleFramework.Vehicles;
 /// The spot a plan really heads for: the goal as it was given when the vehicle (its whole convoy) fits there on
 /// ground it can stand on, else the nearest spot round it where it does. A goal set on the map lands on a mountain top, in a rock or in
 /// a lake as often as not, and the plan then had nowhere to end. Nor does it end under another vehicle's body or on another's spot
-/// (<see cref="RoutePlanner.Ask.Taken"/>). Whether the spot can be reached is the plan's to find out.
+/// (<see cref="RoutePlanner.Ask.Taken"/>). A walker stands on any slope its map leaves open and needs room only from what stands there. Whether
+/// the spot can be reached is the plan's to find out.
 /// </summary>
 internal static class GoalFit
 {
@@ -21,8 +22,9 @@ internal static class GoalFit
     /// <summary>
     /// The spot nearest <paramref name="goal"/> with <paramref name="room"/> units of even, open ground round it that the vehicle
     /// drives up (<paramref name="climb"/>, by ground type), outside <paramref name="blocks"/>; the goal itself when none is found.
+    /// <paramref name="from"/>: where the vehicle stands.
     /// </summary>
-    public static Vector3 Find(GroundMap map, Vector3 goal, float room, float[] climb, IReadOnlyList<GroundPaths.Block>? blocks = null)
+    public static Vector3 Find(GroundMap map, Vector3 goal, float room, float[] climb, IReadOnlyList<GroundPaths.Block>? blocks = null, Vector3? from = null)
     {
         float need = room / GroundMap.Cell + 0.5f;
         foreach (int reach in Reaches)
@@ -31,9 +33,11 @@ internal static class GoalFit
             var costs = new byte[side * side];
             var heights = new float[side * side];
             var types = new byte[side * side];
-            map.Read(x0, z0, side, costs, heights, types);
+            var sheer = new bool[side * side];
+            map.Read(x0, z0, side, costs, heights, types, sheer);
             // One that wades (a walker) stands in the water its map leaves open.
-            var clear = Clearance(costs, heights, types, side, climb, map.Depth > GroundMap.Deep, Blocked(blocks, x0, z0, side));
+            var clear = Clearance(costs, heights, types, side, map.Feet is null ? climb : null, sheer, map.Depth > GroundMap.Deep, Blocked(blocks, x0, z0, side));
+            var led = map.Feet is null ? null : Led(costs, side, from is { } start ? (GroundMap.CellOf(start.X) - x0, GroundMap.CellOf(start.Z) - z0) : null);
 
             // The fitting cell nearest the middle.
             int best = -1;
@@ -43,7 +47,8 @@ internal static class GoalFit
                 for (int x = 0; x < side; x++)
                 {
                     float distance = (x - reach) * (x - reach) + (z - reach) * (z - reach);
-                    if (clear[z * side + x] >= need && distance < bestDistance) (best, bestDistance) = (z * side + x, distance);
+                    int cell = z * side + x;
+                    if (clear[cell] >= need && !sheer[cell] && led?[cell] != false && distance < bestDistance) (best, bestDistance) = (cell, distance);
                 }
             }
 
@@ -59,9 +64,10 @@ internal static class GoalFit
 
     /// <summary>
     /// Each cell's distance (cells) to the nearest ground a vehicle does not stand on: closed, costlier than <see cref="MostCost"/>,
-    /// under water, or steeper than it drives up; the window's edge counts as such (what lies past it is not known).
+    /// under water, or steeper than it drives up; the window's edge counts as such (what lies past it is not known). For a walker (no
+    /// <paramref name="climb"/>) only what is closed, and not for its feet alone (<paramref name="sheer"/>).
     /// </summary>
-    static float[] Clearance(byte[] costs, float[] heights, byte[] types, int side, float[] climb, bool wades, bool[]? blocked)
+    static float[] Clearance(byte[] costs, float[] heights, byte[] types, int side, float[]? climb, bool[] sheer, bool wades, bool[]? blocked)
     {
         const float Far = 1e6f, Diagonal = 1.4142135f;
         var near = new float[side * side];
@@ -71,8 +77,9 @@ internal static class GoalFit
             {
                 int c = z * side + x;
                 bool edge = x == 0 || z == 0 || x == side - 1 || z == side - 1;
-                bool bad = edge || blocked is not null && blocked[c] || costs[c] == GroundMap.Closed || costs[c] / GroundMap.Unit > MostCost || !wades && types[c] == (byte)GroundType.Water;
-                if (!bad)
+                bool bad = edge || blocked is not null && blocked[c] || costs[c] == GroundMap.Closed && !sheer[c] || climb is not null && costs[c] / GroundMap.Unit > MostCost
+                    || !wades && types[c] == (byte)GroundType.Water;
+                if (!bad && climb is not null)
                 {
                     float fallX = (heights[c + 1] - heights[c - 1]) / (2 * GroundMap.Cell), fallZ = (heights[c + side] - heights[c - side]) / (2 * GroundMap.Cell);
                     float limit = climb[types[c]];
@@ -102,6 +109,38 @@ internal static class GoalFit
         }
 
         return near;
+    }
+
+    /// <summary>
+    /// The cells of a walker's window that open ground leads to from the window's edge or from where the walker stands (<paramref name="from"/>, a
+    /// column and a row): on a slope about as steep as its feet take, open ground lies in patches it can't get to.
+    /// </summary>
+    static bool[] Led(byte[] costs, int side, (int X, int Z)? from)
+    {
+        var led = new bool[side * side];
+        var queue = new Queue<int>();
+        void Reach(int x, int z)
+        {
+            if (x < 0 || z < 0 || x >= side || z >= side || led[z * side + x] || costs[z * side + x] == GroundMap.Closed) return;
+
+            led[z * side + x] = true;
+            queue.Enqueue(z * side + x);
+        }
+
+        for (int k = 0; k < side; k++)
+        {
+            Reach(k, 0);
+            Reach(k, side - 1);
+            Reach(0, k);
+            Reach(side - 1, k);
+        }
+
+        if (from is { } start) Reach(start.X, start.Z);
+        while (queue.TryDequeue(out int cell))
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) Reach(cell % side + dx, cell / side + dz);
+
+        return led;
     }
 
     /// <summary>

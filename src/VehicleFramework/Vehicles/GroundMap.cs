@@ -8,9 +8,10 @@ namespace VehicleFramework.Vehicles;
 /// What the ground costs a ground vehicle to cross, in cells of <see cref="Cell"/> units worked out a block at a time and
 /// kept: a cell is closed where the ground (the terrain at full resolution) is steeper than 30°, a ridge would lift a body's wheels off it, the
 /// water over it is too deep, or the collision stands in the band a body passes through above it (any face of a rock's or a wreck's, a
-/// building's wall but not its floor); open ground costs more the steeper it is past 15° and the deeper its water. Pure reads of the ground and the
-/// collision, safe on any thread; a block whose collision is still being read is worked out without it, at least <see cref="UnknownCost"/>
-/// a cell, and not kept.
+/// building's wall but not its floor); open ground costs more the steeper it is past 15° and the deeper its water. A walker's goes by what its
+/// feet take instead (<see cref="Reach.Feet"/>): the slope of the ground its stance spans, not a cell's edges and bends, which its legs take up,
+/// and the height of what stands there. Pure reads of the ground and the collision, safe on any thread; a block whose collision is still being
+/// read is worked out without it, at least <see cref="UnknownCost"/> a cell, and not kept.
 /// </summary>
 internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironment? statics, GroundKinds? types = null, GroundMap.Reach? reach = null)
 {
@@ -24,6 +25,12 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// </summary>
     public readonly record struct Reach(float Step, float Clearance, int Span, float Height, float Depth)
     {
+        /// <summary>
+        /// What a walker's feet take of the ground, its <see cref="Step"/> then how high a thing they step on or over (null: a vehicle on wheels or
+        /// tracks, or a convoy with one in it, whose rules are the stricter).
+        /// </summary>
+        public WalkerFooting? Feet { get; init; }
+
         public static readonly Reach Least = new(Steep * Cell, LeastClearance, RidgeSpan, Top, Deep);
 
         /// <summary>
@@ -52,17 +59,17 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         }
 
         /// <summary>
-        /// What a walker gets over: a step of <see cref="StepShare"/> of what its feet are lifted, and a ridge as high as its body stands over
-        /// its soles over half its stride.
+        /// What a walker gets over: what its feet take (<see cref="WalkerFooting"/>), and a ridge over half its stride as high as its body stands
+        /// over its soles.
         /// </summary>
         static Reach Walking(VehicleDefinition d, WalkerDefinition walker)
         {
             float contact = walker.Legs.Min(l => l.Hip.Y - walker.HipHeight(l));
-            // Its feet hold a slope as steep as its ankles tilt: a cell's rise by that.
-            float step = MathF.Floor(MathF.Max(StepShare * walker.StepHeight, MathF.Tan(walker.AnkleTilt) * Cell) / Round) * Round, clearance = MathF.Floor((-d.Size.Y / 2 - contact) / Round) * Round;
+            float clearance = MathF.Floor((-d.Size.Y / 2 - contact) / Round) * Round;
             float top = d.Boxes.Select(b => b.Centre.Y + b.Size.Y / 2).Append(d.Size.Y / 2).Max();
             float height = MathF.Max(Least.Height, MathF.Ceiling((top - contact) / Round) * Round);
-            var reach = Least with { Step = MathF.Max(Least.Step, step), Height = height, Depth = Wading(d) };
+            var feet = WalkerFooting.Of(d);
+            var reach = Least with { Step = MathF.Max(Least.Step, feet.Step), Height = height, Depth = Wading(d), Feet = feet };
             if (clearance <= Least.Clearance) return reach;
 
             return reach with { Clearance = clearance, Span = Math.Max(RidgeSpan, (int)(walker.Legs.Min(walker.Stride) / Cell)) };
@@ -73,12 +80,13 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         /// </summary>
         public Reach With(Reach other) =>
             new(MathF.Min(Step, other.Step), MathF.Min(Clearance, other.Clearance), Math.Max(Span, other.Span), MathF.Max(Height, other.Height),
-                MathF.Min(Depth, other.Depth));
+                MathF.Min(Depth, other.Depth)) { Feet = other.Feet is { } theirs ? Feet?.With(theirs) : null };
     }
 
     readonly Reach _reach = reach ?? Reach.Least;
 
     public float Depth => _reach.Depth;
+    public WalkerFooting? Feet => _reach.Feet;
 
     /// <summary>
     /// A cell's edge (units).
@@ -107,6 +115,10 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     /// The least up of a collision face's normal that is a floor to drive on, not a wall (cos 30°).
     /// </summary>
     const float FloorUp = 0.866f;
+    /// <summary>
+    /// How far over and under a cell what stands beside it counts (units): however high.
+    /// </summary>
+    const float Upright = 1e4f;
     /// <summary>
     /// The length of a collision face's normal (twice its area) under which the face is degenerate and skipped.
     /// </summary>
@@ -170,9 +182,9 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
     /// <summary>
     /// A block's cells: each one's cost, its ground's height and its ground's type (<see cref="GroundType"/>; what a search's climb is
-    /// measured by, <see cref="ClimbLimits"/>).
+    /// measured by, <see cref="ClimbLimits"/>), and on a walker's map whether it is closed only for its feet (<see cref="CellAt"/>).
     /// </summary>
-    sealed record Block(byte[] Costs, float[] Heights, byte[] Types);
+    sealed record Block(byte[] Costs, float[] Heights, byte[] Types, bool[]? Sheer);
 
     /// <summary>
     /// The map of the last ground search (the dev console's ground view; null before the first).
@@ -219,9 +231,9 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     public void Read(int x, int z, int side, byte[] costs) => Read(x, z, side, costs, null, null);
 
     /// <summary>
-    /// As <see cref="Read(int, int, int, byte[])"/>, with each cell's ground height and type too.
+    /// As <see cref="Read(int, int, int, byte[])"/>, with each cell's ground height and type too, and whether it is sheer (<see cref="CellAt"/>).
     /// </summary>
-    public void Read(int x, int z, int side, byte[] costs, float[]? heights, byte[]? types)
+    public void Read(int x, int z, int side, byte[] costs, float[]? heights, byte[]? types, bool[]? sheer = null)
     {
         for (int bz = z >> Shift; bz <= (z + side - 1) >> Shift; bz++)
         {
@@ -236,6 +248,9 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                     Array.Copy(block.Costs, from, costs, to, x1 - x0);
                     if (heights is not null) Array.Copy(block.Heights, from, heights, to, x1 - x0);
                     if (types is not null) Array.Copy(block.Types, from, types, to, x1 - x0);
+                    if (sheer is null) continue;
+                    if (block.Sheer is not null) Array.Copy(block.Sheer, from, sheer, to, x1 - x0);
+                    else Array.Clear(sheer, to, x1 - x0);
                 }
             }
         }
@@ -243,13 +258,14 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
     /// <summary>
     /// The cell in column <paramref name="x"/> and row <paramref name="z"/>: its cost, its ground's height and type, its block worked out
-    /// when it is not kept.
+    /// when it is not kept. Sheer: it is closed to a walker's feet alone, too steep to stand on. Its body needs no room beside such ground, as it
+    /// does beside what stands in its way.
     /// </summary>
-    public (byte Cost, float Height, byte Type) CellAt(int x, int z)
+    public (byte Cost, float Height, byte Type, bool Sheer) CellAt(int x, int z)
     {
         var block = _worked.Blocks.TryGetValue((x >> Shift, z >> Shift), out var known) ? known : Build(x >> Shift, z >> Shift);
         int at = (z & (Side - 1)) * Side + (x & (Side - 1));
-        return (block.Costs[at], block.Heights[at], block.Types[at]);
+        return (block.Costs[at], block.Heights[at], block.Types[at], block.Sheer?[at] == true);
     }
 
     /// <summary>
@@ -274,6 +290,22 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         bool known = _worked.Blocks.TryGetValue((cx >> Shift, cz >> Shift), out var block);
         cost = known ? block!.Costs[(cz & (Side - 1)) * Side + (cx & (Side - 1))] : Closed;
         return known;
+    }
+
+    /// <summary>
+    /// What a cell at a point that <paramref name="cost"/>s that much counts for in how fast it is gone over: on a walker's map without what the
+    /// water over it costs, which doesn't trip its feet.
+    /// </summary>
+    public float Roughness(float x, float z, float cost) =>
+        _reach.Feet is not null && TryType(x, z, out byte type) && type == (byte)GroundType.Water ? cost / ShallowCost : cost;
+
+    /// <summary>
+    /// Whether the cell at a point is sheer (<see cref="CellAt"/>); false while its block is not worked out.
+    /// </summary>
+    public bool Sheer(float x, float z)
+    {
+        int cx = CellOf(x), cz = CellOf(z);
+        return _worked.Blocks.TryGetValue((cx >> Shift, cz >> Shift), out var block) && block.Sheer?[(cz & (Side - 1)) * Side + (cx & (Side - 1))] == true;
     }
 
     /// <summary>
@@ -312,8 +344,9 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
     {
         var worked = _worked;
 
-        // The corners, and more round the block for the bend and the ridge.
-        int margin = Math.Max(BendSpan, _reach.Span), wide = Side + 1 + 2 * margin;
+        // The corners, and more round the block for the bend and the ridge, or for a walker's stance.
+        var feet = _reach.Feet;
+        int margin = Math.Max(feet?.Span ?? BendSpan, _reach.Span), wide = Side + 1 + 2 * margin;
         float x0 = (bx << Shift) * Cell, z0 = (bz << Shift) * Cell;
         Span<float> heights = stackalloc float[wide * wide];
         for (int k = 0; k < wide; k++)
@@ -322,6 +355,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         var block = new byte[Side * Side];
         var grounds = new float[Side * Side];
         var kinds = new byte[Side * Side];
+        var sheer = feet is null ? null : new bool[Side * Side];
         for (int k = 0; k < Side; k++)
         {
             for (int i = 0; i < Side; i++)
@@ -329,6 +363,15 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 int corner = (k + margin) * wide + i + margin;
                 float a = heights[corner], b = heights[corner + 1], c = heights[corner + wide], d = heights[corner + wide + 1];
                 grounds[k * Side + i] = (a + b + c + d) / 4;
+                if (feet is not null)
+                {
+                    int cell = k * Side + i;
+                    float over = WorldWater.Height - Ground(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell);
+                    kinds[cell] = (byte)Type(x0 + (i + 0.5f) * Cell, z0 + (k + 0.5f) * Cell, over);
+                    (block[cell], sheer![cell]) = Trodden(feet, heights, corner, wide, (GroundType)kinds[cell], over);
+                    continue;
+                }
+
                 float rise = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(d - c)), MathF.Max(MathF.Abs(c - a), MathF.Abs(d - b)));
                 float bend = MathF.Max(MathF.Max(Bend(heights, corner, wide), Bend(heights, corner + 1, wide)),
                     MathF.Max(Bend(heights, corner + wide, wide), Bend(heights, corner + wide + 1, wide)));
@@ -340,7 +383,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
             }
         }
 
-        bool whole = Stand(block, grounds, x0, z0);
+        bool whole = Stand(block, sheer, grounds, x0, z0);
         if (!whole)
         {
             byte unknown = (byte)(UnknownCost * Unit);
@@ -348,11 +391,48 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
                 if (block[c] < unknown) block[c] = unknown;
         }
 
-        var built = new Block(block, grounds, kinds);
+        var built = new Block(block, grounds, kinds, sheer);
         kept = whole;
         if (kept) worked.Blocks[(bx, bz)] = built;
 
         return built;
+    }
+
+    /// <summary>
+    /// A cell of a walker's map from the ground's heights at the corners round it (<paramref name="corner"/>: its first; <paramref name="wide"/> a
+    /// row) and the depth of the water over it: what it costs its feet, and whether it is closed to them alone. What of their most it takes is the
+    /// slope of the plane through the ground its stance spans round it (<see cref="WalkerFooting.Span"/>), or how near the steepest stretch of two
+    /// cells in it comes to what its feet hold at all (<see cref="WalkerFooting.Holds"/>): it stands across a short bank, but each foot on it.
+    /// </summary>
+    (byte Cost, bool Sheer) Trodden(WalkerFooting feet, ReadOnlySpan<float> heights, int corner, int wide, GroundType type, float depth)
+    {
+        int span = feet.Span;
+        float alongX = 0, alongZ = 0, spread = 0;
+        for (int k = -span; k <= span + 1; k++)
+        {
+            for (int i = -span; i <= span + 1; i++)
+            {
+                float h = heights[corner + k * wide + i] - heights[corner];
+                alongX += (i - 0.5f) * h;
+                alongZ += (k - 0.5f) * h;
+                spread += (i - 0.5f) * (i - 0.5f);
+            }
+        }
+
+        float ridge = float.MinValue, rise = 0;
+        foreach (int at in (ReadOnlySpan<int>)[corner, corner + 1, corner + wide, corner + wide + 1])
+        {
+            float x = heights[at + 1] - heights[at - 1], z = heights[at + wide] - heights[at - wide];
+            rise = MathF.Max(rise, x * x + z * z);
+            ridge = MathF.Max(ridge, Ridge(heights, at, wide, _reach.Span));
+        }
+
+        float slope = MathF.Sqrt(alongX * alongX + alongZ * alongZ) / (spread * Cell), bank = MathF.Sqrt(rise) / (2 * Cell);
+        float share = MathF.Max(slope / feet[type], bank / feet.Holds(type));
+        if (ridge > _reach.Clearance || depth > _reach.Depth) return (Closed, false);
+        if (share > 1) return (Closed, true);
+
+        return ((byte)MathF.Min(Closed - 1, MathF.Round(feet.Cost(share) * (depth > 0 ? ShallowCost : 1) * Unit)), false);
     }
 
     /// <summary>
@@ -414,24 +494,26 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
     /// <summary>
     /// Closes the block's cells a face of the collision crosses in the band above their ground: any face of the foliage's (rocks, wrecks), a
-    /// building's only when steep (its floors are driven on). False while some of the collision is not
-    /// known yet.
+    /// building's only when steep (its floors are driven on). What is lower than a walker's step (<see cref="Reach.Step"/>) it steps on: it costs
+    /// one that balances over its feet by its height, as far as those reach beside its way (<see cref="WalkerFooting.Wide"/>). False while some of
+    /// the collision is not known yet.
     /// </summary>
-    bool Stand(byte[] block, float[] grounds, float x0, float z0)
+    bool Stand(byte[] block, bool[]? sheer, float[] grounds, float x0, float z0)
     {
         if (statics is null) return true;
 
         var triangles = s_triangles ??= [];
         triangles.Clear();
-        var min = new Vector3(x0, 0, z0);
-        var max = new Vector3(x0 + Side * Cell, 0, z0 + Side * Cell);
+        float wide = _reach.Feet?.Wide ?? 0;
+        var min = new Vector3(x0 - wide, 0, z0 - wide);
+        var max = new Vector3(x0 + Side * Cell + wide, 0, z0 + Side * Cell + wide);
         long clock = PlanClock.Start();
         bool whole;
         int buildings;
 
         // A plan's worker takes the collision from the patches kept for the plans (CollisionPatches: it waits for them); any other
         // thread asks the host for this block alone and goes on without what is not read yet.
-        if (Patient) whole = (_patches ??= new CollisionPatches(statics)).Block((int)MathF.Round(x0 / (Side * Cell)), (int)MathF.Round(z0 / (Side * Cell)), triangles, out buildings);
+        if (Patient) whole = (_patches ??= new CollisionPatches(statics, wide)).Block((int)MathF.Round(x0 / (Side * Cell)), (int)MathF.Round(z0 / (Side * Cell)), triangles, out buildings);
         else
         {
             whole = statics.Buildings(min, max, triangles);
@@ -441,7 +523,8 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
         PlanClock.Stop(PlanClock.Work.Collision, clock);
 
-        var extent = new Vector3(Cell / 2, (_reach.Height - Step) / 2, Cell / 2);
+        float low = _reach.Feet is null ? Step : _reach.Step;
+        Vector3 extent = new(Cell / 2, (_reach.Height - low) / 2, Cell / 2), beside = extent + new Vector3(wide, Upright, wide);
         for (int t = 0; t + 2 < triangles.Count; t += 3)
         {
             var (a, b, c) = (triangles[t], triangles[t + 1], triangles[t + 2]);
@@ -452,18 +535,31 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
             // A building's flat face is a floor to drive on; a rock's or a wreck's is not (a car climbed a scrap plate and hung on it).
             if (t < buildings && MathF.Abs(normal.Y) > FloorUp * length) continue;
 
-            int i0 = Math.Max(0, (int)MathF.Floor((MathF.Min(a.X, MathF.Min(b.X, c.X)) - x0) / Cell));
-            int i1 = Math.Min(Side - 1, (int)MathF.Floor((MathF.Max(a.X, MathF.Max(b.X, c.X)) - x0) / Cell));
-            int k0 = Math.Max(0, (int)MathF.Floor((MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) - z0) / Cell));
-            int k1 = Math.Min(Side - 1, (int)MathF.Floor((MathF.Max(a.Z, MathF.Max(b.Z, c.Z)) - z0) / Cell));
+            byte trips = 0;
+            if (wide > 0)
+            {
+                var top = a.Y > b.Y ? a.Y > c.Y ? a : c : b.Y > c.Y ? b : c;
+                trips = (byte)MathF.Round(_reach.Feet!.Cost((top.Y - Ground(top.X, top.Z)) / low) * Unit);
+            }
+
+            int i0 = Math.Max(0, (int)MathF.Floor((MathF.Min(a.X, MathF.Min(b.X, c.X)) - wide - x0) / Cell));
+            int i1 = Math.Min(Side - 1, (int)MathF.Floor((MathF.Max(a.X, MathF.Max(b.X, c.X)) + wide - x0) / Cell));
+            int k0 = Math.Max(0, (int)MathF.Floor((MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) - wide - z0) / Cell));
+            int k1 = Math.Min(Side - 1, (int)MathF.Floor((MathF.Max(a.Z, MathF.Max(b.Z, c.Z)) + wide - z0) / Cell));
             for (int k = k0; k <= k1; k++)
             {
                 for (int i = i0; i <= i1; i++)
                 {
-                    if (block[k * Side + i] == Closed) continue;
+                    int cell = k * Side + i;
+                    if (block[cell] == Closed && sheer?[cell] != true) continue;
 
-                    var centre = new Vector3(x0 + (i + 0.5f) * Cell, grounds[k * Side + i] + (Step + _reach.Height) / 2, z0 + (k + 0.5f) * Cell);
-                    if (WaterPaths.Grid.TriangleOverlapsBox(a - centre, b - centre, c - centre, extent)) block[k * Side + i] = Closed;
+                    var centre = new Vector3(x0 + (i + 0.5f) * Cell, grounds[cell] + (low + _reach.Height) / 2, z0 + (k + 0.5f) * Cell);
+                    if (WaterPaths.Grid.TriangleOverlapsBox(a - centre, b - centre, c - centre, extent))
+                    {
+                        block[cell] = Closed;
+                        if (sheer is not null) sheer[cell] = false;
+                    }
+                    else if (trips > block[cell] && WaterPaths.Grid.TriangleOverlapsBox(a - centre, b - centre, c - centre, beside)) block[cell] = trips;
                 }
             }
         }

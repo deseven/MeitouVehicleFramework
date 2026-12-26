@@ -6,7 +6,8 @@ namespace VehicleFramework.Vehicles;
 /// A ground vehicle's way over the ground near it: A* over a window of the <see cref="GroundMap"/> round the vehicle and
 /// its target, the cells nearer a closed one than the body's half width closed too and those a little farther costing more, the ground the
 /// vehicle cannot turn onto from where it heads (inside its turning circles, close behind it) costing more; then the corners a straight line over
-/// ground no worse can skip are dropped. A target no way leads to gets the way to the cell reached nearest it. Safe on any thread.
+/// ground no worse can skip are dropped. A target no way leads to gets the way to the cell reached nearest it. A walker keeps no room beside ground
+/// closed for its slope alone: its map says of each cell what its feet stand on there (<see cref="GroundMap.CellAt"/>). Safe on any thread.
 /// </summary>
 internal static class GroundPaths
 {
@@ -79,7 +80,8 @@ internal static class GroundPaths
         IReadOnlyList<Block> Blocks)
     {
         /// <summary>
-        /// The steepest ground the vehicle drives up, by ground type (<see cref="ClimbLimits"/>; null: any the map leaves open).
+        /// The steepest ground the vehicle drives up, by ground type (<see cref="ClimbLimits"/>; null: any the map leaves open, as a walker's
+        /// always is).
         /// </summary>
         public float[]? Climb { get; init; }
         /// <summary>
@@ -116,7 +118,7 @@ internal static class GroundPaths
         public readonly float[] Height = new float[Side * Side];
         public float[]? Climb;
         public float Tilt;
-        public readonly bool[] Road = new bool[Side * Side];
+        public readonly bool[] Road = new bool[Side * Side], Sheer = new bool[Side * Side];
         public readonly float[] Cost = new float[Side * Side], Near = new float[Side * Side], Run = new float[Side * Side], Dear = new float[Side * Side];
         public readonly int[] From = new int[Side * Side];
         public readonly PriorityQueue<int, float> Queue = new();
@@ -216,7 +218,7 @@ internal static class GroundPaths
         if (!worth || cells.Count < 2 && off is null) return Found.None with { Reached = reached, Whole = whole };
 
         int target = CellAt(s, Flat(ask.Target));
-        var end = final && s.Near[target] >= s.Need ? ask.Target : (Vector3?)null;
+        var end = final && Roomy(s, target) ? ask.Target : (Vector3?)null;
         // A search that ended near the goal without reaching its cell: the goal is the way's last point only when the straight
         // leg to it is open (a goal with room behind a wall is not).
         if (end is not null && cells[^1] != target && !Clear(s, Point(s, cells[^1]), Flat(ask.Target), MathF.Max(s.Cost[cells[^1]], s.Cost[target])))
@@ -252,8 +254,8 @@ internal static class GroundPaths
     /// </summary>
     static void Fill(GroundMap map, Scratch s, Ask ask)
     {
-        map.Read(s.X, s.Z, Side, s.Ground, s.Height, s.Type);
-        s.Climb = ask.Climb;
+        map.Read(s.X, s.Z, Side, s.Ground, s.Height, s.Type, s.Sheer);
+        s.Climb = map.Feet is null ? ask.Climb : null;
         s.Tilt = ask.Tilt ?? float.MaxValue;
         for (int c = 0; c < s.Cost.Length; c++) s.Cost[c] = s.Ground[c] == GroundMap.Closed ? float.PositiveInfinity : s.Ground[c] / GroundMap.Unit;
 
@@ -323,7 +325,7 @@ internal static class GroundPaths
                 {
                     int c = z * Side + x;
                     if (block.Cost > 1) s.Dear[c] = MathF.Max(s.Dear[c], block.Cost);
-                    else s.Cost[c] = float.PositiveInfinity;
+                    else (s.Cost[c], s.Sheer[c]) = (float.PositiveInfinity, false);
                 }
     }
 
@@ -351,13 +353,13 @@ internal static class GroundPaths
     }
 
     /// <summary>
-    /// Each cell's distance to the nearest closed one (cells; two chamfer passes).
+    /// Each cell's distance to the nearest closed one but the sheer (cells; two chamfer passes).
     /// </summary>
     static void Distances(Scratch s)
     {
         const float Far = 1e6f, Diagonal = 1.4142135f;
         var near = s.Near;
-        for (int c = 0; c < near.Length; c++) near[c] = float.IsPositiveInfinity(s.Cost[c]) ? 0 : Far;
+        for (int c = 0; c < near.Length; c++) near[c] = float.IsPositiveInfinity(s.Cost[c]) && !s.Sheer[c] ? 0 : Far;
 
         for (int z = 0; z < Side; z++)
         {
@@ -389,6 +391,11 @@ internal static class GroundPaths
     }
 
     /// <summary>
+    /// Whether the body has its room round <paramref name="cell"/>.
+    /// </summary>
+    static bool Roomy(Scratch s, int cell) => s.Near[cell] >= s.Need && !s.Sheer[cell];
+
+    /// <summary>
     /// The window's cell holding a point (clamped into it).
     /// </summary>
     static int CellAt(Scratch s, Vector2 p) =>
@@ -407,7 +414,7 @@ internal static class GroundPaths
     /// </summary>
     static (List<int> Cells, bool Reached, bool Worth) Search(Scratch s, int start, int target)
     {
-        int goal = s.Near[target] >= s.Need ? target : Nearest(s, target) ?? -1;
+        int goal = Roomy(s, target) ? target : Nearest(s, target) ?? -1;
         int toward = goal >= 0 ? goal : target, best = start;
         Array.Fill(s.Run, float.MaxValue);
         s.Queue.Clear();
@@ -572,7 +579,7 @@ internal static class GroundPaths
             for (int dx = -TargetReach; dx <= TargetReach; dx++)
             {
                 int x = cx + dx, z = cz + dz;
-                if (x < 0 || z < 0 || x >= Side || z >= Side || s.Near[z * Side + x] < s.Need) continue;
+                if (x < 0 || z < 0 || x >= Side || z >= Side || !Roomy(s, z * Side + x)) continue;
                 if (dx * dx + dz * dz < bestD) (best, bestD) = (z * Side + x, dx * dx + dz * dz);
             }
         }

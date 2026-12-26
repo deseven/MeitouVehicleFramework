@@ -7,8 +7,9 @@ namespace VehicleFramework.Tests.Simulation;
 /// <summary>
 /// A hull's motion as forces at their places (<see cref="HullPlane"/>): a 90 m barge on two screws gathering way, coming round and stopping as
 /// a barge does, every hull reaching its top speed's figure, two screws apart turning it on the spot, thrusters taking it sideways with its
-/// heading held and fading with its way, none without them, the same world the same way; and a hull run aground under an order got off or its
-/// order ended with the player told (<see cref="HullAground"/>). On flat water only: the drawn sea is not in the tests.
+/// heading held and fading with its way, none without them, the same world the same way; and a hull run aground under an order, a landing craft
+/// on its way off too, got off or its order ended with the player told (<see cref="HullAground"/>). On flat water only: the drawn sea is not in
+/// the tests.
 /// </summary>
 public class HullForceTests(ITestOutputHelper output)
 {
@@ -323,5 +324,34 @@ public class HullForceTests(ITestOutputHelper output)
         // Each time: its try, and backing off and coming back at a crawl (by hand here: an order's driver goes round the closed spot).
         Assert.True(time < 3 * (HullAground.TrySeconds(d) + 90), $"gave up only after {time:0} s");
         Assert.Contains(messages, m => m.Contains("aground"));
+    }
+
+    /// <summary>
+    /// A landing craft's order ends as it lands. Sent away again it is backed straight off the beach, not turned on the end that lies on it.
+    /// </summary>
+    [Fact]
+    public void ALandingCraftSentAwayIsBackedOffItsBeach()
+    {
+        var d = Ship with { Hull = Ship.Hull! with { Beaches = true } };
+        var (sim, v) = Crewed(d, Bank(d.Size.Z, 1.5f * d.Size.Z, -20));
+        using var _ = sim;
+        Order(v, v.Position + Flat(v.Forward) * 10 * d.Size.Z);
+        for (int i = 0; i < 300 && v.Route.Goal is not null; i++) sim.RunSeconds(1);
+        Assert.True(v.Route.Reached && VehicleSystem.Grounded(sim.World, v), "it did not land");
+        sim.RunSeconds(10);
+        var (at, ahead) = (v.Position, v.Forward);
+
+        Order(v, v.Position - Flat(v.Forward) * 30 * d.Size.Z);
+        float time = 0, turned = 0;
+        for (; time < HullAground.TrySeconds(d) && VehicleSystem.Grounded(sim.World, v); time += 1)
+        {
+            sim.RunSeconds(1);
+            turned = MathF.Max(turned, Turned(ahead, v.Forward));
+        }
+
+        output.WriteLine($"off after {time:0} s, {Vector3.Distance(at, v.Position):0} units away, turned {turned * 57.3f:0} degrees");
+        Assert.False(VehicleSystem.Grounded(sim.World, v), "it still lies on the beach");
+        Assert.NotNull(v.Route.Goal);
+        Assert.True(turned < 0.2f, $"it turned by {turned * 57.3f} degrees on the beach");
     }
 }

@@ -7,9 +7,9 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// A ground vehicle's way far ahead: A* over the terrain in cells of <see cref="Cell"/> units, a cell closed where the
 /// terrain is steeper than a vehicle takes or the water too deep and costing more the steeper and wetter it is (<see cref="GroundMap"/>'s rules,
-/// without the buildings and the foliage, which the near searches meet); then the corners a straight line over ground no worse can skip are
-/// dropped. The navmesh's way is a walker's and goes down a cliff a walker can; this one finds the way round it while it is still far off. A
-/// target no way leads to gets the way to the cell reached nearest it. Safe on any thread.
+/// a walker's by its feet, <see cref="WalkerFooting"/>; without the buildings and the foliage, which the near searches meet); then the corners a
+/// straight line over ground no worse can skip are dropped. The navmesh's way is one for people and goes down a cliff they can; this one finds
+/// the way round it while it is still far off. A target no way leads to gets the way to the cell reached nearest it. Safe on any thread.
 /// </summary>
 internal static class CoarsePaths
 {
@@ -37,10 +37,22 @@ internal static class CoarsePaths
     internal static GroundMap? LatestFine;
 
     /// <summary>
-    /// The terrain's costs, worked out a block at a time and kept (one for all the vehicles that go through water as deep, <see cref="GroundMap.Wading"/>; the terrain does not change).
+    /// The terrain's costs, worked out a block at a time and kept (one for all the vehicles that go through water as deep, <see cref="GroundMap.Wading"/>,
+    /// and for the walkers whose <paramref name="feet"/> take the same; the terrain does not change).
     /// </summary>
-    public sealed class Map(FullTerrain terrain, GroundKinds? types = null, float deep = GroundMap.Deep)
+    public sealed class Map(FullTerrain terrain, GroundKinds? types = null, float deep = GroundMap.Deep, WalkerFooting? feet = null)
     {
+        /// <summary>
+        /// How much steeper than a walker's feet take a cell is closed from: a way through one less steep may find ground they do take, and the
+        /// fine map closes those that have none (<see cref="Window.Refine"/>).
+        /// </summary>
+        const float SheerFrom = 1.3f;
+
+        /// <summary>
+        /// Whether it is a walker's.
+        /// </summary>
+        public bool Walked => feet is not null;
+
         /// <summary>
         /// The ground's height: the terrain at full resolution (<see cref="FullTerrain"/>).
         /// </summary>
@@ -99,11 +111,13 @@ internal static class CoarsePaths
                     float toCorner = MathF.Max(MathF.Max(MathF.Abs(a - middle), MathF.Abs(b - middle)), MathF.Max(MathF.Abs(d - middle), MathF.Abs(e - middle)));
                     float edge = MathF.Max(MathF.Max(MathF.Abs(b - a), MathF.Abs(e - d)), MathF.Max(MathF.Abs(d - a), MathF.Abs(e - b)));
                     float slope = MathF.Max(toCorner / (Cell * 0.70710678f), edge / Cell);
-                    block.Costs[k * Side + i] = GroundMap.Cost(slope, WorldWater.Height - middle, 1, deep);
                     block.Heights[k * Side + i] = middle;
 
                     var type = middle < WorldWater.Height ? GroundType.Water : types is null ? GroundType.Dirt : types.At(x, z);
                     block.Types[k * Side + i] = (byte)type;
+                    block.Costs[k * Side + i] = feet is null ? GroundMap.Cost(slope, WorldWater.Height - middle, 1, deep)
+                        : slope > feet[type] * SheerFrom || WorldWater.Height - middle > deep ? GroundMap.Closed
+                        : (byte)MathF.Round(feet.Cost(slope / feet[type]) * (middle < WorldWater.Height ? GroundMap.ShallowCost : 1) * GroundMap.Unit);
                 }
             }
 
@@ -174,6 +188,12 @@ internal static class CoarsePaths
     /// </summary>
     const int SmoothLookahead = 30;
     const float SmoothTolerance = 1.05f;
+    /// <summary>
+    /// A walker's way off the closed ground it stands on (<see cref="Window.Search"/>): how far from it closed cells may be crossed (cells),
+    /// what one costs, and what more per unit of rise along it (rise over run: down rather than up, as <see cref="GroundPaths"/> gets off it).
+    /// </summary>
+    const int LeaveReach = 8;
+    const float LeaveCost = 10, LeaveUp = 40;
 
     /// <summary>
     /// The way from <paramref name="from"/> to <paramref name="target"/> (cut to <see cref="Reach"/>), the round patches of
@@ -193,20 +213,29 @@ internal static class CoarsePaths
         var window = new Window(map, fine, a, b);
         foreach (var (at, radius) in blocks ?? []) window.Close(at, radius, a);
 
-        window.Crowd();
+        // A walker needs no room beside ground too steep for it, and its map has the slopes in its costs already.
+        if (!map.Walked) window.Crowd();
         window.Keep(kept ?? []);
-        if (check is { } limits) window.Risk(limits.Climb);
+        if (check is { } limits && !map.Walked) window.Risk(limits.Climb);
         if (check?.Roads is { } roads) window.Roads(roads);
         int start = window.CellOf(a), goal = window.CellOf(b);
+
+        // A walker shut in by steep ground where it stands gets off that first, as its near searches do.
+        (List<int> Cells, bool Reached) Search()
+        {
+            var found = window.Search(start, goal);
+            return map.Walked && !found.Reached && found.Cells.Count <= LeaveReach ? window.Search(start, goal, leave: true) : found;
+        }
+
         var barriers = new List<(Vector2 At, float Radius)>();
         for (int way = 1; ; way++)
         {
             long farClock = PlanClock.Start();
-            var (cells, reached) = window.Search(start, goal);
+            var (cells, reached) = Search();
             int rounds = 0;
             bool changed = false;
             for (; fine is not null && rounds < RefineRounds && (changed = window.Refine(fine, cells)); rounds++)
-                (cells, reached) = window.Search(start, goal);
+                (cells, reached) = Search();
 
             PlanClock.Stop(PlanClock.Work.Far, farClock);
 
@@ -303,7 +332,12 @@ internal static class CoarsePaths
     sealed class Window
     {
         readonly int _x, _z, _width, _height;
+        readonly bool _walked;
         readonly float[] _cost, _ground;
+        /// <summary>
+        /// The cells of the patches closed for this search (<see cref="Close"/>), none of them crossed to leave closed ground.
+        /// </summary>
+        readonly HashSet<int> _shut = [];
         /// <summary>
         /// The ground's own costs, before what this search lays over them (<see cref="Crowd"/>, <see cref="Risk"/>, <see cref="Keep"/>).
         /// </summary>
@@ -333,6 +367,7 @@ internal static class CoarsePaths
             var middle = (lo + hi) / 2;
             _x = (int)MathF.Floor(middle.X / Cell) - _width / 2;
             _z = (int)MathF.Floor(middle.Y / Cell) - _height / 2;
+            _walked = map.Walked;
             _cost = new float[_width * _height];
             _bare = new float[_width * _height];
             _ground = new float[_width * _height];
@@ -477,8 +512,10 @@ internal static class CoarsePaths
                 for (int x = Math.Max(0, cx - reach); x <= Math.Min(_width - 1, cx + reach); x++)
                 {
                     var p = Point(z * _width + x);
-                    if (Vector2.DistanceSquared(p, at) <= radius * radius && Vector2.DistanceSquared(p, start) > OpenRound * OpenRound)
-                        _cost[z * _width + x] = float.PositiveInfinity;
+                    if (!(Vector2.DistanceSquared(p, at) <= radius * radius && Vector2.DistanceSquared(p, start) > OpenRound * OpenRound)) continue;
+
+                    _cost[z * _width + x] = float.PositiveInfinity;
+                    if (_walked) _shut.Add(z * _width + x);
                 }
         }
 
@@ -527,9 +564,10 @@ internal static class CoarsePaths
 
         /// <summary>
         /// A* from <paramref name="start"/> (taken as open: the vehicle stands there) to <paramref name="goal"/> over the open cells' 8 neighbours
-        /// (a diagonal only between two open sides): the cells there, or to the cell reached nearest it; whether it got there.
+        /// (a diagonal only between two open sides): the cells there, or to the cell reached nearest it; whether it got there. With
+        /// <paramref name="leave"/> it also crosses the closed cells round the start, up to the first open one.
         /// </summary>
-        public (List<int> Cells, bool Reached) Search(int start, int goal)
+        public (List<int> Cells, bool Reached) Search(int start, int goal, bool leave = false)
         {
             var run = new float[_cost.Length];
             var from = new int[_cost.Length];
@@ -543,9 +581,10 @@ internal static class CoarsePaths
             {
                 if (cell == goal) return (Trace(from, goal), true);
                 if (priority > run[cell] + Heuristic(cell, goal) + 1e-3f) continue;
-                if (Heuristic(cell, goal) < Heuristic(best, goal)) best = cell;
+                if (Heuristic(cell, goal) < Heuristic(best, goal) && !float.IsPositiveInfinity(_cost[cell])) best = cell;
 
                 Expand(cell, goal, run, from, queue);
+                if (leave && (cell == start || float.IsPositiveInfinity(_cost[cell]))) Leave(cell, start, goal, run, from, queue);
             }
 
             return (Trace(from, best), false);
@@ -575,6 +614,32 @@ internal static class CoarsePaths
                     if (float.IsPositiveInfinity(cost)) continue;
 
                     float step = run[cell] + cost * (diagonal ? 1.4142135f : 1);
+                    if (!(step < run[next])) continue;
+
+                    (run[next], from[next]) = (step, cell);
+                    queue.Enqueue(next, step + Heuristic(next, goal));
+                }
+            }
+        }
+
+        /// <summary>
+        /// The steps from a cell of the closed ground round the start to the closed cells beside it.
+        /// </summary>
+        void Leave(int cell, int start, int goal, float[] run, int[] from, PriorityQueue<int, float> queue)
+        {
+            int cx = cell % _width, cz = cell / _width;
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int x = cx + dx, z = cz + dz;
+                    if (x < 0 || z < 0 || x >= _width || z >= _height || Math.Max(Math.Abs(x - start % _width), Math.Abs(z - start / _width)) > LeaveReach) continue;
+
+                    int next = z * _width + x;
+                    if (!float.IsPositiveInfinity(_cost[next]) || _shut.Contains(next)) continue;
+
+                    float length = dx != 0 && dz != 0 ? 1.4142135f : 1;
+                    float step = run[cell] + (LeaveCost + LeaveUp * MathF.Max(0, _ground[next] - _ground[cell]) / (Cell * length)) * length;
                     if (!(step < run[next])) continue;
 
                     (run[next], from[next]) = (step, cell);
@@ -616,7 +681,10 @@ internal static class CoarsePaths
             {
                 int far = at + 1;
                 float worst = MathF.Max(_cost[cells[at]], _cost[cells[at + 1]]);
-                for (int k = at + 2; k < cells.Count && k <= far + SmoothLookahead; k++)
+
+                // Over the closed ground it gets off a walker goes cell by cell.
+                bool leaves = _walked && float.IsPositiveInfinity(worst);
+                for (int k = at + 2; !leaves && k < cells.Count && k <= far + SmoothLookahead; k++)
                 {
                     worst = MathF.Max(worst, _cost[cells[k]]);
                     if (Clear(Point(cells[at]), Point(cells[k]), worst)) far = k;

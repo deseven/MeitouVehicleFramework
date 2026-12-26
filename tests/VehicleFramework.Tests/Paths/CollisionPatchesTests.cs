@@ -65,4 +65,28 @@ public class CollisionPatchesTests
         Assert.True(new CollisionPatches(host).Block(Corner, Corner, [], out _));
         Assert.InRange(host.Most * CollisionPatches.Askers, 1, Kept);
     }
+
+    /// <summary>
+    /// What stands past a block's edge costs a walker's feet in it (<see cref="WalkerFooting.Wide"/>), past the edge of a patch of them too.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(16)]
+    public void ABlockHasWhatStandsWithinTheRoundOfItToo(int next)
+    {
+        const float Edge = 16 * GroundMap.Cell;
+        var stones = new Simulation.TerrainEnvironment(new Simulation.FlatGround(0));
+        var at = new Vector3(next * Edge + 15, 0, Edge / 2);
+        stones.Grow([at, at + new Vector3(5, 5, 0), at + new Vector3(5, 0, 5)]);
+        bool Has(float round, int block)
+        {
+            var triangles = new List<Vector3>();
+            return new CollisionPatches(stones, round).Block(block, 0, triangles, out _) && triangles.Count > 0;
+        }
+
+        Assert.True(Has(0, next));
+        Assert.False(Has(0, next - 1));
+        Assert.True(Has(20, next - 1));
+        Assert.False(Has(10, next - 1));
+    }
 }

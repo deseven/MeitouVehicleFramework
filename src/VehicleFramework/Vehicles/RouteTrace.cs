@@ -65,7 +65,7 @@ internal static class RouteTrace
 
     /// <summary>
     /// A walker under way (<see cref="WalkerDefinition"/>), each tick: its body (position, heading, pitch and roll in degrees), its own
-    /// speed, the time since its last step started and its balance lost, then each leg: its thigh, shin, ankle's height and its sole's
+    /// speed, the time since its last step started, its balance lost and whether it walks, runs, falls or is down, then each leg: its thigh, shin, ankle's height and its sole's
     /// reach ahead, its hip, its foot as drawn with its heading and its sole's up, and whether it stands and steps
     /// (<c>tools/walkplot.py</c> draws it).
     /// </summary>
@@ -76,7 +76,7 @@ internal static class RouteTrace
         var c = CultureInfo.InvariantCulture;
         var text = new StringBuilder();
         var side = Vector3.Transform(Vector3.UnitX, v.Rotation);
-        text.Append(c, $"walk {Name(v)} tick={tick} pos={v.Position.X:0.00},{v.Position.Y:0.00},{v.Position.Z:0.00} yaw={v.Yaw:0.0000} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * Degree:0.00} roll={MathF.Asin(Math.Clamp(side.Y, -1, 1)) * Degree:0.00} speed={walk.Speed:0.0} phase={walk.Phase:0.000} balance={walk.Balance:0.00} state={(walk.Fallen ? "down" : walk.Toppling ? "falling" : "up")}");
+        text.Append(c, $"walk {Name(v)} tick={tick} pos={v.Position.X:0.00},{v.Position.Y:0.00},{v.Position.Z:0.00} yaw={v.Yaw:0.0000} pitch={MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * Degree:0.00} roll={MathF.Asin(Math.Clamp(side.Y, -1, 1)) * Degree:0.00} speed={walk.Speed:0.0} phase={walk.Phase:0.000} balance={walk.Balance:0.00} state={(walk.Fallen ? "down" : walk.Toppling ? "falling" : walk.Run is { On: true } ? "runs" : "up")}");
         for (int i = 0; i < walk.Legs.Length && i < walker.Legs.Count; i++)
         {
             var leg = walker.Legs[i];

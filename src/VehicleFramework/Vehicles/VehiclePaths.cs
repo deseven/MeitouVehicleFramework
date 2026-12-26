@@ -80,7 +80,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     /// The terrain's coarse costs for the plans' far searches (null until the first plan).
     /// </summary>
     CoarsePaths.Map? _coarseMap;
-    readonly Dictionary<float, CoarsePaths.Map> _coarseMaps = [];
+    readonly Dictionary<(float Deep, WalkerFooting? Feet), CoarsePaths.Map> _coarseMaps = [];
     readonly Dictionary<float, TripPaths.Map> _worlds = [];
 
     /// <summary>
@@ -229,9 +229,9 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         if (_coarseMap is null) RouteTrace.Write($"roads {(Roads is { } known ? known.Count : -1)} (-1: none known)");
 
         var fine = MapFor(v, vehicles);
-        // The far maps by the depth of water it (its convoy) goes through: one for all but walkers.
+        // The far maps by the depth of water it (its convoy) goes through and what its feet take: one for all but walkers.
         float deep = fine.Depth;
-        if (!_coarseMaps.TryGetValue(deep, out var coarse)) _coarseMaps[deep] = coarse = new CoarsePaths.Map(Terrain, Kinds, deep);
+        if (!_coarseMaps.TryGetValue((deep, fine.Feet), out var coarse)) _coarseMaps[(deep, fine.Feet)] = coarse = new CoarsePaths.Map(Terrain, Kinds, deep, fine.Feet);
         (_coarseMap, CoarsePaths.Latest, CoarsePaths.LatestFine) = (coarse, coarse, fine);
         // A convoy's way is its widest member's, and where it ends there is room for all of them; one of several sent each to a spot of
         // its own needs room for itself only, off the others' spots (each of them sized for all, several ended on one spot).

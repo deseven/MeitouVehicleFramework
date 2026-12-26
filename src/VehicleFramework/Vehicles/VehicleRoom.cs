@@ -100,7 +100,7 @@ internal static class VehicleRoom
     {
         if (d.Medium != VehicleMedium.Ground) return d.Boxes.Prepend(new BodyBox(Vector3.Zero, d.Size));
 
-        float slab = d.Size.Y / Slabs, cut = MathF.Min(d.Size.Z / 4, d.Size.Y / MathF.Tan(VehiclePhysics.Chamfer));
+        float slab = d.Size.Y / Slabs, cut = VehiclePhysics.Cut(d);
         return Enumerable.Range(0, Slabs).Select(i => new BodyBox(new Vector3(0, (i + 0.5f) * slab - d.Size.Y / 2, 0),
             d.Size with { Y = slab + 2 * Lean, Z = d.Size.Z - 2 * cut * (Slabs - i) / Slabs })).Concat(d.Boxes);
     }

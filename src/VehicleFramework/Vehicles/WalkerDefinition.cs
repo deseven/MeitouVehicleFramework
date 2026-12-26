@@ -4,12 +4,17 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A ground vehicle that walks on legs instead of rolling on wheels (<see cref="VehicleDefinition.Walker"/>). Standing, its body is carried
-/// on rails: it goes as fast as asked within its power and pace, at the height its legs stand over the ground under its hips, leaning with
-/// the ground and with what it does, while its feet step by themselves under it. What happens to it (a hit, a crash, a blast, walking into
-/// something) makes it stagger: it is thrown aside and leans, and its feet step to catch it. Each such knock and each bad footing (a trip
-/// on what it doesn't step over, a foot put down on a step or a slope its ankle doesn't take, a foot that finds no ground) costs it
-/// balance, which comes back with time; with none left it falls as a body about its feet, its legs giving way, and past
-/// <see cref="FallTilt"/> it lies with its legs loose until it is recovered.
+/// on rails: it goes as fast as asked within its power and pace, at the height its legs carry it over the ground, leaning with the ground and
+/// with what it does, while its feet step by themselves under it. What happens to it (a hit, a crash, a blast, walking into something) makes
+/// it stagger: it is thrown aside and leans, and its feet step to catch it. Each such knock costs it balance, which comes back with time;
+/// with none left it falls as a body about its feet, its legs giving way, and past <see cref="FallTilt"/> it lies with its legs loose until
+/// it gets up or is recovered.
+/// <para>
+/// On two legs or three it balances over its feet: each bad footing costs it balance too (a trip on what it doesn't step over, a foot put
+/// down high or low, a step into nothing, a slide). On four or more it stands by itself: its feet look for good ground round where they
+/// step, and whatever they meet, it falls only when its weight comes out from between them. On ground steeper than its feet hold on
+/// (<see cref="AnkleTilt"/>, their grip, <see cref="Dig"/>) either kind slides.
+/// </para>
 /// </summary>
 public sealed record WalkerDefinition
 {
@@ -39,9 +44,11 @@ public sealed record WalkerDefinition
     public float? DoubleSeconds { get; init; }
     /// <summary>
     /// The speeds it starts to run at and runs fully at (units per second; an infinite <see cref="RunFrom"/>: it never runs). Whatever its
-    /// gait, a foot stands as long as it takes the body to pass over it, shorter the faster it goes, and its steps quicken with that
-    /// to keep a foot always down. Running, its body goes lower, which lengthens its stride, and leans into the run. Null: where any
-    /// walker of its size starts to run, and well past the fastest a walk can go (<see cref="RunFroude"/>).
+    /// gait, a foot stands as long as it takes the body to pass over it, shorter the faster it goes, and its steps quicken with that.
+    /// One on two legs, or on four in two groups, goes from its quickened steps over into a run its legs carry it in, a third faster than
+    /// <see cref="RunFrom"/> (<see cref="Strides"/>). Any other quickens its steps further: its body goes lower, which lengthens its stride,
+    /// leans into the run and flies between its steps (<see cref="Flight"/>).
+    /// Null: where any walker of its size starts to run, and well past the fastest a walk can go (<see cref="RunFroude"/>).
     /// </summary>
     public float? RunFrom { get; init; }
     public float? RunFull { get; init; }
@@ -51,13 +58,16 @@ public sealed record WalkerDefinition
     /// </summary>
     public float? RunSeconds { get; init; }
     /// <summary>
-    /// The share of a step all its feet are in the air running fully (0 to under 1; less as far as it runs less). 0: a foot is
-    /// always down, as a heavy machine's; a runner on springs flies longer.
+    /// The share of its quickest step all its feet are in the air running fully (0 to under 1). 0: a foot is always down, its steps the
+    /// quicker for it; the more, the longer and higher it leaps from step to step. Slower it flies as long a time (as far as it runs) and
+    /// stands longer. It changes how it runs, not how fast: <see cref="Paced"/> comes after it. One whose legs carry it
+    /// (<see cref="Strides"/>) is off the ground for a moment only, however much it is given (<see cref="RunGait"/>): in long leaps it seemed
+    /// to float (user).
     /// </summary>
     public float Flight { get; init; } = 0.2f;
     /// <summary>
     /// How much higher a running foot is lifted in its step, as a share of its leg's length: a heavy machine's stays low, a runner
-    /// on springs folds its leg up under it.
+    /// on springs folds its leg up under it. One whose legs carry it (<see cref="Strides"/>) lifts them as its run has it.
     /// </summary>
     public float RunLift { get; init; } = 0.1f;
     /// <summary>
@@ -67,8 +77,9 @@ public sealed record WalkerDefinition
     public static GroundResponse Feet => WalkerDynamics.Feet;
 
     /// <summary>
-    /// How long it takes to get up after a fall (seconds): with its driver aboard, lying still on ground level enough and not on
-    /// its back, it sets its feet under it and stands up by itself. 0: it never does, and lies until it is recovered.
+    /// How long it takes to stand up after a fall from lying on its belly, its legs drawn in first (seconds): with its driver aboard, lying still on ground its
+    /// feet hold on well, it does so by itself. From any other side it rolls onto its belly in between, where it has the room, which comes on top: some two
+    /// seconds a side for one 3.5 m wide, longer the bigger it is. 0: it never gets up, and lies until it is recovered.
     /// </summary>
     public float RiseSeconds { get; init; } = 4;
     /// <summary>
@@ -112,6 +123,12 @@ public sealed record WalkerDefinition
     /// The steepest ground a sole rests on flat (radians): on steeper ground it stands on its edge.
     /// </summary>
     public float AnkleTilt { get; init; } = 30 * MathF.PI / 180;
+    /// <summary>
+    /// How much steeper ground its feet hold on by digging into it than their grip and their ankles alone do (rise over run): all of it on dirt,
+    /// grass and dried mud, half on sand, ash and a stream's bed, which give way, nothing on concrete, wood and metal. Claws dig in best. 0: they
+    /// stand on every ground as on a floor. Feet of every kind dig in, and only so far: past it they plough down the slope (user).
+    /// </summary>
+    public float Dig { get; init; } = 0.2f;
     /// <summary>
     /// The most it speeds up by (units per second each second), if its power gives that much.
     /// </summary>
@@ -292,7 +309,7 @@ public sealed record WalkerDefinition
     /// <summary>
     /// The shortest a foot stands turning on the spot (seconds): its quickest steps, a foot always down.
     /// </summary>
-    internal float QuickStance => (Groups - 1) * Quickest;
+    internal float QuickStance => Runs ? LeastStance : (Groups - 1) * Quickest;
 
     /// <summary>
     /// The share of its travel a foot of <paramref name="leg"/> is put down ahead of its hip, as far as it runs: half walking, less
@@ -356,7 +373,19 @@ public sealed record WalkerDefinition
     /// </summary>
     internal float LeastStance => (Groups - 1 - Flight) * Quickest;
 
+    /// <summary>
+    /// What its flight adds to each of its running steps (seconds): <see cref="Flight"/>'s share of its quickest.
+    /// </summary>
+    internal float Air => Groups > 1 ? Flight * Quickest / (Groups - 1) : 0;
+
     internal bool Runs => float.IsFinite(RunStart);
+
+    /// <summary>
+    /// Whether its legs carry its body in a run (<see cref="WalkerDynamics.Run"/>): legs alike under their hips, two of them or four in two pairs, whose knees bend fore and aft. Any
+    /// other that runs quickens its walk and leaps from step to step (<see cref="Flight"/>).
+    /// </summary>
+    internal bool Strides => Runs && Groups == 2 && Legs.Count is (2 or 4) && Legs.Count(l => l.Group == 0) * 2 == Legs.Count
+        && Legs.All(l => l.Knee != KneeBend.Outward && l.Splay == Vector2.Zero && MathF.Abs(Reach(l) - Reach(Legs[0])) + MathF.Abs(l.Hip.Y - Legs[0].Hip.Y) < 0.05f * Reach(l));
 
     /// <summary>
     /// Whether its feet stand fore and aft of each other by more than half a leg's length: its body then lies along a slope.
@@ -385,8 +414,8 @@ public sealed record WalkerDefinition
         if (Enumerable.Range(0, Groups).Any(g => Legs.All(l => l.Group != g))) return "A walker's leg groups must be numbered from 0 without gaps.";
         if (Groups < 2) return "A walker's legs need two groups at least: some stand while the others step.";
         if (!(Stand is > 0.5f and < 1 && StepHeight > 0 && Swing > 0 && Double >= 0 && RunStart > 0 && RunEnd > RunStart && Quickest > 0 && Flight is >= 0 and < 1 && RunLift >= 0 && RiseSeconds >= 0 && Lean >= 0 && Fold > 0 && Fold < Stand - RunCrouch && Stomp is >= 0 and <= 1 && TurnRate > 0 && FallTilt is > 0 and < MathF.PI / 2
-              && AnkleTilt is > 0 and < MathF.PI / 2 && Acceleration > 0 && KnockSpeed > 0 && Recovery >= 0))
-            return "A walker needs a stand from 0.5 to 1, a positive step height, step time, run speeds from low to high, a run step time, a flight from 0 to under 1, a stomp from 0 to 1, turn rate, acceleration and knock speed, a recovery of 0 or more, and a fall tilt and ankle tilt under a quarter turn.";
+              && AnkleTilt is > 0 and < MathF.PI / 2 && Dig >= 0 && Acceleration > 0 && KnockSpeed > 0 && Recovery >= 0))
+            return "A walker needs a stand from 0.5 to 1, a positive step height, step time, run speeds from low to high, a run step time, a flight from 0 to under 1, a stomp from 0 to 1, turn rate, acceleration and knock speed, a recovery and a dig of 0 or more, and a fall tilt and ankle tilt under a quarter turn.";
 
         if (!(BackShare is > 0 and <= 1)) return "A walker's backing share must be over 0 and no more than 1.";
 

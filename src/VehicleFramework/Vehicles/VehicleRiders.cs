@@ -27,9 +27,9 @@ internal static class VehicleRiders
 
     /// <summary>
     /// Whether <paramref name="v"/> lies overturned: on its side or upside down (its up under <see cref="VehicleRecovery.UprightLeast"/>, the
-    /// Recover row's limit).
+    /// Recover row's limit). A walker on its feet never does: it leans with the hillside it stands on.
     /// </summary>
-    public static bool Overturned(Vehicle v) => Vector3.Transform(Vector3.UnitY, v.Rotation).Y < VehicleRecovery.UprightLeast;
+    public static bool Overturned(Vehicle v) => v.Walk is not { Fallen: false } && Vector3.Transform(Vector3.UnitY, v.Rotation).Y < VehicleRecovery.UprightLeast;
 
     /// <summary>
     /// Whether <paramref name="v"/> has rolled past its side (its up pointing below the horizon): an open seat's rider falls out
