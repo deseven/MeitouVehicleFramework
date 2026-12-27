@@ -106,6 +106,31 @@ public class DirectControlTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// However slow the game runs, a button held from a stand comes to steer and goes on steering, and let go the vehicle stops.
+    /// </summary>
+    [Theory]
+    [InlineData(TestVehicles.Car, 1)]
+    [InlineData(TestVehicles.Car, 0.2f)]
+    [InlineData(TestVehicles.Car, 0.05f)]
+    [InlineData(TestVehicles.Boat, 0.2f)]
+    [InlineData(TestVehicles.Heli, 0.2f)]
+    public void HeldInSlowMotionItSteers(string kind, float speed)
+    {
+        var (sim, v, driver) = Manned(kind);
+        using var _ = sim;
+        sim.Send(tick => new SetClockSpeed(speed) { Tick = tick });
+        var goal = Ahead(v, 100_000);
+        Hold(sim, driver, goal, PlayerMoves.HoldSeconds + 0.1f);
+        Assert.True(v.Route.Steering);
+        Hold(sim, driver, goal, 20, () => Assert.True(v.Route.Steering));
+        Assert.True(v.GroundSpeed > 10, $"goes at {v.GroundSpeed}");
+        sim.RunSeconds(PlayerMoves.ClickSeconds + 0.1f);
+        Assert.False(v.Route.Steering);
+        sim.RunSeconds(15);
+        Assert.True(v.GroundSpeed < 5, $"let go it still goes at {v.GroundSpeed}");
+    }
+
+    /// <summary>
     /// On low waves too a hull let go is stopped, sliding or going ahead: it goes on hardly faster than they drift it lying still.
     /// </summary>
     [Theory]
