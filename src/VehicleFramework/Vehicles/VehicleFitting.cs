@@ -282,4 +282,54 @@ internal static class VehicleFitting
             v.Wheels[w].Compression = MathF.Min(v.Wheels[w].Compression, v.Definition.Wheels[w].Travel);
         v.StillTicks = 0;
     }
+
+    /// <summary>
+    /// Right after a load: a vehicle whose mod has given it taller wheels since it was saved is lifted out of the ground (<paramref name="terrain"/>),
+    /// with whoever and whatever is on its deck; what is parked on a deck stands on that. Left there, its bump stops threw it as it was let go, and
+    /// a building left in its hull threw a 140 t barge 10 m up. One that has not changed stays exactly as it was saved.
+    /// </summary>
+    internal static void Lift(World world, VehiclePhysics physics, IReadOnlyList<Vehicle> vehicles, Func<float, float, float> terrain)
+    {
+        // Before anything is moved: which deck each is parked on.
+        var under = vehicles.Where(v => v.Definition.Deck is null)
+            .ToDictionary(v => v, v => vehicles.FirstOrDefault(c => VehicleLoads.OnDeck(v, c)));
+        foreach (var v in vehicles)
+        {
+            if (under.GetValueOrDefault(v) is not null) continue;
+
+            var was = v.Position;
+            LiftOut(physics, v, at => terrain(at.X, at.Z) - at.Y);
+            VehicleDecks.Lift(world, v, was);
+            foreach (var (parked, deck) in under)
+            {
+                if (deck != v) continue;
+
+                LiftOut(physics, parked, at =>
+                {
+                    var local = VehicleDecks.Local(v, at);
+                    return v.Definition.Deck!.FloorOr(new Vector2(local.X, local.Z)) - local.Y;
+                });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lifts <paramref name="v"/> by how deep its wheels are in what they stand on (<paramref name="deep"/>, of a point), all taken together and as far
+    /// pressed as they were saved (or at rest), and has it settle anew; not for less than <see cref="VehicleDecks.Sunk"/>, nor one that lies on its
+    /// body (a wreck, a fallen balanced one).
+    /// </summary>
+    static void LiftOut(VehiclePhysics physics, Vehicle v, Func<Vector3, float> deep)
+    {
+        if (v.Wheels.Length == 0 || v.Destroyed || v.Down) return;
+
+        float depth = v.Definition.Wheels.Select((wheel, i) =>
+        {
+            float pressed = v.Wheels[i].Compression > 0 ? v.Wheels[i].Compression : wheel.Rest * wheel.Travel;
+            return deep(v.Position + Vector3.Transform(wheel.Mount - Vector3.UnitY * (wheel.Travel - pressed + wheel.Radius), v.Rotation));
+        }).Average();
+        if (depth <= VehicleDecks.Sunk) return;
+
+        Raise(physics, v, depth);
+        v.StillTicks = 0;
+    }
 }

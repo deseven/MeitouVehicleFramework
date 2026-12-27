@@ -932,9 +932,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Repairs.Step(world);
         Refuels.Step(world);
 
-        _environment ??= new WalkabilityEnvironment(world.Walkability);
-        // Without the game's data the world is not the game's (the tests' flat one): its searches read no heightmap of the install.
-        _paths ??= new VehiclePaths(world.Walkability, _environment, _ground, _data?.Roads, _synchronousPaths, heightmap: _data is not null) { SearchLimit = SearchLimit };
+        _paths = Paths(world);
         int budget = TileBudget;
         // An order given up when a search answered: its column stops with it, before the column would take the vehicle out.
         foreach (var v in _vehicles)
@@ -1006,6 +1004,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             _collisions.Forget(world.Tick);
             _legs.Forget(world.Tick);
         }
+    }
+
+    VehiclePaths Paths(World world)
+    {
+        _environment ??= new WalkabilityEnvironment(world.Walkability);
+        // Without the game's data the world is not the game's (the tests' flat one): its searches read no heightmap of the install.
+        return _paths ??= new VehiclePaths(world.Walkability, _environment, _ground, _data?.Roads, _synchronousPaths, heightmap: _data is not null) { SearchLimit = SearchLimit };
     }
 
     void StepShells(World world)
@@ -1900,7 +1905,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     public IReadOnlyList<SimCommand> Take(World world, IReadOnlyList<SimCommand> commands) => Orders.Take(world, commands);
 
     /// <summary>
-    /// The world is the running one; one loaded from a save has its fuel items and tanks put right (<see cref="Settle"/>).
+    /// The world is the running one; one loaded from a save has its fuel items and tanks put right (<see cref="Settle"/>), and its vehicles whose
+    /// models have changed since (<see cref="VehicleFitting.Lift"/>).
     /// </summary>
     public void Ready(World world, bool fromSave)
     {
@@ -1908,6 +1914,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         FoliagePosts.Forget();
         if (fromSave) Settle(world);
         VehicleCargo.Settle(world, _vehicles, _strays);
+        if (fromSave && _vehicles.Count > 0) VehicleFitting.Lift(world, _physics!, _vehicles, Paths(world).TerrainAt);
         _straysDue = world.Tick + StrayTicks;
     }
 

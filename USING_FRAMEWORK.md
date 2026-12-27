@@ -124,6 +124,7 @@ A few things need no page: `Health` and `BreaksUnder` (when it breaks down), `Cr
 - **Vehicle space** is x across, y up, z forward, with the origin at the middle of the physics box. Facing forward, +x is the left side and -x the right.
 - **Prefix your names.** Ids of vehicles and components, and names of meshes, materials, textures and particle systems, share one namespace with the game and every other mod.
 - **Never rename an id** once players have saves. A save knows a vehicle and its components by their ids: a vehicle whose id is gone is dropped when the save loads, with the buildings on its deck, and a component's slot is left empty.
+- **A model may change after that.** A vehicle saved before it got taller wheels or a higher deck is lifted onto them when the save loads, with everybody and everything on its deck.
 - **Texts are written in English** and shown through the definition's `Translate`. Set it to your `ModContext.Tr` to have them translated.
 - **Make changed copies with `with`.** Definitions are immutable records, so a variant of a vehicle is `Buggy() with { ... }` under another id.
 - **A solid cabin needs a box.** `Size` is only the main physics box: add `Boxes` for a cabin or anything else that stands out of it, or it passes through what it hits.

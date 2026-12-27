@@ -43,9 +43,9 @@ internal static class VehicleCargo
 
     /// <summary>
     /// Every player building standing on the deck that no vehicle carries (not in another building, not destroyed) becomes cargo, at its place in
-    /// the vehicle's space.
+    /// the vehicle's space. Right after a load (<paramref name="loaded"/>) so does one in the hull, up on the deck (<see cref="VehicleDecks.InHull"/>).
     /// </summary>
-    static void Load(World world, Vehicle v, DeckDefinition deck)
+    static void Load(World world, Vehicle v, DeckDefinition deck, bool loaded = false)
     {
         var back = Quaternion.Conjugate(v.Rotation);
         List<string>? taken = null;
@@ -54,7 +54,8 @@ internal static class VehicleCargo
             if (site.Carried is not null || site.Parent is not null || site.Destroyed) continue;
 
             var local = Vector3.Transform(site.Position - v.Position, back);
-            if (!deck.Holds(local, DeckReach)) continue;
+            if (loaded && VehicleDecks.InHull(v.Definition, local)) local.Y = deck.FloorOr(new Vector2(local.X, local.Z));
+            else if (!deck.Holds(local, DeckReach)) continue;
 
             site.Carried = new CarriedSite(v.Id.Carrier, local, Quaternion.Normalize(back * site.Rotation));
             v.Cargo.Add(site.Id);
@@ -72,7 +73,7 @@ internal static class VehicleCargo
     public static void Settle(World world, IEnumerable<Vehicle> vehicles, IReadOnlyCollection<string> strays)
     {
         foreach (var v in vehicles)
-            if (v.Definition is { Deck: { } deck, Ramp: not null }) Load(world, v, deck);
+            if (v.Definition is { Deck: { } deck, Ramp: not null }) Load(world, v, deck, loaded: true);
 
         if (strays.Count > 0) LeaveTowns(world, strays);
     }

@@ -77,6 +77,10 @@ internal static class VehicleDecks
     /// The distance (units) under which a passenger counts as at its goal and has no direction to walk in.
     /// </summary>
     const float MinDistance = 1e-4f;
+    /// <summary>
+    /// How deep under a floor, or in the ground, something is more than unevenly put there (units).
+    /// </summary>
+    internal const float Sunk = 2;
 
     #region Boarding and leaving
 
@@ -91,6 +95,35 @@ internal static class VehicleDecks
         if (v.DeckOpen) LetGo(world, v);
         else TakeAboard(world, v, deck);
         if (!v.DeckClosed && !v.DeckOpen) CutOff(world, v);
+    }
+
+    /// <summary>
+    /// Whether the point <paramref name="local"/> of the space of a vehicle of <paramref name="d"/> is in its hull under the deck. Nothing gets
+    /// there but over a load: it stood on the deck the vehicle had when it was saved, and its mod has made that higher since.
+    /// </summary>
+    internal static bool InHull(VehicleDefinition d, Vector3 local) =>
+        d.Deck?.FloorAt(new Vector2(local.X, local.Z)) is { } floor && local.Y < floor - Sunk && local.Y >= -d.Size.Y / 2;
+
+    /// <summary>
+    /// Right after a load, <paramref name="v"/> lifted from <paramref name="was"/> or not (<see cref="VehicleFitting.Lift"/>): everyone on its deck
+    /// goes along, and who is in its hull (<see cref="InHull"/>) comes up on the deck.
+    /// </summary>
+    internal static void Lift(World world, Vehicle v, Vector3 was)
+    {
+        if (v.Definition.Deck is not { } deck) return;
+
+        var table = world.Characters;
+        for (int s = 0; s < table.HighWater; s++)
+        {
+            var hot = table.Previous[s];
+            if (!hot.Alive) continue;
+
+            var local = Local(v, hot.Position + v.Position - was);
+            if (InHull(v.Definition, local)) local.Y = Floor(deck, local);
+            else if (v.Position == was || !deck.Holds(local, OverReach)) continue;
+
+            table.Place(s, v.Position + Vector3.Transform(local, v.Rotation), hot.Yaw, (CharacterTask)hot.Task);
+        }
     }
 
     /// <summary>
@@ -711,7 +744,7 @@ internal static class VehicleDecks
     static bool OnDeck(World world, Vehicle v, string id) =>
         world.Fixtures.Find(id) is { Kind: Locks.FixtureKind.Bed } bed && v.Cargo.Contains(bed.Building);
 
-    static Vector3 Local(Vehicle v, Vector3 at) => Vector3.Transform(at - v.Position, Quaternion.Conjugate(v.Rotation));
+    internal static Vector3 Local(Vehicle v, Vector3 at) => Vector3.Transform(at - v.Position, Quaternion.Conjugate(v.Rotation));
 
     /// <summary>
     /// The deck's floor under the point <paramref name="local"/> of the vehicle's space (the deck's height off it).
