@@ -181,7 +181,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             if (route.Trailing || route.Request != 0 || route.Path.Count > 0 && !(route.Stale && route.SinceAsk >= AskGap)) return;
 
             (route.Asked, route.SinceAsk) = (goal, 0);
-            route.Request = AskWater(v, route.Chase ?? goal, vehicles);
+            AskWater(v, route.Chase ?? goal, vehicles);
             return;
         }
 
@@ -513,11 +513,12 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     }
 
     /// <summary>
-    /// A water search for <paramref name="v"/>, on a worker unless synchronous; its request id. A convoy's way is its deepest and widest
-    /// member's.
+    /// A water search for <paramref name="v"/>, on a worker unless synchronous, until its answer is no longer waited for
+    /// (<see cref="VehicleRoute.Request"/>). A convoy's way is its deepest and widest member's.
     /// </summary>
-    long AskWater(Vehicle v, System.Numerics.Vector3 goal, IReadOnlyList<Vehicle> vehicles)
+    void AskWater(Vehicle v, System.Numerics.Vector3 goal, IReadOnlyList<Vehicle> vehicles)
     {
+        var route = v.Route;
         long id = -Interlocked.Increment(ref _waterIds);
         var from = v.Position;
         var hold = HoldOf(v);
@@ -547,18 +548,20 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         bool beaches = !own && v.Definition.Hull is { Beaches: true };
         var terrain = Terrain;
+        route.Request = id;
+        bool Cancelled() => _disposed || Volatile.Read(ref route.Request) != id;
         void Search()
         {
             IReadOnlyList<System.Numerics.Vector3> path = [];
             try
             {
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
-                path = Beached(WaterPaths.Find(terrain.Chart(), (x, z) => SeaBed(terrain, x, z), buildings, from, goal, hold, beaches, blocks), goal, beaches);
-                RouteTrace.Write($"water-path from {from} to {goal} depth {hold.Depth:0.#} clearance {hold.Clearance:0.#}: {path.Count} points in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms");
+                path = Beached(WaterPaths.Find(terrain.Chart(), (x, z) => SeaBed(terrain, x, z), buildings, from, goal, hold, beaches, blocks, Cancelled), goal, beaches);
+                RouteTrace.Write($"water-path from {from} to {goal} depth {hold.Depth:0.#} clearance {hold.Clearance:0.#}: {path.Count} points in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms{(Cancelled() ? ", dropped" : "")}");
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine($"vehicles  water search failed: {e}");
+                if (!_disposed) Console.Error.WriteLine($"vehicles  water search failed: {e}");
             }
 
             _water.Enqueue((id, path));
@@ -566,7 +569,6 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         if (synchronous) Search();
         else Task.Run(Search);
-        return id;
     }
 
     /// <summary>

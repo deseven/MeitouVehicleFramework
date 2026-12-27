@@ -264,12 +264,13 @@ internal sealed class VehicleColumns
 
     /// <summary>
     /// What is left of the route of the column of hulls <paramref name="v"/> sails in, from where it is on it: its own path is only the piece of
-    /// that it steers by. For a vehicle on its way out of a cluster, the way planned from there on. Else empty.
+    /// that it steers by. For a vehicle on its way out of a cluster, the way planned from there on. Else empty, also until the column has the
+    /// route of its last order.
     /// </summary>
     public IReadOnlyList<Vector3> RouteAhead(Vehicle v)
     {
         if (v.Route.Planned is { } planned) return planned.Path;
-        if (Of(v) is not { Water: true, Trail.Count: > 1 } column) return [];
+        if (Of(v) is not { Water: true, Stage: 2, Trail.Count: > 1 } column) return [];
 
         float arc = State(column, v).Arc;
         var ahead = new List<Vector3>();

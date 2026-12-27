@@ -56,11 +56,16 @@ sealed class MapRoutes(PlayerSettings settings) : IUiExtension
     }
 
     /// <summary>
-    /// The vehicles whose routes show: under way to a goal, a ground or water one with its way planned (an air one flies straight), and
+    /// The vehicles whose routes show: under way to a goal, a ground or water one with its way there planned (an air one flies straight), and
     /// no follower of a convoy.
     /// </summary>
     static IEnumerable<VehicleSnapshot> Routes(WorldSnapshot snapshot) => snapshot.Vehicles.Where(v =>
-        v is { Goal: not null, Destroyed: false } && (v.PathAhead.Count > 0 && !v.Steered || v.Flight is not null) && !Follows(v.Column));
+        v is { Goal: not null, Destroyed: false } && (Planned(v) && !v.Steered || v.Flight is not null) && !Follows(v.Column));
+
+    /// <summary>
+    /// Whether it has its way to its goal: not while it goes on along an earlier order's, which joined to the new goal looked like its route.
+    /// </summary>
+    static bool Planned(VehicleSnapshot v) => v.PathAhead.Count > 0 && (!v.PathStale || v.RouteAhead.Count > 0);
 
     /// <summary>
     /// Whether a convoy's role (<see cref="VehicleSnapshot.Column"/>) is a follower's.

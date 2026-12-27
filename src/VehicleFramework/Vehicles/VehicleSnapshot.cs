@@ -118,9 +118,11 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public IReadOnlyList<Vector3> FarAhead { get; init; } = [];
     /// <summary>
-    /// The points of its path still ahead (the dev console's ground view).
+    /// The points of its path still ahead (the dev console's ground view), and whether that path is an earlier order's, driven on while the way
+    /// to <see cref="Goal"/> is searched.
     /// </summary>
     public IReadOnlyList<Vector3> PathAhead { get; init; } = [];
+    public bool PathStale { get; init; }
     /// <summary>
     /// What is left of its column's route when it sails in a column of hulls, or the way planned from the end of its way out of a cluster
     /// while it is on that (the world map's line: its path is only the piece it steers by); empty otherwise.

@@ -46,6 +46,10 @@ internal sealed class SeaChart
     /// The length of a diagonal step between two cells, and the slack a queued entry may have over its cell's best cost before it is dropped as old.
     /// </summary>
     const float DiagonalStep = 1.4142135f, StaleSlack = 1e-3f;
+    /// <summary>
+    /// After how many cells looked at a water search asks again whether it is cancelled.
+    /// </summary>
+    public const int CancelEvery = 1024;
 
     public readonly int Size;
     /// <summary>
@@ -165,16 +169,21 @@ internal sealed class SeaChart
     public bool Deep(int cell, float depth) => _least[cell] >= MathF.Min(depth, Deepest) * PerUnit;
 
     /// <summary>
-    /// Whether the cell and the eight round it are <paramref name="depth"/> deep all over: a hull narrower than a cell is clear of the
-    /// ground anywhere in it, with no closer look.
+    /// How many cells off its own a hull that needs <paramref name="clearance"/> (units) round its middle may touch.
     /// </summary>
-    public bool Clear(int cell, float depth)
-    {
-        int cx = cell % Size, cz = cell / Size;
-        if (cx < 1 || cz < 1 || cx >= Size - 1 || cz >= Size - 1) return false;
+    public static int Reach(float clearance) => Math.Max(1, (int)MathF.Ceiling(clearance / Cell));
 
-        for (int dz = -1; dz <= 1; dz++)
-            for (int dx = -1; dx <= 1; dx++)
+    /// <summary>
+    /// Whether the cell and all those within <see cref="Reach"/> of it are <paramref name="depth"/> deep all over: a hull with that
+    /// <paramref name="clearance"/> is clear of the ground anywhere in the cell, with no closer look.
+    /// </summary>
+    public bool Clear(int cell, float depth, float clearance)
+    {
+        int cx = cell % Size, cz = cell / Size, reach = Reach(clearance);
+        if (cx < reach || cz < reach || cx >= Size - reach || cz >= Size - reach) return false;
+
+        for (int dz = -reach; dz <= reach; dz++)
+            for (int dx = -reach; dx <= reach; dx++)
                 if (!Deep(cell + dz * Size + dx, depth)) return false;
 
         return true;
@@ -200,9 +209,9 @@ internal sealed class SeaChart
     /// by <see cref="Coast"/> (A* over 8 neighbours, a diagonal only between two passable sides), none of <paramref name="closed"/> but the
     /// first. A goal that is no water ends at the nearest passable cell within <see cref="GoalReach"/>, and when no way leads to that one
     /// (a pond, the far side of a spit) at the nearest one within it the search did reach. Null when there is none; with
-    /// <paramref name="closest"/> then the cells to the one reached nearest the goal.
+    /// <paramref name="closest"/> then the cells to the one reached nearest the goal. Null too once it is <paramref name="cancelled"/>.
     /// </summary>
-    public List<int>? Route(Vector3 from, Vector3 to, float depth, HashSet<int> closed, bool closest)
+    public List<int>? Route(Vector3 from, Vector3 to, float depth, HashSet<int> closed, bool closest, Func<bool>? cancelled = null)
     {
         int start = CellOf(from.X, from.Z), wanted = CellOf(to.X, to.Z);
         // Not along the chart's edge: the chart vouches for no cell there, and in open water an edge is as short a way as any.
@@ -238,9 +247,11 @@ internal sealed class SeaChart
         cost[Local(start)] = 0;
         back[Local(start)] = -1;
         queue.Enqueue(start, Ahead(start));
-        int best = start;
+        int best = start, looked = 0;
         while (queue.TryDequeue(out int cell, out float priority))
         {
+            if (++looked % CancelEvery == 0 && cancelled?.Invoke() == true) return null;
+
             float here = cost[Local(cell)];
             if (priority > here + Ahead(cell) + StaleSlack) continue;
             if (cell == goal) return Trace(back, Local, goal);

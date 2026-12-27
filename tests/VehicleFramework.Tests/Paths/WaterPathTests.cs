@@ -115,6 +115,30 @@ public class WaterPathTests
             Assert.True(Vector2.Distance(new(p.X, p.Z), blocks[0].At) >= blocks[0].Radius, $"{p} is on the blocked water");
     }
 
+    /// <summary>
+    /// A search nobody waits for any more stops: here one that looks at all the water there is, its goal being walled off.
+    /// </summary>
+    [Fact]
+    public void ACancelledSearchStopsWithoutAWay()
+    {
+        int all = Read(int.MaxValue);
+
+        Assert.InRange(Read(all / 10), all / 10, all / 5);
+
+        int Read(int most)
+        {
+            int read = 0;
+            float Bed(float x, float z)
+            {
+                read++;
+                return Vector2.Distance(new(x, z), new(1500, 1000)) is > 150 and < 400 ? Island : Sea;
+            }
+
+            Assert.Empty(WaterPaths.Find(null, Bed, null, Point(0, 1000), Point(1500, 1000), Hull, cancelled: () => read >= most));
+            return read;
+        }
+    }
+
     static readonly Vector2 Obstacle0 = new(40, -100), Obstacle1 = new(60, 40);
 
     static bool Clear(Vector3 a, Vector3 b) =>

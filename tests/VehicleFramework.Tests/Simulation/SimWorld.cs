@@ -32,10 +32,12 @@ sealed class SimWorld : IDisposable
     /// A new world, or one loaded from <paramref name="save"/> (what <see cref="Save"/> wrote). Its water is flat unless a test gives it
     /// <paramref name="waves"/> (<see cref="IHullWaves"/>; the game's come from the drawn water). <paramref name="components"/> are registered
     /// besides <see cref="TestVehicles.Components"/>, <paramref name="fuels"/> are the fuel items (the game's own unless given), <paramref name="tick"/> the seconds of a tick. The characters play no clips unless a test gives their <paramref name="animation"/>.
+    /// With <paramref name="workers"/> the vehicles' ways are searched on other threads, as in the game, and not within the tick.
     /// </summary>
     public SimWorld(IReadOnlyList<IVehicleListener>? listeners = null, IReadOnlyDictionary<string, VehicleDefinition>? definitions = null, float? lakeBed = null,
         byte[]? save = null, bool carrying = false, bool combat = false, Func<float, float, float>? shape = null, IHullWaves? waves = null,
-        IEnumerable<ComponentDefinition>? components = null, AnimationSystem? animation = null, IReadOnlyDictionary<string, float>? fuels = null, float tick = 1f / 30)
+        IEnumerable<ComponentDefinition>? components = null, AnimationSystem? animation = null, IReadOnlyDictionary<string, float>? fuels = null, float tick = 1f / 30,
+        bool workers = false)
     {
         var registered = TestVehicles.Components.Values.Concat(components ?? []).ToDictionary(c => c.Id);
         definitions ??= TestVehicles.All;
@@ -44,7 +46,7 @@ sealed class SimWorld : IDisposable
         Walk = new FlatGround(Ground, lakeBed, shape);
         Environment = new TerrainEnvironment(Walk);
         // The crash rolls' purpose is the mod's own in the game: any one does here.
-        Vehicles = new VehicleSystem(definitions, Environment, null, synchronousPaths: true, data: null, RngPurpose.Spawn, listeners,
+        Vehicles = new VehicleSystem(definitions, Environment, null, synchronousPaths: !workers, data: null, RngPurpose.Spawn, listeners,
             registered, fuels, items: Records(definitions.Values.SelectMany(d => d.Slots).Select(s => s.Stock).OfType<ComponentDefinition>()
                 .Concat(registered.Values)))
         {

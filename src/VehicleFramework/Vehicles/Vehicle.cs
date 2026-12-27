@@ -1048,13 +1048,14 @@ internal sealed class VehicleRoute
     public Kept Keep() => new(Path, Next, Request, Asked, Partial, Beyond, Costs, Helm, Heading, Correcting, Backing);
 
     /// <summary>
-    /// After a move order set a plain new goal: the old path is driven on as <see cref="Stale"/> and a search in flight goes on, so the driver does
-    /// not brake for the new search. Under direct control (<paramref name="steer"/>) it steers, with the helm's zone and the slide's heading it
-    /// had, and backs on if it did.
+    /// After a move order set a plain new goal: the old path is driven on as <see cref="Stale"/>, so the driver does not brake for the new
+    /// search. A search in flight goes on only when it is for this same goal; else it is dropped, and the new goal's does not wait for it.
+    /// Under direct control (<paramref name="steer"/>) it steers, with the helm's zone and the slide's heading it had, and backs on if it did.
     /// </summary>
     public void Resume(Kept kept, bool steer)
     {
-        (Path, Next, Request, Asked, Partial, Beyond, Costs) = (kept.Path, kept.Next, kept.Request, kept.Asked, kept.Partial, kept.Beyond, kept.Costs);
+        (Path, Next, Partial, Beyond, Costs) = (kept.Path, kept.Next, kept.Partial, kept.Beyond, kept.Costs);
+        if (kept.Asked == Goal) (Request, Asked) = (kept.Request, kept.Asked);
         Stale = Path.Count > 0;
         Steering = steer;
         // Steered by hand, a hull keeps the zone it took (HelmZones holds it a little past its border) and any other backs on past a right angle.

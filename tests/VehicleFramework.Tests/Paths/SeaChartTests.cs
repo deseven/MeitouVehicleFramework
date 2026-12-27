@@ -143,6 +143,60 @@ public class SeaChartTests
         Assert.Empty(WaterPaths.Find(sea.Chart, sea.Bed, null, sea.At(10, 50), sea.At(70, 50), Hull));
     }
 
+    /// <summary>
+    /// The chart alone answers for deep water, for a hull wider than its cells too: one searched for cell by cell over the bed the whole way
+    /// got no way across a sea.
+    /// </summary>
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(1.5f)]
+    [InlineData(2.5f)]
+    public void FarOverOpenSeaTheBedIsReadNoMoreThanForAShortWayHoweverWideTheHull(float cells)
+    {
+        var sea = OpenSea();
+
+        Assert.Equal(Read(20), Read(90));
+
+        int Read(int x)
+        {
+            int read = 0;
+            float Bed(float px, float pz)
+            {
+                read++;
+                return sea.Bed(px, pz);
+            }
+
+            Assert.NotEmpty(WaterPaths.Find(sea.Chart, Bed, null, sea.At(10, 20), sea.At(x, 70), Hull with { Clearance = cells * SeaChart.Cell }));
+            return read;
+        }
+    }
+
+    /// <summary>
+    /// Of two straits through a spit a narrow hull takes the near one. One that has no room there, all of its clearance counted, goes round by
+    /// the far one: where the near one is too narrow, and where an islet in it would lie under the hull, between its middle and its side.
+    /// </summary>
+    [Theory]
+    [InlineData(50, 51, false)]
+    [InlineData(48, 51, true)]
+    public void AWideHullGoesRoundByTheStraitThatHoldsIt(int first, int last, bool islet)
+    {
+        const float fine = 20;
+        var sea = new SyntheticSea((x, z) => x is >= 45 and <= 55 && !(z >= first && z <= last) && z is not (>= 15 and <= 24) || islet && (x, z) == (50, 49) ? Land : Open);
+
+        Assert.InRange(Strait(Way(0.1f)), first, last + 1);
+        var wide = Way(1.5f);
+        Assert.InRange(Strait(wide), 15, 25);
+        foreach (var p in SyntheticWorld.Samples(wide, fine))
+            for (float radius = 0; radius <= 1.5f * SeaChart.Cell - fine; radius += fine)
+                for (float way = 0; way < MathF.Tau; way += MathF.Tau / 24)
+                    Assert.True(sea.DepthAt(p + new Vector3(MathF.Cos(way), 0, MathF.Sin(way)) * radius) >= Hull.Depth, $"land {radius} from {p}");
+
+        IReadOnlyList<Vector3> Way(float cells) =>
+            WaterPaths.Find(sea.Chart, sea.Bed, null, sea.At(25, 50), sea.At(75, 50), Hull with { Clearance = cells * SeaChart.Cell });
+        float Strait(IReadOnlyList<Vector3> path) =>
+            (SyntheticWorld.Samples(path, fine).First(p => p.X >= sea.At(50, 0).X).Z - sea.At(0, 0).Z) / SeaChart.Cell + 0.5f;
+    }
+
     [Fact]
     public void TheShoreDistanceIsZeroOnLandAndGrowsWithTheDistance()
     {

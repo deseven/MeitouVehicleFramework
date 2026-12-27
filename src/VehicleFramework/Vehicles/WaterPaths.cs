@@ -22,9 +22,9 @@ internal static class WaterPaths
     /// </summary>
     const int MaxSide = 400;
     /// <summary>
-    /// How many cells round the start, and round a goal on land, are searched for open water.
+    /// How many cells round the start (at least, and in clearances of the hull), and round a goal on land, are searched for open water.
     /// </summary>
-    const int StartReach = 12, GoalReach = 80;
+    const int StartReach = 12, StartClearances = 2, GoalReach = 80;
     /// <summary>
     /// How many chart cells each side of the chart's way a fine search may go, the fine cells one may look at, and how often the chart is
     /// asked again after a stretch had no way through.
@@ -48,6 +48,10 @@ internal static class WaterPaths
     /// </summary>
     const float PullSlack = 1.02f, WideRoundShare = 0.4f, HairpinDot = -0.995f;
     const int RoundTries = 3;
+    /// <summary>
+    /// How far apart the points are, at most, at which the bed under and round a hull is looked at (units).
+    /// </summary>
+    const float Sounding = 60;
 
     /// <summary>
     /// What a hull needs of a cell: the water's depth under it, the room round it (its clearance) and how far above the water its top reaches;
@@ -73,13 +77,15 @@ internal static class WaterPaths
     /// A path over water from <paramref name="from"/> to <paramref name="to"/> (points at the water level; empty when the start has no open water
     /// near it or no way leads there). With <paramref name="closest"/> (a hull that beaches) a goal no open water leads to gets the path to the
     /// open water nearest it that does. <paramref name="terrain"/> gives the terrain's height at a point; without a
-    /// <paramref name="chart"/> the search is one grid round the two ends.
+    /// <paramref name="chart"/> the search is one grid round the two ends. Empty too, without a word, once it is <paramref name="cancelled"/>.
     /// </summary>
     public static IReadOnlyList<Vector3> Find(SeaChart? chart, Func<float, float, float> terrain, Ragdolls.IRagdollEnvironment? buildings, Vector3 from,
-        Vector3 to, Hold hold, bool closest = false, IReadOnlyList<Block>? blocks = null)
+        Vector3 to, Hold hold, bool closest = false, IReadOnlyList<Block>? blocks = null, Func<bool>? cancelled = null)
     {
-        var grid = new Grid(terrain, buildings, hold, blocks);
-        var points = chart is null ? Near(grid, from, to, closest, out string failed) : Far(chart, grid, from, to, hold, closest, blocks ?? [], out failed);
+        var grid = new Grid(terrain, buildings, hold, blocks, cancelled);
+        var points = chart is null ? Near(grid, from, to, closest, out string failed) : Far(chart, grid, from, to, hold, closest, blocks ?? [], cancelled, out failed);
+        if (cancelled?.Invoke() == true) return [];
+
         if (points is null)
         {
             Console.Error.WriteLine($"vehicles  water path from {from} to {to}: {failed}");
@@ -103,7 +109,7 @@ internal static class WaterPaths
             return MathF.Abs(p.X - middle.X) <= half.X && MathF.Abs(p.Z - middle.Y) <= half.Y;
         }
 
-        var start = grid.Nearest(Grid.CellOf(from), StartReach);
+        var start = grid.Start(from);
         var goal = grid.Nearest(Grid.CellOf(to), GoalReach) ?? (closest ? Grid.CellOf(to) : null);
         var cells = start is { } s && goal is { } g ? grid.Search(s, g, closest, Within, _ => 1, MostCells, null) : null;
         failed = start is null ? "no open water at the start" : goal is null ? "no open water near the goal" : "no way over open water";
@@ -119,7 +125,8 @@ internal static class WaterPaths
     /// The way by the chart, each stretch the chart cannot vouch for searched over fine cells (<see cref="Stretch"/>); a stretch with no way
     /// through closes the chart there (<see cref="Shut"/>) and the chart is asked again, <see cref="Tries"/> times at most.
     /// </summary>
-    static List<Vector3>? Far(SeaChart chart, Grid grid, Vector3 from, Vector3 to, Hold hold, bool closest, IReadOnlyList<Block> blocks, out string failed)
+    static List<Vector3>? Far(SeaChart chart, Grid grid, Vector3 from, Vector3 to, Hold hold, bool closest, IReadOnlyList<Block> blocks,
+        Func<bool>? cancelled, out string failed)
     {
         float depth = hold.Depth;
         var closed = new HashSet<int>();
@@ -135,7 +142,7 @@ internal static class WaterPaths
         }
 
         failed = "no way over open water";
-        if (grid.Nearest(Grid.CellOf(from), StartReach) is not { } start)
+        if (grid.Start(from) is not { } start)
         {
             failed = "no open water at the start";
             return null;
@@ -143,15 +150,15 @@ internal static class WaterPaths
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double charted = 0, searched = 0;
-        for (int attempt = 0; attempt < Tries; attempt++)
+        for (int attempt = 0; attempt < Tries && cancelled?.Invoke() != true; attempt++)
         {
             double before = clock.Elapsed.TotalMilliseconds;
-            var way = chart.Route(from, to, depth, closed, closest);
+            var way = chart.Route(from, to, depth, closed, closest, cancelled);
             charted += clock.Elapsed.TotalMilliseconds - before;
             if (way is null) return null;
 
-            // The chart vouches for a cell that is deep enough all over, with its neighbours (the hull's clearance is less than a cell).
-            bool Sure(int i) => hold.Clearance < SeaChart.Cell && chart.Clear(way[i], depth) && !taken.Contains(way[i]);
+            // The chart vouches for a cell that is deep enough all over, with those round it.
+            bool Sure(int i) => chart.Clear(way[i], depth, hold.Clearance) && !taken.Contains(way[i]);
             bool there = way[^1] == chart.CellOf(to.X, to.Z);
             var end = to with { Y = WorldWater.Height };
             var points = new List<Vector3> { Lift(Flat(from)) };
@@ -180,7 +187,7 @@ internal static class WaterPaths
                 bool nearest = final && goal is null;
                 before = clock.Elapsed.TotalMilliseconds;
                 var cells = goal is null && !final ? null
-                    : Stretch(chart, grid, way, Math.Max(0, i - 1), Math.Min(way.Count - 1, last + 1), first, goal ?? Grid.CellOf(target), nearest, closed);
+                    : Stretch(chart, grid, way, Math.Max(0, i - 1), Math.Min(way.Count - 1, last + 1), first, goal ?? Grid.CellOf(target), nearest, hold.Clearance, closed);
                 searched += clock.Elapsed.TotalMilliseconds - before;
                 if (cells is null)
                 {
@@ -216,7 +223,7 @@ internal static class WaterPaths
     /// from its cell <paramref name="a"/> to <paramref name="b"/>, dearer near the shore as the chart has it and beside closed water; null
     /// when none leads there, and the chart is then closed where the search ended (<see cref="Shut"/>).
     /// </summary>
-    static List<long>? Stretch(SeaChart chart, Grid grid, List<int> way, int a, int b, long first, long goal, bool closest, HashSet<int> closed)
+    static List<long>? Stretch(SeaChart chart, Grid grid, List<int> way, int a, int b, long first, long goal, bool closest, float clearance, HashSet<int> closed)
     {
         var order = new Dictionary<int, int>();
         var corridor = new HashSet<int>();
@@ -245,11 +252,11 @@ internal static class WaterPaths
                 reached.Add(ChartCell(cell));
             });
         RouteTrace.Write($"water-stretch chart cells {a}..{b} of {way.Count} at {chart.Middle(way[a])}: {looked} cells looked at, {(cells is null ? "no way" : cells.Count + " cells")}, nearest {closest}, {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms");
-        // To the nearest water: it must have got to the chart's last cell or beside it.
+        // To the nearest water: it must have got to the chart's last cell or beside it, a wide hull as near as its clearance lets it.
         if (cells is not null && closest)
         {
             int end = ChartCell(cells[^1]), last = way[b];
-            if (Math.Max(Math.Abs(end % chart.Size - last % chart.Size), Math.Abs(end / chart.Size - last / chart.Size)) > 1) cells = null;
+            if (Math.Max(Math.Abs(end % chart.Size - last % chart.Size), Math.Abs(end / chart.Size - last / chart.Size)) > SeaChart.Reach(clearance)) cells = null;
         }
 
         if (cells is not null) return cells;
@@ -302,7 +309,7 @@ internal static class WaterPaths
             if (spent > budget) return false;
             if (cell == sure) continue;
 
-            if (hold.Clearance < SeaChart.Cell && chart.Clear(cell, hold.Depth) && !taken.Contains(cell)) sure = cell;
+            if (chart.Clear(cell, hold.Depth, hold.Clearance) && !taken.Contains(cell)) sure = cell;
             else if (!grid.Open(Grid.CellOf(p))) return false;
         }
 
@@ -383,9 +390,11 @@ internal static class WaterPaths
     /// <summary>
     /// The fine cells of the world (anchored at its origin, <see cref="Cell"/> a side), each one's open state worked out on first use.
     /// </summary>
-    internal sealed class Grid(Func<float, float, float> terrain, Ragdolls.IRagdollEnvironment? buildings, Hold hold, IReadOnlyList<Block>? blocks = null)
+    internal sealed class Grid(Func<float, float, float> terrain, Ragdolls.IRagdollEnvironment? buildings, Hold hold, IReadOnlyList<Block>? blocks = null,
+        Func<bool>? cancelled = null)
     {
         readonly List<Vector3> _triangles = [];
+        readonly Vector2[] _round = Round(hold.Clearance);
         /// <summary>
         /// The cells worked out: whether each is open.
         /// </summary>
@@ -405,7 +414,28 @@ internal static class WaterPaths
         public static Vector3 Point(long cell) => new((X(cell) + 0.5f) * Cell, WorldWater.Height, (Z(cell) + 0.5f) * Cell);
 
         /// <summary>
-        /// Whether a cell is open water: deep enough at its middle and at four points round it within the clearance, under no building.
+        /// The points round a hull's middle at which the bed is looked at: rings from its clearance inward, on each at least four, the points
+        /// and the rings no farther apart than <see cref="Sounding"/>. With four points at the clearance alone a wide hull's way led
+        /// over the shoals between them.
+        /// </summary>
+        static Vector2[] Round(float clearance)
+        {
+            if (clearance <= 0) return [];
+
+            var points = new List<Vector2>();
+            int rings = (int)MathF.Ceiling(clearance / Sounding);
+            for (int ring = rings; ring > 0; ring--)
+            {
+                float radius = clearance * ring / rings;
+                int count = Math.Max(4, (int)MathF.Ceiling(MathF.PI / MathF.Asin(MathF.Min(1, Sounding / (2 * radius)))));
+                for (int k = 0; k < count; k++) points.Add(new Vector2(MathF.Cos(k * MathF.Tau / count), MathF.Sin(k * MathF.Tau / count)) * radius);
+            }
+
+            return [.. points];
+        }
+
+        /// <summary>
+        /// Whether a cell is open water: deep enough at its middle and round it within the clearance, under no building.
         /// </summary>
         public bool Open(long cell)
         {
@@ -457,11 +487,12 @@ internal static class WaterPaths
         bool Deep(Vector3 p)
         {
             float floor = WorldWater.Height - hold.Depth;
-            float c = hold.Clearance;
             if (terrain(p.X, p.Z) > floor) return false;
-            if (c <= 0) return true;
 
-            return terrain(p.X + c, p.Z) <= floor && terrain(p.X - c, p.Z) <= floor && terrain(p.X, p.Z + c) <= floor && terrain(p.X, p.Z - c) <= floor;
+            foreach (var d in _round)
+                if (terrain(p.X + d.X, p.Z + d.Y) > floor) return false;
+
+            return true;
         }
 
         /// <summary>
@@ -526,6 +557,11 @@ internal static class WaterPaths
         }
 
         /// <summary>
+        /// The open cell nearest a hull's place at the start of its way (it may lie closer to a shore than its way is laid), or null.
+        /// </summary>
+        public long? Start(Vector3 from) => Nearest(CellOf(from), Math.Max(StartReach, (int)MathF.Ceiling(StartClearances * hold.Clearance / Cell)));
+
+        /// <summary>
         /// The open cell nearest <paramref name="cell"/> within <paramref name="reach"/> cells (square rings outward), or null.
         /// </summary>
         public long? Nearest(long cell, int reach)
@@ -554,7 +590,8 @@ internal static class WaterPaths
         /// A* from <paramref name="start"/> to <paramref name="goal"/> over the open cells' 8 neighbours (a diagonal only between two open
         /// sides) that are <paramref name="within"/> the search's bounds, each step times its cell's <paramref name="price"/> (1 or more),
         /// looking at no more than <paramref name="most"/> cells; <paramref name="visit"/> hears of each cell looked at. The cells from start
-        /// to goal, or when none leads there null, or with <paramref name="closest"/> the cells to the one reached nearest it.
+        /// to goal, or when none leads there null, or with <paramref name="closest"/> the cells to the one reached nearest it. Null once
+        /// the grid's search is cancelled.
         /// </summary>
         public List<long>? Search(long start, long goal, bool closest, Func<long, bool> within, Func<long, float> price, int most, Action<long>? visit)
         {
@@ -566,6 +603,8 @@ internal static class WaterPaths
             int seen = 0;
             while (queue.TryDequeue(out long cell, out float priority) && seen++ < most)
             {
+                if (seen % SeaChart.CancelEvery == 0 && cancelled?.Invoke() == true) return null;
+
                 float here = cost[cell];
                 if (priority > here + Heuristic(cell, goal) + 1e-3f) continue;
 
