@@ -137,9 +137,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     public float ClockSpeed { get; private set; } = 1;
 
     /// <summary>
-    /// The seconds a tick lasts for the player.
+    /// The seconds a tick lasts for the player, no more than half of <see cref="PlayerMoves.ClickSeconds"/>: a held button gives one order a tick,
+    /// and in deep slow motion a single tick lasted longer than that, so the button counted as let go between any two of them.
     /// </summary>
-    internal float PlayerSeconds(World world) => world.TickSeconds / ClockSpeed;
+    internal float PlayerSeconds(World world) => MathF.Min(world.TickSeconds / ClockSpeed, PlayerMoves.ClickSeconds / 2);
 
     /// <summary>
     /// The system over the registered <paramref name="definitions"/>; <paramref name="environment"/> and <paramref name="ground"/> are the host's
