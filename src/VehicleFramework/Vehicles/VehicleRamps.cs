@@ -8,8 +8,8 @@ namespace VehicleFramework.Vehicles;
 /// vehicle drives only with all of them fully raised (its driver holds it meanwhile); it lowers only while the vehicle stands (a goal it had is dropped), made long enough
 /// for both of its free corners to reach the ground, and a hull's not on a sea too rough for it (<see cref="HullSea.TooRough"/>; once down it
 /// stays down and the hull calm however the sea rises, what stands on its open deck being in the world), and a hull's with anchors only at
-/// anchor or touching the bottom (<see cref="VehicleAnchors.RampRefusal"/>); it rises only while nobody but the player's characters stands on the deck, and whoever
-/// stands on the plate then is put down on the ground behind it.
+/// anchor or touching the bottom (<see cref="VehicleAnchors.RampRefusal"/>); it rises whoever stands on the deck, strangers and enemies too (user: shutting them in is
+/// the player's choice), and whoever stands on the plate then is put down on the ground behind it.
 /// </summary>
 internal static class VehicleRamps
 {
@@ -147,12 +147,6 @@ internal static class VehicleRamps
         if (v.Broken)
         {
             world.Post(Texts.Tr("The ramp can't be raised until the vehicle is repaired."));
-            return;
-        }
-
-        if (StrangerAboard(world, v))
-        {
-            world.Post(Texts.Tr("The ramp can't be raised while strangers are on board."));
             return;
         }
 
@@ -297,23 +291,6 @@ internal static class VehicleRamps
         // Over water the walkable ground is the water's surface: the plate goes on to the bed, or that far under the surface.
         if (ground <= WorldWater.Height + SurfaceSlack) ground = MathF.Max(walk.TerrainHeight(at.X, at.Z), WorldWater.Height - WaterReach);
         return at.Y <= ground;
-    }
-
-    /// <summary>
-    /// Whether a character not of the player's stands on the deck (riders in seats aside).
-    /// </summary>
-    static bool StrangerAboard(World world, Vehicle v)
-    {
-        if (v.Definition.Deck is not { } deck) return false;
-
-        var table = world.Characters;
-        for (int s = 0; s < table.HighWater; s++)
-        {
-            if (!table.Next[s].Alive || table.Cold(s) is not { IsPlayer: false, Riding: null }) continue;
-            if (deck.Holds(Local(v, table.Next[s].Position))) return true;
-        }
-
-        return false;
     }
 
     /// <summary>

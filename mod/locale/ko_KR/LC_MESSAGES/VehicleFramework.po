@@ -84,9 +84,6 @@ msgstr "바다가 너무 거칠어 경사판을 내릴 수 없다. 해안 근처
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "차량을 수리하기 전에는 경사판을 올릴 수 없다."
 
-msgid "The ramp can't be raised while strangers are on board."
-msgstr "낯선 자가 타고 있는 동안에는 경사판을 올릴 수 없다."
-
 msgid "{1} can't drive aboard {2}: no ramp is down."
 msgstr "{1}은(는) {2}에 올라탈 수 없습니다: 내려진 램프가 없습니다."
 

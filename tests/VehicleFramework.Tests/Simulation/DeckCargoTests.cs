@@ -1,6 +1,10 @@
 using System.Numerics;
+using System.Reflection;
 using Meitou.Simulation;
+using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Construction;
+using Meitou.Simulation.Crime;
+using Meitou.Simulation.Locks;
 using Meitou.Simulation.Movement;
 using VehicleFramework.Vehicles;
 
@@ -15,9 +19,9 @@ public class DeckCargoTests
     /// <summary>
     /// A vehicle with a deck, its ramp down, and a building standing on the deck.
     /// </summary>
-    static (SimWorld Sim, Vehicle Ship, BuildSite Site) Loaded()
+    static (SimWorld Sim, Vehicle Ship, BuildSite Site) Loaded(bool carrying = false)
     {
-        var sim = new SimWorld();
+        var sim = new SimWorld(carrying: carrying);
         var ship = sim.Get(sim.Spawn(TestVehicles.Airship));
         Ramp(sim, ship, lower: true);
 
@@ -71,7 +75,6 @@ public class DeckCargoTests
         using var _ = sim;
 
         sim.RunSeconds(2);
-        // The player's own: a ramp is not raised with strangers on board.
         var sitter = sim.AddCharacter(0, 0, player: true);
         var bystander = sim.AddCharacter(0, 0, player: true);
         // Put on the deck in the tick its ramp starts up: the test world has no navmesh to stand on an open deck by.
@@ -91,6 +94,166 @@ public class DeckCargoTests
         Assert.Equal(2, ship.Aboard.Count);
         Assert.Equal((byte)CharacterTask.Operate, TaskOf(sim, sitter));
         Assert.Equal((byte)CharacterTask.Idle, TaskOf(sim, bystander));
+    }
+
+    /// <summary>
+    /// Whoever is on the deck is no reason to refuse the player's order: a stranger is shut in and carried as anyone.
+    /// </summary>
+    [Fact]
+    public void ARampIsRaisedWithAStrangerOnBoardWhoIsCarriedAlong()
+    {
+        var (sim, ship, site) = Loaded();
+        using var _ = sim;
+
+        sim.RunSeconds(2);
+        var stranger = sim.AddCharacter(0, 0);
+        void Stand() => sim.InTick(world => Place(world, stranger, OnDeck(ship, new Vector3(0, 0, 20)), site.Id));
+
+        // On the deck before the order comes, and until the closing deck takes it.
+        Stand();
+        sim.Send(tick => new RampOrder(ship.Id, false) { Tick = tick });
+        for (int tick = 0; tick < 10 && ship.Aboard.Count == 0; tick++) Stand();
+
+        Assert.Equal(stranger, Assert.Single(ship.Aboard));
+        sim.RunSeconds(3);
+        Assert.True(VehicleRamps.Up(ship));
+        Assert.Equal(stranger, Assert.Single(ship.Aboard));
+    }
+
+    /// <summary>
+    /// A captive is put in a cage on the closed deck by the player's order, the vehicle moving on meanwhile; a taken cage takes no second one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACaptiveIsPutInACageOnTheClosedDeckOfAMovingVehicle(bool taken)
+    {
+        var (sim, ship, site) = Loaded(carrying: true);
+        using var _ = sim;
+        var cage = AddCage(sim, site);
+
+        sim.RunSeconds(2);
+        var carrier = sim.AddCharacter(0, 0, player: true);
+        var captive = sim.AddCharacter(0, 0);
+        var other = sim.AddCharacter(500, 0);
+        if (taken) sim.InTick(world => Assert.True(world.Fixtures.Imprison(world, other, cage)));
+        sim.Send(tick => new RampOrder(ship.Id, false) { Tick = tick });
+        for (int tick = 0; tick < 10 && ship.Aboard.Count == 0; tick++) sim.InTick(world => Place(world, carrier, OnDeck(ship, new Vector3(0, 0, 25)), "another"));
+        sim.RunSeconds(2);
+        sim.InTick(_ =>
+        {
+            (Cold(sim, carrier).Medical, Cold(sim, captive).Medical) = (new MedicalState([]), new MedicalState([]));
+            Cold(sim, captive).Medical!.KnockOut(600);
+            (Cold(sim, carrier).Carrying, Cold(sim, captive).CarriedBy) = (captive, carrier);
+        });
+        Assert.Equal(carrier, Assert.Single(ship.Aboard));
+
+        sim.Send(tick => new PutInCageOrder([carrier]) { Cage = cage.Id, Tick = tick });
+        for (int tick = 0; tick < 90; tick++)
+        {
+            sim.Send(at => new PlaceVehicle(ship.Id, ship.Position + new Vector3(5, 0, 0), ship.Rotation) { Tick = at });
+            sim.Run(1);
+        }
+
+        Assert.Equal(taken ? other : captive, cage.Occupant);
+        Assert.True(cage.Lock!.Locked);
+        Assert.Equal(!taken, Cold(sim, captive).IsImprisoned);
+        Assert.Equal(taken, !Cold(sim, carrier).Carrying.IsNone);
+        Assert.Equal(carrier, Assert.Single(ship.Aboard));
+    }
+
+    /// <summary>
+    /// An open cage with a prisoner in it is locked on the closed deck of a moving vehicle by the player's order, by one of those told.
+    /// </summary>
+    [Fact]
+    public void ACageIsLockedOnTheClosedDeckOfAMovingVehicle()
+    {
+        var (sim, ship, site) = Loaded();
+        using var _ = sim;
+        var cage = AddCage(sim, site, sim.World.Player.Faction);
+        sim.RunSeconds(2);
+        CharacterId[] crew = [sim.AddCharacter(0, 0, player: true), sim.AddCharacter(0, 0, player: true)];
+        var prisoner = sim.AddCharacter(500, 0);
+        sim.InTick(world => Assert.True(world.Fixtures.Imprison(world, prisoner, cage)));
+        cage.Lock!.Locked = false;
+        sim.Send(tick => new RampOrder(ship.Id, false) { Tick = tick });
+        for (int tick = 0; tick < 10 && ship.Aboard.Count == 0; tick++)
+            sim.InTick(world =>
+            {
+                Place(world, crew[0], OnDeck(ship, new Vector3(0, 0, 25)), "another");
+                Place(world, crew[1], OnDeck(ship, new Vector3(0, 0, -25)), "another");
+            });
+        Assert.Equal(2, ship.Aboard.Count);
+        sim.RunSeconds(2);
+
+        sim.Send(tick => new DoorLockOrder(crew, cage.Id, true) { Tick = tick });
+        void Drive(float seconds)
+        {
+            for (int tick = 0; tick < seconds / sim.World.TickSeconds; tick++)
+            {
+                sim.Send(at => new PlaceVehicle(ship.Id, ship.Position + new Vector3(5, 0, 0), ship.Rotation) { Tick = at });
+                sim.Run(1);
+            }
+        }
+
+        Drive(1);
+        Assert.False(cage.Lock.Locked);
+        Assert.Single(crew, c => Cold(sim, c).Deck?.Cage == cage.Id);
+        Drive(6);
+        Assert.True(cage.Lock.Locked);
+        Assert.Equal(prisoner, cage.Occupant);
+        Assert.All(crew, c => Assert.Null(Cold(sim, c).Deck!.Cage));
+    }
+
+    /// <summary>
+    /// The engine makes a carried cage anew, unlocked and empty, as the deck opens: its prisoner stays locked in, over the next closing and opening
+    /// too, and one the old cage did not know of yet (just loaded) is taken by the new one.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACageMadeAnewOnTheDeckKeepsItsLockAndItsPrisoner(bool known)
+    {
+        var (sim, ship, site) = Loaded();
+        using var _ = sim;
+        var cage = AddCage(sim, site);
+        sim.RunSeconds(2);
+        var prisoner = sim.AddCharacter(0, 0);
+        sim.InTick(world => Assert.True(world.Fixtures.Imprison(world, prisoner, cage)));
+        sim.Run(1);
+        if (!known) cage.Occupant = CharacterId.None;
+
+        for (int time = 0; time < 2; time++)
+        {
+            sim.World.Fixtures.Unregister(site.Id);
+            var anew = AddCage(sim, site);
+            sim.Run(1);
+
+            Assert.Contains(site.Id, ship.Cargo);
+            Assert.True(anew.Lock!.Locked);
+            Assert.Equal(prisoner, anew.Occupant);
+
+            Ramp(sim, ship, lower: false);
+            Assert.True(anew.Lock.Locked);
+            Ramp(sim, ship, lower: true);
+        }
+    }
+
+    /// <summary>
+    /// The building <paramref name="site"/> as a cage, unlocked and empty: made as the engine does from its record, which the test world lacks.
+    /// </summary>
+    static Fixture AddCage(SimWorld sim, BuildSite site, int owner = -1)
+    {
+        var cage = new Fixture { Id = site.Id, Building = site.Id, Kind = FixtureKind.Cage, Owner = owner, UseRange = 8, Lock = new LockState { Level = 10 } };
+        typeof(FixtureRegistry).GetMethod("IndexBuilding", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(sim.World.Fixtures, [site.Id, new List<Fixture> { cage }]);
+        return cage;
+    }
+
+    static CharacterCold Cold(SimWorld sim, CharacterId id)
+    {
+        Assert.True(sim.World.Characters.TryResolveNext(id, out int slot));
+        return sim.World.Characters.Cold(slot)!;
     }
 
     /// <summary>

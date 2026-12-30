@@ -84,9 +84,6 @@ msgstr "海面太过汹涌，无法放下坡道：去海岸附近找平静些的
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "车辆修好之前无法收起坡道。"
 
-msgid "The ramp can't be raised while strangers are on board."
-msgstr "有外人在船上时无法收起坡道。"
-
 msgid "{1} can't drive aboard {2}: no ramp is down."
 msgstr "{1}无法开上{2}：没有放下的跳板。"
 

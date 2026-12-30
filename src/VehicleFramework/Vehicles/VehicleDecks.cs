@@ -27,6 +27,15 @@ public sealed class DeckPlace(VehicleId vehicle, Vector3 local, float yaw) : Car
     /// </summary>
     public Vector2? PathGoal { get; set; }
     /// <summary>
+    /// The cage on the deck it takes the one it carries to, or goes to lock, by the player's order (<see cref="VehicleDecks"/>), or null. Not saved, as
+    /// the order's walk.
+    /// </summary>
+    public string? Cage { get; set; }
+    /// <summary>
+    /// The seconds it has worked at locking <see cref="Cage"/> (null: it puts the one it carries in).
+    /// </summary>
+    public float? LockWork { get; set; }
+    /// <summary>
     /// Whether the tilt threw it and it is held at its place until its ragdoll starts (<see cref="VehicleDecks"/>).
     /// </summary>
     public bool Thrown { get; set; }
@@ -56,8 +65,9 @@ public sealed record DeckMount(VehicleId Vehicle, Vector3 Local, Quaternion Turn
 /// rectangle less their footprint, out of its other body boxes), round what stands on it and apart from each other (<see cref="DeckFloor"/>), and
 /// the player's move orders to them walk them there. Once the deck is open again
 /// and the navmesh has it where they stand, they walk on it as anyone does. A tilt past the deck's limit knocks everyone aboard out and throws them
-/// at the speed the vehicle moves them; a passenger downed, dead, carried or seated otherwise leaves the deck. Not saved: those standing on a
-/// closed deck are taken aboard again.
+/// at the speed the vehicle moves them; a passenger downed, dead, carried or seated otherwise is no longer carried here: a body lying on the
+/// deck rides it as a ragdoll (<see cref="VehicleObstacles"/>), and is taken aboard again once it is up. Not saved: those standing on a closed deck
+/// are taken aboard again.
 /// </summary>
 internal static class VehicleDecks
 {
@@ -364,8 +374,8 @@ internal static class VehicleDecks
             (place.Abed, place.Local) = (false, lay with { Y = Floor(deck, lay) });
         }
 
-
-        OwnWalk(world, v, slot, cold, place, deck);
+        // The player's order comes first: a walk of its own waits until the cage is seen to.
+        if (place.Cage is null) OwnWalk(world, v, slot, cold, place, deck);
         var walk = Vector3.Zero;
         if (place.Goal is { } goal)
         {
@@ -378,6 +388,8 @@ internal static class VehicleDecks
         hot.Position = v.Position + Vector3.Transform(place.Local, v.Rotation);
         hot.Yaw += MathF.IEEERemainder(v.Yaw - place.Yaw, MathF.Tau);
         place.Yaw = v.Yaw;
+        if (place is { Cage: { } locked, LockWork: { } worked }) LockCage(world, v, slot, cold, place, locked, worked);
+        else if (place.Cage is { } cage) PutInCage(world, v, slot, cold, place, cage);
     }
 
     /// <summary>
@@ -670,13 +682,16 @@ internal static class VehicleDecks
     /// The player's order to a passenger (one of <paramref name="who"/>, all the order names): a move walks it on the deck toward its point's
     /// place in the vehicle's space (kept on the deck; the point as the engine scatters a group's, <see cref="Point"/>), a stop
     /// stands it; an order to man a turret this vehicle carries walks it behind the turret and goes on (the turret takes it on once it is near), and
-    /// one to a bed on its deck, or to pick up somebody on it, goes on as it is; any other is dropped while it is aboard. True when the order is taken here.
+    /// one to a bed on its deck, or to pick up somebody on it, goes on as it is; one to put the captive it carries in a cage there, or to lock one, is carried
+    /// out here (<see cref="PutInCage"/>, <see cref="LockCage"/>; not to unlock one: the engine lets a prisoner out onto the navmesh, which is the
+    /// ground under a closed deck); any other is dropped while it is aboard. True when the order is taken here.
     /// </summary>
     public static bool Order(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, SimCommand command,
         IReadOnlyList<CharacterId> who)
     {
         var deck = v.Definition.Deck!;
         float radius = Combat.CombatSteering.Radius(cold);
+        (place.Cage, place.LockWork) = (null, null);
         switch (command)
         {
             case MoveOrder move:
@@ -698,6 +713,17 @@ internal static class VehicleDecks
             case Locks.UseBedOrder use when OnDeck(world, v, use.Bed):
             case Locks.PutInBedOrder { Bed: { } named } when OnDeck(world, v, named):
                 return false;
+            case Meitou.Simulation.Crime.PutInCageOrder { Cage: { } cage } when !cold.Carrying.IsNone && CageOn(world, v, cage) is { } standing:
+                GoToCage(world, v, slot, cold, place, standing.Local, cage, null);
+                return true;
+            // As the engine has it: Lock or Unlock on an empty cage given to a carrier puts the one it carries in.
+            case Locks.DoorLockOrder { Door: var door } when !cold.Carrying.IsNone && CageOn(world, v, door) is { } empty
+                && Locks.FixtureRegistry.IsFree(world.Characters, empty.Cage):
+                GoToCage(world, v, slot, cold, place, empty.Local, door, null);
+                return true;
+            case Locks.DoorLockOrder { Lock: true, Door: var door } when CageOn(world, v, door) is { } open && open.Cage.Owner == cold.Faction:
+                if (!Locking(world, v, door)) GoToCage(world, v, slot, cold, place, open.Local, door, 0);
+                return true;
             // One on the deck is picked up by a passenger as anywhere, and put down again.
             case Meitou.Simulation.Carrying.PickUpOrder pick when world.Characters.TryResolveNext(pick.Target, out int body)
                 && deck.Holds(Local(v, world.Characters.Next[body].Position), OverReach):
@@ -743,6 +769,97 @@ internal static class VehicleDecks
     /// </summary>
     static bool OnDeck(World world, Vehicle v, string id) =>
         world.Fixtures.Find(id) is { Kind: Locks.FixtureKind.Bed } bed && v.Cargo.Contains(bed.Building);
+
+    /// <summary>
+    /// The cage <paramref name="id"/> with its place in <paramref name="v"/>'s space, or null when it is not one built on its deck.
+    /// </summary>
+    static (Locks.Fixture Cage, Vector3 Local)? CageOn(World world, Vehicle v, string id) =>
+        world.Fixtures.Find(id) is { Kind: Locks.FixtureKind.Cage } cage && v.Cargo.Contains(cage.Building)
+            && world.Buildings.Find(cage.Building) is { Carried: { } mount } ? (cage, mount.Local) : null;
+
+    static void GoToCage(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, Vector3 at, string id, float? lockWork)
+    {
+        WalkTo(world, v, slot, cold, place, v.Position + Vector3.Transform(at, v.Rotation));
+        (place.Cage, place.LockWork) = (id, lockWork);
+    }
+
+    /// <summary>
+    /// Whether a passenger of <paramref name="v"/> sees to locking the cage <paramref name="id"/> already (an order to several is one's work).
+    /// </summary>
+    static bool Locking(World world, Vehicle v, string id) =>
+        v.Aboard.Exists(a => world.Characters.TryResolveNext(a, out int s) && world.Characters.Cold(s)?.Deck is { LockWork: not null } at && at.Cage == id);
+
+    /// <summary>
+    /// Whether one at <paramref name="place"/> reaches <paramref name="cage"/> standing at <paramref name="at"/>, by the engine's reach (more once it
+    /// stands) and level for a cage.
+    /// </summary>
+    static bool Reaches(DeckPlace place, Locks.Fixture cage, Vector3 at) =>
+        Vector2.Distance(new(place.Local.X, place.Local.Z), new(at.X, at.Z)) < cage.UseRange * (place.Goal is null ? Locks.FixtureRegistry.StillReachFactor : 1)
+            && MathF.Abs(place.Local.Y - at.Y) < Locks.FixtureRegistry.WorkHeight;
+
+    static void LeaveCage(DeckPlace place) => (place.Cage, place.LockWork, place.Goal, place.Walk) = (null, null, null, Vector3.Zero);
+
+    /// <summary>
+    /// A tick of an order to lock the cage <paramref name="id"/>, <paramref name="worked"/> seconds in: in reach it stands and works as long as the
+    /// engine has a lock take. Over when the cage is locked or gone, a fight starts or the walk ended short of it.
+    /// </summary>
+    static void LockCage(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, string id, float worked)
+    {
+        if (CageOn(world, v, id) is not var (cage, at) || cage.Lock is not { EffectivelyLocked: false } || cold.InCombat)
+        {
+            LeaveCage(place);
+            return;
+        }
+
+        if (!Reaches(place, cage, at))
+        {
+            if (place.Goal is null) LeaveCage(place);
+            return;
+        }
+
+        (place.Goal, place.Walk) = (null, Vector3.Zero);
+        if (cold.StaggeredUntil > world.Tick) return;
+
+        place.LockWork = worked += world.TickSeconds;
+        cold.LockWork = (world.Tick, MathF.Min(1, worked / Locks.LockSystem.LockWorkSeconds), true);
+        if (worked < Locks.LockSystem.LockWorkSeconds) return;
+
+        LeaveCage(place);
+        if (cage.Rack) cage.WantsLock = true;
+        world.Fixtures.SetLocked(cage, true);
+        world.EmitSound(SoundKind.Locked, slot, world.Characters.Next[slot].Position);
+    }
+
+    /// <summary>
+    /// A tick of an order to put a captive in the cage <paramref name="id"/>, by the engine's reach and level for a cage: in reach, the carrier lets
+    /// go of it and it is imprisoned; the order ends too when the cage is taken or gone, or the walk ended short of it. Not left to the engine,
+    /// whose own walk to a cage counts as another order once the cage has moved a unit from its goal: any vehicle under way.
+    /// </summary>
+    static void PutInCage(World world, Vehicle v, int slot, CharacterCold cold, DeckPlace place, string id)
+    {
+        var table = world.Characters;
+        var carrier = table.IdOf(slot);
+        if (cold.Carrying.IsNone || CageOn(world, v, id) is not var (cage, at) || !Locks.FixtureRegistry.IsFree(table, cage))
+        {
+            if (!cold.Carrying.IsNone) world.PostAbout(cold, Loc.Tr("{1}: no free cage nearby", table.NameOf(carrier)));
+            LeaveCage(place);
+            return;
+        }
+
+        bool near = Reaches(place, cage, at);
+        if (!near && place.Goal is not null) return;
+
+        var captive = cold.Carrying;
+        LeaveCage(place);
+        if (!near || world.SystemOf<Meitou.Simulation.Carrying.CarrySystem>()?.LetGo(world, slot) != true || !world.Fixtures.Imprison(world, captive, cage))
+        {
+            world.PostAbout(cold, Loc.Tr("{1} could not put the captive in the cage", table.NameOf(carrier)));
+            return;
+        }
+
+        // As the engine's own put-in: the captive's faction and squad remember who caged it.
+        if (table.TryResolveNext(captive, out int caged)) world.SystemOf<Meitou.Simulation.Crime.ArrestSystem>()?.Deeds?.Caged(world, slot, caged);
+    }
 
     internal static Vector3 Local(Vehicle v, Vector3 at) => Vector3.Transform(at - v.Position, Quaternion.Conjugate(v.Rotation));
 

@@ -320,6 +320,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public List<string> Cargo { get; } = [];
     /// <summary>
+    /// The cages among its cargo as the engine had them last, by id (<see cref="VehicleCargo.KeepCages"/>). Derived.
+    /// </summary>
+    internal readonly Dictionary<string, Locks.Fixture> Cages = [];
+    /// <summary>
     /// Its closed deck's floor as its passengers walk it (<see cref="DeckFloor.Of"/>), or null before the first asks. Derived.
     /// </summary>
     internal DeckFloor? Floor;

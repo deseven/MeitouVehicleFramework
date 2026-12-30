@@ -84,9 +84,6 @@ msgstr "Die See ist zu rau, um die Rampe zu senken: Such ruhigeres Wasser nahe d
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Die Rampe kann erst gehoben werden, wenn das Fahrzeug repariert ist."
 
-msgid "The ramp can't be raised while strangers are on board."
-msgstr "Die Rampe kann nicht gehoben werden, solange Fremde an Bord sind."
-
 msgid "{1} can't drive aboard {2}: no ramp is down."
 msgstr "{1} kann nicht auf {2} fahren: keine Rampe ist unten."
 

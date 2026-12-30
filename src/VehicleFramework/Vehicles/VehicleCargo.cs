@@ -7,7 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// standing on its deck as cargo (<see cref="Construction.BuildSite.Mount"/>) whenever its deck is closed, and moves them with it; while the deck
 /// is closed they are stowed (<see cref="Construction.BuildSite.Stowed"/>: out of the static world, drawn with the vehicle), and once it opens they
 /// stand again where it stopped. A storage's inventory and a turret go with their buildings (their places follow). On a closed deck only
-/// what makes sense on the road is used (decided by the user): storage, turrets, seats and beds, not benches. They are in no outpost, and go with their vehicle when it is
+/// what makes sense on the road is used (decided by the user): storage, turrets, seats, beds and cages, not benches. They are in no outpost, and go with their vehicle when it is
 /// destroyed, removed or no longer known to any mod. Serial phases.
 /// </summary>
 internal static class VehicleCargo
@@ -62,7 +62,58 @@ internal static class VehicleCargo
             (taken ??= []).Add(site.Id);
         }
 
-        if (taken is not null) LeaveTowns(world, taken);
+        if (taken is null) return;
+
+        KeepCages(world, v);
+        LeaveTowns(world, taken);
+    }
+
+    /// <summary>
+    /// Before anybody decides: a cage of the cargo the engine has made anew keeps its lock and its prisoner. It makes a carried building's
+    /// fixtures anew whenever any building changes while the deck is open, its opening included, and hands on only what doors had: the cage
+    /// came back unlocked and empty, its prisoner free to walk out.
+    /// </summary>
+    public static void KeepCages(World world, Vehicle v)
+    {
+        foreach (var id in v.Cargo)
+        {
+            if (world.Fixtures.Find(id) is not { Kind: Locks.FixtureKind.Cage } cage) continue;
+
+            v.Cages.TryGetValue(id, out var was);
+            if (was == cage) continue;
+
+            if (was is not null) HandOn(world, was, cage);
+            Bind(world, cage);
+            v.Cages[id] = cage;
+        }
+    }
+
+    /// <summary>
+    /// A new cage that knows of nobody in it takes the one held there by its own word (a loaded prisoner that came before its cage): the engine
+    /// keeps a prisoner at its cage by the cage's word, and the vehicle would drive off without it.
+    /// </summary>
+    static void Bind(World world, Locks.Fixture cage)
+    {
+        var table = world.Characters;
+        if (!Locks.FixtureRegistry.IsFree(table, cage)) return;
+
+        for (int s = 0; s < table.HighWater; s++)
+        {
+            if (!table.Next[s].Alive || table.Cold(s) is not { IsImprisoned: true } cold || cold.InWhat != cage.Id) continue;
+
+            (cage.Occupant, cold.CageClips) = (table.IdOf(s), cage.Clips);
+            return;
+        }
+    }
+
+    static void HandOn(World world, Locks.Fixture was, Locks.Fixture cage)
+    {
+        cage.WantsLock = was.WantsLock;
+        if (was.Lock is { } old && cage.Lock is { } now)
+            (now.Locked, now.Broken, now.PickTime, now.NextRoll, now.Rolls) = (old.Locked, old.Broken, old.PickTime, old.NextRoll, old.Rolls);
+
+        var table = world.Characters;
+        if (Locks.FixtureRegistry.IsFree(table, cage) && Locks.FixtureRegistry.Holds(table, was, was.Occupant)) cage.Occupant = was.Occupant;
     }
 
     /// <summary>
@@ -119,6 +170,7 @@ internal static class VehicleCargo
     static void Stow(World world, Vehicle v, bool closed)
     {
         v.Cargo.RemoveAll(id => world.Buildings.Find(id) is not { Carried: not null });
+        foreach (var id in v.Cages.Keys.Except(v.Cargo).ToArray()) v.Cages.Remove(id);
         foreach (var id in v.Cargo)
             world.Buildings.Find(id)!.Stowed = closed;
 
@@ -142,7 +194,7 @@ internal static class VehicleCargo
             if (Vector3.DistanceSquared(position, site.Position) < MovedSquared && MathF.Abs(Quaternion.Dot(rotation, site.Rotation)) > SameTurn) continue;
 
             world.Buildings.Move(site, position, rotation);
-            world.Fixtures.RelocateBuilding(site);   // its bed, still lain in on a closed deck
+            world.Fixtures.RelocateBuilding(site);   // its bed or cage, still used on a closed deck (the engine holds a prisoner at its cage)
             world.Machines.Find(id)?.MoveTo(position);
             var forward = Vector3.Transform(Vector3.UnitZ, rotation);
             combat?.MoveTurret(id, position, MathF.Atan2(forward.X, forward.Z));
@@ -158,6 +210,7 @@ internal static class VehicleCargo
         if (v.Definition is { Deck: { } deck, Ramp: not null }) Load(world, v, deck);
         var cleared = Clear(world, v.Cargo);
         v.Cargo.Clear();
+        v.Cages.Clear();
         return cleared;
     }
 

@@ -84,9 +84,6 @@ msgstr "海が荒れていてランプを下ろせない。海岸近くの穏や
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "車両を修理するまでランプを上げられない。"
 
-msgid "The ramp can't be raised while strangers are on board."
-msgstr "よそ者が乗っている間はランプを上げられない。"
-
 msgid "{1} can't drive aboard {2}: no ramp is down."
 msgstr "{1}は{2}に乗り込めません：ランプが下りていません。"
 

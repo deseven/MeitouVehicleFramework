@@ -721,6 +721,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     public void Inputs(World world, IReadOnlyList<SimCommand> commands)
     {
         _world = world;
+        foreach (var v in _vehicles) VehicleCargo.KeepCages(world, v);
         foreach (var command in commands)
         {
             if (command is SpawnVehicle spawn) Spawned(world, spawn);

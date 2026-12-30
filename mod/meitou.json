@@ -1,7 +1,7 @@
 {
   "id": "VehicleFramework",
   "apiVersion": 10,
-  "version": "0.5.3",
+  "version": "0.5.4",
   "gameVersion": ">=0.53.0",
   "assemblies": ["VehicleFramework.dll"],
   "entry": "VehicleFramework.VehicleFrameworkMod"

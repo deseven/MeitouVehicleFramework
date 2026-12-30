@@ -84,9 +84,6 @@ msgstr "La mer est trop agitée pour abaisser la rampe : cherchez des eaux plus 
 msgid "The ramp can't be raised until the vehicle is repaired."
 msgstr "Impossible de relever la rampe tant que le véhicule n'est pas réparé."
 
-msgid "The ramp can't be raised while strangers are on board."
-msgstr "Impossible de relever la rampe tant que des étrangers sont à bord."
-
 msgid "{1} can't drive aboard {2}: no ramp is down."
 msgstr "{1} ne peut pas monter à bord de {2} : aucune rampe n'est baissée."
 
