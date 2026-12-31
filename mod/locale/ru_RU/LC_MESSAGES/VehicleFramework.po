@@ -210,8 +210,8 @@ msgstr "Машины показаны одна под другой, а не в �
 msgid "One line a vehicle: its driver's name and percentages in place of the bars."
 msgstr "Одна строка на машину: имя водителя и проценты вместо полос."
 
-msgid "No plate behind it, and clicks beside its icons reach the world."
-msgstr "Без подложки; щелчки мимо значков попадают в игровой мир."
+msgid "No plate behind it, and clicks between the vehicles reach the world."
+msgstr "Без подложки; щелчки между машинами попадают в игровой мир."
 
 msgid "The icons stand one under the other instead of side by side."
 msgstr "Значки стоят один под другим, а не в ряд."
@@ -863,3 +863,48 @@ msgstr "Состояние машин"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Get in: everyone who has a seat in these vehicles as a job, even with their jobs switched off."
+msgstr "Все по местам: садятся все, кому место в этих машинах назначено как работа, даже если работы у них выключены."
+
+msgid "Get in: nobody has a seat in these vehicles as a job. Hold Shift while choosing a seat to give it as one."
+msgstr "Все по местам: место в этих машинах никому не назначено как работа. Удерживайте Shift, выбирая место, чтобы назначить его как работу."
+
+msgid "Get in: everyone who can is in already."
+msgstr "Все по местам: все, кто может, уже в машинах."
+
+msgid "Select all drivers: everyone at the controls now."
+msgstr "Выбрать всех водителей: всех, кто сейчас за рулём."
+
+msgid "Select all drivers: nobody is at the controls."
+msgstr "Выбрать всех водителей: за рулём никого нет."
+
+msgid "Shift-click: add them to the selection"
+msgstr "Shift+щелчок: добавить их к выделению"
+
+msgid "Click: select the driver"
+msgstr "Щелчок: выбрать водителя"
+
+msgid "Shift-click: add to or remove from the selection"
+msgstr "Shift+щелчок: добавить к выделению или убрать из него"
+
+msgid "Right click: vehicle info"
+msgstr "Правый щелчок: сведения о машине"
+
+msgid "On foot"
+msgstr "Пешком"
+
+msgid "Aboard"
+msgstr "На борту"
+
+msgid "Other vehicle"
+msgstr "Другая машина"
+
+msgid "Nobody in this squad drives a vehicle."
+msgstr "В этом отряде никто не водит машину."
+
+msgid "Squad's vehicles: everyone gets in"
+msgstr "Машины отряда: все по местам"
+
+msgid "Squad's vehicles: select all drivers"
+msgstr "Машины отряда: выбрать всех водителей"

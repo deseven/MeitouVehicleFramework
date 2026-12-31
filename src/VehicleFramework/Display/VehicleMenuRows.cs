@@ -29,12 +29,11 @@ interface IMenuWindows
 /// The rows of a vehicle's right-click menu for the selected characters, in this order. One character's place in it: Put in when it carries
 /// somebody, Change seat when it sits in the vehicle, else Board; each opens the seat picker (<see cref="SeatPicker"/>), but a vehicle's only seat is
 /// taken directly while it is free (with Shift held, as a job). Several characters only have Board, and take the free seats in their order (with
-/// Shift held, the first of them gets a vehicle's only seat as a job). Then Exit
-/// vehicle for those in it, its anchors' and ramps' for its driver, its lights and flight mode, its flying height and combat stance for its
-/// driver, Repair while it is damaged (with Shift held: the Engineer job), Refuel while it stands and its tanks or transport tank take fuel (with
-/// Shift held: the Refuelling job), Recover while it lies flipped, Inventory (its only one, else the inventory picker, <see cref="StorePicker"/>)
-/// and Vehicle info. While the toolbar has the vehicle (<see cref="MenuAsk.OnToolbar"/>), its anchors, an only ramp, lights, flight mode,
-/// height and stance are left to it.
+/// Shift held, each has one as a job; a vehicle's only seat goes to the first of them). Then Exit vehicle for those in it, its anchors' and ramps'
+/// for its driver, its lights and flight mode, its flying height and combat stance for its driver, Repair while it is damaged (with Shift held: the
+/// Engineer job), Refuel while it stands and its tanks or transport tank take fuel (with Shift held: the Refuelling job), Recover while it lies
+/// flipped, Inventory (its only one, else the inventory picker, <see cref="StorePicker"/>) and Vehicle info. While the toolbar has the vehicle
+/// (<see cref="MenuAsk.OnToolbar"/>), its anchors, an only ramp, lights, flight mode, height and stance are left to it.
 /// </summary>
 static class VehicleMenuRows
 {
@@ -90,18 +89,20 @@ static class VehicleMenuRows
     }
 
     /// <summary>
-    /// Board for several characters: those not in a seat of the vehicle take its free seats in the seats' order, as on a right click on it.
-    /// Null when they all sit in it.
+    /// Board for several characters: those not in a seat of the vehicle take its free seats in the seats' order, as on a right click on it. With
+    /// Shift held every one of them, those in it too, has a seat as a job. Null when they all sit in it.
     /// </summary>
     static UiMenuVerb? BoardAll(VehicleSnapshot vehicle, List<CharacterSnapshot> characters, MenuAsk ask)
     {
         var outside = characters.Where(c => !vehicle.Riders.Contains(c.Id)).ToList();
         if (outside.Count == 0) return null;
 
-        CharacterId[] who = [.. ask.Selected.Where(id => !vehicle.Riders.Contains(id))];
-        return new UiMenuVerb(Texts.Tr("Board"), () => ask.Enqueue(vehicle.Riders.Length == 1 && ask.Shift()
-            ? new SeatJobOrder(who, vehicle.Id, 0) { Tick = ask.Tick }
-            : new BoardOrder(who, vehicle.Id) { Tick = ask.Tick }))
+        CharacterId[] all = [.. ask.Selected], who = [.. all.Where(id => !vehicle.Riders.Contains(id))];
+        bool only = vehicle.Riders.Length == 1;
+        return new UiMenuVerb(Texts.Tr("Board"), () => ask.Enqueue(
+            !ask.Shift() ? new BoardOrder(who, vehicle.Id) { Tick = ask.Tick }
+            : only ? new SeatJobOrder(who, vehicle.Id, 0) { Tick = ask.Tick }
+            : new SeatJobOrder(all, vehicle.Id, SeatJobOrder.Each) { Tick = ask.Tick }))
         {
             Unavailable = !outside.Any(c => c.Carrying.IsNone && FreeSeat(vehicle, c, carried: false)),
         };

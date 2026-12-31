@@ -82,7 +82,8 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
             Take(world, key, slot);
             world.LastingIds.GetOrGive(id);   // the save names the holder by it
             _retry.Remove(id);
-            Production.PermaJobs.GiveOffered(cold, Type, key);
+            // The switch comes on with a new job only: one given the job it has is told to go to its seat too.
+            if (!Production.PermaJobs.GiveOffered(cold, Type, key)) Player.Orders.SetJobs(cold, true);
             return;
         }
     }
@@ -98,22 +99,41 @@ internal sealed class VehicleSeatJobs(VehicleSystem vehicles) : Ai.IJobSource
     }
 
     /// <summary>
-    /// The holders of the seat jobs of <paramref name="vehicle"/> by seat, for the save (none: nobody).
+    /// The seats of <paramref name="vehicle"/> somebody has as a job, each with its holder's slot.
     /// </summary>
-    public LastingId[] Holders(World world, Vehicle vehicle)
+    static IEnumerable<(int Seat, int Slot)> Posts(World world, Vehicle vehicle)
     {
-        var holders = new LastingId[vehicle.Riders.Length];
         var table = world.Characters;
         for (int slot = 0; slot < table.HighWater; slot++)
         {
             if (table.Cold(slot) is not { Jobs.Count: > 0 } cold) continue;
 
             foreach (var job in cold.Jobs)
-                if (job.Type == Type && Parse(job.Site) is { } post && post.Vehicle == vehicle.Id && post.Seat < holders.Length)
-                    holders[post.Seat] = cold.LastingId;
+                if (job.Type == Type && Parse(job.Site) is { } post && post.Vehicle == vehicle.Id && post.Seat < vehicle.Riders.Length)
+                    yield return (post.Seat, slot);
         }
+    }
 
+    /// <summary>
+    /// The holders of the seat jobs of <paramref name="vehicle"/> by seat, for the save (none: nobody).
+    /// </summary>
+    public static LastingId[] Holders(World world, Vehicle vehicle)
+    {
+        var holders = new LastingId[vehicle.Riders.Length];
+        foreach (var (seat, slot) in Posts(world, vehicle)) holders[seat] = world.Characters.Cold(slot)!.LastingId;
         return holders;
+    }
+
+    /// <summary>
+    /// The slots of the living holders of the seat jobs of <paramref name="vehicle"/>, by seat (-1: nobody).
+    /// </summary>
+    public static int[] Crew(World world, Vehicle vehicle)
+    {
+        var crew = new int[vehicle.Riders.Length];
+        Array.Fill(crew, -1);
+        foreach (var (seat, slot) in Posts(world, vehicle))
+            if (world.Characters.Next[slot].Alive) crew[seat] = slot;
+        return crew;
     }
 
     /// <summary>

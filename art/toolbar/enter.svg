@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="body" d="M7 37H57V49H7Z"/>
+    <path id="screen" fill="none" d="M44 36L38.5 23M8 36V27"/>
+    <g id="wheels"><circle cx="18" cy="51" r="6.5"/><circle cx="46" cy="51" r="6.5"/></g>
+    <path id="way" fill="none" d="M23 7V27M14 19L23 28L32 19"/>
+  </defs>
+  <use href="#body" fill="#000" stroke="#000" stroke-width="11"/>
+  <use href="#screen" fill="#000" stroke="#000" stroke-width="11"/>
+  <use href="#way" fill="#000" stroke="#000" stroke-width="12"/>
+  <use href="#body" fill="#fff" stroke="#fff" stroke-width="5"/>
+  <use href="#screen" fill="#fff" stroke="#fff" stroke-width="5"/>
+  <use href="#wheels" fill="#000" stroke="#000" stroke-width="8"/>
+  <use href="#wheels" fill="#fff" stroke="#fff" stroke-width="2"/>
+  <use href="#way" fill="#fff" stroke="#fff" stroke-width="6"/>
+</svg>

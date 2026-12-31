@@ -210,8 +210,8 @@ msgstr "载具上下排列，而不是左右并排。"
 msgid "One line a vehicle: its driver's name and percentages in place of the bars."
 msgstr "每辆载具一行：驾驶员姓名，以百分比代替进度条。"
 
-msgid "No plate behind it, and clicks beside its icons reach the world."
-msgstr "没有背景板，点击图标以外的地方会作用于游戏世界。"
+msgid "No plate behind it, and clicks between the vehicles reach the world."
+msgstr "没有背景板，点击载具之间的空隙会作用于游戏世界。"
 
 msgid "The icons stand one under the other instead of side by side."
 msgstr "图标上下排列，而不是左右并排。"
@@ -863,3 +863,48 @@ msgstr "载具状态"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Get in: everyone who has a seat in these vehicles as a job, even with their jobs switched off."
+msgstr "上车：所有以这些载具的座位为工作的人，即使他们的工作已关闭。"
+
+msgid "Get in: nobody has a seat in these vehicles as a job. Hold Shift while choosing a seat to give it as one."
+msgstr "上车：没有人以这些载具的座位为工作。选择座位时按住 Shift 可将其作为工作分配。"
+
+msgid "Get in: everyone who can is in already."
+msgstr "上车：能上车的人都已经上车了。"
+
+msgid "Select all drivers: everyone at the controls now."
+msgstr "选择所有驾驶员：当前正在驾驶的所有人。"
+
+msgid "Select all drivers: nobody is at the controls."
+msgstr "选择所有驾驶员：没有人在驾驶。"
+
+msgid "Shift-click: add them to the selection"
+msgstr "Shift+单击：加入当前选择"
+
+msgid "Click: select the driver"
+msgstr "单击：选择驾驶员"
+
+msgid "Shift-click: add to or remove from the selection"
+msgstr "Shift+单击：加入或移出当前选择"
+
+msgid "Right click: vehicle info"
+msgstr "右键单击：载具信息"
+
+msgid "On foot"
+msgstr "步行"
+
+msgid "Aboard"
+msgstr "在载具上"
+
+msgid "Other vehicle"
+msgstr "其他载具"
+
+msgid "Nobody in this squad drives a vehicle."
+msgstr "这个小队里没有人驾驶载具。"
+
+msgid "Squad's vehicles: everyone gets in"
+msgstr "小队载具：全员上车"
+
+msgid "Squad's vehicles: select all drivers"
+msgstr "小队载具：选择所有驾驶员"

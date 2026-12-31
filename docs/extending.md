@@ -39,6 +39,7 @@ static void SpawnTestDrive(ModContext context, Vector3 at) => context.Enqueue(ne
 |---|---|
 | `SpawnVehicle`, `RemoveVehicle` | Put a vehicle in the world, take one out. |
 | `BoardOrder`, `LeaveVehicleOrder`, `SeatJobOrder` | Send characters into a vehicle, out of it, or to a seat for good. |
+| `BoardCrewsOrder` | Send everyone who has a seat of these vehicles for good back to it. |
 | `RepairVehicleOrder`, `RefuelVehicleOrder` | Send characters to work on it. |
 | `InstallComponent`, `RemoveComponent`, `RefitVehicle` | Change its parts, one or all. |
 | `RampOrder`, `AnchorOrder`, `VehicleLightsOrder` | Work its gear. |

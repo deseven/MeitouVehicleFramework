@@ -12,7 +12,7 @@ How one system works, why, and what was tried and failed is not here but in the 
 | `src/VehicleFramework/Audio/` | Synthesized sounds |
 | `tests/VehicleFramework.Tests/` | Unit and simulation tests |
 | `mod/` | Installed as is: manifest, translations (`locale/`), particle scripts, textures, toolbar pictures |
-| `art/` | The toolbar's icons and `render_toolbar.py`, which renders them into `mod/ui/toolbar/` (never edited by hand) |
+| `art/` | The icons of the toolbar and the HUD and `render_toolbar.py`, which renders them into `mod/ui/toolbar/` (never edited by hand) |
 | `tools/` | `EngineSound` (renders the sounds to WAV files), `hullplot.py`, `flightplot.py`, `walkplot.py` (draw a trace) |
 | `USING_FRAMEWORK.md`, `docs/*.md` | The guide for mod authors: the quick start, and one page a topic |
 | `PATCHES.md`, `ROADMAP.md` | Every Harmony patch; what is done and planned |
@@ -30,7 +30,7 @@ Main types by area (in `Vehicles/` unless noted):
 - Damage: `VehicleCrashes`, `VehicleCollisions`, `VehicleSieges`, `VehicleBlasts`, `VehicleRepairs`.
 - Rocks and trees: `FoliageCollision` with `TrunkShape`, `RoughMesh` and `DriveThrough` (what of them stops a vehicle), `FoliagePosts` (for pilots), `VehicleRoom` (a vehicle found inside one).
 - State: `VehicleSave`, `VehicleSnapshot` (what the display gets), `VehicleOrders`, `PlayerMoves` and `VehicleCommands` (what comes in).
-- Interface, in `Display/`: `VehicleMenuRows`, `VehiclePicker`, `VehicleWindow`, `VehicleToolbar`, `VehicleHud`, `VehicleConsole`, `VehicleTools` with its window `VehicleToolsWindow`; `PlayerSettings` (the rows on the settings' Mods page).
+- Interface, in `Display/`: `VehicleMenuRows`, `VehiclePicker`, `VehicleWindow`, `VehicleToolbar`, `VehicleHud` with `SquadVehicles` (which vehicles it shows) and `SquadButtons`, `VehicleConsole`, `VehicleTools` with its window `VehicleToolsWindow`; `PlayerSettings` (the rows on the settings' Mods page).
 
 ## Invariants
 **Simulation and display**
@@ -93,7 +93,8 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 
 **Stores and interface**
 - A vehicle's inventories open from any distance, but items pass only near it (user). A tank's fuel is its item's charges, so it goes where the item goes (user).
-- The toolbar and the HUD are docks of the engine's Meitou interface, which its old interface doesn't have: nothing may be only there, a new setting needs a menu row too.
+- The HUD shows the squad's vehicles, whoever is selected, and those of selected drivers of other squads. It works as the squad's portraits do: a click on a vehicle is one on its driver, and no vehicle moves when somebody gets in or out. The toolbar is for the selected drivers' vehicles (user).
+- The toolbar and the HUD are docks of the engine's Meitou interface, which its old interface doesn't have: nothing may be only there. A new setting needs a menu row too, a new button of the HUD a key, unbound by default (user).
 - The default rotor, the breakdown and the explosion are settled by ear: don't redo them without being asked. For any other sound, render it with `tools/EngineSound` and have it listened to before and after.
 
 ## Extension points

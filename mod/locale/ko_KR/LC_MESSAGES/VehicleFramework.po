@@ -210,8 +210,8 @@ msgstr "차량을 옆으로 나란히 두지 않고 위아래로 늘어놓습니
 msgid "One line a vehicle: its driver's name and percentages in place of the bars."
 msgstr "차량마다 한 줄: 운전자 이름과 막대 대신 백분율을 표시합니다."
 
-msgid "No plate behind it, and clicks beside its icons reach the world."
-msgstr "배경이 없고, 아이콘 밖을 클릭하면 게임 세계에 전달됩니다."
+msgid "No plate behind it, and clicks between the vehicles reach the world."
+msgstr "배경이 없고, 차량과 차량 사이를 클릭하면 게임 세계에 전달됩니다."
 
 msgid "The icons stand one under the other instead of side by side."
 msgstr "아이콘을 옆으로 나란히 두지 않고 위아래로 늘어놓습니다."
@@ -863,3 +863,48 @@ msgstr "차량 상태"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Get in: everyone who has a seat in these vehicles as a job, even with their jobs switched off."
+msgstr "탑승하기: 이 차량들의 좌석을 작업으로 맡은 모두. 작업을 꺼 둔 사람도 탑니다."
+
+msgid "Get in: nobody has a seat in these vehicles as a job. Hold Shift while choosing a seat to give it as one."
+msgstr "탑승하기: 이 차량들의 좌석을 작업으로 맡은 사람이 없습니다. Shift를 누른 채 좌석을 고르면 작업으로 맡깁니다."
+
+msgid "Get in: everyone who can is in already."
+msgstr "탑승하기: 탈 수 있는 사람은 이미 모두 탔습니다."
+
+msgid "Select all drivers: everyone at the controls now."
+msgstr "모든 운전자 선택: 지금 운전석에 있는 모두."
+
+msgid "Select all drivers: nobody is at the controls."
+msgstr "모든 운전자 선택: 운전석에 아무도 없습니다."
+
+msgid "Shift-click: add them to the selection"
+msgstr "Shift+클릭: 선택에 추가"
+
+msgid "Click: select the driver"
+msgstr "클릭: 운전자 선택"
+
+msgid "Shift-click: add to or remove from the selection"
+msgstr "Shift+클릭: 선택에 추가하거나 제외"
+
+msgid "Right click: vehicle info"
+msgstr "우클릭: 차량 정보"
+
+msgid "On foot"
+msgstr "도보"
+
+msgid "Aboard"
+msgstr "탑승 중"
+
+msgid "Other vehicle"
+msgstr "다른 차량"
+
+msgid "Nobody in this squad drives a vehicle."
+msgstr "이 분대에는 차량을 운전하는 사람이 없습니다."
+
+msgid "Squad's vehicles: everyone gets in"
+msgstr "분대 차량: 모두 탑승"
+
+msgid "Squad's vehicles: select all drivers"
+msgstr "분대 차량: 모든 운전자 선택"

@@ -80,7 +80,7 @@ sealed class PlayerSettings
     [Setting("Compact", Hint = "One line a vehicle: its driver's name and percentages in place of the bars.", SubGroup = Status, VisibleWhen = nameof(DocksOnModsPage))]
     public bool StatusCompact { get; set; }
 
-    [Setting("Frameless", Hint = "No plate behind it, and clicks beside its icons reach the world.", SubGroup = Status, VisibleWhen = nameof(DocksOnModsPage))]
+    [Setting("Frameless", Hint = "No plate behind it, and clicks between the vehicles reach the world.", SubGroup = Status, VisibleWhen = nameof(DocksOnModsPage))]
     public bool StatusFrameless { get; set; }
 
     [Setting("Vertical", Hint = "The icons stand one under the other instead of side by side.", SubGroup = Toolbar, VisibleWhen = nameof(DocksOnModsPage))]

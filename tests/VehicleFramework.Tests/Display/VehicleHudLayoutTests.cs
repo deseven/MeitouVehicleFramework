@@ -6,8 +6,8 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Display;
 
 /// <summary>
-/// The vehicles' dock laid out (<see cref="VehicleHudLayout"/>): each driven vehicle a block with the bars it has or a line of percentages, one under
-/// the other or side by side.
+/// The vehicles' dock laid out (<see cref="VehicleHudLayout"/>): each vehicle a block with the bars it has or a line of percentages, one under the
+/// other or side by side, after the dock's buttons.
 /// </summary>
 public class VehicleHudLayoutTests
 {
@@ -16,10 +16,10 @@ public class VehicleHudLayoutTests
     static readonly FuelTap s_used = new(true, false, true), s_unused = new(false, false, true);
 
     static HudPlan Plan(DrivenScene scene, HudLook look = default, HudMetrics? metrics = null) =>
-        VehicleHudLayout.Arrange(scene.Driven, look, metrics ?? s_metrics)!;
+        VehicleHudLayout.Arrange(scene.Fleet.Vehicles, look, metrics ?? s_metrics)!;
 
     /// <summary>
-    /// <paramref name="count"/> driven vehicles, by turns with every bar, with their health alone and without fuel.
+    /// <paramref name="count"/> vehicles of a squad's, by turns with every bar, with their health alone and without fuel.
     /// </summary>
     static DrivenScene Drive(int count)
     {
@@ -33,14 +33,16 @@ public class VehicleHudLayoutTests
         return scene;
     }
 
+    static readonly HudLook[] s_looks = [new(false, false), new(false, true), new(true, false), new(true, true)];
+
     static float Right(UiRect r) => r.X + r.Width;
 
     static float Bottom(UiRect r) => r.Y + r.Height;
 
     [Fact]
-    public void ThereIsNothingToShowWhileNobodyDrives()
+    public void ThereIsNothingToShowWithoutVehicles()
     {
-        Assert.Null(VehicleHudLayout.Arrange(new DrivenScene().Driven, default, s_metrics));
+        Assert.Null(VehicleHudLayout.Arrange([], default, s_metrics));
     }
 
     [Theory, InlineData(false, false), InlineData(false, true), InlineData(true, false), InlineData(true, true)]
@@ -79,13 +81,17 @@ public class VehicleHudLayoutTests
 
     [Theory]
     [InlineData(1, 15, 14, 27), InlineData(1.11f, 17, 15, 31), InlineData(0.65f, 14, 13, 18), InlineData(2.25f, 54, 50, 100)]
-    public void EverythingIsInWholePixelsInsideTheDockAndApart(float scale, float nameLine, float pilotLine, float percentage)
+    public void EverythingIsInWholePixelsInsideTheDockAndApart(float scale, float nameLine, float driverLine, float percentage)
     {
-        foreach (var look in new HudLook[] { new(false, false), new(false, true), new(true, false), new(true, true) })
+        foreach (var look in s_looks)
         {
-            var plan = Plan(Drive(4), look, new(scale, nameLine, pilotLine, percentage));
+            var plan = Plan(Drive(4), look, new(scale, nameLine, driverLine, percentage));
 
-            List<UiRect> boxes = [.. plan.Cells.SelectMany(c => new[] { c.Name, c.Info, c.Pilot }.Concat(c.Bars.SelectMany(b => new[] { b.Icon, b.Bar }))).OfType<UiRect>()];
+            List<UiRect> boxes =
+            [
+                .. plan.Buttons,
+                .. plan.Cells.SelectMany(c => new[] { c.Name, c.Info, c.Driver }.Concat(c.Bars.SelectMany(b => new[] { b.Icon, b.Bar }))).OfType<UiRect>(),
+            ];
             for (int i = 0; i < boxes.Count; i++)
             {
                 var box = boxes[i];
@@ -93,6 +99,40 @@ public class VehicleHudLayoutTests
                 Assert.All(new[] { box.X, box.Y, box.Width, box.Height }, v => Assert.Equal(MathF.Round(v), v));
                 for (int j = 0; j < i; j++) Assert.True(box.Intersect(boxes[j]) is { Width: 0 } or { Height: 0 }, $"{look}: {box} lies on {boxes[j]}");
             }
+        }
+    }
+
+    /// <summary>
+    /// A click between two vehicles is for neither, and one beside them for the dock's buttons or the world. Side by side the frames are alike high.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 15, 14, 27), InlineData(1.11f, 17, 15, 31), InlineData(0.65f, 14, 13, 18), InlineData(2.25f, 54, 50, 100)]
+    public void AVehiclesFrameHoldsItAndNothingElse(float scale, float nameLine, float driverLine, float percentage)
+    {
+        foreach (var look in s_looks)
+        {
+            var plan = Plan(Drive(4), look, new(scale, nameLine, driverLine, percentage));
+            for (int i = 0; i < plan.Cells.Count; i++)
+            {
+                var (frame, box) = (plan.Cells[i].Frame, plan.Cells[i].Box);
+                Assert.True(frame.X < box.X && frame.Y < box.Y && Right(frame) > Right(box) && Bottom(frame) > Bottom(box), $"{look}: {frame} round {box}");
+                Assert.True(frame is { X: >= 0, Y: >= 0 } && Right(frame) <= plan.Size.X && Bottom(frame) <= plan.Size.Y, $"{look}: {frame} leaves {plan.Size}");
+                foreach (var other in plan.Buttons.Concat(plan.Cells.Take(i).Select(c => c.Frame)))
+                    Assert.True(frame.Intersect(other) is { Width: 0 } or { Height: 0 }, $"{look}: {frame} lies on {other}");
+            }
+
+            if (!look.Vertical) Assert.Single(plan.Cells.Select(c => (c.Frame.Y, c.Frame.Height)).Distinct());
+        }
+    }
+
+    [Fact]
+    public void TheButtonsStandOverAColumnAndLeftOfARow()
+    {
+        foreach (var look in s_looks)
+        {
+            var plan = Plan(Drive(3), look);
+            Assert.Equal(VehicleHudLayout.Buttons, plan.Buttons.Count);
+            Assert.All(plan.Buttons, b => Assert.All(plan.Cells, c => Assert.True(look.Vertical ? Bottom(b) < c.Frame.Y : Right(b) < c.Frame.X, $"{look}: {b} and {c.Frame}")));
         }
     }
 

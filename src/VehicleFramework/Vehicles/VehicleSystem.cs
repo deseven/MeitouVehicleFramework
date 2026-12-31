@@ -2337,7 +2337,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 SpeedLimit = v.SpeedLimit,
                 CombatStance = v.CombatStance,
                 CruiseHeight = HeightSet(v) ? v.CruiseHeight : null,
-                SeatJobs = v.JobsWaiting ?? (_world is { } w ? SeatJobs.Holders(w, v) : null),
+                SeatJobs = v.JobsWaiting ?? (_world is { } w ? VehicleSeatJobs.Holders(w, v) : null),
                 Cargo = v.Cargo.Count > 0 ? [.. v.Cargo] : null,
                 Wheels = [.. v.Wheels.Select(wheel => wheel.Compression)],
                 Motion = Motion(v),

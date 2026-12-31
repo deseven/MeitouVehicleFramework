@@ -3,7 +3,7 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// An icon of the toolbar as it is now: its picture's name, what the pointer on it tells, and the commands a click gives (a right one: true) for
+/// An icon of a toolbar as it is now: its picture's name, what the pointer on it tells, and the commands a click gives (a right one: true) for
 /// a tick.
 /// </summary>
 sealed record ToolbarButton(string Id, string Icon, string Tooltip, Func<bool, long, SimCommand[]> Click)

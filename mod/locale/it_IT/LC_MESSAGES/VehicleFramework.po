@@ -210,8 +210,8 @@ msgstr "I veicoli sono mostrati uno sotto l'altro invece che affiancati."
 msgid "One line a vehicle: its driver's name and percentages in place of the bars."
 msgstr "Una riga per veicolo: il nome del conducente e percentuali al posto delle barre."
 
-msgid "No plate behind it, and clicks beside its icons reach the world."
-msgstr "Nessuno sfondo, e i clic accanto alle sue icone raggiungono il mondo."
+msgid "No plate behind it, and clicks between the vehicles reach the world."
+msgstr "Nessuno sfondo, e i clic tra i veicoli raggiungono il mondo."
 
 msgid "The icons stand one under the other instead of side by side."
 msgstr "Le icone sono mostrate una sotto l'altra invece che affiancate."
@@ -863,3 +863,48 @@ msgstr "Stato dei veicoli"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Get in: everyone who has a seat in these vehicles as a job, even with their jobs switched off."
+msgstr "Sali a bordo: tutti quelli che hanno un posto su questi veicoli come lavoro, anche con i lavori disattivati."
+
+msgid "Get in: nobody has a seat in these vehicles as a job. Hold Shift while choosing a seat to give it as one."
+msgstr "Sali a bordo: nessuno ha un posto su questi veicoli come lavoro. Tieni premuto Maiusc mentre scegli un posto per assegnarlo come lavoro."
+
+msgid "Get in: everyone who can is in already."
+msgstr "Sali a bordo: chi può salire è già a bordo."
+
+msgid "Select all drivers: everyone at the controls now."
+msgstr "Seleziona tutti i conducenti: quelli che ora sono ai comandi."
+
+msgid "Select all drivers: nobody is at the controls."
+msgstr "Seleziona tutti i conducenti: nessuno è ai comandi."
+
+msgid "Shift-click: add them to the selection"
+msgstr "Maiusc+clic: aggiungili alla selezione"
+
+msgid "Click: select the driver"
+msgstr "Clic: seleziona il conducente"
+
+msgid "Shift-click: add to or remove from the selection"
+msgstr "Maiusc+clic: aggiungilo alla selezione o toglilo"
+
+msgid "Right click: vehicle info"
+msgstr "Clic destro: info veicolo"
+
+msgid "On foot"
+msgstr "A piedi"
+
+msgid "Aboard"
+msgstr "A bordo"
+
+msgid "Other vehicle"
+msgstr "Altro veicolo"
+
+msgid "Nobody in this squad drives a vehicle."
+msgstr "Nessuno in questa squadra guida un veicolo."
+
+msgid "Squad's vehicles: everyone gets in"
+msgstr "Veicoli della squadra: tutti a bordo"
+
+msgid "Squad's vehicles: select all drivers"
+msgstr "Veicoli della squadra: seleziona tutti i conducenti"

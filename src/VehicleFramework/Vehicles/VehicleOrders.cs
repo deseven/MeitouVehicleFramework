@@ -11,6 +11,7 @@ namespace VehicleFramework.Vehicles;
 /// (once it may get out, <see cref="VehicleExits"/>);
 /// an order to open a vehicle's storage or ammo store opens it for one of them wherever it is (<see cref="OpenStore"/>);
 /// a <see cref="BoardOrder"/> sends its characters walking to the vehicle, and each takes a free seat once it gets there; a
+/// <see cref="BoardCrewsOrder"/> sends those whose jobs its seats are to them (<see cref="BoardCrew"/>); a
 /// <see cref="LeaveVehicleOrder"/> only gets its riders out; an attack (or shoot-at) order to one who works a weapon station is its stations'
 /// target and keeps it seated, and one to whoever drives is the whole crew's and never gets the driver out (decided with the user:
 /// <see cref="Attack"/>); a <see cref="SeatBodyOrder"/> sends one who carries somebody to put it in a seat. An order to a passenger of a closed deck walks it on the deck or is dropped
@@ -87,10 +88,19 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
             return null;
         }
 
+        if (command is BoardCrewsOrder crews)
+        {
+            changed = true;
+            foreach (var id in crews.Vehicles.Distinct())
+                if (vehicles.Find(id) is { } v) BoardCrew(world, v);
+            return null;
+        }
+
         if (command is SeatJobOrder job)
         {
             changed = true;
-            vehicles.SeatJobs.Give(world, Recipients(world, job.Characters), job.Vehicle, job.SeatIndex);
+            if (job.SeatIndex == SeatJobOrder.Each) GiveSeats(world, Recipients(world, job.Characters), job.Vehicle);
+            else vehicles.SeatJobs.Give(world, Recipients(world, job.Characters), job.Vehicle, job.SeatIndex);
             return null;
         }
 
@@ -388,11 +398,9 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     void StartBoarding(World world, IReadOnlyList<CharacterId> who, VehicleId vehicle, int wanted)
     {
         if (vehicles.Find(vehicle) is not { } v) return;
-        if (!VehicleRiders.Usable(v))
+        if (Barred(v) is { } why)
         {
-            world.Post(v.Broken
-                ? Texts.Tr("{1} can't be boarded until it is repaired.", v.Definition.Text(v.Definition.Name))
-                : Texts.Tr("{1} can't be boarded while it lies overturned.", v.Definition.Text(v.Definition.Name)));
+            world.Post(why);
             return;
         }
 
@@ -401,7 +409,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         {
             if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
 
-            int asked = wanted >= 0 && wanted < v.Riders.Length && Free(v, wanted) && VehicleRiders.Takes(v, wanted, cold) ? wanted : -1;
+            int asked = wanted >= 0 && wanted < v.Riders.Length && Free(v, wanted, id) && VehicleRiders.Takes(v, wanted, cold) ? wanted : -1;
             wanted = -1;   // only the first character's choice
             if (cold.Riding is { } riding && riding.Vehicle == v.Id)
             {
@@ -410,33 +418,129 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
             }
 
             if (cold.Riding is { } other && vehicles.Find(other.Vehicle) is { } old) VehicleRiders.Leave(world, old, other.Seat, slot, LeaveReason.Reseat);
-            // A passenger of another deck stays on it, unless the vehicle is parked on that deck: it walks to it there.
-            var deck = cold.Deck is { } place && place.Vehicle != v.Id ? vehicles.Find(place.Vehicle) : null;
-            if (cold.Deck is { } aboard && aboard.Vehicle != v.Id && v.Carrier?.Vehicle != deck?.Id) continue;
-            if (!VehicleRiders.CanSit(world, slot) || (asked >= 0 ? asked : FreeSeat(v, cold)) is not (>= 0 and var seat)) continue;
-
-            // A passenger of this deck sits down at once (its seats are on the deck).
-            if (cold.Deck is not null && deck is null)
-            {
-                VehicleDecks.Leave(world, v, slot, id);
-                VehicleRiders.Seat(world, v, seat, slot);
-                continue;
-            }
-
-            _boarding.RemoveAll(b => b.Character == id);
-            _boarding.Add(new Boarding(id, v.Id, seat));
-            if (deck is not null) VehicleDecks.WalkTo(world, deck, slot, cold, cold.Deck!, WalkPoint(v, seat));
-            else world.GiveOrder(id, TaskType.MoveCusOrdered, point: WalkPoint(v, seat));
+            if (Reaches(world, v, slot) && (asked >= 0 ? asked : FreeSeat(world, v, slot)) is >= 0 and var seat) Send(world, v, seat, slot);
         }
     }
 
     /// <summary>
-    /// The first seat nobody sits in nor walks to that takes <paramref name="cold"/>, in the seats' order (-1: none).
+    /// Sends everybody on foot who has a seat of <paramref name="v"/> as a job to it, from any distance and whether their Jobs switch is on or off:
+    /// it is an order, no job run by the game's chooser (<see cref="VehicleSeatJobs"/>). One whose seat somebody else has goes to the first free one that
+    /// is nobody's job, one in another vehicle stays there. One aboard moves over to its own seat if that is free, unless its driving is wanted
+    /// (<see cref="VehicleExits.Committed"/>). Nobody boards a broken or overturned vehicle (the player is told).
     /// </summary>
-    int FreeSeat(Vehicle v, CharacterCold cold)
+    void BoardCrew(World world, Vehicle v)
     {
+        var table = world.Characters;
+        int[] crew = VehicleSeatJobs.Crew(world, v);
+        int[] afoot = [.. Enumerable.Range(0, crew.Length).Where(s => crew[s] >= 0 && Reaches(world, v, crew[s]))];
+        if (Barred(v) is { } why)
+        {
+            if (afoot.Length > 0) world.Post(why);
+            return;
+        }
+
+        // None of them holds another's seat by the walk it was on.
+        foreach (int seat in afoot) _boarding.RemoveAll(b => b.Character == table.IdOf(crew[seat]));
+        for (int seat = 0; seat < crew.Length; seat++)
+            if (crew[seat] >= 0) MoveOver(world, v, seat, crew[seat]);
+        foreach (int seat in afoot)
+            if ((Free(v, seat, CharacterId.None) ? seat : FreeSeat(world, v, crew[seat], crew)) is >= 0 and var to) Send(world, v, to, crew[seat]);
+    }
+
+    /// <summary>
+    /// The character in <paramref name="slot"/>, if it sits in <paramref name="v"/>, stays aboard (a held exit ends) and moves over to its own
+    /// <paramref name="seat"/> (<see cref="BoardCrew"/>); one who is down stays where it is.
+    /// </summary>
+    void MoveOver(World world, Vehicle v, int seat, int slot)
+    {
+        if (world.Characters.Cold(slot) is not { Riding: { } riding, Medical: not { Incapacitated: true } } || riding.Vehicle != v.Id) return;
+
+        vehicles.Exits.Forget(world.Characters.IdOf(slot));
+        bool drives = v.Steers(riding.Seat) && VehicleExits.Committed(world, v);
+        if (!drives && Free(v, seat, CharacterId.None)) VehicleRiders.Switch(world, v, seat, slot);
+    }
+
+    /// <summary>
+    /// Gives each of <paramref name="who"/> a seat of <paramref name="vehicle"/> as a job (<see cref="SeatJobOrder.Each"/>).
+    /// </summary>
+    void GiveSeats(World world, IReadOnlyList<CharacterId> who, VehicleId vehicle)
+    {
+        if (vehicles.Find(vehicle) is not { Destroyed: false } v) return;
+
+        foreach (var id in who)
+            if (world.Characters.TryResolveNext(id, out int slot) && SeatFor(world, v, slot) is >= 0 and var seat)
+                vehicles.SeatJobs.Give(world, [id], vehicle, seat);
+    }
+
+    /// <summary>
+    /// The seat of <paramref name="v"/> the character in <paramref name="slot"/> gets as a job when none is asked for: the one it has, else the one
+    /// it sits in or walks to, else the first free one; none that is somebody else's job (-1: no seat).
+    /// </summary>
+    int SeatFor(World world, Vehicle v, int slot)
+    {
+        int[] crew = VehicleSeatJobs.Crew(world, v);
+        int held = Array.IndexOf(crew, slot);
+        if (held >= 0) return held;
+
+        var id = world.Characters.IdOf(slot);
+        int own = Array.IndexOf(v.Riders, id);
+        int walk = _boarding.FindIndex(b => b.Character == id && b.Vehicle == v.Id && !b.Puts);
+        if (own < 0 && walk >= 0) own = _boarding[walk].Seat;
+        return own >= 0 && crew[own] < 0 ? own : FreeSeat(world, v, slot, crew);
+    }
+
+    /// <summary>
+    /// Why nobody can board <paramref name="v"/> now, as the player is told (null: they can, <see cref="VehicleRiders.Usable"/>).
+    /// </summary>
+    static string? Barred(Vehicle v) =>
+        VehicleRiders.Usable(v) ? null
+        : v.Broken ? Texts.Tr("{1} can't be boarded until it is repaired.", v.Definition.Text(v.Definition.Name))
+        : Texts.Tr("{1} can't be boarded while it lies overturned.", v.Definition.Text(v.Definition.Name));
+
+    /// <summary>
+    /// Whether the character in <paramref name="slot"/> can set out for a seat of <paramref name="v"/>: free, on its feet, in no seat, and not on another
+    /// vehicle's deck, unless <paramref name="v"/> is parked there (it walks to it over that deck).
+    /// </summary>
+    bool Reaches(World world, Vehicle v, int slot) =>
+        VehicleRiders.CanSit(world, slot) && (OtherDeck(v, world.Characters.Cold(slot)!) is not { } deck || v.Carrier?.Vehicle == deck.Id);
+
+    /// <summary>
+    /// The vehicle on whose closed deck <paramref name="cold"/> stands (null: on none, or on <paramref name="v"/>'s own).
+    /// </summary>
+    Vehicle? OtherDeck(Vehicle v, CharacterCold cold) => cold.Deck is { } place && place.Vehicle != v.Id ? vehicles.Find(place.Vehicle) : null;
+
+    /// <summary>
+    /// The character in <paramref name="slot"/> sets out for <paramref name="seat"/> of <paramref name="v"/>; a passenger of its deck sits down at
+    /// once (its seats are on the deck).
+    /// </summary>
+    void Send(World world, Vehicle v, int seat, int slot)
+    {
+        var id = world.Characters.IdOf(slot);
+        var cold = world.Characters.Cold(slot)!;
+        var deck = OtherDeck(v, cold);
+        if (cold.Deck is not null && deck is null)
+        {
+            VehicleDecks.Leave(world, v, slot, id);
+            VehicleRiders.Seat(world, v, seat, slot);
+            return;
+        }
+
+        _boarding.RemoveAll(b => b.Character == id);
+        _boarding.Add(new Boarding(id, v.Id, seat));
+        if (deck is not null) VehicleDecks.WalkTo(world, deck, slot, cold, cold.Deck!, WalkPoint(v, seat));
+        else world.GiveOrder(id, TaskType.MoveCusOrdered, point: WalkPoint(v, seat));
+    }
+
+    /// <summary>
+    /// The first seat, in the seats' order, that is free for the character in <paramref name="slot"/> and takes it, and with <paramref name="crew"/>
+    /// (<see cref="VehicleSeatJobs.Crew"/>) is nobody's job (-1: none).
+    /// </summary>
+    int FreeSeat(World world, Vehicle v, int slot, int[]? crew = null)
+    {
+        var id = world.Characters.IdOf(slot);
+        var cold = world.Characters.Cold(slot)!;
         for (int s = 0; s < v.Riders.Length; s++)
-            if (Free(v, s) && VehicleRiders.Takes(v, s, cold)) return s;
+            if (Free(v, s, id) && VehicleRiders.Takes(v, s, cold) && (crew is null || crew[s] < 0)) return s;
 
         return -1;
     }
@@ -447,7 +551,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     /// </summary>
     void StartPutting(World world, IReadOnlyList<CharacterId> who, VehicleId vehicle, int seat)
     {
-        if (vehicles.Find(vehicle) is not { } v || !VehicleRiders.Usable(v) || seat < 0 || seat >= v.Riders.Length || !Free(v, seat)) return;
+        if (vehicles.Find(vehicle) is not { } v || !VehicleRiders.Usable(v) || seat < 0 || seat >= v.Riders.Length || !Free(v, seat, CharacterId.None)) return;
         if (v.Definition.Seats[seat].Walks) return;
 
         var table = world.Characters;
@@ -475,7 +579,11 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         return VehicleRiders.Takes(v, seat, table.Cold(body)!) ? body : -1;
     }
 
-    bool Free(Vehicle v, int seat) => v.Riders[seat].IsNone && !_boarding.Any(b => b.Vehicle == v.Id && b.Seat == seat);
+    /// <summary>
+    /// Whether nobody sits in <paramref name="seat"/> nor walks to it, <paramref name="who"/> aside: told to board twice, one keeps the seat it is on its way to.
+    /// </summary>
+    bool Free(Vehicle v, int seat, CharacterId who) =>
+        v.Riders[seat].IsNone && !_boarding.Exists(b => b.Vehicle == v.Id && b.Seat == seat && b.Character != who);
 
     /// <summary>
     /// The point beside the body a walker to <paramref name="seat"/> is sent to (the seat's side).

@@ -210,8 +210,8 @@ msgstr "乗り物を横ではなく縦に並べる。"
 msgid "One line a vehicle: its driver's name and percentages in place of the bars."
 msgstr "乗り物1台につき1行。運転手の名前と、バーの代わりに割合を表示する。"
 
-msgid "No plate behind it, and clicks beside its icons reach the world."
-msgstr "背景をなくし、アイコン以外の場所のクリックはゲームの世界に届く。"
+msgid "No plate behind it, and clicks between the vehicles reach the world."
+msgstr "背景をなくし、乗り物と乗り物の間のクリックはゲームの世界に届く。"
 
 msgid "The icons stand one under the other instead of side by side."
 msgstr "アイコンを横ではなく縦に並べる。"
@@ -863,3 +863,48 @@ msgstr "車両の状態"
 
 msgid "{1}%"
 msgstr "{1}%"
+
+msgid "Get in: everyone who has a seat in these vehicles as a job, even with their jobs switched off."
+msgstr "乗り込む：これらの乗り物の座席を仕事にしている全員。仕事をオフにしている者も乗ります。"
+
+msgid "Get in: nobody has a seat in these vehicles as a job. Hold Shift while choosing a seat to give it as one."
+msgstr "乗り込む：これらの乗り物の座席を仕事にしている者がいません。Shiftを押しながら座席を選ぶと、仕事として割り当てます。"
+
+msgid "Get in: everyone who can is in already."
+msgstr "乗り込む：乗れる者はもう全員乗っています。"
+
+msgid "Select all drivers: everyone at the controls now."
+msgstr "運転手を全員選択：いま運転席にいる全員。"
+
+msgid "Select all drivers: nobody is at the controls."
+msgstr "運転手を全員選択：運転席に誰もいません。"
+
+msgid "Shift-click: add them to the selection"
+msgstr "Shift+クリック：選択に追加"
+
+msgid "Click: select the driver"
+msgstr "クリック：運転手を選択"
+
+msgid "Shift-click: add to or remove from the selection"
+msgstr "Shift+クリック：選択に追加、または選択から外す"
+
+msgid "Right click: vehicle info"
+msgstr "右クリック：車両情報"
+
+msgid "On foot"
+msgstr "徒歩"
+
+msgid "Aboard"
+msgstr "搭乗中"
+
+msgid "Other vehicle"
+msgstr "別の乗り物"
+
+msgid "Nobody in this squad drives a vehicle."
+msgstr "この部隊に乗り物を運転する者はいません。"
+
+msgid "Squad's vehicles: everyone gets in"
+msgstr "部隊の乗り物：全員乗り込む"
+
+msgid "Squad's vehicles: select all drivers"
+msgstr "部隊の乗り物：運転手を全員選択"

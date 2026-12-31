@@ -12,7 +12,7 @@ public partial class TranslationTests
     /// Labels the framework asks for through <c>Texts.Tr</c> that the game's own catalogue has (<c>Texts.Tr</c> falls back to it), so the
     /// framework's catalogues need not carry them.
     /// </summary>
-    static readonly HashSet<string> TheGamesOwn = ["Repair", "Inventory"];
+    static readonly HashSet<string> TheGamesOwn = ["Repair", "Inventory", "Unconscious"];
 
     [GeneratedRegex(@"Texts\.Tr\(\s*""((?:[^""\\]|\\.)*)""")]
     private static partial Regex TrCall();
@@ -25,7 +25,8 @@ public partial class TranslationTests
     static IEnumerable<string> SourceTexts() =>
         Sources().SelectMany(file => TrCall().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value.Replace("\\\"", "\"").Replace("\\\\", "\\")));
 
-    static IEnumerable<string> RegisteredTexts() => [VehicleSeatJobs.Name, VehicleRepairs.RowName, VehicleRefuels.Name, .. PlayerSettings.EveryText()];
+    static IEnumerable<string> RegisteredTexts() =>
+        [VehicleSeatJobs.Name, VehicleRepairs.RowName, VehicleRefuels.Name, SquadButtons.EnterKey, SquadButtons.DriversKey, .. PlayerSettings.EveryText()];
 
     static Dictionary<string, PoCatalogue> Catalogues() => PoCatalogue.Files().Select(PoCatalogue.Read).ToDictionary(c => c.Language);
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
+using Meitou.Game.Host.Input;
 using Meitou.Game.Ui.Hud;
 using Meitou.Game.Ui.Kit;
 using Meitou.Modding;
@@ -9,24 +10,28 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicles' dock in the Meitou UI's HUD, there while a selected character drives: how the driven vehicles are, laid out by
-/// <see cref="VehicleHudLayout"/> as the player wants it (<see cref="PlayerSettings"/>). It shows, with the figures in tooltips, and its one button opens a
-/// vehicle's window (<paramref name="open"/>).
+/// The vehicles' dock in the Meitou UI's HUD, there while the squad has vehicles (<see cref="SquadVehicles"/>): how they are, laid out by
+/// <see cref="VehicleHudLayout"/> as the player wants it (<see cref="PlayerSettings"/>), with the figures in tooltips. It works as the squad bar
+/// does (decided by the user): a click on a vehicle selects its driver, one with Shift held adds that driver to the selection or takes them out, and
+/// a selected driver's vehicle is framed as a selected portrait is. A right click opens the vehicle's window. A vehicle nobody is at the controls of
+/// is gray and tells where its driver is. Before the vehicles stand the buttons for all of them (<see cref="SquadButtons"/>).
 /// </summary>
-sealed class VehicleHud(ModContext mod, DrivenVehicles driven, PlayerSettings settings, Action<VehicleId> open)
+sealed class VehicleHud(ModContext mod, VehicleDisplay display, PlayerSettings settings)
 {
     internal const string Dock = "vehicles";
+
+    const string Pictures = "ui/toolbar/", InfoPicture = Pictures + "info.png";
 
     /// <summary>
     /// How far the dock stands from the screen's corner, as the HUD's own do, and its height with one vehicle of all three bars, which its
     /// placeholder in HUD Edit Mode has (logical units).
     /// </summary>
-    const float Margin = 16, OneHigh = 104;
+    const float Margin = 16, OneHigh = 104 + VehicleHudLayout.ButtonSide + VehicleHudLayout.ButtonsGap;
 
     /// <summary>
-    /// The text sizes of a vehicle's name, and of its pilot's and the percentages (logical units).
+    /// The text sizes of a vehicle's name, and of its driver's and the percentages (logical units).
     /// </summary>
-    const float NameSize = 12, PilotSize = 11;
+    const float NameSize = 12, DriverSize = 11;
 
     /// <summary>
     /// The height of a line of the interface's font: over its text size, and over the width of its digit 0 (Exo 2 SemiBold's is 0.617 of the text
@@ -41,78 +46,163 @@ sealed class VehicleHud(ModContext mod, DrivenVehicles driven, PlayerSettings se
     const float Track = 0.14f;
 
     /// <summary>
+    /// The most of the driver's line the word for where that one is may take, and the space before it (logical units).
+    /// </summary>
+    const float PlaceShare = 0.6f, PlaceGap = 6;
+
+    /// <summary>
     /// The gauges' colours, a bar's and a brighter one for text. Apart in brightness as well as in hue (the fuel's lightest, the ammunition's
     /// darkest), which the green and amber of the HUD's own bars are not: with red-green colour-blindness they look alike.
     /// </summary>
-    static readonly (string Icon, Vector4 Bar, Vector4 Text) s_health = ("ui/toolbar/bar_health.png", UiTokens.Hex(0x5c9140), UiTokens.Hex(0x7fbf5c)),
-        s_fuel = ("ui/toolbar/bar_fuel.png", UiTokens.Hex(0xd9a648), UiTokens.Hex(0xf0c878)),
-        s_ammunition = ("ui/toolbar/bar_ammo.png", UiTokens.Hex(0x41709e), UiTokens.Hex(0x6ca3da));
+    static readonly (string Icon, Vector4 Bar, Vector4 Text) s_health = (Pictures + "bar_health.png", UiTokens.Hex(0x5c9140), UiTokens.Hex(0x7fbf5c)),
+        s_fuel = (Pictures + "bar_fuel.png", UiTokens.Hex(0xd9a648), UiTokens.Hex(0xf0c878)),
+        s_ammunition = (Pictures + "bar_ammo.png", UiTokens.Hex(0x41709e), UiTokens.Hex(0x6ca3da));
 
     static readonly Vector4 s_outline = new(0, 0, 0, 0.8f);
 
     /// <summary>
+    /// The frame of a vehicle whose driver is selected: its rim, in the colour of a selected portrait's, how wide that is (logical units) and how
+    /// strongly its colour shows inside.
+    /// </summary>
+    static readonly Vector4 s_selected = UiTokens.Hex(0xe8d5a8, 0.96f);
+    const float SelectedRim = 1.5f, SelectedFill = 0.1f;
+
+    /// <summary>
+    /// A vehicle nobody is at the controls of: its names' colour on the plate, how bright its gauges' grays are beside their colours, on the plate
+    /// and with none behind them, and what its icons are drawn with.
+    /// </summary>
+    static readonly Vector4 s_away = UiTokens.Hex(0x7d766c), s_faded = new(1, 1, 1, 0.45f);
+    const float GrayShare = 0.7f, GrayShareBare = 1;
+
+    /// <summary>
+    /// What tells of an unconscious driver with no plate behind it: the interface's own red is lost on red ground.
+    /// </summary>
+    static readonly Vector4 s_downBare = UiTokens.Hex(0xff9a85);
+
+    readonly SquadVehicles _squad = new();
+
+    /// <summary>
     /// What the dock was last drawn for, which its size is asked with: only the canvas knows the dock's scale and the text's.
     /// </summary>
-    HudMetrics _metrics = new(1, NameSize * LineShare, PilotSize * LineShare, 4 * DigitShare * PilotSize);
+    HudMetrics _metrics = new(1, NameSize * LineShare, DriverSize * LineShare, 4 * DigitShare * DriverSize);
 
-    internal void Register(ModSettingsGroup group) => mod.MeitouUi.AddHudDock(Dock,
-        new(Texts.Tr(PlayerSettings.Status), VehicleHudLayout.BlockWidth + 2 * VehicleHudLayout.Pad, OneHigh, HudAnchor.TopLeft, Margin, Margin)
+    internal void Register(ModSettingsGroup group)
+    {
+        mod.MeitouUi.AddHudDock(Dock,
+            new(Texts.Tr(PlayerSettings.Status), VehicleHudLayout.BlockWidth + 2 * VehicleHudLayout.Pad, OneHigh, HudAnchor.TopLeft, Margin, Margin)
+            {
+                Bare = () => settings.StatusFrameless,
+                Measure = context => Plan(context)?.Size / _metrics.Scale,
+                EditOptions = PlayerSettings.Options(group, PlayerSettings.Status),
+            }, Draw);
+        mod.AddKeyAction("squad-enter", SquadButtons.EnterKey, context => Pressed(context, SquadButtons.Enter));
+        mod.AddKeyAction("squad-drivers", SquadButtons.DriversKey, context => Pressed(context, fleet => SquadButtons.Drivers(fleet, context.Shift)));
+    }
+
+    /// <summary>
+    /// A button's key: it does what the button does, or tells why it can't.
+    /// </summary>
+    void Pressed(ModKeyContext context, Func<SquadFleet, ToolbarButton> button)
+    {
+        var fleet = _squad.Of(context.Snapshot);
+        var pressed = button(fleet);
+        if (fleet.Vehicles.Count == 0) context.Frame?.Notify(Texts.Tr("Nobody in this squad drives a vehicle."), error: true);
+        else if (pressed.Disabled) context.Frame?.Notify(pressed.Tooltip, error: true);
+        else Give(pressed.Click(false, context.Tick), context.Enqueue);
+    }
+
+    /// <summary>
+    /// Sends <paramref name="commands"/>. Selecting characters ends the selection of a vehicle, as the interface's own ways to select them do.
+    /// </summary>
+    void Give(SimCommand[] commands, Action<SimCommand> enqueue)
+    {
+        foreach (var command in commands)
         {
-            Bare = () => settings.StatusFrameless,
-            Measure = context => Plan(context)?.Size / _metrics.Scale,
-            EditOptions = PlayerSettings.Options(group, PlayerSettings.Status),
-        }, Draw);
+            if (command is SelectCommand) display.Deselect();
+            enqueue(command);
+        }
+    }
 
     HudPlan? Plan(MeitouHudContext context) =>
-        VehicleHudLayout.Arrange(driven.Of(context.Snapshot), new(settings.StatusVertical, settings.StatusCompact), _metrics);
+        VehicleHudLayout.Arrange(_squad.Of(context.Snapshot).Vehicles, new(settings.StatusVertical, settings.StatusCompact), _metrics);
 
     void Draw(MeitouHudContext context, IMeitouCanvas ui, UiRect dock)
     {
-        _metrics = new(ui.Scale, Line(ui, NameSize), Line(ui, PilotSize), MathF.Ceiling(ui.MeasureText(Percentage(1), PilotSize)));
+        _metrics = new(ui.Scale, Line(ui, NameSize), Line(ui, DriverSize), MathF.Ceiling(ui.MeasureText(Percentage(1), DriverSize)));
         if (Plan(context) is not { } plan) return;
+
+        foreach (var (button, place) in SquadButtons.Of(_squad.Of(context.Snapshot), display.Shift).Zip(plan.Buttons))
+            if (ui.ImageButton(button.Id, place.RelativeTo(dock, real: false), Pictures + button.Icon + ".png", button.Disabled, tooltip: button.Tooltip) == MeitouClick.Left)
+                Give(button.Click(false, mod.Tick), context.Enqueue);
 
         foreach (var cell in plan.Cells)
         {
+            // Before what lies on it: of two widgets under the pointer the one drawn last has the click, and the tooltip.
+            var click = DrawFrame(ui, cell, dock);
             if (cell.Info is null) DrawLine(ui, cell, dock);
             else DrawBlock(ui, cell, dock);
+
+            if (click == MeitouClick.Left) Give([new SelectCommand([cell.Shown.Driver.Id], display.Shift, display.Shift) { Tick = mod.Tick }], context.Enqueue);
+            else if (click == MeitouClick.Right) display.Info.Open(cell.Shown.Vehicle.Id);
         }
     }
 
     static float Line(IMeitouCanvas ui, float size) => MathF.Ceiling(ui.MeasureText("0", size) * LinePerDigit);
 
+    /// <summary>
+    /// A vehicle's frame: a button with nothing to see but its backing under the pointer, and over that the mark of a selected driver's.
+    /// </summary>
+    static MeitouClick DrawFrame(IMeitouCanvas ui, HudCell cell, UiRect dock)
+    {
+        var (v, driver, place) = cell.Shown;
+        var frame = cell.Frame.RelativeTo(dock, real: false);
+        string[] figures = cell.Info is null ? [.. cell.Bars.Select(b => Figure(v, b.Gauge))] : [];
+        var click = ui.ImageButton($"{v.Id.Value}", frame, InfoPicture, tint: Vector4.Zero, tooltip: string.Join('\n',
+        [
+            v.Definition.Text(v.Definition.Name), place == DriverPlace.AtControls ? driver.Name : driver.Name + "\t" + Word(place), .. figures,
+            Texts.Tr("Click: select the driver"), Texts.Tr("Shift-click: add to or remove from the selection"), Texts.Tr("Right click: vehicle info"),
+        ]));
+        if (driver.Selected) ui.Fill(frame, s_selected with { W = SelectedFill }, ui.Tokens.RadiusButton, s_selected, SelectedRim);
+
+        return click;
+    }
+
     void DrawBlock(IMeitouCanvas ui, HudCell cell, UiRect dock)
     {
-        var (v, pilot) = cell.Shown;
-        if (cell.Name is { } name) Write(ui, v.Definition.Text(v.Definition.Name), name.RelativeTo(dock, real: false), NameSize, ui.Tokens.BrassLight);
-        Write(ui, pilot.Name, cell.Pilot.RelativeTo(dock, real: false), PilotSize, ui.Tokens.GreyedBright);
+        var (v, driver, place) = cell.Shown;
+        bool away = place != DriverPlace.AtControls;
+        if (cell.Name is { } name) Write(ui, v.Definition.Text(v.Definition.Name), name.RelativeTo(dock, real: false), NameSize, away ? Away(ui) : ui.Tokens.BrassLight);
+        var line = cell.Driver.RelativeTo(dock, real: false);
+        if (away) line = line with { Width = line.Width - WritePlace(ui, place, line) };
+        Write(ui, driver.Name, line, DriverSize, away ? Away(ui) : ui.Tokens.GreyedBright);
         foreach (var bar in cell.Bars)
         {
             var (icon, colour, _) = Looks(bar.Gauge);
-            if (bar.Icon is { } beside) ui.Image(icon, beside.RelativeTo(dock, real: false));
-            ui.Bar($"{v.Id.Value} {bar.Gauge}", bar.Bar.RelativeTo(dock, real: false), bar.Fill, colour,
+            if (bar.Icon is { } beside) ui.Image(icon, beside.RelativeTo(dock, real: false), away ? s_faded : null);
+            ui.Bar($"{v.Id.Value} {bar.Gauge}", bar.Bar.RelativeTo(dock, real: false), bar.Fill, away ? Gray(colour) : colour,
                 settings.StatusFrameless ? null : ui.Tokens.Main with { W = Track });
-            if (bar.Mark is { } mark) ui.Fill(mark.RelativeTo(dock, real: false), ui.Tokens.PaperLight);
+            if (bar.Mark is { } mark) ui.Fill(mark.RelativeTo(dock, real: false), away ? Away(ui) : ui.Tokens.PaperLight);
             ui.Tooltip(bar.Row.RelativeTo(dock, real: false), Figure(v, bar.Gauge));
         }
 
-        if (cell.Info is { } info && ui.ImageButton($"{v.Id.Value} info", info.RelativeTo(dock, real: false), "ui/toolbar/info.png",
-            tooltip: Texts.Tr("Vehicle info")) == MeitouClick.Left) open(v.Id);
+        if (cell.Info is { } info && ui.ImageButton($"{v.Id.Value} info", info.RelativeTo(dock, real: false), InfoPicture, tooltip: Texts.Tr("Vehicle info")) == MeitouClick.Left)
+            display.Info.Open(v.Id);
     }
 
     void DrawLine(IMeitouCanvas ui, HudCell cell, UiRect dock)
     {
-        var (v, pilot) = cell.Shown;
-        var line = cell.Pilot.RelativeTo(dock, real: false);
-        Ink(ui, ui.FitText(pilot.Name, line.Width, PilotSize), line.X, line.Y, PilotSize, ui.Tokens.BrassLight);
+        var (_, driver, place) = cell.Shown;
+        bool away = place != DriverPlace.AtControls;
+        // A line has no room for the word.
+        Write(ui, driver.Name, cell.Driver.RelativeTo(dock, real: false), DriverSize,
+            place == DriverPlace.Down ? Down(ui) : away ? Away(ui) : ui.Tokens.BrassLight);
         foreach (var bar in cell.Bars)
         {
-            var place = bar.Bar.RelativeTo(dock, real: false);
+            var at = bar.Bar.RelativeTo(dock, real: false);
             string percentage = Percentage(bar.Fill);
-            Ink(ui, percentage, place.X + place.Width - ui.MeasureText(percentage, PilotSize), place.Y, PilotSize, Looks(bar.Gauge).Text);
+            var ink = Looks(bar.Gauge).Text;
+            Ink(ui, percentage, at.X + at.Width - ui.MeasureText(percentage, DriverSize), at.Y, DriverSize, away ? Gray(ink) : ink);
         }
-
-        ui.Tooltip(cell.Box.RelativeTo(dock, real: false),
-            string.Join('\n', [v.Definition.Text(v.Definition.Name), pilot.Name, .. cell.Bars.Select(b => Figure(v, b.Gauge))]));
     }
 
     static (string Icon, Vector4 Bar, Vector4 Text) Looks(HudGauge gauge) => gauge switch
@@ -122,15 +212,45 @@ sealed class VehicleHud(ModContext mod, DrivenVehicles driven, PlayerSettings se
         _ => s_ammunition,
     };
 
+    Vector4 Away(IMeitouCanvas ui) => settings.StatusFrameless ? ui.Tokens.GreyedBright : s_away;
+
+    Vector4 Down(IMeitouCanvas ui) => settings.StatusFrameless ? s_downBare : ui.Tokens.BadBright;
+
     /// <summary>
-    /// Writes <paramref name="text"/> cut to <paramref name="line"/>, whole in a tooltip then.
+    /// The gray for <paramref name="colour"/>: a brighter one's is the brighter.
     /// </summary>
-    void Write(IMeitouCanvas ui, string text, UiRect line, float size, Vector4 ink)
+    Vector4 Gray(Vector4 colour)
     {
-        string fitted = ui.FitText(text, line.Width, size);
-        Ink(ui, fitted, line.X, line.Y, size, ink);
-        if (fitted != text) ui.Tooltip(line, text);
+        float bright = (settings.StatusFrameless ? GrayShareBare : GrayShare) * (0.2126f * colour.X + 0.7152f * colour.Y + 0.0722f * colour.Z);
+        return new(bright, bright, bright, colour.W);
     }
+
+    /// <summary>
+    /// Writes where the driver is at the right end of <paramref name="line"/>; the width that takes with the space before it.
+    /// </summary>
+    float WritePlace(IMeitouCanvas ui, DriverPlace place, UiRect line)
+    {
+        string word = ui.FitText(Word(place), line.Width * PlaceShare, DriverSize);
+        float width = ui.MeasureText(word, DriverSize);
+        Ink(ui, word, line.X + line.Width - width, line.Y, DriverSize, place == DriverPlace.Down ? Down(ui) : ui.Tokens.GreyedBright);
+        return width + PlaceGap * ui.Scale;
+    }
+
+    /// <summary>
+    /// Where a driver who isn't at the controls is.
+    /// </summary>
+    static string Word(DriverPlace place) => place switch
+    {
+        DriverPlace.Down => Texts.Tr("Unconscious"),
+        DriverPlace.Aboard => Texts.Tr("Aboard"),
+        DriverPlace.Elsewhere => Texts.Tr("Other vehicle"),
+        _ => Texts.Tr("On foot"),
+    };
+
+    /// <summary>
+    /// Writes <paramref name="text"/> cut to <paramref name="line"/>: whole it is in the vehicle's tooltip.
+    /// </summary>
+    void Write(IMeitouCanvas ui, string text, UiRect line, float size, Vector4 ink) => Ink(ui, ui.FitText(text, line.Width, size), line.X, line.Y, size, ink);
 
     /// <summary>
     /// Writes <paramref name="text"/>, outlined in black as the icons are where it stands on the world with no plate behind it.

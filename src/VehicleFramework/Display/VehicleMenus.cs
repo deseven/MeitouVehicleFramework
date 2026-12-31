@@ -37,13 +37,12 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     }
 
     /// <summary>
-    /// A selected vehicle's panel, null once it is gone or a wreck.
+    /// A selected vehicle's panel, null once it is gone, a wreck or selected no more: the engine then ends its selection.
     /// </summary>
     internal UiObjectPanel? Panel(string id)
     {
-        if (Find(display.Shown, id) is not { Destroyed: false } v) return null;
+        if (Find(display.Shown, id) is not { Destroyed: false } v || !display.PanelAsked(v.Id)) return null;
 
-        display.PanelAsked(v.Id);
         string value = ((int)MathF.Ceiling(v.Health * v.Definition.Health)).ToString(CultureInfo.InvariantCulture);
         string tip = v.Destroyed ? Texts.Tr("The vehicle is destroyed and can't be repaired.")
             : v.Broken ? Texts.Tr("The vehicle is broken and needs repair.")

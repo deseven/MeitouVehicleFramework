@@ -63,13 +63,8 @@ sealed class SeatPicker(VehicleId vehicle, CharacterId who, CharacterId carried)
     static Dictionary<int, CharacterSnapshot> Holders(WorldSnapshot shown, VehicleId vehicle)
     {
         var holders = new Dictionary<int, CharacterSnapshot>();
-        foreach (var c in shown.Characters)
-        {
-            if (!c.IsPlayer) continue;
-
-            foreach (var job in c.Jobs)
-                if (job.Type == VehicleSeatJobs.Type && VehicleSeatJobs.Parse(job.Site) is { } post && post.Vehicle == vehicle) holders.TryAdd(post.Seat, c);
-        }
+        foreach (var holder in SeatHolder.Of(shown))
+            if (holder.Vehicle == vehicle) holders.TryAdd(holder.Seat, holder.Who);
 
         return holders;
     }

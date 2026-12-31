@@ -11,7 +11,7 @@ The framework has no vehicles of its own: it is the base that vehicle mods are b
 - **Orders or direct control**: send vehicles as you would any character and they find their way, or steer by holding the right button
 - **Convoys** that set off together, keep together and fight together
 - **A window for every vehicle**, where everything is controlled: condition, weapons, inventories, fuel tanks, what limits the speed, electricity and parts
-- **A HUD** for the vehicles you drive (in the Meitou interface): their health, fuel and ammunition, and a toolbar for speed limit, flying height, combat AI, anchors, ramps and lights
+- **A HUD** for your squad's vehicles (in the Meitou interface): their health, fuel and ammunition, their drivers a click away, a button that gets everyone in, and a toolbar for speed limit, flying height, combat AI, anchors, ramps and lights
 - **Crews**: drivers, passengers and gunners, seats given as jobs, the injured and animals carried to a seat and driven away
 - **Weapons**: the game's turrets and a mod's own guns, worked by a gunner or the driver, with ammunition from the vehicle's ammo store and switches to disarm them or hold their fire
 - **Combat AI**: crews without orders defend themselves; your orders always come first

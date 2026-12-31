@@ -50,20 +50,27 @@ public class VehicleMenuRowsTests
         scene.Selected = [ruka, beep];
 
         Assert.Equal(["Board", "Vehicle info"], scene.Captions());
-        foreach (bool shift in new[] { false, true })
-        {
-            scene.Shift = shift;
-            scene.Row("Board").Choose();
-        }
+        scene.Row("Board").Choose();
 
         Assert.Empty(scene.Pickers);
-        Assert.All(scene.Sent, sent =>
-        {
-            var order = Assert.IsType<BoardOrder>(sent);
-            Assert.Equal([ruka, beep], order.Characters);
-            Assert.True(order.SeatIndex < 0, "it names no seat");
-            Assert.Equal(MenuScene.Tick, order.Tick);
-        });
+        var order = Assert.IsType<BoardOrder>(Assert.Single(scene.Sent));
+        Assert.Equal([ruka, beep], order.Characters);
+        Assert.True(order.SeatIndex < 0, "it names no seat");
+        Assert.Equal(MenuScene.Tick, order.Tick);
+    }
+
+    [Fact]
+    public void WithShiftHeldEachOfSeveralGetsASeatAsAJobThoseInItToo()
+    {
+        var scene = new MenuScene(MenuScene.ArmedCar);
+        CharacterId ruka = scene.Add("Ruka", MenuScene.Turret), beep = scene.Add("Beep");
+        scene.Selected = [ruka, beep];
+        scene.Shift = true;
+        scene.Row("Board").Choose();
+
+        var order = Assert.IsType<SeatJobOrder>(Assert.Single(scene.Sent));
+        Assert.Equal([ruka, beep], order.Characters);
+        Assert.Equal((SeatJobOrder.Each, MenuScene.Tick), (order.SeatIndex, order.Tick));
     }
 
     [Fact]

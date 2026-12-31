@@ -24,7 +24,7 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - Settings of each vehicle's own: speed limit, flying height, and what its crew does when attacked
 
 ### Crew and cargo
-- Seats for drivers, passengers and gunners, which can also be given as jobs
+- Seats for drivers, passengers and gunners. Choosing one with Shift held gives it as a permanent job, and so does Board for several characters at once.
 - Animals and the injured can be carried to a seat and driven away
 - Open seats leave their riders to the weather, attackers, hard bumps and deep water; closed ones protect them
 - Storage that weighs the vehicle down
@@ -70,11 +70,13 @@ Everything about a vehicle is in one window, opened with Vehicle info in its men
 | Parts | A picture of the vehicle with its slots, to drag parts in and out |
 
 ### The HUD
-In the Meitou interface the vehicles your selected characters drive get two panels:
-- **Status**: each vehicle's name and driver with bars for health, fuel and ammunition, and a button that opens its window.
-- **Toolbar**: speed limit, flying height, landing or hovering, combat AI, anchors, ramps and lights. A click sets all the selected vehicles at once.
+In the Meitou interface vehicles get two panels:
+- **Status**: the vehicles your current squad drives or has driving jobs in, with bars for health, fuel and ammunition. Gray ones have nobody at the controls.
+- **Toolbar**: speed limit, flying height, landing or hovering, combat AI, anchors, ramps and lights. A click sets the vehicles of all the selected drivers at once.
 
-Both can be moved, turned vertical or hidden in HUD Edit Mode, and the status also has a compact look. In the old interface, or with the toolbar hidden, the settings are in the vehicle's menu.
+A click on a vehicle in the status selects its driver (with Shift held, adds or removes them), a right click opens its window. Its two buttons get everyone who has a seat as a job into their vehicles and select all the drivers. Both can be given keys, which work in the old interface too.
+
+The panels can be moved, turned vertical or hidden in HUD Edit Mode, and the status also has a compact look. In the old interface, or with the toolbar hidden, the settings are in the vehicle's menu.
 
 ### Look and sound
 - Synthesized engines, rotors, horns, guns and explosions, no samples needed

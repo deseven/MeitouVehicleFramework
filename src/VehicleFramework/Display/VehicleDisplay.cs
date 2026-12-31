@@ -20,6 +20,11 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
     /// </summary>
     internal VehicleId? Selected => _panelFrame >= _frames - 1 ? _panelVehicle : null;
 
+    /// <summary>
+    /// Whether Shift was held in the last frame, which the HUD's own context doesn't tell.
+    /// </summary>
+    internal bool Shift { get; private set; }
+
     internal VehicleWindow Info => field ??= new VehicleWindow(mod, this, _revs);
 
     /// <summary>
@@ -29,7 +34,7 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
 
     readonly DrivenVehicles _driven = new();
     readonly GameClock _clock = new();
-    VehicleHud Hud => field ??= new VehicleHud(mod, _driven, settings, vehicle => Info.Open(vehicle));
+    VehicleHud Hud => field ??= new VehicleHud(mod, this, settings);
     internal VehicleToolbar Toolbar => field ??= new VehicleToolbar(mod, _driven, settings);
 
     /// <summary>
@@ -68,6 +73,7 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
     /// </summary>
     long _frames, _panelFrame = -2;
     VehicleId _panelVehicle;
+    VehicleId? _ends;
 
     /// <summary>
     /// Registers all of it; <paramref name="registered"/> is the player's settings as the engine has them.
@@ -163,6 +169,7 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
     void Frame(ModFrame frame)
     {
         Shown = frame.Snapshot;
+        Shift = frame.Shift;
         Texts.Speed = frame.SpeedText;
         _frames++;
         Waves.Update(frame);
@@ -189,7 +196,22 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
         VehicleMarker.Update(_driven.Of(frame.Snapshot), frame.CameraTarget - frame.CameraEye);
     }
 
-    internal void PanelAsked(VehicleId id) => (_panelVehicle, _panelFrame) = (id, _frames);
+    /// <summary>
+    /// The host asks for the panel of the selected vehicle <paramref name="id"/>; false: it is selected no more (<see cref="Deselect"/>).
+    /// </summary>
+    internal bool PanelAsked(VehicleId id)
+    {
+        // One not asked for until now was selected again since.
+        bool ends = _ends == id && Selected == id;
+        _ends = null;
+        if (!ends) (_panelVehicle, _panelFrame) = (id, _frames);
+        return !ends;
+    }
+
+    /// <summary>
+    /// Ends the selection of the vehicle selected (none: nothing). The engine offers no way to say so but to have no panel for it when it next asks.
+    /// </summary>
+    internal void Deselect() => _ends = Selected;
 
     /// <summary>
     /// The text refusing a building on a vehicle's deck that the deck does not carry (furniture and turrets only,

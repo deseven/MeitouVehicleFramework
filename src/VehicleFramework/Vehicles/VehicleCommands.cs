@@ -101,9 +101,23 @@ public sealed record SeatBodyOrder(IReadOnlyList<CharacterId> Characters, Vehicl
 
 /// <summary>
 /// A seat given as a job (a seat of the seat picker chosen with Shift held): the first of the characters (the selection when
-/// none named) that is the player's holds <see cref="SeatIndex"/> of the vehicle as a job of its list, as any job.
+/// none named) that is the player's holds <see cref="SeatIndex"/> of the vehicle as a job of its list, as any job. With <see cref="Each"/>
+/// for the seat every one of them gets a seat of its own (Board chosen with Shift held): the one it has as a job, sits in or walks to, else the
+/// next nobody uses or has as a job; those beyond the seats get none.
 /// </summary>
-public sealed record SeatJobOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int SeatIndex) : OrderCommand;
+public sealed record SeatJobOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle, int SeatIndex) : OrderCommand
+{
+    /// <summary>
+    /// <see cref="SeatIndex"/> for a seat to each of the characters.
+    /// </summary>
+    public const int Each = -1;
+}
+
+/// <summary>
+/// Everybody who has a seat of <paramref name="Vehicles"/> as a job (<see cref="SeatJobOrder"/>) goes to it, whether their Jobs switch is on or
+/// off; one in another vehicle stays there. The player is told which of the vehicles can't be boarded.
+/// </summary>
+public sealed record BoardCrewsOrder(IReadOnlyList<VehicleId> Vehicles) : OrderCommand;
 
 /// <summary>
 /// The game's Engineer job given to each of the player's characters named (the selection when none named), as Shift with a build or a repair
