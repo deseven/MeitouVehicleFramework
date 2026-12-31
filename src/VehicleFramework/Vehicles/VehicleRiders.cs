@@ -75,9 +75,10 @@ internal static class VehicleRiders
     static VehicleId? Aboard(CharacterCold? cold) => cold?.Riding?.Vehicle ?? cold?.Deck?.Vehicle;
 
     /// <summary>
-    /// Whether <paramref name="v"/> keeps its driver busy: under way or in the air, with somewhere to go, told to go, or steered by the player.
+    /// Whether <paramref name="v"/> keeps its driver busy: under way or in the air, with somewhere to go, told to go, steered by the player, or
+    /// being stopped.
     /// </summary>
-    public static bool Driven(Vehicle v) => VehicleExits.Moving(v) || v.Route.Goal is not null || v.Route.Steering || v.PlayerMove is not null || VehicleCombat.Holds(v);
+    public static bool Driven(Vehicle v) => VehicleExits.Moving(v) || v.Route.Goal is not null || v.Route.Steering || v.Stops || v.PlayerMove is not null || VehicleCombat.Holds(v);
 
     /// <summary>
     /// Whether <paramref name="cold"/> may fight where it is. One who drives a vehicle that keeps it busy (<see cref="Driven"/>) does not,

@@ -69,7 +69,7 @@ internal static class HullEvasion
             // Sent to a spot by its column and pushing against something on the way: near enough.
             if (v.Route.Lenient && v.Touching && MathF.Abs(v.Speed) < PushSpeed)
             {
-                v.Route.Arrive();
+                v.Route.Arrive(v);
                 continue;
             }
 
@@ -82,7 +82,7 @@ internal static class HullEvasion
                 if (v.Route is { Lenient: true, Goal: { } spot } && when < Step && Lies(other)
                     && Vector2.Distance(Flat(spot), Flat(other.Position)) < other.Definition.Radius + (v.Definition.Size.X + v.Definition.Size.Z) / 2)
                 {
-                    v.Route.Arrive();
+                    v.Route.Arrive(v);
                     break;
                 }
 

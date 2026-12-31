@@ -49,9 +49,9 @@ internal sealed class VehicleExits
 
     /// <summary>
     /// Whether the driver of <paramref name="v"/> has a task now: told to go, going to its goal or standing for it (its turn in a column, the others, held
-    /// up), or the combat AI fighting it (<see cref="VehicleCombat.Holds"/>).
+    /// up), taking its way off there (<see cref="Vehicle.Stops"/>), or the combat AI fighting it (<see cref="VehicleCombat.Holds"/>).
     /// </summary>
-    static bool Tasked(Vehicle v) => v.Route.Goal is not null || v.Route.Final is not null || v.PlayerMove is not null || VehicleCombat.Holds(v);
+    static bool Tasked(Vehicle v) => v.Route.Goal is not null || v.Route.Final is not null || v.Stops || v.PlayerMove is not null || VehicleCombat.Holds(v);
 
     /// <summary>
     /// Marks the tick if the driver of <paramref name="v"/> has a task (<see cref="Vehicle.CommittedTick"/>): every tick, before the riders are
@@ -64,8 +64,8 @@ internal sealed class VehicleExits
 
     /// <summary>
     /// Whether the driver of <paramref name="v"/> is still after an order: it has a task (<see cref="Tasked"/>) or had one less than
-    /// <see cref="CommitSeconds"/> ago. The driver decides: until it gets there or gives up, nobody gets out for a reason of their own (a fight,
-    /// a job, a repair), only by the player's order.
+    /// <see cref="CommitSeconds"/> ago. The driver decides: until it has stopped there or gives up, nobody gets out for a reason of their own (a
+    /// fight, a job, a repair), only by the player's order.
     /// </summary>
     public static bool Committed(World world, Vehicle v) =>
         Tasked(v) || Lingers(world, v);

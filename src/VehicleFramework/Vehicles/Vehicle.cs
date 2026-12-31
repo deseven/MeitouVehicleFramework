@@ -618,6 +618,11 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     internal bool Able => !Driver.IsNone && !Broken && !Destroyed && Definition.Operable && !Definition.Powerless && !Dry && !Down
         && Walk is not { Fallen: true, Rises: false, Lain: > LainLong } && !VehicleAnchors.Holding(this);
     /// <summary>
+    /// Whether its driver takes its way off now (<see cref="VehicleRoute.Stopping"/>), which keeps it as busy as an order does. Not with its engine
+    /// dead: nothing stops it then.
+    /// </summary>
+    internal bool Stops => Route.Stopping && EngineRuns;
+    /// <summary>
     /// How long a fallen walker must have lain still for one that can't get up to count as down for good (seconds).
     /// </summary>
     const float LainLong = 3;
@@ -770,10 +775,14 @@ internal sealed class VehicleRoute
     public bool Steering;
     /// <summary>
     /// Whether a hull's driver (<see cref="VehicleDriver.Stop"/>) or an aircraft's pilot takes its way off now: direct control was let go or, of a
-    /// hull, its order ended before its goal (<see cref="Halt"/>); decided by the user: it stops then with all it has. One on the ground needs none:
-    /// without a goal its brakes are on.
+    /// hull, its order ended, at its goal (<see cref="Arrive"/>) or before it (<see cref="Halt"/>); decided by the user: it stops then with all it
+    /// has. One on the ground needs none: without a goal its brakes are on.
     /// </summary>
     public bool Stopping;
+    /// <summary>
+    /// How long a hull has been <see cref="Stopping"/> (seconds).
+    /// </summary>
+    public float StoppingFor;
     /// <summary>
     /// The index of the path point the vehicle drives toward.
     /// </summary>
@@ -1015,7 +1024,7 @@ internal sealed class VehicleRoute
     {
         Tactic = null;
         (Goal, Path, Next, Request, Stuck, Reversing, Retries, Backing, Escape) = (goal, [], 0, 0, 0, 0, 0, false, -1);
-        (Final, Forced, Trip, Stale, Asked, Steering, Stopping) = (null, 0, null, false, null, false, false);
+        (Final, Forced, Trip, Stale, Asked, Steering, Stopping, StoppingFor) = (null, 0, null, false, null, false, false, 0);
         (Partial, Beyond, Costs, Fails, StuckAt, Blocked) = (false, 0, [], 0, null, null);
         (Trailing, Chase, Nearest, NoCloser, CameIn, Reached, Best, SinceBest) = (false, null, float.MaxValue, 0, false, false, float.MaxValue, 0);
         (Disagree, Swing, TurnSide, Lenient, Lying, Backed, Placed, Group, Helm) = (0, 0, 0, false, false, 0, false, false, null);
@@ -1080,12 +1089,14 @@ internal sealed class VehicleRoute
     }
 
     /// <summary>
-    /// The stage's goal reached: no goal until the next stage is planned (the order's own goal kept).
+    /// The stage's goal of <paramref name="v"/> reached: no goal until the next stage is planned (the order's own goal kept), and it stops there as
+    /// it does before a goal (<see cref="Halt"/>). Left to the water at its goal, a hull ran on with the way it had and on what its screws still
+    /// pushed as they wound down, a boat backed to a point close by for 100 m.
     /// </summary>
-    public void Arrive()
+    public void Arrive(Vehicle v)
     {
         var (final, trip) = (Final, Trip);
-        Set(null);
+        Halt(v);
         (Final, Trip, Reached) = (final, trip, true);
     }
 }

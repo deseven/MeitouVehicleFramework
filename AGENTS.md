@@ -54,7 +54,7 @@ Main types by area (in `Vehicles/` unless noted):
 **One place answers each question**: extend it, don't add a second.
 - What is fitted: what lies in the vehicle's components inventory, nothing else. `VehicleFitting.Sync` refits the vehicle to it, always from its `Bare` definition (`WithInstalled`). What fits a slot is `SlotDefinition.Takes`, whether an item may go in now is `VehicleSystem.Refusal`.
 - Who drives or works a weapon now: `Vehicle.Driver`, `Steers`, `Mans`. `VehicleDefinition.Drives` only says what a seat is for, and somebody who is down does nothing from it.
-- Whether a vehicle can go on: `Vehicle.Able`. How fast it goes at best now: `Vehicle.Makes`; how fast it may be taken: `Ceiling` and `SpeedCap`, never the player's limit itself.
+- Whether a vehicle can go on: `Vehicle.Able`. How fast it goes at best now: `Vehicle.Makes`; how fast it may be taken: `Ceiling` and `SpeedCap`, never the player's limit itself. Whether its driver still takes its way off: `Vehicle.Stops`, never `Route.Stopping`, which a dead engine leaves on.
 - What a hull has in the water, for the live step and the plans alike: `HullShape`.
 - What ground a walker's feet hold on: `WalkerDynamics.Hold`; what of it its plans take, at what cost and pace: `WalkerFooting`.
 - Who reaches a vehicle's inventories: `VehicleReach`. Whether a weapon has ammunition: `VehicleWeapons.Fed`. Where a carriage points: `WeaponAiming`.
@@ -82,7 +82,7 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 
 **Water and air**
 - Hulls float on the drawn water, waves included (user), though the engine calls that surface drawing only. `IHullWaves` is the only way to it. So a run at sea is not repeatable; without a renderer the water is flat and it is.
-- Nothing but its anchors holds a hull in place, with a captain aboard or not (user). One told to stop (an order, the button let go, its convoy stopping) is stopped by its screws first; from then on only the waves move it (user). In a fluid there is no braking first: a screw or an airship's propeller is turned against the way at once (user).
+- Nothing but its anchors holds a hull in place, with a captain aboard or not (user). One whose order ends, at its goal or before it (told to stop, the button let go, its convoy stopping), is stopped by its screws first; from then on only the waves move it (user). In a fluid there is no braking first: a screw or an airship's propeller is turned against the way at once (user).
 - Helicopters are risky and a bit unstable (gusts, a fragile frame, a fall once the engine is gone): that is their price. Airships are the safe, slow counterpart.
 
 **Riders and damage**

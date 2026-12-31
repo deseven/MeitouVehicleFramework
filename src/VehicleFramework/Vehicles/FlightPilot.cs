@@ -691,7 +691,7 @@ internal static partial class FlightPilot
     /// </summary>
     static void Arrive(Vehicle v, FlightState f, Vector3 at)
     {
-        v.Route.Arrive();
+        v.Route.Arrive(v);
         // The spot it picked on its way in stays its spot.
         (f.Target, f.Station, f.Phase, f.Yaw) = (null, at, FlightPhase.Hover, v.Yaw);
         f.Landing = f.Mode == FlightMode.Land;
@@ -821,7 +821,7 @@ internal static partial class FlightPilot
         if (f.Down < DownTicks || standing < v.Wheels.Length - 1 && f.Down < SettleTicks) return;
 
         (f.Phase, f.Landing, f.Spot, f.LandAsked, f.Target) = (FlightPhase.Parked, false, null, false, null);
-        if (v.Route.Goal is not null) v.Route.Arrive();
+        if (v.Route.Goal is not null) v.Route.Arrive(v);
     }
 
     /// <summary>

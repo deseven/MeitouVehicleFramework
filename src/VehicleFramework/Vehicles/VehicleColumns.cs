@@ -998,7 +998,7 @@ internal sealed class VehicleColumns
         else f.Still += dt;
 
         bool closed = aheadDone && f.Behind < DoneGap && v.GroundSpeed < DoneSpeed;
-        if (closed || f.Still > DoneSeconds) v.Route.Arrive();
+        if (closed || f.Still > DoneSeconds) v.Route.Arrive(v);
     }
 
     /// <summary>
@@ -1696,7 +1696,7 @@ internal sealed class VehicleColumns
         if (column.Stage == 0 && Done(leader))
         {
             foreach (var v in column.Members.Skip(1))
-                if (!Done(v)) v.Route.Arrive();
+                if (!Done(v)) v.Route.Arrive(v);
 
             return false;
         }
@@ -1919,7 +1919,7 @@ internal sealed class VehicleColumns
             else f.Still += dt;
 
             bool there = MathF.Abs(left) < DoneGap && !f.Own, stopped = column.Ending && f.Still > DoneSeconds;
-            if ((there || stopped) && v.GroundSpeed < DoneSpeed) v.Route.Arrive();
+            if ((there || stopped) && v.GroundSpeed < DoneSpeed) v.Route.Arrive(v);
         }
 
         Clear(column);

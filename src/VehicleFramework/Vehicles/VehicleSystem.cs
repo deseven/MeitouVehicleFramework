@@ -1107,7 +1107,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 v.Route.Set(null);
                 v.Route.Failure = RouteFailure.Aground;
             }
-            else v.Route.Arrive();
+            else v.Route.Arrive(v);
         }
 
         v.Aground = aground;
@@ -2650,6 +2650,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             hasher.Add(v.Route.Next);
             // Only while one stops: a world without one keeps its hash.
             if (v.Route.Stopping) hasher.Add(true);
+            if (v.Route.StoppingFor > 0) hasher.Add(v.Route.StoppingFor);
             // The grace after a task only while it lasts: a world without one keeps its hash.
             if (_world is { } now && VehicleExits.Lingers(now, v)) hasher.Add(v.CommittedTick);
             VehicleCombat.Hash(ref hasher, v);

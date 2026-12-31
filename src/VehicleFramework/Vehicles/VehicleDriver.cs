@@ -269,14 +269,14 @@ internal static class VehicleDriver
         // A column's follower is done when its column says so (it closes up behind the one ahead).
         bool following = route.Trailing || route.Chase is not null;
         // The button let go: it stops, wherever its point is, and so do those that follow it.
-        if (route.Steering && route.SinceOrder > PlayerMoves.ClickSeconds)
+        if (route.Steering && route.SinceOrder > PlayerMoves.ClickSeconds) route.Arrive(v);
+        if (route.Stopping && Stilled(v)) (route.Stopping, route.StoppingFor) = (false, 0);
+        if (route.Stopping)
         {
-            route.Arrive();
-            route.Stopping = water;
+            route.StoppingFor += dt;
+            return Stop(v);
         }
 
-        if (route.Stopping && Stilled(v)) route.Stopping = false;
-        if (route.Stopping) return Stop(v);
         if (route.Goal is not { } goal) return Coasts(v) ? default : DriveInput.Hold;
         if (route.Steering && !following && route.Forced == 0) return Direct(v, route, goal, dt) with { ByHand = true };
         // A hull sent alone goes by its helm's zones: a point abeam it slides to on its thrusters, one close astern it backs to.
@@ -284,22 +284,18 @@ internal static class VehicleDriver
 
         if (route.Forced != 0 ? Passed(v, route, goal) : !following && (Touches(v, goal) || Near(v, route, goal, dt)))
         {
-            // A hull's order ends once its helmsman has taken its way off there: nothing stops a hull nothing drives.
+            // A hull's order ends once it is all but stopped there; what way it still has is taken off after it (Arrive).
             if (water && MathF.Abs(v.Speed) > Arrived(v)) return Stop(v);
-            route.Arrive();
-            return DriveInput.Hold;
+            return Arrive(v);
         }
 
         if (Wanders(v, route, goal, dt))
         {
             RouteTrace.GiveUp(v, "no progress");
-            if (route.Lenient) route.Arrive();   // a column's spot: it stays where it got to
-            else
-            {
-                route.Set(null);
-                route.Failure = RouteFailure.NoWay;
-            }
+            if (route.Lenient) return Arrive(v);   // a column's spot: it stays where it got to
 
+            route.Set(null);
+            route.Failure = RouteFailure.NoWay;
             return DriveInput.Hold;
         }
 
@@ -318,8 +314,7 @@ internal static class VehicleDriver
         {
             if (route.Stale || route.Partial) return DriveInput.Hold;
 
-            route.Arrive();
-            return DriveInput.Hold;
+            return Arrive(v);
         }
         // Kept clear of another vehicle (GroundAvoidance): the aim shifted across the way to it, to the side it passes on, and put at least
         // twice as far ahead (a shift beside the nose of a short body swung it round sharply, and a sidecar rig went over).
@@ -543,11 +538,7 @@ internal static class VehicleDriver
     static DriveInput Manoeuvre(Vehicle v, VehicleRoute route, Vector3 goal, float dt)
     {
         var d = v.Definition;
-        if (Touches(v, goal))
-        {
-            route.Arrive();
-            return DriveInput.Hold;
-        }
+        if (Touches(v, goal)) return Arrive(v);
 
         float far = Outside(v, goal), gathering = HullDynamics.Gathering(d, v.Mass, v.Watts, StuckSpeed);
         if (far < route.Best - HelmStep * d.Size.X || route.Best == float.MaxValue) (route.Best, route.SinceBest) = (far, 0);
@@ -556,8 +547,7 @@ internal static class VehicleDriver
         if (pressed && route.SinceBest > PressSeconds(v, gathering))
         {
             if (RouteTrace.On) RouteTrace.Write($"helm {d.Id}#{v.Id.Value} pressed {route.Helm} {far:0}");
-            route.Arrive();
-            return DriveInput.Hold;
+            return Arrive(v);
         }
 
         if (route.SinceBest > ProgressSeconds + gathering)
@@ -571,6 +561,15 @@ internal static class VehicleDriver
         route.Backing = route.Helm == Helm.Astern;
         route.Aim = Flat(goal);
         return route.Helm == Helm.Strafe ? Strafe(v, goal) : Astern(v, route, goal, far, dt);
+    }
+
+    /// <summary>
+    /// The goal reached (<see cref="VehicleRoute.Arrive"/>), and what the driver does from this tick on: a hull's way taken off, else the brakes held.
+    /// </summary>
+    static DriveInput Arrive(Vehicle v)
+    {
+        v.Route.Arrive(v);
+        return v.Route.Stopping ? Stop(v) : DriveInput.Hold;
     }
 
     /// <summary>
@@ -603,11 +602,14 @@ internal static class VehicleDriver
     /// <summary>
     /// Whether a hull has no way left that <see cref="Stop"/> could take off, for what it makes along and across (<see cref="StilledShare"/>,
     /// <see cref="StilledSlide"/>; no slide without thrusters), nor will have once its screws have wound down (a ship was off astern again on what
-    /// they still pushed): at the speed an order ends at, a barge let go of slid on at half its best.
+    /// they still pushed): at the speed an order ends at, a barge let go of slid on at half its best. What it still makes once it could have been
+    /// stopped from its top speed is the waves' doing: a gale drove a barge sideways faster than its thrusters go, and they worked on for good.
     /// </summary>
     static bool Stilled(Vehicle v)
     {
         var d = v.Definition;
+        if (v.Route.StoppingFor > HullDynamics.StopSeconds(d, v.Mass, v.Watts, d.TopSpeed)) return true;
+
         float most = Arrived(v), strafe = HullDynamics.StrafeSpeed(d, v.Mass), still = Math.Clamp(d.TopSpeed * StilledShare, StilledLeast, most);
         float screw = HullDynamics.Screw(v), pushes = screw * MathF.Abs(screw) / 2 * HullDynamics.Stopping(d, v.Mass, v.Watts, -MathF.Sign(screw)) * HullDynamics.ResponseOf(d);
         return MathF.Abs(v.Speed) <= still && MathF.Abs(v.Speed + pushes) <= still
@@ -1877,7 +1879,7 @@ internal static class VehicleDriver
         if (!against && ++route.Retries > (v.Combat is { Fighting: true, Engaged: false } ? FightRetries : MaxRetries))
         {
             RouteTrace.GiveUp(v, "stuck too often");
-            if (route.Lenient) route.Arrive();
+            if (route.Lenient) route.Arrive(v);
             else
             {
                 route.Set(null);

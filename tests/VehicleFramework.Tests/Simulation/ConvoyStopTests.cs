@@ -58,7 +58,7 @@ public class ConvoyStopTests
         using var sim = FuelTests.World();
         var (cars, drivers) = Sent(sim, column: false);
         sim.RunSeconds(12);
-        if (there) sim.InTick(_ => cars[1].Route.Arrive());
+        if (there) sim.InTick(_ => cars[1].Route.Arrive(cars[1]));
         else sim.Send(tick => new StopCommand([drivers[1]]) { Tick = tick });
         sim.Run(3);
         FuelTests.SetFuel(sim, cars[1].Id, 0);

@@ -9,8 +9,11 @@ namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
 /// A hull's new move order while it is under way or its last one's way is still being searched: it gets a way of its own at once, and the map
-/// shows that way or none.
+/// shows that way or none. Run with no other tests beside them: those keep the pool's threads busy, and a search on one waited for a quarter of
+/// a minute.
 /// </summary>
+[CollectionDefinition(DisableParallelization = true)]
+[Collection<HullOrderTests>]
 public class HullOrderTests
 {
     static readonly Vector3 North = new(0, SimWorld.Ground, 5000), South = new(500, SimWorld.Ground, -2000), East = new(6000, SimWorld.Ground, 2000);

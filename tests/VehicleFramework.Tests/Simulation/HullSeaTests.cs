@@ -575,6 +575,25 @@ public class HullSeaTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A captain still stopping a hull has a task; one whose engine died meanwhile has none, or the crew could never get out to see to it.
+    /// </summary>
+    [Fact]
+    public void ACrewMayGetOutOfAHullWhoseEngineDiedWhileItWasBeingStopped()
+    {
+        using var sim = Sea(null, TestVehicles.BoatDefinition with { Burn = 40, FuelCapacity = 100 });
+        var (boat, _) = UnderWay(sim);
+        sim.Send(tick => new StopVehicle(boat.Id) { Tick = tick });
+        sim.RunSeconds(0.5f);
+        FuelTests.SetFuel(sim, boat.Id, 0);
+        for (int second = 0; second < 300 && VehicleExits.Moving(boat); second++) sim.RunSeconds(1);
+        sim.RunSeconds(VehicleExits.CommitSeconds + 1);
+        bool may = false;
+        sim.InTick(world => may = VehicleExits.MayLeave(world, boat, 0, ordered: false));
+        sim.Run(1);
+        Assert.True(may, $"kept aboard at {boat.GroundSpeed / 10:0.00} m/s, stopping: {boat.Route.Stopping}");
+    }
+
+    /// <summary>
     /// Hulls sent together stop together, each with its own screws.
     /// </summary>
     [Fact]

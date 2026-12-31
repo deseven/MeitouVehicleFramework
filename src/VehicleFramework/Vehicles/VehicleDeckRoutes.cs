@@ -149,7 +149,7 @@ internal static class VehicleDeckRoutes
         if (route.Trip is not { Kind: DeckTripKind.Board, Driving: false } trip || trip.Closer >= 1) return false;
 
         trip.Closer++;
-        route.Arrive();
+        route.Arrive(v);
         return true;
     }
 
@@ -233,7 +233,7 @@ internal static class VehicleDeckRoutes
         var route = v.Route;
         if (route.Trip is { Kind: DeckTripKind.Board, Driving: false } coming)
         {
-            if (route.Goal is not null && system.Find(coming.Carrier) is { } carrier && Waits(world, system, v, carrier, coming)) route.Arrive();
+            if (route.Goal is not null && system.Find(coming.Carrier) is { } carrier && Waits(world, system, v, carrier, coming)) route.Arrive(v);
             return;
         }
 
@@ -309,7 +309,7 @@ internal static class VehicleDeckRoutes
         // Slowed down first: a leg taken at speed swung wide of the plate.
         if (MathF.Abs(v.Speed) > Slow)
         {
-            if (route.Goal is not null) route.Arrive();
+            if (route.Goal is not null) route.Arrive(v);
             return;
         }
 

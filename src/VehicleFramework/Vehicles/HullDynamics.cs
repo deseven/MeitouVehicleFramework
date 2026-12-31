@@ -244,15 +244,15 @@ internal static class HullDynamics
     /// Whether nothing drives hull <paramref name="v"/>: nobody steers it, or no order, tactic or hand of the player's does (an anchor taking
     /// hold ends them, <see cref="VehicleAnchors.Holding"/>). Nothing but its anchors holds such a hull in place (decided by the user, a captain aboard or not): its screws
     /// idle, nothing brakes it (<see cref="HullPlane"/>) and the waves drift it where they will; on still water it settles (<see cref="Settle"/>).
-    /// One told to stop under way is driven until its screws have stopped it (<see cref="VehicleRoute.Stopping"/>, decided by the user; held at once,
+    /// One whose order ended is driven until its screws have stopped it (<see cref="Vehicle.Stops"/>, decided by the user; held at once,
     /// a ship stopped within a second); one that loses its captain or its engine runs on until the water has slowed it. A captain's return to where
     /// it came to rest was tried and taken out: a big hull without thrusters made wide loops to get back.
     /// </summary>
     internal static bool Idle(Vehicle v)
     {
         var route = v.Route;
-        // With its screws dead nothing stops it: its driver's brake would hold it in place.
-        bool driven = route.Goal is not null || route.Final is not null || route.Tactic is not null || route.Steering || route.Stopping && v.EngineRuns;
+        // With its screws dead nothing stops it (Stops): its driver's brake would hold it in place.
+        bool driven = route.Goal is not null || route.Final is not null || route.Tactic is not null || route.Steering || v.Stops;
         return v.Driver.IsNone || !driven;
     }
 
@@ -573,6 +573,14 @@ internal static class HullDynamics
         float a = Stopping(d, mass, watts, 1);
         return MathF.Abs(speed) * StopLag(d) + speed * speed / (2 * MathF.Max(a, 1e-3f));
     }
+
+    /// <summary>
+    /// The seconds a hull of <paramref name="d"/> weighing <paramref name="mass"/> kilograms on <paramref name="watts"/> takes to lie stopped from
+    /// <paramref name="speed"/> on calm water, at most: its screws coming round (<see cref="StopLag"/>), its least deceleration
+    /// (<see cref="Stopping"/>) and its screws back to idle.
+    /// </summary>
+    internal static float StopSeconds(VehicleDefinition d, float mass, float watts, float speed) =>
+        StopLag(d) + MathF.Abs(speed) / MathF.Max(Stopping(d, mass, watts, 1), 1e-3f) + ResponseOf(d);
 
     /// <summary>
     /// The seconds a hull of <paramref name="d"/> weighing <paramref name="mass"/> kilograms on <paramref name="watts"/> takes from rest to

@@ -735,7 +735,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
                 (route.Best, route.SinceBest) = (float.MaxValue, 0);
             }
             else if (!current) route.Request = 0;   // an earlier goal's search found none: this goal is asked next
-            else if (route.Lenient) route.Arrive();   // a column's station: it stays where it is and goes on with the column
+            else if (route.Lenient) route.Arrive(v);   // a column's station: it stays where it is and goes on with the column
             else
             {
                 Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: no path from {v.Position} to {route.Goal}; it stops");

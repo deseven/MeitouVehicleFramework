@@ -7,8 +7,8 @@ namespace VehicleFramework.Tests.Simulation;
 /// <summary>
 /// A hull's helmsman by its zones (<see cref="HelmZones"/>, <see cref="VehicleDriver"/>): sent alone to a point abeam a hull with thrusters
 /// slides there with its heading kept and touches it, one without navigates; to a point close astern it backs, to one far astern it comes
-/// round; slid onto a shore it stops against it, done and not stuck; under direct control each zone gives its own helm; two worlds stay in
-/// step. And every vehicle's direct control backs to a point as near behind it as a hull's.
+/// round; at its goal it is stopped; slid onto a shore it stops against it, done and not stuck; under direct control each zone gives its own
+/// helm; two worlds stay in step. And every vehicle's direct control backs to a point as near behind it as a hull's.
 /// </summary>
 public class HelmTests(ITestOutputHelper output)
 {
@@ -220,6 +220,64 @@ public class HelmTests(ITestOutputHelper output)
         Assert.True(Outside(v, goal) < 20, $"ended {Outside(v, goal)} off the point");
         Assert.True(swing < 30 * Degree, $"it turned {swing / Degree} degrees");
         Assert.True(ahead < 10 && astern < -10, $"ahead {ahead}, astern {astern}");
+    }
+
+    /// <summary>
+    /// However a hull comes to its goal, its captain takes its way off there, with the crew staying aboard for that, and then it lies where that
+    /// leaves it. With the order over and its screw still turning, a ship backed to a point ran on for its own length and more.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0, 20)]
+    [InlineData(true, 0, 6)]
+    [InlineData(true, 1, 0)]
+    [InlineData(false, 0, -1)]
+    [InlineData(true, 0, -1)]
+    public void AHullIsStoppedAtItsGoalAndStaysThere(bool ship, int abeam, int along)
+    {
+        var (sim, v) = Crewed(ship ? Ship(true) : TestVehicles.BoatDefinition);
+        using var _ = sim;
+        var size = v.Definition.Size;
+        var goal = v.Position + new Vector3(abeam * 1.5f * size.X, 0, along < 0 ? -(size.Z / 2 + 0.5f * HelmZones.Depth(size)) : along * size.Z);
+        sim.Vehicles.DriveTo(v.Id, goal);
+        var (time, _, _, _) = Run(sim, v, 900);
+        Assert.Null(v.Route.Goal);
+        Assert.Equal(RouteFailure.None, v.Route.Failure);
+
+        var ended = v.Position;
+        float speed = v.Speed, stopping = 0, dt = sim.World.TickSeconds;
+        bool left = false;
+        for (; stopping < 60 && v.Route.Stopping; stopping += dt)
+        {
+            sim.InTick(world => left |= v.Route.Stopping && VehicleExits.MayLeave(world, v, 0, ordered: false));
+            sim.Run(1);
+        }
+
+        var stood = v.Position;
+        sim.RunSeconds(60);
+        float on = Vector3.Distance(ended, stood), off = Vector3.Distance(stood, v.Position);
+        output.WriteLine($"there in {time:0} s at {speed / 10:0.00} m/s, stopped {stopping:0.0} s and {on / 10:0.0} m later, {off / 10:0.0} m off after a minute");
+        Assert.True(on < size.Z / 3, $"it ran on {on / 10:0.0} m");
+        Assert.True(off < 10, $"it did not stay: {off / 10:0.0} m off");
+        Assert.False(v.Route.Stopping);
+        Assert.False(left, "its captain might leave the helm before it was stopped");
+    }
+
+    /// <summary>
+    /// A gale that drives a barge sideways faster than its thrusters go never leaves it still: its captain lets it have the barge once that could
+    /// have been stopped. Its screw and thrusters worked on for good.
+    /// </summary>
+    [Fact]
+    public void AStopEndsThoughTheSeaNeverLeavesTheHullStill()
+    {
+        var (sim, v) = Crewed(Barge, waves: new HullRide.Waves((16, 900, 1.9f), (12, 560, 1.2f), (6, 300, 2.4f)));
+        using var _ = sim;
+        sim.RunSeconds(60);   // until the sea has it
+        sim.Vehicles.DriveTo(v.Id, null);
+
+        int stopping = 0;
+        for (; stopping < 300 && v.Route.Stopping; stopping++) sim.RunSeconds(1);
+        output.WriteLine($"let go after {stopping} s, sliding at {Vector3.Transform(v.Velocity, Quaternion.Conjugate(v.Rotation)).X / 10:0.00} m/s");
+        Assert.False(v.Route.Stopping);
     }
 
     [Fact]
