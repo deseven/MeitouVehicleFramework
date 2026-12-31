@@ -124,6 +124,58 @@ public class SaveTests
     /// <summary>
     /// A notice read stays read in the games loaded from its save, with or without vehicles, and is never set back by an older number.
     /// </summary>
+    /// <summary>
+    /// What a mod saved about a vehicle by its id stays that vehicle's: it keeps it, and none put in the world later gets one that was given
+    /// before, the last one's included.
+    /// </summary>
+    [Fact]
+    public void AVehicleKeepsItsIdAndNoOtherEverGetsIt()
+    {
+        using var before = new SimWorld();
+        var ids = Enumerable.Range(0, 5).Select(i => before.Spawn(i % 2 == 0 ? TestVehicles.Car : TestVehicles.Bike, i * 100)).ToList();
+        before.InTick(world =>
+        {
+            before.Vehicles.Remove(world, ids[1]);
+            before.Vehicles.Remove(world, ids[4]);
+        });
+        var kept = before.Vehicles.All.ToDictionary(v => v.Id, v => (v.Definition.Id, v.Position));
+        Assert.Equal([ids[0], ids[2], ids[3]], kept.Keys.OrderBy(id => id.Value));
+
+        using var after = new SimWorld(save: before.Save());
+        Assert.Equal(kept, after.Vehicles.All.ToDictionary(v => v.Id, v => (v.Definition.Id, v.Position)));
+        Assert.DoesNotContain(after.Spawn(TestVehicles.Car, 0, 300), ids);
+
+        // One whose mod is gone keeps its id from the others too.
+        using var fewer = new SimWorld(definitions: new Dictionary<string, VehicleDefinition> { [TestVehicles.Car] = TestVehicles.CarDefinition }, save: before.Save());
+        Assert.Equal([ids[0], ids[2]], fewer.Vehicles.All.Select(v => v.Id));
+        Assert.DoesNotContain(fewer.Spawn(TestVehicles.Car, 0, 300), ids);
+    }
+
+    /// <summary>
+    /// A save from before the ids were kept numbers its vehicles in their order, and one with an id twice (edited by hand) loads them all.
+    /// </summary>
+    [Fact]
+    public void VehiclesWithoutAnIdOfTheirOwnGetOne()
+    {
+        using var before = new SimWorld();
+        foreach (float x in new float[] { 0, 100, 200 }) before.Spawn(TestVehicles.Car, x);
+        before.InTick(world => before.Vehicles.Remove(world, before.Vehicles.All[0].Id));
+        before.Spawn(TestVehicles.Car, 300);
+
+        var older = System.Text.Json.Nodes.JsonNode.Parse(before.Save())!;
+        older.AsObject().Remove("LastId");
+        foreach (var vehicle in older["Vehicles"]!.AsArray()) vehicle!.AsObject().Remove("Id");
+        using var numbered = new SimWorld(save: System.Text.Encoding.UTF8.GetBytes(older.ToJsonString()));
+        Assert.Equal([1, 2, 3], numbered.Vehicles.All.Select(v => v.Id.Value));
+        Assert.Equal(before.Vehicles.All.Select(v => v.Position), numbered.Vehicles.All.Select(v => v.Position));
+        Assert.Equal(4, numbered.Spawn(TestVehicles.Car, 400).Value);
+
+        var twice = System.Text.Json.Nodes.JsonNode.Parse(before.Save())!;
+        foreach (var vehicle in twice["Vehicles"]!.AsArray()) vehicle!["Id"] = 2;
+        using var all = new SimWorld(save: System.Text.Encoding.UTF8.GetBytes(twice.ToJsonString()));
+        Assert.Equal(3, all.Vehicles.All.Select(v => v.Id).Distinct().Count());
+    }
+
     [Fact]
     public void ANoticeReadIsKeptByTheSaveAndNotSetBack()
     {

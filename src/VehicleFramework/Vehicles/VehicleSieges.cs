@@ -51,7 +51,7 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
     /// <summary>
     /// The collateral damage noted since the last step, in the order the hits landed.
     /// </summary>
-    readonly List<(VehicleId Vehicle, float Damage, CharacterId By)> _collateral = [];
+    readonly List<(VehicleId Vehicle, float Damage, CharacterId By, Vector3 At)> _collateral = [];
 
     /// <summary>
     /// A landed hit (<see cref="ICombatHitObserver"/>): when its victim sits in a vehicle's seat (not a walking one), the vehicle takes
@@ -65,7 +65,7 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
 
         float blunt = hit.Damage.Blunt + hit.Absorbed.Blunt, cut = hit.Damage.Cut + hit.Absorbed.Cut, pierce = hit.Damage.Pierce + hit.Absorbed.Pierce;
         float damage = CollateralShare * MathF.Min(BluntWeight * blunt + CutWeight * cut + pierce, CollateralMost);
-        if (damage > 0) _collateral.Add((v.Id, damage, hit.Attacker));
+        if (damage > 0) _collateral.Add((v.Id, damage, hit.Attacker, VehicleDecks.Local(v, world.Characters.Next[slot].Position)));
     }
 
     /// <summary>
@@ -92,8 +92,8 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
     {
         if (world.SystemOf<CombatSystem>() is not { } combat || world.SystemOf<LockSystem>() is not { } locks) return;
 
-        foreach (var (id, damage, by) in _collateral)
-            if (vehicles.Find(id) is { } hit) vehicles.Hurt(world, hit, damage, DamageCause.Collateral, by);
+        foreach (var (id, damage, by, at) in _collateral)
+            if (vehicles.Find(id) is { } hit) vehicles.Hurt(world, hit, damage, DamageCause.Collateral, by, at: at);
         _collateral.Clear();
 
         var table = world.Characters;
@@ -245,13 +245,13 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
         var packet = locks.Packet(c);
         if (Exposed(world, v, target, side, c) is { } rider)
         {
-            Strike(world, combat, v, s, rider, packet);
+            Strike(world, combat, v, s, rider, packet, side);
             return;
         }
 
         float damage = packet is var (cut, blunt, animal) ? LockSystem.BlowDamage(cut, blunt, animal) : BareBlow;
         world.Floaters?.Enqueue(Floater.BuildingHit(side, (int)damage));
-        vehicles.Hurt(world, v, damage, DamageCause.Bash, world.Characters.IdOf(s));
+        vehicles.Hurt(world, v, damage, DamageCause.Bash, world.Characters.IdOf(s), at: VehicleDecks.Local(v, side));
     }
 
     /// <summary>
@@ -272,9 +272,9 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
     /// <summary>
     /// A blow over the side lands on the rider of an open seat: the attacker's packet on one body part (nothing stops it: one who sits
     /// neither blocks nor dodges, and armour is not counted, as for the vehicles' own hits), the game's rules of a landed blow
-    /// (<see cref="CombatSystem.ModBlow"/>), and the vehicle's share of it (<see cref="CollateralShare"/>).
+    /// (<see cref="CombatSystem.ModBlow"/>), and the vehicle's share of it (<see cref="CollateralShare"/>), struck at its <paramref name="side"/>.
     /// </summary>
-    void Strike(World world, CombatSystem combat, Vehicle v, int attacker, int rider, (float Cut, float Blunt, bool Animal)? packet)
+    void Strike(World world, CombatSystem combat, Vehicle v, int attacker, int rider, (float Cut, float Blunt, bool Animal)? packet, Vector3 side)
     {
         var (cut, blunt, _) = packet ?? (0, BareBlow, false);
         if (world.Characters.Cold(rider) is not { } cold) return;
@@ -282,7 +282,8 @@ internal sealed class VehicleSieges(VehicleSystem vehicles)
         bool death = VehicleInjuries.Hurt(world, vehicles.Data, rider, cold, new Meitou.Simulation.Bodies.HitDamage(cut, blunt, 0), 1, 0);
         combat.ModBlow(world, attacker, rider, death);
         if (CombatTrace.On) CombatTrace.Strike(world, v, attacker, rider, cut + blunt, death);
-        vehicles.Hurt(world, v, CollateralShare * MathF.Min(BluntWeight * blunt + CutWeight * cut, CollateralMost), DamageCause.Strike, world.Characters.IdOf(attacker));
+        vehicles.Hurt(world, v, CollateralShare * MathF.Min(BluntWeight * blunt + CutWeight * cut, CollateralMost), DamageCause.Strike, world.Characters.IdOf(attacker),
+            at: VehicleDecks.Local(v, side));
     }
 
     /// <summary>

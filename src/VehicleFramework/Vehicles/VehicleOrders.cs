@@ -369,15 +369,17 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     void Stop(World world, Vehicle v)
     {
         Moves.Withdraw(v);
+        v.Claim?.End(ClaimEnd.Ordered);
         v.Route.Halt(v);
         vehicles.Combat.Ordered(world, v);
     }
 
     /// <summary>
-    /// Whether a move order takes <paramref name="v"/> somewhere now (planned, waiting for its turn, on any of its stages): not under direct
-    /// control, nor while the combat AI drives it, nor yet by one just given (<see cref="PlayerMoves"/>).
+    /// Whether the player's stop would end something: a mod has <paramref name="v"/> (<see cref="VehicleClaim"/>), or a move order takes it
+    /// somewhere now (planned, waiting for its turn, on any of its stages): not under direct control, nor while the combat AI drives it, nor yet
+    /// by one just given (<see cref="PlayerMoves"/>).
     /// </summary>
-    public static bool Ordered(Vehicle v) => VehicleConvoys.UnderWay(v) && !v.Route.Steering && !VehicleCombat.Drives(v);
+    public static bool Ordered(Vehicle v) => v.Claim is not null || VehicleConvoys.UnderWay(v) && !v.Route.Steering && !VehicleCombat.Drives(v);
 
     /// <summary>
     /// The character the player's order attacks or shoots at (null: it is no such order). A fight the game starts for its character is left to

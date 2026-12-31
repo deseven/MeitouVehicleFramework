@@ -607,6 +607,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Columns.Forget(v);
         Wedges.Forget(v);
         Orders.Forget(id);
+        v.Claim?.End(ClaimEnd.Unable);
         Exits.Forget(id);
         Repairs.Forget(id);
         SeatJobs.Forget(id);
@@ -683,15 +684,94 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Find(id) is { } v ? v.Rotation * Quaternion.Conjugate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, v.Yaw)) : null;
 
     /// <summary>
-    /// Sends vehicle <paramref name="id"/> to <paramref name="goal"/> (null: stops it there); its driver drives it (serial phases).
+    /// Sends vehicle <paramref name="id"/> to <paramref name="goal"/> (null: stops it there); its driver drives it (serial phases). Whoever has
+    /// the vehicle otherwise may send it elsewhere in the next tick; nothing while a mod has it (<see cref="Claim"/>).
     /// </summary>
     public void DriveTo(VehicleId id, Vector3? goal)
     {
-        if (Find(id) is not { } v) return;
+        if (Find(id) is not { Claim: null } v) return;
 
         if (goal is null) v.Route.Halt(v);
         else v.Route.Set(goal);
     }
+
+    /// <summary>
+    /// Gives a mod vehicle <paramref name="id"/> to drive (<see cref="VehicleClaim"/>; serial phases), standing until the mod says where; null
+    /// when it can't have it: the vehicle is gone or can't go on (<see cref="Vehicle.Able"/>), another mod has it, or it is the player's: an order
+    /// of theirs stands or is less than ten seconds old (<see cref="VehicleCombat.Told"/>), they fly it by hand, or one of their riders waits to
+    /// get out. With <paramref name="ordered"/> the player told the mod to (by its row in the menu, say): it takes the vehicle from all of
+    /// these, and the player is told why when it can't go on.
+    /// </summary>
+    public VehicleClaim? Claim(World world, VehicleId id, bool ordered = false)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (Find(id) is not { } v) return null;
+
+        if (!v.Able)
+        {
+            if (ordered && (VehicleOrders.Refusal(v) ?? (VehicleAnchors.Holding(v) ? VehicleOrders.AnchoredText(v) : null)) is { } why) world.Post(why);
+            return null;
+        }
+
+        if (!ordered && (VehicleCombat.Told(world, v) || v.Flight is { DirectLeft: > 0 } || Exits.Waiting(world, id))) return null;
+
+        v.Claim?.End(ClaimEnd.Ordered);
+        Orders.Moves.Withdraw(v);
+        if (ordered) Exits.Forget(v.Driver);
+        VehicleCombat.Claimed(v);
+        // Out of what it was sent with, as by any new order.
+        Columns.Forget(v);
+        v.Convoy = 0;
+        if (v.Flight is { } flight) flight.Together = null;
+        v.Route.Halt(v);
+        return v.Claim = new VehicleClaim(world, this, v);
+    }
+
+    /// <summary>
+    /// The first thing a ray from <paramref name="from"/> along <paramref name="way"/> meets within <paramref name="length"/> (units) in the scene the
+    /// vehicles collide with: the ground (from above), buildings with all that stands on them (a wall's battlements), rocks, trunks and other
+    /// vehicles' bodies, but not <paramref name="except"/>'s, nor characters. Null for nothing, also where the scene isn't built
+    /// (<see cref="SceneReady"/>). Serial phases.
+    /// </summary>
+    public SceneHit? Raycast(Vector3 from, Vector3 way, float length, VehicleId except = default)
+    {
+        float unit = way.Length();
+        return _physics is not null && float.IsFinite(from.LengthSquared()) && float.IsFinite(unit) && unit > 0 && length > 0 && float.IsFinite(length)
+            ? _physics.Raycast(from, way / unit, length, except.Value)
+            : null;
+    }
+
+    /// <summary>
+    /// The farthest round a point <see cref="SceneReady"/> builds the scene (units: 50 m).
+    /// </summary>
+    public const float SceneReach = 500;
+
+    /// <summary>
+    /// Whether the scene (<see cref="Raycast"/>) is built round <paramref name="at"/> within <paramref name="reach"/> (units, at most
+    /// <see cref="SceneReach"/>). It stands only round the vehicles and, for a minute, where this asked for it; it is built as it is asked for, a
+    /// little a tick for all mods together (10 m round a point: at once on open ground, about a second among buildings). So ask before each look,
+    /// and look once it says yes. Never where the world has no vehicle. Serial phases.
+    /// </summary>
+    public bool SceneReady(World world, Vector3 at, float reach)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentOutOfRangeException.ThrowIfNegative(reach);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(reach, SceneReach);
+        if (_physics is null || _vehicles.Count == 0 || !float.IsFinite(at.LengthSquared())) return false;
+
+        _environment ??= new WalkabilityEnvironment(world.Walkability);
+        if (_lookTick != world.Tick) (_lookTick, _lookBudget) = (world.Tick, LookBudget);
+        _physics.Tiles.Cover(at, reach, _environment, world.Tick, ref _lookBudget);
+        return _physics.Tiles.Covered(at, reach);
+    }
+
+    /// <summary>
+    /// Ground tile units all mods' looks together may build in one tick, besides the vehicles' own (<see cref="TileBudget"/>), and what is left of
+    /// it in the tick of the last look.
+    /// </summary>
+    const int LookBudget = 8;
+    int _lookBudget;
+    long _lookTick = -1;
 
     #endregion
 
@@ -731,8 +811,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is VehicleLightsOrder lights && Find(lights.Vehicle) is { } lit) lit.LightsOff = lights.Off;
             else if (command is FlightModeOrder mode && Find(mode.Vehicle) is { Flight: { } flight } flown)
             {
+                // Taken from a mod it lands where it is, as from the combat AI.
+                bool claimed = flown.Claim is not null;
+                flown.Claim?.End(ClaimEnd.Ordered);
                 Combat.Ordered(world, flown, mode.Mode);
                 SetMode(flight, mode.Mode);
+                if (claimed && mode.Mode == FlightMode.Land) flight.LandAsked = true;
             }
             else if (command is SetSpeedLimit limit && Find(limit.Vehicle) is { Destroyed: false } limited && Enum.IsDefined(limit.Limit))
                 limited.SpeedLimit = limit.Limit;
@@ -825,6 +909,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         }
 
         Orders.Moves.Withdraw(v);
+        v.Claim?.End(ClaimEnd.Ordered);
         Combat.Ordered(world, v);
         if (v.Route.Goal is not null) v.Route.Set(null);
         // Flown by hand it is out of its wedge: let go, it looks for a spot round where it is, not round the wedge's old point.
@@ -940,6 +1025,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         foreach (var v in _vehicles)
             if (v.Route.Failure != RouteFailure.None) GiveUp(world, v);
 
+        // One whose claim ends here is the combat AI's in the same tick.
+        foreach (var v in _vehicles) v.Claim?.Step();
+
         // The combat AI reads the tip too: last tick's, or none after a load, made a loaded world's first plans differ.
         foreach (var v in _vehicles) v.Tip = Columns.Tip(v) ?? Stability.Tip(v.Definition);
         started = CombatTrace.On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -960,6 +1048,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         HullEvasion.Run(_vehicles, Columns, world.TickSeconds);
         GroundAvoidance.Run(_vehicles, v => v.Definition.Medium == VehicleMedium.Ground ? _paths.MapFor(v, _vehicles) : null, Columns, world.TickSeconds);
         foreach (var v in _vehicles) Prepare(world, v, ref budget);
+        foreach (var v in _vehicles)
+            if (!v.Held) Ram(world, v, _physics!.Simulation.Bodies[v.Body].Velocity);
+
         foreach (var v in _vehicles)
             if (v.Definition.Medium == VehicleMedium.Water) Calm(world, v);
 
@@ -1285,20 +1376,24 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     bool UnderParked(Vehicle v) => v.Under == 0 || Find(new VehicleId(v.Under)) is not { } under || under.Held;
 
     /// <summary>
-    /// <paramref name="damage"/> taken by <paramref name="v"/>: from <see cref="VehicleDefinition.BrokenAt"/> of its health
-    /// it is broken (<see cref="Break"/>), at all of it destroyed (<see cref="Destroy"/>), at once when one hit takes it there; from
-    /// <paramref name="cause"/>, by <paramref name="by"/> when somebody did it (a crash: against vehicle <paramref name="other"/>, 0 none, for the
-    /// trace). Serial phases.
+    /// <paramref name="damage"/> taken by <paramref name="v"/>, or what the listeners leave of it (<see cref="IVehicleListener.Damaging"/>): from
+    /// <see cref="VehicleDefinition.BrokenAt"/> of its health it is broken (<see cref="Break"/>), at all of it destroyed (<see cref="Destroy"/>), at
+    /// once when one hit takes it there; from <paramref name="cause"/>, by <paramref name="by"/> when somebody did it, with vehicle
+    /// <paramref name="other"/> (its id's value; 0: none), at <paramref name="at"/> of its own space (null: nowhere in particular). Everything that
+    /// damages a vehicle goes through here. Serial phases.
     /// </summary>
-    internal void Hurt(World world, Vehicle v, float damage, DamageCause cause = DamageCause.Other, CharacterId? by = null, int other = 0)
+    internal void Hurt(World world, Vehicle v, float damage, DamageCause cause = DamageCause.Other, CharacterId? by = null, int other = 0, Vector3? at = null)
     {
         if (_cheats.Contains(VehicleCheat.NoDamage) || v.Destroyed) return;
 
         float health = v.Definition.Health, before = v.Damage;
-        v.Damage = MathF.Min(v.Damage + damage, health);
+        float taken = Listeners.Damaging(world, v.Id,
+            new PendingDamage { Cause = cause, By = by ?? CharacterId.None, Other = new VehicleId(other), At = at, Amount = damage });
+        v.Damage = MathF.Min(v.Damage + taken, health);
         if (CombatTrace.On) CombatTrace.Damage(world, v, v.Damage - before, cause, by, other);
         if (v.Damage > before) Listeners.Damaged(world, v.Id, v.Damage - before);
-        if (v.Damage > before && by is { IsNone: false } attacker && cause is DamageCause.Bash or DamageCause.Strike or DamageCause.Collateral
+        // An attack that a listener took all of is one still.
+        if ((v.Damage > before || taken < damage) && by is { IsNone: false } attacker && cause is DamageCause.Bash or DamageCause.Strike or DamageCause.Collateral
             && Array.IndexOf(v.Riders, attacker) < 0) VehicleCombat.Hurt(world, v);
         if (v.Destroyed) return;   // by a listener's own blow
 
@@ -1369,7 +1464,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// Frees <paramref name="v"/>'s body for a blast's push: off its carrier's deck, no longer held, and not held again as parked or
+    /// Frees <paramref name="v"/>'s body for a push (a blast's, a leg's, a crash's): off its carrier's deck, no longer held, and not held again as parked or
     /// as a building, nor stopped as a broken one, for <see cref="ThrownSeconds"/>.
     /// </summary>
     internal void Loose(World world, Vehicle v)
@@ -1381,12 +1476,49 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
+    /// Lets go the held vehicles <paramref name="v"/> is about to crash into, going as <paramref name="motion"/> has it, and those these are pushed
+    /// into at once, so that they give way and take their share: a held body is a wall to the physics, and once a contact shows, the other has
+    /// stopped dead at it. A touch too soft for a crash leaves them held, so that a parked one stays put in a jostling convoy. Cargo on a
+    /// closed deck stays with its carrier.
+    /// </summary>
+    void Ram(World world, Vehicle v, in BepuPhysics.BodyVelocity motion)
+    {
+        float ahead = RamTicks * world.TickSeconds, reach = Extent(v), speed = motion.Linear.Length() + reach * motion.Angular.Length();
+        float mine = VehicleCrashes.LeastSpeed(v.Definition, world.TickSeconds);
+        foreach (var other in _vehicles)
+        {
+            if (!other.Held || other.Paused || other.Carrier is not null || other.Tilt is not null || other.Under == v.Id.Value) continue;
+
+            float least = MathF.Min(mine, VehicleCrashes.LeastSpeed(other.Definition, world.TickSeconds)), near = reach + Extent(other) + speed * ahead;
+            if (speed < least || Vector3.DistanceSquared(v.Position, other.Position) > near * near) continue;
+            if (MathF.Max(_physics!.Closing(v, motion, other, ahead), WalkerLegs.Closing(other, v, motion, ahead, _physics)) < least) continue;
+            if (!_physics.Tiles.Covered(other.Position, other.Definition.Radius + TileMargin)) continue;
+
+            Loose(world, other);
+            other.Crash.Stood(other.Rotation);
+            Ram(world, other, new BepuPhysics.BodyVelocity(motion.Linear));
+        }
+
+        static float Extent(Vehicle v)
+        {
+            float most = v.Definition.Size.Length() / 2;
+            foreach (var box in v.Definition.Boxes) most = MathF.Max(most, box.Centre.Length() + box.Size.Length() / 2);
+            return v.Definition.Walker is { } walker ? MathF.Max(most, WalkerLegs.Reach(v, walker)) : most;
+        }
+    }
+
+    /// <summary>
+    /// How many ticks before it is run into a held vehicle is let go: the one under way, and one for a contact made ahead of the touch.
+    /// </summary>
+    const int RamTicks = 2;
+
+    /// <summary>
     /// How far over the bare ground a falling body's underside must be for it to fall on without its scene (units): there it stops, on the terrain as near as the eye tells.
     /// </summary>
     const float FallClear = 10;
 
     /// <summary>
-    /// How long a blast's motion is a body's own (seconds).
+    /// How long a push's motion is a body's own (seconds).
     /// </summary>
     const float ThrownSeconds = 10;
 
@@ -2165,6 +2297,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             SpeedLimit = v.SpeedLimit,
             CombatStance = v.CombatStance,
             Ordered = VehicleOrders.Ordered(v),
+            Claimed = v.Claim is not null,
             Steered = v.Route.Steering || v.Flight is { DirectLeft: > 0 },
             Course = VehicleDriver.Course(v),
             Watts = v.Watts,
@@ -2279,7 +2412,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     public void Write(Stream stream)
     {
         var (shells, next) = Shells.Saved();
-        VehicleSave.Write(stream, Saved(), NoticeRead, shells, next, CharacterSpeeds, _strays);
+        VehicleSave.Write(stream, Saved(), NoticeRead, shells, next, CharacterSpeeds, _strays, _lastId);
     }
 
     /// <summary>
@@ -2293,6 +2426,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         CharacterSpeeds = save.CharacterSpeeds;
         Shells.Restore(save.Shells, save.NextShell);
         _strays.AddRange(save.Strays);
+        // Over every saved id before any vehicle is put back: one without its own gets a new one.
+        _lastId = Math.Max(save.LastId, save.Vehicles.Select(s => s.Vehicle.Id).DefaultIfEmpty().Max());
         foreach (var (saved, items) in save.Vehicles)
         {
             if (Restore(saved) is not { } v)
@@ -2323,6 +2458,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
             yield return new SavedVehicle(v.Definition.Id, v.Position, v.Rotation, riders, v.RampDown, v.Damage)
             {
+                Id = v.Id.Value,
                 RampsDown = v.Ramps.Length > 1 ? [.. v.Ramps.Select(r => r.Down)] : null,
                 Components = v.Components.Items.GroupBy(i => i.Section).ToDictionary(g => g.Key, g => g.First().Record),
                 ComponentItems = Locks.ContainerSave.Write(v.Components),
@@ -2446,6 +2582,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// <summary>
     /// Puts a saved vehicle back: its body at the pose with its components (one that is no longer registered or no longer fits: none), its riders seated at its first
     /// step once they are in the world (a definition no mod registers now is dropped with a log line: null); the caller fills its inventories and its ammo store.
+    /// It keeps its id; a save from before they were kept numbers its vehicles in their order.
     /// </summary>
     Vehicle? Restore(SavedVehicle saved)
     {
@@ -2457,7 +2594,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         var d = bare.WithInstalled(Installed(bare, saved));
         _physics ??= new VehiclePhysics();
-        var id = new VehicleId(++_lastId);
+        var kept = new VehicleId(saved.Id);
+        var id = saved.Id > 0 && Find(kept) is null ? kept : new VehicleId(++_lastId);
         var v = new Vehicle(id, d, _physics.AddBody(d, saved.Position, saved.Rotation, id.Value)) { Position = saved.Position, Rotation = saved.Rotation, Cheats = _cheats };
         Restock(v, saved);
         v.Waiting = saved.Riders.Length == v.Riders.Length ? saved.Riders : null;
@@ -2653,6 +2791,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             if (v.Route.StoppingFor > 0) hasher.Add(v.Route.StoppingFor);
             // The grace after a task only while it lasts: a world without one keeps its hash.
             if (_world is { } now && VehicleExits.Lingers(now, v)) hasher.Add(v.CommittedTick);
+            v.Claim?.Hash(ref hasher);
             VehicleCombat.Hash(ref hasher, v);
             VehicleWeapons.Hash(ref hasher, v);
             if (v.Definition.Balance is not null) hasher.Add(v.Down);

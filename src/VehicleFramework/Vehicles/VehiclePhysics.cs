@@ -31,13 +31,18 @@ internal struct VehicleTag
     public int Carrier;
     /// <summary>
     /// Whether the body touched anything (a static, another vehicle's body or plate) since <see cref="VehiclePhysics.TakeTouch"/> last read it:
-    /// a contact of the body itself, the wheels being no bodies (<see cref="VehicleCrashes"/>: only such a contact damages the vehicle).
+    /// a contact of the body itself, the wheels being no bodies (<see cref="VehicleCrashes"/>: only such a contact, or one <see cref="Met"/>, damages
+    /// the vehicle).
     /// </summary>
     public bool Touched;
     /// <summary>
     /// The other vehicle it touched last (its id's value; 0: a static or none), whose motion the impact is measured against.
     /// </summary>
     public int TouchedVehicle;
+    /// <summary>
+    /// Where it closed in fastest on something it got to since then, also when the solver stopped it right there and it never touched.
+    /// </summary>
+    public Meeting Met;
     /// <summary>
     /// Whether its shape has its wheels too (<see cref="VehiclePhysics.Lay"/>).
     /// </summary>
@@ -47,6 +52,18 @@ internal struct VehicleTag
     /// </summary>
     public bool Tumbles;
 }
+
+/// <summary>
+/// A place where a body closed in on something: from the body's middle in its own space, how fast (units a second; 0: it met nothing), and the
+/// other's vehicle (its id's value; 0: a static).
+/// </summary>
+internal readonly record struct Meeting(Vector3 At, float Speed, int Vehicle);
+
+/// <summary>
+/// What touched a body in a tick (<see cref="VehiclePhysics.TakeTouch"/>): whether anything did, the other vehicle it touched last (its id's value; 0:
+/// a static or none), and where it closed in fastest on something.
+/// </summary>
+internal readonly record struct BodyTouch(bool Touched, int Vehicle, Meeting Met);
 
 /// <summary>
 /// The vehicles' contact rules: a vehicle body touches the statics and the other vehicles, with an ordinary friction (a wall-like contact a lower
@@ -61,6 +78,10 @@ internal struct VehicleTag
 internal struct VehicleContacts : INarrowPhaseCallbacks
 {
     public CollidableProperty<VehicleTag> Tags;
+    /// <summary>
+    /// The length of the step under way (seconds).
+    /// </summary>
+    public float StepSeconds;
     Simulation _simulation;
 
     /// <summary>
@@ -118,6 +139,7 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
         // contact spring allowed to push out fast); the ground and what the body lies on keep the stiff, damped contact.
         bool wall = manifold.Count > 0 && MathF.Abs(Wall(ref manifold)) < WallNormalY;
         if (Touching(ref manifold)) Touch(pair);
+        Meet(pair, ref manifold);
         float friction = wall ? VehiclePhysics.WallFriction
             : VehiclePhysics.Friction * (manifold.Convex && !Tumbles(pair.A) && !Tumbles(pair.B) ? manifold.Count : 1);
         friction *= float.Lerp(1, VehiclePhysics.WetFriction, UnderWater(pair, ref manifold));
@@ -168,6 +190,42 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
         int ownerB = pair.B.Mobility == CollidableMobility.Static ? 0 : Tags[pair.B.BodyHandle].Owner;
         if (pair.A.Mobility == CollidableMobility.Dynamic) (Tags[pair.A.BodyHandle].Touched, Tags[pair.A.BodyHandle].TouchedVehicle) = (true, ownerB);
         if (pair.B.Mobility == CollidableMobility.Dynamic) (Tags[pair.B.BodyHandle].Touched, Tags[pair.B.BodyHandle].TouchedVehicle) = (true, ownerA);
+    }
+
+    /// <summary>
+    /// Notes on the pair's bodies where they close in on each other fastest: where a crash strikes. Contacts just ahead that this step gets to count
+    /// too (the solver takes that speed before they touch: most cars stopped square at a wall never do), and a held body, which is let go only
+    /// after the blow.
+    /// </summary>
+    readonly void Meet<TManifold>(CollidablePair pair, ref TManifold manifold) where TManifold : unmanaged, IContactManifold<TManifold>
+    {
+        // Measured from the pair's A, which is never a static; the normal points to it, and the contact lies on B, the depth from A's surface.
+        var a = _simulation.Bodies[pair.A.BodyHandle];
+        for (int i = 0; i < manifold.Count; i++)
+        {
+            manifold.GetContact(i, out var offset, out var normal, out float depth, out _);
+            var at = a.Pose.Position + offset;
+            var closing = a.Velocity.Linear + Vector3.Cross(a.Velocity.Angular, offset);
+            int other = 0;
+            bool still = pair.B.Mobility == CollidableMobility.Static;
+            if (!still)
+            {
+                var b = _simulation.Bodies[pair.B.BodyHandle];
+                other = Tags[pair.B.BodyHandle].Owner;
+                closing -= b.Velocity.Linear + Vector3.Cross(b.Velocity.Angular, at - b.Pose.Position);
+            }
+
+            float speed = -Vector3.Dot(closing, normal);
+            if (depth + speed * StepSeconds < 0) continue;   // not reached in this step
+
+            if (!still) Meet(ref Tags[pair.B.BodyHandle], _simulation.Bodies[pair.B.BodyHandle].Pose, at, speed, Tags[pair.A.BodyHandle].Owner);
+            Meet(ref Tags[pair.A.BodyHandle], a.Pose, at - normal * depth, speed, other);
+        }
+    }
+
+    public static void Meet(ref VehicleTag tag, in RigidPose pose, Vector3 at, float speed, int other)
+    {
+        if (speed > tag.Met.Speed) tag.Met = new Meeting(Vector3.Transform(at - pose.Position, Quaternion.Conjugate(pose.Orientation)), speed, other);
     }
 
     /// <summary>
@@ -276,11 +334,15 @@ internal struct BodySweep : ISweepHitHandler
 {
     public CollidableProperty<VehicleTag> Tags;
     public int Only;
+    /// <summary>
+    /// Its one body that counts (null: all of them, its ramps' plates too).
+    /// </summary>
+    public BodyHandle? Body;
     public float T;
     public Vector3 Point, Normal;
 
     public readonly bool AllowTest(CollidableReference collidable) =>
-        collidable.Mobility != CollidableMobility.Static && Tags[collidable.BodyHandle].Owner == Only;
+        collidable.Mobility != CollidableMobility.Static && Tags[collidable.BodyHandle].Owner == Only && (Body is not { } body || collidable.BodyHandle.Value == body.Value);
 
     public readonly bool AllowTest(CollidableReference collidable, int childIndex) => true;
 
@@ -599,24 +661,28 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
-    /// Whether <paramref name="body"/> touched anything since the last call, and the other vehicle it touched last (0: a static or none);
-    /// cleared for the next.
+    /// What touched <paramref name="body"/> since the last call; cleared for the next.
     /// </summary>
-    public (bool Touched, int Vehicle) TakeTouch(BodyHandle body)
+    public BodyTouch TakeTouch(BodyHandle body)
     {
         ref var tag = ref _tags[body];
-        var touch = (tag.Touched, tag.TouchedVehicle);
-        (tag.Touched, tag.TouchedVehicle) = (false, 0);
+        var touch = new BodyTouch(tag.Touched, tag.TouchedVehicle, tag.Met);
+        (tag.Touched, tag.TouchedVehicle, tag.Met) = (false, 0, default);
         return touch;
     }
 
     public int OwnerOf(BodyHandle body) => _tags[body].Owner;
 
     /// <summary>
-    /// Marks <paramref name="body"/> as touched by vehicle <paramref name="vehicle"/>: a contact that is none of the scene's (a walker's
-    /// standing leg, <see cref="WalkerLegs"/>).
+    /// Marks <paramref name="body"/> as touched by vehicle <paramref name="vehicle"/> at <paramref name="at"/> (world), <paramref name="speed"/>
+    /// fast: a contact that is none of the scene's (a walker's standing leg, <see cref="WalkerLegs"/>).
     /// </summary>
-    public void Touch(BodyHandle body, int vehicle) => (_tags[body].Touched, _tags[body].TouchedVehicle) = (true, vehicle);
+    public void Touch(BodyHandle body, int vehicle, Vector3 at, float speed)
+    {
+        ref var tag = ref _tags[body];
+        (tag.Touched, tag.TouchedVehicle) = (true, vehicle);
+        VehicleContacts.Meet(ref tag, Simulation.Bodies[body].Pose, at, speed, vehicle);
+    }
 
     /// <summary>
     /// Where a box of half size <paramref name="half"/> at <paramref name="pose"/>, moved along <paramref name="way"/> (a unit vector)
@@ -628,6 +694,41 @@ internal sealed class VehiclePhysics : IDisposable
         var sweep = new BodySweep { T = float.MaxValue, Tags = _tags, Only = other };
         Simulation.Sweep(new Box(half.X * 2, half.Y * 2, half.Z * 2), pose, new BodyVelocity(way), length, Pool, ref sweep);
         return sweep.T <= length ? (sweep.T, sweep.Point, sweep.Normal) : null;
+    }
+
+    /// <summary>
+    /// How fast at most (units a second, straight at its surface) <paramref name="v"/>'s body, going on as <paramref name="motion"/> has it, runs
+    /// into the held <paramref name="other"/>'s body within <paramref name="seconds"/>; 0 when it doesn't. A ramp's plate is none: it is driven up.
+    /// </summary>
+    public float Closing(Vehicle v, in BodyVelocity motion, Vehicle other, float seconds)
+    {
+        float most = Closing(v, motion, Vector3.Zero, v.Definition.Size, other, seconds);
+        foreach (var box in v.Definition.Boxes) most = MathF.Max(most, Closing(v, motion, box.Centre, box.Size, other, seconds));
+        return most;
+    }
+
+    float Closing(Vehicle v, in BodyVelocity motion, Vector3 local, Vector3 size, Vehicle other, float seconds)
+    {
+        var centre = Simulation.Bodies[v.Body].Pose.Position;
+        var at = v.Position + Vector3.Transform(local, v.Rotation);
+        var way = motion.Linear + Vector3.Cross(motion.Angular, at - centre);
+        float speed = way.Length();
+        if (speed < 1e-3f) return 0;
+
+        // Over the length, not the time: the sweep's least step is sized for lengths, and in a tick's fraction of a second it stepped over the hit.
+        var sweep = new BodySweep { T = float.MaxValue, Tags = _tags, Only = other.Id.Value, Body = other.Body };
+        Simulation.Sweep(new Box(size.X, size.Y, size.Z), new RigidPose(at, v.Rotation), new BodyVelocity(way / speed, motion.Angular / speed), speed * seconds, Pool,
+            ref sweep);
+        if (sweep.T > speed * seconds) return 0;
+
+        // The box in it already (it is rougher than the body: a bow's corners): toward it.
+        if (sweep.Normal == Vector3.Zero)
+        {
+            var toward = (other.Position - v.Position) with { Y = 0 };
+            return toward == Vector3.Zero ? 0 : MathF.Max(0, Vector3.Dot(motion.Linear, Vector3.Normalize(toward)));
+        }
+
+        return MathF.Abs(Vector3.Dot(motion.Linear + Vector3.Cross(motion.Angular, sweep.Point - centre), sweep.Normal));
     }
 
     /// <summary>
@@ -718,20 +819,25 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
-    /// How far along <paramref name="way"/> (a unit vector) from <paramref name="from"/> the first thing stands for vehicle
-    /// <paramref name="owner"/> (not its own bodies), within <paramref name="length"/>, and the vehicle it is (0: none); null
-    /// for nothing.
+    /// The first thing along <paramref name="way"/> (a unit vector) from <paramref name="from"/> for vehicle <paramref name="owner"/> (not its own
+    /// bodies), within <paramref name="length"/>; null for nothing.
     /// </summary>
-    public (float Far, int Vehicle)? Reach(Vector3 from, Vector3 way, float length, int owner)
+    public SceneHit? Raycast(Vector3 from, Vector3 way, float length, int owner)
     {
         var ray = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
         Simulation.RayCast(from, way, length, ref ray);
         if (ray.T == float.MaxValue) return null;
 
-        return (ray.T, ray.Hit.Mobility == CollidableMobility.Static ? 0 : _tags[ray.Hit.BodyHandle].Owner);
+        bool still = ray.Hit.Mobility == CollidableMobility.Static;
+        return new SceneHit(ray.T, from + way * ray.T, Vector3.Dot(ray.Normal, way) > 0 ? -ray.Normal : ray.Normal,
+            new VehicleId(still ? 0 : _tags[ray.Hit.BodyHandle].Owner), still && Tiles.IsBuilding(ray.Hit.StaticHandle));
     }
 
-    public void Step(float dt) => Simulation.Timestep(dt);
+    public void Step(float dt)
+    {
+        ((NarrowPhase<VehicleContacts>)Simulation.NarrowPhase).Callbacks.StepSeconds = dt;
+        Simulation.Timestep(dt);
+    }
 
     public void Dispose()
     {

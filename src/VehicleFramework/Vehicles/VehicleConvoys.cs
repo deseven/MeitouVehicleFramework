@@ -278,9 +278,10 @@ internal static class VehicleConvoys
             if (v.Route.Goal is null || DriverOf(world, v) is not { } cold) continue;
 
             // The combat AI keeps to no speed mode nor convoy (VehicleCombat), its steer nor its near search's leg: only to those who walk with it.
+            // A mod's steer (VehicleClaim) keeps to the vehicle's own limit too, which is none while the AI drives (SpeedLimits).
             if (v.Route.Tactic is not null || v.Combat is { Seeking: true } && v.Route.Chase is not null)
             {
-                v.SpeedCap = Legs(world, v);
+                v.SpeedCap = MathF.Min(Legs(world, v), v.LimitShare < 1 ? v.Ceiling : float.MaxValue);
                 continue;
             }
 

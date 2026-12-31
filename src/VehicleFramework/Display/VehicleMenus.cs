@@ -28,13 +28,19 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
     /// <summary>
     /// The vehicle a world-object id names, in the snapshot shown; null when it is gone or the id is not a vehicle's.
     /// </summary>
-    internal static VehicleSnapshot? Find(WorldSnapshot? snapshot, string id)
-    {
-        if (snapshot is null || !id.StartsWith(Prefix, StringComparison.Ordinal)) return null;
-        if (!int.TryParse(id.AsSpan(Prefix.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) return null;
+    internal static VehicleSnapshot? Find(WorldSnapshot? snapshot, string id) =>
+        Named(id) is { } named ? snapshot?.Vehicles.FirstOrDefault(v => v.Id == named) : null;
 
-        return snapshot.Vehicles.FirstOrDefault(v => v.Id.Value == value);
-    }
+    /// <summary>
+    /// The vehicle a menu is for; null when it is another object's.
+    /// </summary>
+    internal static VehicleId? Target(UiMenuTarget target) =>
+        target is { Kind: UiMenuTargetKind.ModObject, Record: VehicleFrameworkMod.Id, Id: { } id } ? Named(id) : null;
+
+    static VehicleId? Named(string id) =>
+        id.StartsWith(Prefix, StringComparison.Ordinal) && int.TryParse(id.AsSpan(Prefix.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? new VehicleId(value)
+            : null;
 
     /// <summary>
     /// A selected vehicle's panel, null once it is gone, a wreck or selected no more: the engine then ends its selection.
@@ -69,12 +75,10 @@ sealed class VehicleMenus(ModContext mod, VehicleDisplay display, EngineRevs rev
         return lines;
     }
 
-    List<UiMenuVerb> ObjectVerbs(UiMenuTargetContext context)
-    {
-        if (context.Target is not { Kind: UiMenuTargetKind.ModObject, Record: VehicleFrameworkMod.Id, Id: { } id }) return [];
-
-        return Find(display.Shown, id) is { Destroyed: false } v ? Rows(v, context.Selected, context.Tick, context.Enqueue, () => context.Shift, context.Cursor) : [];
-    }
+    List<UiMenuVerb> ObjectVerbs(UiMenuTargetContext context) =>
+        Target(context.Target) is { } id && display.Shown is { } shown && VehicleWindow.Find(shown.Vehicles, id) is { } v
+            ? Rows(v, context.Selected, context.Tick, context.Enqueue, () => context.Shift, context.Cursor)
+            : [];
 
     List<UiMenuVerb> RiderVerbs(UiMenuContext context)
     {

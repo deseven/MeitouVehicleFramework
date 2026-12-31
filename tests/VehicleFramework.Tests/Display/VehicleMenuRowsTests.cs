@@ -1,3 +1,4 @@
+using Meitou.Game.Ui;
 using Meitou.Simulation;
 using VehicleFramework.Display;
 using VehicleFramework.Tests.Definitions;
@@ -280,5 +281,18 @@ public class VehicleMenuRowsTests
 
         scene.Selected = [beep];
         Assert.Equal(["Change seat", "Exit vehicle", "Set mode: fly and hover", "Vehicle info"], scene.Captions());
+    }
+
+    /// <summary>
+    /// A mod's own rows are for the vehicle the menu names, and for no other object.
+    /// </summary>
+    [Fact]
+    public void AModIsToldWhichVehicleAMenuIsFor()
+    {
+        var id = new VehicleId(12);
+        var menu = new UiMenuTarget(UiMenuTargetKind.ModObject, "Car", default) { Id = VehicleMenus.ObjectId(id), Record = VehicleFrameworkMod.Id };
+        Assert.Equal(id, VehicleFrameworkMod.MenuVehicle(menu));
+        foreach (var other in new[] { menu with { Record = "another mod" }, menu with { Id = "12" }, menu with { Id = null }, menu with { Kind = UiMenuTargetKind.Building } })
+            Assert.Null(VehicleFrameworkMod.MenuVehicle(other));
     }
 }

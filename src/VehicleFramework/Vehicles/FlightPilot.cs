@@ -1016,15 +1016,15 @@ internal static partial class FlightPilot
         {
             float beside = radius * (2 * (k + shift) / LookLines - 1), height = (k & 1) == 0 ? flight.Hub.Y : bottom + SkidHeight;
             var from = v.Position + new Vector3(across.X, 0, across.Y) * beside + Vector3.UnitY * height;
-            if (physics.Reach(from, new Vector3(way.X, 0, way.Y), far, v.Id.Value) is not { } met) continue;
-            if (met.Vehicle != 0 && system.Find(new VehicleId(met.Vehicle)) is { Flight.Flown: true }) continue;
+            if (physics.Raycast(from, new Vector3(way.X, 0, way.Y), far, v.Id.Value) is not { } met) continue;
+            if (system.Find(met.Vehicle) is { Flight.Flown: true }) continue;
 
-            var p = Flat(from) + way * (met.Far + 2);
+            var p = Flat(from) + way * (met.Distance + 2);
             float ground = MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height);
             float top = MathF.Max(from.Y, physics.Top(p.X, p.Y, v.Position.Y, v.Id.Value)?.Y ?? from.Y);
             if (top - ground <= SeenOver) continue;   // the ground itself rising: the looks down have it
 
-            if (met.Vehicle == 0) f.Tall = MathF.Max(f.Tall, top - ground);
+            if (met.Vehicle.IsNone) f.Tall = MathF.Max(f.Tall, top - ground);
             See(f, new Vector3(p.X, top, p.Y), world.Tick);
         }
 

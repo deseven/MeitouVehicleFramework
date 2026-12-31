@@ -23,6 +23,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - The player's settings of each vehicle, with a toolbar and a HUD, and of the framework as a whole
 - Bigger carriers: several ramps, decks of several levels
 - Ships on real waves, moved by their screws, rudders and thrusters
+- Mods can build features of their own: drive a vehicle, see what stands around it, have a say before it takes damage
 
 ## Phase III: a place in the world
 - More engine types and energy sources beyond combustion and muscle

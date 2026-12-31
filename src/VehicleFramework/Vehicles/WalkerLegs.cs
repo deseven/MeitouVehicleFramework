@@ -99,6 +99,35 @@ internal sealed class WalkerLegs(PopulationData? data, RngPurpose rolls)
     }
 
     /// <summary>
+    /// How fast at most (units a second, straight at its surface) <paramref name="v"/>'s body, going on as <paramref name="motion"/> has it, runs
+    /// into a leg of the held <paramref name="walker"/> within <paramref name="seconds"/>; 0 when it doesn't. Its legs are no bodies, and meet
+    /// others only once it is let go.
+    /// </summary>
+    public static float Closing(Vehicle walker, Vehicle v, in BodyVelocity motion, float seconds, VehiclePhysics physics)
+    {
+        if (walker.Definition.Walker is not { } d || walker.Walk is not { } walk || walk.Legs.Length != d.Legs.Count) return 0;
+
+        float most = 0, speed = motion.Linear.Length();
+        if (speed < Creep) return 0;
+
+        for (int i = 0; i < walk.Legs.Length; i++)
+        {
+            var leg = d.Legs[i];
+            var state = walk.Legs[i];
+            var (upper, lower) = (state.Upper, state.Lower);
+            if (!state.Jointed) (upper, lower, _, _, _) = WalkerLimbs.Bones(leg, state, walker.Position + Vector3.Transform(leg.Hip, walker.Rotation), walker.Rotation);
+            float thick = WalkerLimbs.Thickness(leg) / 2;
+            most = MathF.Max(most, MathF.Max(Into(upper, leg.Thigh, motion), Into(lower, leg.Shin, motion)));
+
+            float Into(RigidPose bone, float length, in BodyVelocity motion) =>
+                physics.Meets(new Vector3(thick, length / 2, thick), bone, -motion.Linear / speed, speed * seconds, v.Id.Value) is not var (_, _, normal) ? 0
+                    : normal == Vector3.Zero ? speed : MathF.Abs(Vector3.Dot(motion.Linear, normal));
+        }
+
+        return most;
+    }
+
+    /// <summary>
     /// The walker's boxes now, into <see cref="_boxes"/>.
     /// </summary>
     void Boxes(World world, Vehicle v, WalkerDefinition walker, WalkState walk, BodyReference body)
@@ -283,7 +312,7 @@ internal sealed class WalkerLegs(PopulationData? data, RngPurpose rolls)
                 var box = _boxes[b];
                 if (box.Sole && walk.Legs[box.Leg].Planted && Stands(box, other))
                 {
-                    Press(world, system, v, walk, other);
+                    Press(world, system, v, walk, other, box.Centre);
                     continue;
                 }
 
@@ -312,8 +341,8 @@ internal sealed class WalkerLegs(PopulationData? data, RngPurpose rolls)
                 theirs.ApplyImpulse(normal * impulse, point - theirs.Pose.Position);
 
                 body.ApplyImpulse(-(normal with { Y = 0 }) * impulse, Vector3.Zero);
-                physics.Touch(v.Body, other.Id.Value);
-                physics.Touch(other.Body, v.Id.Value);
+                physics.Touch(v.Body, other.Id.Value, point, push);
+                physics.Touch(other.Body, v.Id.Value, point, push);
                 if (state.Swings && (1 + Bounce) * (1 - share) < GivesWay) state.Blocked = true;
                 if (RouteTrace.On)
                 {
@@ -336,14 +365,17 @@ internal sealed class WalkerLegs(PopulationData? data, RngPurpose rolls)
     }
 
     /// <summary>
-    /// A foot stands on <paramref name="other"/>: under more than its own weight (the walker's on its standing feet) it is crushed,
-    /// losing <see cref="CrushRate"/> of its health a second for each time its own weight the load is past it.
+    /// A foot stands on <paramref name="other"/> at <paramref name="at"/>: under more than its own weight (the walker's on its standing feet) it
+    /// is crushed, losing <see cref="CrushRate"/> of its health a second for each time its own weight the load is past it.
     /// </summary>
-    static void Press(World world, VehicleSystem system, Vehicle v, WalkState walk, Vehicle other)
+    static void Press(World world, VehicleSystem system, Vehicle v, WalkState walk, Vehicle other, Vector3 at)
     {
         int standing = Math.Max(1, walk.Legs.Count(l => l.Planted));
         float over = v.Mass / standing / MathF.Max(other.Mass, 1) - 1;
-        if (over > 0) system.Hurt(world, other, other.Definition.Health * MathF.Min(1, CrushRate * over * world.TickSeconds), DamageCause.Press);
+        if (over <= 0) return;
+
+        system.Hurt(world, other, other.Definition.Health * MathF.Min(1, CrushRate * over * world.TickSeconds), DamageCause.Press, other: v.Id.Value,
+            at: VehicleDecks.Local(other, at));
     }
 
     /// <summary>
@@ -388,7 +420,7 @@ internal sealed class WalkerLegs(PopulationData? data, RngPurpose rolls)
     /// <summary>
     /// How far from the walker's middle its legs reach, with a margin.
     /// </summary>
-    static float Reach(Vehicle v, WalkerDefinition walker) => v.Definition.Radius + walker.Legs.Max(walker.Reach) + ReachMargin;
+    internal static float Reach(Vehicle v, WalkerDefinition walker) => v.Definition.Radius + walker.Legs.Max(walker.Reach) + ReachMargin;
 
     /// <summary>
     /// The obstacle of a walker's box <paramref name="number"/>: an id no vehicle has.

@@ -115,7 +115,7 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
         var struck = new List<(int Slot, float Share)>();
         Func<Vector3, bool>? sheltered = cover is null ? null : at => cover.Shelters(world, point, at);
         Bystanders(world, blast, point, [], shooter, struck, key, sheltered);
-        if (physics is not null) Others(world, system, physics, null, blast, point, blast.Impulse, 0, sheltered);
+        if (physics is not null) Others(world, system, physics, null, blast, point, blast.Impulse, 0, sheltered, shooter >= 0 ? world.Characters.IdOf(shooter) : null);
         return struck;
     }
 
@@ -222,25 +222,26 @@ internal sealed class VehicleBlasts(PopulationData? data, RngPurpose rolls)
 
     /// <summary>
     /// The other vehicles within reach of the point (from their body's nearest side, unless that is <paramref name="sheltered"/>), and those on
-    /// the blown one's deck (<paramref name="least"/> at least): let go, pushed away from the point and up, and damaged, by their share.
+    /// the blown one's deck (<paramref name="least"/> at least): let go, pushed away from the point and up, and damaged, by their share; a shell's
+    /// (<paramref name="v"/> null) by its shooter (<paramref name="by"/>).
     /// </summary>
     void Others(World world, VehicleSystem system, VehiclePhysics physics, Vehicle? v, BlastDefinition blast, Vector3 point, float impulse, float least,
-        Func<Vector3, bool>? sheltered = null)
+        Func<Vector3, bool>? sheltered = null, CharacterId? by = null)
     {
         foreach (var other in system.All.ToArray())
         {
             if (other == v) continue;
 
             var half = other.Definition.Size / 2;
-            var local = Vector3.Transform(point - other.Position, Quaternion.Conjugate(other.Rotation));
-            var nearest = other.Position + Vector3.Transform(Vector3.Clamp(local, -half, half), other.Rotation);
+            var side = Vector3.Clamp(VehicleDecks.Local(other, point), -half, half);
+            var nearest = other.Position + Vector3.Transform(side, other.Rotation);
             float share = blast.Share(Vector3.Distance(nearest, point));
             if (v is not null && (other.Carrier?.Vehicle == v.Id || VehicleLoads.OnDeck(other, v))) share = MathF.Max(share, least);
             if (share < LeastShare || sheltered?.Invoke(nearest) == true) continue;
 
             system.Loose(world, other);
             Push(physics, other, nearest, Away(world, (ulong)other.Id.Value, other.Position, point), impulse * share * OtherPush, blast.MaxSpeed * share);
-            system.Hurt(world, other, blast.Damage * share, DamageCause.Blast);
+            system.Hurt(world, other, blast.Damage * share, DamageCause.Blast, by, v?.Id.Value ?? 0, side);
         }
     }
 

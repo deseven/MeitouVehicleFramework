@@ -1,9 +1,9 @@
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
-/// What took health from a vehicle (<see cref="VehicleSystem.Hurt"/>).
+/// What takes health from a vehicle (<see cref="PendingDamage.Cause"/>).
 /// </summary>
-internal enum DamageCause : byte
+public enum DamageCause : byte
 {
     /// <summary>
     /// Nothing named.
@@ -42,7 +42,7 @@ internal enum DamageCause : byte
     /// </summary>
     Press,
     /// <summary>
-    /// A damage command (a test or the console).
+    /// A damage command (<see cref="DamageVehicle"/>: a mod's, a test's or the console's).
     /// </summary>
     Command,
 }

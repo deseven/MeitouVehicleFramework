@@ -185,7 +185,7 @@ internal sealed class CombatState
 /// (<see cref="CombatChoice"/>) and lets the mode plan where to go (<see cref="GroundTactics"/>, <see cref="AirTactics"/>); every tick it drives
 /// the plan as the AI's steer (<see cref="VehicleRoute.Tactic"/>), watching for getting stuck (<see cref="GroundFeel"/>; an air vehicle's height
 /// goes to its pilot, <see cref="FlightTactic"/>). While it has the vehicle its riders stay aboard (<see cref="Holds"/>). Only a vehicle with somebody at its controls, working, fuelled and able to move; the player's own driving
-/// order wins (<see cref="Yields"/>), and so does the vehicle's stance (<see cref="CombatStance"/>). Stock behaviour of a vehicle never in a fight is untouched.
+/// order and a mod's claim (<see cref="VehicleClaim"/>) win (<see cref="Yields"/>), and so does the vehicle's stance (<see cref="CombatStance"/>). Stock behaviour of a vehicle never in a fight is untouched.
 /// </summary>
 internal sealed class VehicleCombat(VehicleSystem vehicles)
 {
@@ -201,9 +201,10 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     /// </summary>
     public const float WalkerWatch = 1500;
     /// <summary>
-    /// How long a driving order the player gives in a fight keeps the AI off at least (seconds; it stays off while the order still drives).
+    /// How long a driving order the player gives in a fight keeps the AI off at least (seconds; it stays off while the order still drives), and
+    /// any keeps off a mod that asks by itself (<see cref="Told"/>).
     /// </summary>
-    const float YieldSeconds = 10;
+    public const float YieldSeconds = 10;
 
     /// <summary>
     /// Whether <paramref name="v"/> is in a fight now (<see cref="CombatState.Fighting"/>): its riders stay aboard, nobody gets out to fight nor
@@ -212,10 +213,11 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     public static bool Holds(Vehicle v) => v.Combat is { Fighting: true };
 
     /// <summary>
-    /// Whether the AI drives <paramref name="v"/>: its route is the AI's steer, its near search or the drive back to its place after a fight.
+    /// Whether the AI drives <paramref name="v"/>: its route is the AI's steer (not a mod's, <see cref="VehicleClaim"/>), its near search or the
+    /// drive back to its place after a fight.
     /// </summary>
     public static bool Drives(Vehicle v) =>
-        v.Route.Tactic is not null || v.Combat is { } state && (state.Homing || state.Seeking && v.Route.Chase is not null);
+        v.Claim is null && (v.Route.Tactic is not null || v.Combat is { } state && (state.Homing || state.Seeking && v.Route.Chase is not null));
 
     /// <summary>
     /// Whether <paramref name="v"/>'s stance keeps its riders in their seats in a fight, moving or not: told to keep out of it, nobody gets out
@@ -246,6 +248,27 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
         if (Drives(v)) v.Route.Set(null);
         Ordered(world, v);
     }
+
+    /// <summary>
+    /// A mod claimed <paramref name="v"/> (<see cref="VehicleClaim"/>): the AI's search and its place are over, and it keeps off while the claim
+    /// holds (<see cref="Yields"/>). No order of the player's: that keeps the AI off for a while more.
+    /// </summary>
+    public static void Claimed(Vehicle v)
+    {
+        if (v.Combat is not { } state) return;
+
+        (state.HasHome, state.Homing, state.Seeking) = (false, false, false);
+        if (!state.Engaged) state.Group = 0;
+    }
+
+    /// <summary>
+    /// Whether the player has <paramref name="v"/>, or had it until just now: an order stands (<see cref="Ordered(Vehicle)"/>), or the last was
+    /// given less than <see cref="YieldSeconds"/> ago. A mod asking for the vehicle by itself would else take it back in the tick after a stop.
+    /// </summary>
+    public static bool Told(World world, Vehicle v) => Ordered(v) || v.Combat is { } state && Recent(world, state);
+
+    static bool Recent(World world, CombatState state) =>
+        state.OrderTick != long.MinValue && world.Tick - state.OrderTick < YieldSeconds / world.TickSeconds;
 
     /// <summary>
     /// The player set <paramref name="v"/>'s flight mode: in a fight, a driving order that drops the AI's steer, and a landing it then makes where
@@ -397,7 +420,8 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
         var state = v.Combat!;
         state.AheadCount = 0;
         if (state.Homing && v.Route.Goal is null) state.Homing = false;
-        if (Ordered(v) && (v.Route.Final ?? v.Route.Goal) is { } place) (state.Home, state.HasHome) = (place, true);
+        // Where the order leads is its place; the point a mod steers at is none.
+        if (Ordered(v) && v.Route.Tactic is null && (v.Route.Final ?? v.Route.Goal) is { } place) (state.Home, state.HasHome) = (place, true);
         else if (state.Engaged && !state.HasHome && !Ordered(v)) (state.Home, state.HasHome) = (v.Position, true);
         var group = Mates(v);
         long threat = group is null ? state.ThreatTick : Math.Max(state.ThreatTick, group.ThreatTick);
@@ -411,7 +435,8 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
             if (state.Engaged)
             {
                 Release(world, v, state, "calm");
-                Home(world, vehicles, v, state);
+                // One that goes by an order given in the fight, or that a mod has, goes on with that.
+                if (!Ordered(v)) Home(world, vehicles, v, state);
             }
 
             return;
@@ -590,12 +615,13 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     }
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s driver is after a player's order (not the AI's own route): a goal or a staged one, steering by hand, one
-    /// just given that waits, an air vehicle landing.
+    /// Whether <paramref name="v"/>'s driver is after a player's order (not the AI's own route) or a mod's: a mod having it
+    /// (<see cref="VehicleClaim"/>), a goal or a staged one, steering by hand, one just given that waits, an air vehicle landing.
     /// </summary>
     internal static bool Ordered(Vehicle v) =>
         !Drives(v)
-        && (v.Route.Goal is not null || v.Route.Final is not null || v.Route.Steering || v.PlayerMove is not null || v.Flight is { Landing: true } or { LandAsked: true });
+        && (v.Claim is not null || v.Route.Goal is not null || v.Route.Final is not null || v.Route.Steering || v.PlayerMove is not null
+            || v.Flight is { Landing: true } or { LandAsked: true });
 
     /// <summary>
     /// How long a ground vehicle the AI drives may get no farther than <see cref="PinnedMove"/> (units, or its length) with hostiles at its body
@@ -737,26 +763,26 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
     }
 
     /// <summary>
-    /// Drops the AI's route (its steer or its near search's) from <paramref name="v"/>; a route the player gave is left.
+    /// Drops the AI's route (its steer or its near search's) from <paramref name="v"/>; a route the player or a mod gave is left.
     /// </summary>
     static void Let(Vehicle v, CombatState state)
     {
-        if (v.Route.Tactic is not null || state.Seeking && v.Route.Chase is not null) v.Route.Set(null);
+        if (v.Claim is null && (v.Route.Tactic is not null || state.Seeking && v.Route.Chase is not null)) v.Route.Set(null);
         state.Seeking = false;
     }
 
     /// <summary>
     /// Whether the AI leaves <paramref name="v"/> to the player now: for <see cref="YieldSeconds"/> after a driving order, and on while an order
-    /// given in the fight still drives (its goal stands, the player steers, or an air vehicle lands). An order given before the fight keeps the
-    /// AI from taking the vehicle at all until it is done (<c>Step</c>).
+    /// given in the fight still drives (its goal stands, the player steers, or an air vehicle lands); or to a mod, as long as that has it. An
+    /// order given before the fight keeps the AI from taking the vehicle at all until it is done (<c>Step</c>).
     /// </summary>
     static bool Yields(World world, Vehicle v, CombatState state)
     {
-        bool recent = state.OrderTick != long.MinValue && world.Tick - state.OrderTick < YieldSeconds / world.TickSeconds;
+        bool recent = Recent(world, state);
         bool driving = state.PlayerDrives && v.Route.Tactic is null
             && (v.Route.Goal is not null || v.Route.Final is not null || v.Route.Steering || v.Flight is { Landing: true } or { LandAsked: true } or { DirectLeft: > 0 });
         if (!recent && !driving) state.PlayerDrives = false;
-        return state.PlayerDrives && (recent || driving);
+        return v.Claim is not null || state.PlayerDrives && (recent || driving);
     }
 
     /// <summary>

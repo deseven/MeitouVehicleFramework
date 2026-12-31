@@ -97,10 +97,14 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     public SpeedLimit SpeedLimit { get; init; }
     public CombatStance CombatStance { get; init; }
     /// <summary>
-    /// Whether a move order of the player's is under way: being planned, waiting for its turn, on any of its stages (<see cref="StopVehicle"/>
-    /// ends it). Not under direct control, nor while the combat AI drives.
+    /// Whether a move order of the player's is under way: being planned, waiting for its turn, on any of its stages, or a mod has it
+    /// (<see cref="Claimed"/>): what <see cref="StopVehicle"/> ends. Not under direct control, nor while the combat AI drives.
     /// </summary>
     public bool Ordered { get; init; }
+    /// <summary>
+    /// Whether a mod has it (<see cref="VehicleClaim"/>).
+    /// </summary>
+    public bool Claimed { get; init; }
     /// <summary>
     /// Whether the player has it under direct control: a held button's orders, or a flight steered (<see cref="FlightSteerOrder"/>).
     /// </summary>
@@ -602,6 +606,10 @@ public readonly record struct TankView(int Slot, bool Transport, float Capacity,
 /// </summary>
 internal readonly record struct SavedVehicle(string Definition, Vector3 Position, Quaternion Rotation, LastingId[] Riders, bool RampDown, float Damage)
 {
+    /// <summary>
+    /// Its <see cref="VehicleId"/>'s number (0: a save from before they were kept).
+    /// </summary>
+    public int Id { get; init; }
     /// <summary>
     /// The component in each slot, by slot id: its id (its item's record). Null in a save from before the components: it gets its
     /// stock ones.

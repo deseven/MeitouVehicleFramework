@@ -279,7 +279,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     public int BlastsLeft;
     public long NextBlast;
     /// <summary>
-    /// The tick until which a blast's motion is its own: not held as parked or as a building, not stopped as a broken one. Not saved.
+    /// The tick until which a blast's or a blow's motion is its own: not held as parked or as a building, not stopped as a broken one. Not saved.
     /// </summary>
     public long ThrownUntil;
     /// <summary>
@@ -529,7 +529,7 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public long StruckTick = long.MinValue;
     /// <summary>
-    /// Whether the body is held still (kinematic): parked, or its ground is not there yet.
+    /// Whether the body is held still (kinematic): parked (until something runs into it, <see cref="VehicleSystem.Ram"/>), or its ground is not there yet.
     /// </summary>
     public bool Held;
     /// <summary>
@@ -607,6 +607,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// Not saved.
     /// </summary>
     internal PlayerMove? PlayerMove;
+    /// <summary>
+    /// The mod that has it (null: none). Not saved.
+    /// </summary>
+    internal VehicleClaim? Claim;
     /// <summary>
     /// The convoy it was on its way with as of the last tick, able to go on (<see cref="VehicleConvoys.Check"/>; 0: none). Not saved.
     /// </summary>

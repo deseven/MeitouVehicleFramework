@@ -6,15 +6,20 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// The framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its <c>IModSaveData</c>): a JSON object with the number of the
-/// last notice read and the list of the vehicles (a save from before the notices' number is that list alone), each with its definition, pose, riders (by lasting id, seated again at the first step once they are in
+/// last notice read and the list of the vehicles (a save from before the notices' number is that list alone), each with its id, definition, pose, riders (by lasting id, seated again at the first step once they are in
 /// the world), ramps (the first's down or not, and all of them only for a vehicle with several), damage, the chassis' own tanks' litres and the tanks' switches, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section; a tank's litres are its item's charges), how it stood or moved (wheel compressions, velocity, parked), its inventory's items (the engine's container format; a storage of several grids
 /// the first's there and the others' in <c>MoreItems</c>, absent with one) and its ammo store's (<c>Ammo</c>, the same format; absent when empty). Those on its deck are not kept, and its cargo (the buildings there) only by id, for when
-/// its definition is gone: both are taken aboard again where they stand. Neither is a driver's route: a vehicle under way coasts to a stop after a load.
+/// its definition is gone: both are taken aboard again where they stand. Neither is a driver's route nor a mod's claim (<see cref="VehicleClaim"/>): a vehicle under way coasts to a stop after a load.
 /// </summary>
 static class VehicleSave
 {
     sealed record Entry(string Definition, float[] Pose, string[] Riders, bool RampDown, float Damage, string? Items)
     {
+        /// <summary>
+        /// Its <see cref="VehicleId"/> (absent: a save from before they were kept).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int Id { get; init; }
         /// <summary>
         /// Its component in each slot, by slot id (null in a save from before the components), and its components inventory as
         /// the engine's container save writes it.
@@ -145,6 +150,11 @@ static class VehicleSave
     sealed record File(int Notice, List<Entry> Vehicles)
     {
         /// <summary>
+        /// The id the last vehicle put in the world got, there still or not (absent: as with <see cref="Entry.Id"/>).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int LastId { get; init; }
+        /// <summary>
         /// Whether the vehicles go by their drivers' speed modes (<see cref="SetSpeedControl"/>; absent: by their own limits).
         /// </summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -173,6 +183,10 @@ static class VehicleSave
     /// </summary>
     public sealed record Saved(int NoticeRead, IReadOnlyList<(SavedVehicle Vehicle, string? Items)> Vehicles)
     {
+        /// <summary>
+        /// The id the last vehicle got (0: a save from before they were kept).
+        /// </summary>
+        public int LastId { get; init; }
         public bool CharacterSpeeds { get; init; }
         /// <summary>
         /// The shells in flight (a malformed one left out) and the number the last one launched got.
@@ -183,13 +197,14 @@ static class VehicleSave
     }
 
     public static void Write(Stream stream, IEnumerable<SavedVehicle> vehicles, int noticeRead = 0, IReadOnlyList<SavedShell>? shells = null, int nextShell = 0, bool characterSpeeds = false,
-        IReadOnlyCollection<string>? strays = null)
+        IReadOnlyCollection<string>? strays = null, int lastId = 0)
     {
         var entries = vehicles.Select(v => new Entry(v.Definition,
             [v.Position.X, v.Position.Y, v.Position.Z, v.Rotation.X, v.Rotation.Y, v.Rotation.Z, v.Rotation.W],
             [.. v.Riders.Select(r => r.ToString())], v.RampDown, v.Damage,
             v.Inventories is [var first, ..] ? Locks.ContainerSave.Write(first) : null)
         {
+            Id = v.Id,
             MoreItems = v.Inventories.Skip(1).Any(g => g.Items.Count > 0) ? [.. v.Inventories.Skip(1).Select(g => Locks.ContainerSave.Write(g))] : null,
             Components = v.Components is { } components ? [with(components)] : null,
             ComponentItems = v.ComponentItems,
@@ -230,7 +245,7 @@ static class VehicleSave
                 s.Age, s.Shooter.ToString())).ToList()
             : null;
         JsonSerializer.Serialize(stream, new File(noticeRead, entries) { CharacterSpeeds = characterSpeeds, Shells = flying, NextShell = nextShell,
-            Strays = strays is { Count: > 0 } ? [.. strays] : null });
+            Strays = strays is { Count: > 0 } ? [.. strays] : null, LastId = lastId });
     }
 
     /// <summary>
@@ -249,6 +264,7 @@ static class VehicleSave
             Shells = [.. Shells(file?.Shells ?? [])],
             NextShell = file?.NextShell ?? 0,
             Strays = file?.Strays ?? [],
+            LastId = file?.LastId ?? 0,
         };
     }
 
@@ -271,6 +287,7 @@ static class VehicleSave
             var riders = e.Riders.Select(Rider).ToArray();
             yield return (new SavedVehicle(e.Definition, new Vector3(p[0], p[1], p[2]), rotation, riders, e.RampDown, e.Damage)
             {
+                Id = e.Id,
                 Components = e.Components,
                 ComponentItems = e.ComponentItems,
                 MoreItems = e.MoreItems,

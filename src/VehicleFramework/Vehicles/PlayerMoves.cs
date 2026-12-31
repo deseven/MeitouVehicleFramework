@@ -65,7 +65,10 @@ internal sealed class PlayerMoves(VehicleSystem vehicles)
 
         (move.Target, move.Quiet) = (target, 0);
         move.Direct |= move.Age >= HoldSeconds;
-        if (move.Direct) VehicleConvoys.Send(world, vehicles, moved, target, ++vehicles.LastConvoy, steer: true);
+        if (!move.Direct) return;
+
+        foreach (var v in moved) v.Claim?.End(ClaimEnd.Ordered);
+        VehicleConvoys.Send(world, vehicles, moved, target, ++vehicles.LastConvoy, steer: true);
     }
 
     /// <summary>
@@ -104,8 +107,14 @@ internal sealed class PlayerMoves(VehicleSystem vehicles)
             else moved.Add(v);
         }
 
-        if (moved.Find(VehicleAnchors.Holding) is { } anchored) world.Post(VehicleOrders.AnchoredText(anchored));
-        else if (moved.Count > 0) VehicleConvoys.Send(world, vehicles, moved, move.Target, ++vehicles.LastConvoy);
+        if (moved.Find(VehicleAnchors.Holding) is { } anchored)
+        {
+            world.Post(VehicleOrders.AnchoredText(anchored));
+            return;
+        }
+
+        foreach (var v in moved) v.Claim?.End(ClaimEnd.Ordered);
+        if (moved.Count > 0) VehicleConvoys.Send(world, vehicles, moved, move.Target, ++vehicles.LastConvoy);
     }
 
     /// <summary>

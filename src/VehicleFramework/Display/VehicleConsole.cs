@@ -25,24 +25,76 @@ static class VehicleConsole
     /// </summary>
     const float TipLift = 10, UnitsPerMetre = 10;
 
-    const string Usage = "vehicle board <vehicle> [seat] | vehicle put <vehicle> <seat> | vehicle job <vehicle> <seat>|each | vehicle crew <vehicle>|all | vehicle engineer | vehicle leave | vehicle ramp <vehicle> up|down [ramp id|all] | vehicle anchor <vehicle> drop|weigh | vehicle repair <vehicle> | vehicle refuel <vehicle> | vehicle refuelling | vehicle tap <vehicle> <slot> use|gives|takes on|off | vehicle fuel <vehicle> <litres> [slot] | vehicle stow <vehicle> <item record> [count] | vehicle "
-        + "damage <vehicle> <amount> | vehicle break <vehicle> | vehicle slots <vehicle> | vehicle install <vehicle> <slot> <component> [ground] | vehicle remove <vehicle> <slot> | vehicle lights <vehicle> auto|off | vehicle mode <vehicle> land|hover | vehicle speed <vehicle> max|half|quarter | vehicle height <vehicle> <metres> | vehicle stance <vehicle> auto|evade|off | vehicle stop <vehicle> | vehicle settings <vehicle> | vehicle speeds vehicles|characters | vehicle weapons <vehicle> | vehicle fire <vehicle> <station>[:<weapon>] armed|at-will on|off | vehicle recover <vehicle> | vehicle tip <vehicle> [degrees] | vehicle "
-        + "launch <vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>] | vehicle shove <vehicle> <m/s> [degrees] | vehicle combat <vehicle> auto|off|ground_assault|ground_range|ground_avoid|mech_armed|mech_avoid|air_assault|air_range|air_avoid | vehicle wheels <vehicle> | vehicle ground <vehicle> [cells] | vehicle far <vehicle> [cells] | vehicle sea <vehicle> [cells] | vehicle info <vehicle>";
+    /// <summary>
+    /// What follows <c>vehicle</c>: each command's name, what it takes and, where that doesn't say it, what it does. The console wraps lines and
+    /// keeps few, so as short as can be: what a command's output means is at its method.
+    /// </summary>
+    static readonly (string Name, string Takes, string Does)[] Orders =
+    [
+        ("board", "<vehicle> [seat]", "the selected characters get in"),
+        ("leave", "", "the selected characters get out"),
+        ("put", "<vehicle> <seat>", "seat whoever the selected character carries"),
+        ("job", "<vehicle> <seat>|each", "take a seat as a job (each: everyone selected)"),
+        ("crew", "<vehicle>|all", "everyone with a seat as a job gets in"),
+        ("engineer", "", "take the Engineer job"),
+        ("repair", "<vehicle>", ""),
+        ("refuel", "<vehicle>", ""),
+        ("refuelling", "", "take the Refuelling job"),
+        ("stop", "<vehicle>", "end its move order"),
+        ("ramp", "<vehicle> up|down [ramp id|all]", ""),
+        ("anchor", "<vehicle> drop|weigh", ""),
+        ("lights", "<vehicle> auto|off", ""),
+        ("mode", "<vehicle> land|hover", "what an aircraft does at its goal"),
+        ("speed", "<vehicle> max|half|quarter", "speed limit"),
+        ("height", "<vehicle> <metres>", "flying height"),
+        ("stance", "<vehicle> auto|evade|off", "combat AI"),
+        ("speeds", "vehicles|characters", "whose speed settings count"),
+        ("fire", "<vehicle> <station>[:<weapon>] armed|at-will on|off", "weapon switches"),
+        ("tap", "<vehicle> <slot> use|gives|takes on|off", "tank switches"),
+        ("install", "<vehicle> <slot> <component> [ground]", "from the selected character or the ground"),
+        ("remove", "<vehicle> <slot>", "to the selected character or the ground"),
+        ("recover", "<vehicle>", "back on its wheels"),
+        ("info", "<vehicle>", "open its window"),
+    ];
+    static readonly (string Name, string Takes, string Does)[] Reports =
+    [
+        ("settings", "<vehicle>", ""),
+        ("slots", "<vehicle>", ""),
+        ("weapons", "<vehicle>", ""),
+        ("wheels", "<vehicle>", "tyre forces"),
+        ("ground", "<vehicle> [cells]", "map of path costs"),
+        ("far", "<vehicle> [cells]", "the same, coarser"),
+        ("sea", "<vehicle> [cells]", "the same on water"),
+    ];
+    static readonly (string Name, string Takes, string Does)[] Tests =
+    [
+        ("fuel", "<vehicle> <litres> [slot]", ""),
+        ("stow", "<vehicle> <item record> [count]", "put items in"),
+        ("damage", "<vehicle> <amount>", ""),
+        ("break", "<vehicle>", ""),
+        ("tip", "<vehicle> [degrees]", "roll it over"),
+        ("launch", "<vehicle> <degrees> <m/s> [seconds] [--yaw <degrees>]", "throw it, pitched"),
+        ("shove", "<vehicle> <m/s> [degrees]", ""),
+        ("combat", "<vehicle> auto|off|ground_assault|ground_range|ground_avoid|mech_armed|mech_avoid|air_assault|air_range|air_avoid", ""),
+    ];
 
     internal static void Register(ModContext mod, VehicleWindow info)
     {
-        mod.AddConsoleCommand("vehicles", "vehicles", "every vehicle: id, definition, position, speed, held, goal and the path points ahead, its "
-            + "wheels on the ground of all and how many spin, its riders (~: one who does nothing from its seat, an animal or one who is down), how many stand on its closed deck, its ramp (down or up, how far lowered, its stretch; with several, each by its id: up, down or lowering, and how far), a hull's anchors (each stowed, waiting, falling, down or hauling, with the chain paid out in metres and how taut it is), "
-            + "the player's settings that are not as they come (limit half or quarter, height in metres, stance evade or off), health (0..1, broken, down, flipped), its up, its mass and load (kg), its components by slot (and whether it is inoperable), its fuel (litres in the tanks its engine uses and its burn now in litres an hour, dry: none left there, and the litres it burns on 100 km once it has travelled for a while), each tank's litres of what it holds and its switches (tanks: by slot, chassis and chassis-cargo the chassis' own; u its engine uses it, g it gives fuel, t it takes fuel, - none), its inventory's items and size, its ammo store's items, rounds and size and the tick its horn last sounded (read-only)", List);
-        mod.AddConsoleCommand("vehicle", Usage, "board: the selected characters walk to vehicle <vehicle> (its number in vehicles) and get in, the "
-            + "first to seat [seat] (from 0) when given, as a right click on it does; put: the first selected character that carries somebody puts it in "
-            + "that seat, as its menu row does; job: the first selected character holds that seat as a job, as the seat picked with Shift held does (each: every selected character a seat of its own, as Board chosen with Shift held does); crew: everybody who has a seat of it as a job gets in, their Jobs switch on or off (all: of every vehicle); engineer: "
-            + "the selected characters take the Engineer job, as Repair chosen with Shift does; leave: the selected characters get out; ramp: the ramp goes "
-            + "down or up, as its driver's menu row does (the first one; [ramp id] that one, all every one); anchor: a hull's anchors are let go or weighed, as its driver's menu row does; repair: the selected characters repair it, as its Repair row does; refuel: the selected characters refuel its tanks and then its transport tank, as its Refuel row does; refuelling: the selected characters take the Refuelling job, as Refuel chosen with Shift does; tap: switches the tank in that slot being used (its engine burns it; a regular tank's only), giving fuel (workers may take its fuel for other tanks) or taking fuel (workers refuel it) on or off, as its tick buttons on the window's Fuel tab do; fuel (a test): the tank in that slot holds that many litres (no more than it takes), without a slot its regular tanks in their order, the chassis' own first; stow (a test): that many items of that record go into its ammo store when they are ammunition and it has one, else into its storage, as put there by hand; damage (a test): it "
-            + "takes that damage; break (a test): it takes the damage that breaks it; slots (read-only): its slots with their kind, size and component, and what it lacks to work; install: the component of that id goes from the first selected character's inventory (with ground: the nearest such item lying on the ground) into that slot; remove: the slot's component goes to the first selected character's inventory, or beside the vehicle; lights: its lights on auto or off, as its menu row does; mode: what an air vehicle does where it is sent, as its menu row does; speed: the share of what it makes that its move orders take it at (max all, half, quarter); height: the height over the ground an air vehicle flies at (10 to 50 m); stance: what its combat AI does: its own choice (auto), always keep out of the way (evade) or never drive (off); stop: ends its move order, as a stop to its driver does; settings (read-only): its speed limit, height, stance, flight mode, whether a move order is under way, how full its ammo store is (0..1, - no weapon needs one) and whose speeds the vehicles go by; speeds: every vehicle goes by its own limit (vehicles) or by its driver's walk, run or group setting (characters); weapons (read-only): a line per weapon station: its id, operator (op), worked, unpowered, target, the target it was ordered onto, whether a weapon bears, its carriage's angles (radians), and for each weapon in turn the shots it has fired, its switches (armed, at-will), its status and the shots for it in the ammo store and on an operator who loads it (- none needed or carried), then its ammo store (items, rounds, size); fire: a switch of that station's weapon (its number in the station from 0; without one all of them): armed (off: out of use) or at-will (off: only at the target it is ordered onto), as its tick boxes on the window's Weapons tab do; recover: a flipped one back on its "
-            + "wheels; tip (a test): rolled about its length (180: upside down) a metre up; launch (a test): pitched and thrown ahead; shove (a test): a blow that changes its speed by that much, ahead or [degrees] to the right of its heading; combat (a test): its combat AI by its stance (auto), never (off) or always in that mode while it fights, whatever its stance; wheels "
-            + "(read-only): its speed, slope, driver's input and each wheel's tyre forces; info: opens its window, as its menu row does", c => Order(c, info));
+        mod.AddConsoleCommand("vehicles", "vehicles", "list every vehicle with its number and state", List);
+        mod.AddConsoleCommand("vehicle", "vehicle <command> [...]", "order, inspect or test a vehicle; vehicle alone lists the commands", c => Order(c, info));
     }
+
+    /// <summary>
+    /// <c>vehicle</c> alone: a line a command.
+    /// </summary>
+    static string Commands()
+    {
+        static IEnumerable<string> Lines((string Name, string Takes, string Does)[] commands) =>
+            commands.Select(o => "  " + Usage(o) + (o.Does.Length > 0 ? "  -  " + o.Does : ""));
+        return string.Join('\n', ["vehicle ... (<vehicle>: its number in vehicles)", .. Lines(Orders), "reports:", .. Lines(Reports), "tests (with vehicle-debug on):", .. Lines(Tests)]);
+    }
+
+    static string Usage((string Name, string Takes, string Does) command) => command.Takes.Length > 0 ? command.Name + " " + command.Takes : command.Name;
 
     static string List(ConsoleCommandContext c)
     {
@@ -50,6 +102,12 @@ static class VehicleConsole
         return vehicles.Count == 0 ? "no vehicles" : string.Join('\n', vehicles.Select(Line));
     }
 
+    /// <summary>
+    /// A vehicle's line in the listing. Not plain from the words: wheels on the ground of all of them; riders by seat, ~ after one who does nothing
+    /// from it (an animal, one who is down); aboard, how many stand on its closed deck; mass and load in kg; the fuel in litres, its burn in litres an
+    /// hour, dry when its engine's tanks are empty; horn, the tick it last sounded. A setting of the player's is there only when it is not as it
+    /// comes.
+    /// </summary>
     static string Line(VehicleSnapshot v)
     {
         string goal = v.Goal is { } g ? string.Create(CultureInfo.InvariantCulture, $"{g.X:0},{g.Z:0}") : "none";
@@ -93,12 +151,12 @@ static class VehicleConsole
         + (v.CombatStance == CombatStance.Auto ? "" : " stance " + Word(v.CombatStance));
 
     /// <summary>
-    /// <c>settings</c>: every setting of the player's as it is, "speed max height 30 mode land stance auto ordered 0 ammo 0.50 speeds vehicles"
+    /// <c>settings</c>: every setting of the player's as it is, "speed max height 30 mode land stance auto ordered 0 claimed 0 ammo 0.50 speeds vehicles"
     /// (height and mode an air vehicle's only; ammo -: no weapon fitted needs any).
     /// </summary>
     static string Settings(ConsoleCommandContext c, VehicleSnapshot v) => $"speed {Word(v.SpeedLimit)}"
         + (v.Flight is { } flight ? $" height {Metres(flight.CruiseHeight)} mode {Word(flight.Mode)}" : "")
-        + $" stance {Word(v.CombatStance)} ordered {(v.Ordered ? 1 : 0)} ammo {v.AmmoFill?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"}"
+        + $" stance {Word(v.CombatStance)} ordered {(v.Ordered ? 1 : 0)} claimed {(v.Claimed ? 1 : 0)} ammo {v.AmmoFill?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"}"
         + $" speeds {(c.Snapshot.VehicleCharacterSpeeds ? "characters" : "vehicles")}";
 
     static string Metres(float units) => (units / UnitsPerMetre).ToString("0.#", CultureInfo.InvariantCulture);
@@ -124,12 +182,17 @@ static class VehicleConsole
     }
 
     /// <summary>
-    /// A usage error throws (shown as the console's error line).
+    /// A usage error throws (shown as the console's error line). Only a listed command runs.
     /// </summary>
     static string Order(ConsoleCommandContext c, VehicleWindow info)
     {
         var a = c.Arguments;
-        string sub = a.Count > 0 ? a[0] : "";
+        if (a.Count == 0) return Commands();
+
+        string sub = a[0];
+        var known = Orders.Concat(Reports).Concat(Tests).FirstOrDefault(o => o.Name == sub);
+        if (known.Name is null) throw new ArgumentException($"no command '{sub}': vehicle alone lists them");
+
         if (sub == "info" && a.Count == 2)
         {
             var asked = Find(c, a) ?? throw new ArgumentException("no such vehicle");
@@ -207,7 +270,7 @@ static class VehicleConsole
             _ => ((SimCommand?)null, ""),
         };
 
-        if (command is null) throw new ArgumentException("usage: " + Usage);
+        if (command is null) throw new ArgumentException("usage: vehicle " + Usage(known));
 
         c.Enqueue(command);
         return done;

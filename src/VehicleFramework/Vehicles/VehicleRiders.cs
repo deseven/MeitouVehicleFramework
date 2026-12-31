@@ -75,10 +75,11 @@ internal static class VehicleRiders
     static VehicleId? Aboard(CharacterCold? cold) => cold?.Riding?.Vehicle ?? cold?.Deck?.Vehicle;
 
     /// <summary>
-    /// Whether <paramref name="v"/> keeps its driver busy: under way or in the air, with somewhere to go, told to go, steered by the player, or
-    /// being stopped.
+    /// Whether <paramref name="v"/> keeps its driver busy: under way or in the air, with somewhere to go, told to go, steered by the player or a mod,
+    /// or being stopped.
     /// </summary>
-    public static bool Driven(Vehicle v) => VehicleExits.Moving(v) || v.Route.Goal is not null || v.Route.Steering || v.Stops || v.PlayerMove is not null || VehicleCombat.Holds(v);
+    public static bool Driven(Vehicle v) =>
+        VehicleExits.Moving(v) || v.Route.Goal is not null || v.Route.Steering || v.Stops || v.PlayerMove is not null || v.Claim is not null || VehicleCombat.Holds(v);
 
     /// <summary>
     /// Whether <paramref name="cold"/> may fight where it is. One who drives a vehicle that keeps it busy (<see cref="Driven"/>) does not,
@@ -257,7 +258,13 @@ internal static class VehicleRiders
         (v.Passive[seat], v.Covered[seat]) = (false, 0);
         VehicleShelter.Set(world, v, seat, slot < 0 ? CharacterId.None : rider, false);
         world.SystemOf<VehicleSystem>()?.SeatJobs.Left(world, rider);
-        if (v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);   // the last who drove it
+        if (v.Definition.Drives(seat) && v.Driver.IsNone)   // the last who drove it
+        {
+            // Nobody gets out for a reason of their own while a mod has it (VehicleExits.Committed): this one was told to.
+            if (why is LeaveReason.Order or LeaveReason.Reseat or LeaveReason.Refuel or LeaveReason.Repair or LeaveReason.SeatJob) v.Claim?.End(ClaimEnd.Ordered);
+            v.Route.Set(null);
+        }
+
         if (slot < 0 || world.Characters.Cold(slot) is not { } cold) return rider;
 
         Release(cold);
@@ -344,7 +351,12 @@ internal static class VehicleRiders
         v.Riders[from] = CharacterId.None;
         (v.Passive[seat], v.Passive[from], v.Covered[from]) = (v.Passive[from], false, 0);
         VehicleShelter.Set(world, v, from, world.Characters.IdOf(slot), false);
-        if (v.Definition.Drives(from) && !v.Definition.Drives(seat) && v.Driver.IsNone) v.Route.Set(null);
+        if (v.Definition.Drives(from) && !v.Definition.Drives(seat) && v.Driver.IsNone)
+        {
+            v.Claim?.End(ClaimEnd.Ordered);
+            v.Route.Set(null);
+        }
+
         v.Riders[seat] = world.Characters.IdOf(slot);
         v.SeatedAt[seat] = v.SeatedAt[from];
         Hold(world, cold, v, seat);

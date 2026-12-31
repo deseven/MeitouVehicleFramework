@@ -3,6 +3,7 @@ The framework is a base that other people's mods stand on, so every change is we
 
 ## What gets in
 - **Changes should benefit the community and the mods built on the framework.** Something only one vehicle of one mod needs belongs in that mod.
+- **If your mod can't reach what it needs, ask for the access, not for the feature.** An event, a question it can ask or a way to take control is something every mod can use, and what you build with it stays yours. [Extending](docs/extending.md) shows what there is.
 - **Only add generalized features that other people can use.** If you need a sound for one specific engine, make a generator that covers that class of engines, not that single engine. The same goes for physics, seats, parts, effects and the interface: a definition's options, not special cases.
 - **Don't break existing mods.** Public types that mods build on (`VehicleDefinition` and what it holds, `VehicleFrameworkMod`), saves and the behaviour of already defined vehicles stay compatible. If a change does break them, there must be a significant reason, and it should be stated with the change.
 

@@ -17,7 +17,7 @@ public enum SpeedLimit : byte
 /// <summary>
 /// The vehicles' speed limits (<see cref="SpeedLimit"/>) as this tick's drivers keep them: each vehicle's own ceiling
 /// (<see cref="Vehicle.Ceiling"/>), which its convoy's pace, its column's and its wedge's are made of. They hold for the player's move orders
-/// alone: direct control and the combat AI's driving know none.
+/// and where a mod drives (<see cref="VehicleClaim"/>); direct control and the combat AI's driving know none.
 /// </summary>
 static class SpeedLimits
 {

@@ -14,7 +14,8 @@ namespace VehicleFramework.Vehicles;
 /// body breaks at a smaller jolt) when its body itself touched something during it (through the wheels alone it takes none: they are no
 /// bodies, and the frame, tyres and suspension are built for it), and past its riders' least each rider and deck passenger rolls whether it is hurt (blunt damage over two parts) and each
 /// passenger standing whether it is knocked down, more likely and harder toward the full jolt. A rider the impact downs is thrown out of an
-/// open seat over the body at the speed it had before it and stays in a held one; one who was down already is thrown from an open seat by a lesser jolt too (<see cref="Shake"/>). A held, carried, broken (its hard stop is no crash) or tilt-tested body takes none. Serial phases.
+/// open seat over the body at the speed it had before it and stays in a held one; one who was down already is thrown from an open seat by a lesser jolt too (<see cref="Shake"/>). A held, carried, broken (its hard stop is no crash) or tilt-tested body takes none; a parked one is let go
+/// just before a crash into it (<see cref="VehicleSystem.Ram"/>) and takes its share. Serial phases.
 /// </summary>
 internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
 {
@@ -45,19 +46,25 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
     const float LimpChanceLeast = 0.25f;
 
     /// <summary>
+    /// The speed (units a second) a dead stop from which jolts a vehicle of <paramref name="d"/> just as much as costs nothing yet
+    /// (<see cref="CrashDefinition.MinG"/>), at <paramref name="tick"/> seconds a tick.
+    /// </summary>
+    public static float LeastSpeed(VehicleDefinition d, float tick) => d.Crashes.MinG * G * CrashState.Window * tick;
+
+    /// <summary>
     /// After the step: <paramref name="v"/>'s jolt this tick (<paramref name="velocity"/> its body's now, a standing walker's without its
     /// gait's own motion: <paramref name="walking"/>); an impact that ended counts. A walker's motion is forgotten when it starts or stops
     /// walking, which changes what its velocity is taken as.
     /// </summary>
-    public void Step(World world, VehicleSystem system, Vehicle v, Vector3 velocity, (bool Touched, int Vehicle) touch, bool walking = false) =>
+    public void Step(World world, VehicleSystem system, Vehicle v, Vector3 velocity, in BodyTouch touch, bool walking = false) =>
         Step(world, system, v, velocity, Vector3.Zero, v.Rotation, touch, walking);
 
     /// <summary>
-    /// <see cref="Step(World, VehicleSystem, Vehicle, Vector3, ValueTuple{bool, int}, bool)"/> with the body's turn
+    /// <see cref="Step(World, VehicleSystem, Vehicle, Vector3, in BodyTouch, bool)"/> with the body's turn
     /// <paramref name="spin"/> (radians a second) and its <paramref name="rotation"/>: each seat's jolt is its own point's, the turn's share in
     /// it (a seat at the end of a body flipped about its other end is whipped round far harder than the body's centre moves).
     /// </summary>
-    public void Step(World world, VehicleSystem system, Vehicle v, Vector3 velocity, Vector3 spin, Quaternion rotation, (bool Touched, int Vehicle) touch,
+    public void Step(World world, VehicleSystem system, Vehicle v, Vector3 velocity, Vector3 spin, Quaternion rotation, in BodyTouch touch,
         bool walking = false)
     {
         var state = v.Crash;
@@ -139,7 +146,8 @@ internal sealed class VehicleCrashes(PopulationData? data, RngPurpose rolls)
             float share = excess / crash.BreakSpeed;
             // The energy grows with the mass: a vehicle laden past its design load takes more, a light one less.
             // At the break speed it breaks: the damage that leaves it broken.
-            system.Hurt(world, v, v.Definition.BrokenAt * v.Definition.Health * share * share * v.Mass / v.Definition.DesignMass, DamageCause.Crash, other: state.Other);
+            system.Hurt(world, v, v.Definition.BrokenAt * v.Definition.Health * share * share * v.Mass / v.Definition.DesignMass, DamageCause.Crash,
+                other: state.Struck.Vehicle, at: state.Struck.Speed > 0 ? state.Struck.At + v.Definition.CentreOfMass : null);
         }
 
         if (peak >= crash.RiderMinG) Jolt(world, v, (peak - crash.RiderMinG) / (crash.RiderFullG - crash.RiderMinG), before);
@@ -319,13 +327,24 @@ internal sealed class CrashState
     /// </summary>
     public bool Contact { get; private set; }
     int _sinceTouch = int.MaxValue;
+    /// <summary>
+    /// What the impact under way was on: where the body closed in on something fastest during it, or in the window before it (a jolt shows only
+    /// after the blow).
+    /// </summary>
+    public Meeting Struck { get; private set; }
+    Meeting _met;
+    int _sinceMet;
 
     /// <summary>
     /// This tick's touch of the body (<see cref="VehiclePhysics.TakeTouch"/>).
     /// </summary>
-    public void Note((bool Touched, int Vehicle) touch)
+    public void Note(in BodyTouch touch)
     {
-        if (!touch.Touched)
+        if (touch.Met.Speed >= _met.Speed || _sinceMet >= Window) (_met, _sinceMet) = (touch.Met, 0);
+        else _sinceMet++;
+
+        // A body the solver stopped at a wall touches nothing by its contacts' depth, however hard the stop: that it got there counts.
+        if (!touch.Touched && touch.Met.Speed <= 0)
         {
             if (_sinceTouch < int.MaxValue) _sinceTouch++;
             if (_sinceTouch > Window) Other = 0;
@@ -333,7 +352,7 @@ internal sealed class CrashState
         }
 
         _sinceTouch = 0;
-        Other = touch.Vehicle;
+        Other = touch.Touched ? touch.Vehicle : touch.Met.Vehicle;
     }
 
     /// <summary>
@@ -342,9 +361,10 @@ internal sealed class CrashState
     /// </summary>
     public void Rise(float g, Vector3 other)
     {
-        if (!Rising) (Before, OtherBefore, Contact, Rising) = (Oldest, other, false, true);
+        if (!Rising) (Before, OtherBefore, Contact, Rising, Struck) = (Oldest, other, false, true, default);
         Peak = MathF.Max(Peak, g);
         Contact |= _sinceTouch <= Window;
+        if (_met.Speed > Struck.Speed) Struck = _met;
     }
 
     /// <summary>
@@ -406,7 +426,20 @@ internal sealed class CrashState
     public bool Walking { get; set; }
 
     /// <summary>
-    /// Forgets the motion (the body was held, carried or put somewhere): nothing to compare with, no impact under way.
+    /// Forgets the motion (the body was held, carried or put somewhere): nothing to compare with, no impact under way. What it met stays for the
+    /// window: a blow lets a held one go.
     /// </summary>
     public void Clear() => (_count, _next, Peak, Last, Contact, Other, _sinceTouch, Rising) = (0, 0, 0, 0, false, 0, int.MaxValue, false);
+
+    /// <summary>
+    /// The body was held at <paramref name="rotation"/> until now and is about to be run into: it stood still, so the blow has something to
+    /// compare with.
+    /// </summary>
+    public void Stood(Quaternion rotation)
+    {
+        Array.Clear(_ring);
+        Array.Clear(_spins);
+        Array.Fill(_turns, rotation);
+        (_count, _next) = (_ring.Length, 0);
+    }
 }

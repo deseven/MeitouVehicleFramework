@@ -115,7 +115,7 @@ There is no way yet to build or buy a vehicle in play: for now they come from th
 | [Aircraft](docs/aircraft.md) | Helicopters and airships. |
 | [Decks and ramps](docs/decks-and-ramps.md) | Carrying characters, buildings and other vehicles. |
 | [Looks and sound](docs/looks-and-sound.md) | Moving parts, lights, smoke, engine and horn sounds, voices of your own. |
-| [Extending](docs/extending.md) | Events, commands and state for your own code, custom explosions. |
+| [Extending](docs/extending.md) | Events, commands and state for your own code, driving a vehicle from it, custom explosions. |
 
 A few things need no page: `Health` and `BreaksUnder` (when it breaks down), `Crashes` (what a crash does to it and its riders) and `Blast` (its explosion) are on `VehicleDefinition`.
 

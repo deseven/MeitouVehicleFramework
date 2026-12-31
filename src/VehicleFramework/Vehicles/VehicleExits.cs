@@ -49,9 +49,11 @@ internal sealed class VehicleExits
 
     /// <summary>
     /// Whether the driver of <paramref name="v"/> has a task now: told to go, going to its goal or standing for it (its turn in a column, the others, held
-    /// up), taking its way off there (<see cref="Vehicle.Stops"/>), or the combat AI fighting it (<see cref="VehicleCombat.Holds"/>).
+    /// up), taking its way off there (<see cref="Vehicle.Stops"/>), a mod having it (<see cref="VehicleClaim"/>), or the combat AI fighting it
+    /// (<see cref="VehicleCombat.Holds"/>).
     /// </summary>
-    static bool Tasked(Vehicle v) => v.Route.Goal is not null || v.Route.Final is not null || v.Stops || v.PlayerMove is not null || VehicleCombat.Holds(v);
+    static bool Tasked(Vehicle v) =>
+        v.Route.Goal is not null || v.Route.Final is not null || v.Stops || v.PlayerMove is not null || v.Claim is not null || VehicleCombat.Holds(v);
 
     /// <summary>
     /// Marks the tick if the driver of <paramref name="v"/> has a task (<see cref="Vehicle.CommittedTick"/>): every tick, before the riders are
@@ -99,6 +101,7 @@ internal sealed class VehicleExits
         _held.Add(new Held(character, v.Id, order, drives, world.Tick));
         if (drives)
         {
+            v.Claim?.End(ClaimEnd.Ordered);
             v.Route.Halt(v);
 
             // One in the air lands first.

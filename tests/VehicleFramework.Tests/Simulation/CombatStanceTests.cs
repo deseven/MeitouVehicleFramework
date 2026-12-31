@@ -294,6 +294,38 @@ public class CombatStanceTests
     }
 
     /// <summary>
+    /// A move order given in the fight is still the player's once the fight is over: driven on by the way it had, not the AI's drive to a place of
+    /// its own, and stopped by the player's stop.
+    /// </summary>
+    [Fact]
+    public void AnOrderGivenInAFightIsStillThePlayersAfterIt()
+    {
+        using var sim = Fight();
+        var v = Manned(sim, GunCar);
+        sim.RunSeconds(1);
+        var foe = sim.AddCharacter(150, 150);
+        Attack(sim, 4, [foe], [v]);
+        Assert.True(Driven(v));
+
+        var goal = new Vector3(0, SimWorld.Ground, -20000);
+        sim.Send(tick => new MoveOrder([v.Driver], goal) { Tick = tick });
+        Attack(sim, 1, [foe], [v]);
+        Assert.True(v.Combat is { Engaged: true } && v.Route.Goal == goal);
+        int seconds = 0;
+        for (; v.Combat is { Engaged: true } && seconds < 120; seconds++)
+        {
+            sim.RunSeconds(1);
+            Assert.True(VehicleOrders.Ordered(v), $"no order of the player's any more after {seconds} s");
+        }
+
+        Assert.InRange(seconds, 1, 119);
+        Assert.Equal(goal, v.Route.Goal);
+        sim.Send(tick => new StopVehicle(v.Id) { Tick = tick });
+        sim.RunSeconds(8);
+        Assert.True(v.Route.Goal is null && v.GroundSpeed < 1, $"still at {v.GroundSpeed}");
+    }
+
+    /// <summary>
     /// One of a group attacked while another is told to do nothing: that one stays, and its mates fight on, for it too.
     /// </summary>
     [Fact]

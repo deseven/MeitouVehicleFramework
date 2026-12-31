@@ -42,7 +42,7 @@ internal sealed class CombatGroup
     {
         if (Members.Count == 0) return;
 
-        // The middle is of the members the AI drives or that stand: one driven by the player's order is no part of the group's shape.
+        // The middle is of the members the AI drives or that stand: one driven by the player's order or by a mod is no part of the group's shape.
         Vector2 all = Vector2.Zero, live = Vector2.Zero, enemy = Vector2.Zero, anchor = Vector2.Zero;
         int lives = 0, seen = 0, anchored = 0;
         foreach (var v in Members)
@@ -55,7 +55,7 @@ internal sealed class CombatGroup
                 continue;
             }
 
-            if (!(state.Engaged ? state.PlayerDrives : VehicleCombat.Ordered(v))) (live, lives) = (live + at, lives + 1);
+            if (!(state.Engaged ? state.PlayerDrives || v.Claim is not null : VehicleCombat.Ordered(v))) (live, lives) = (live + at, lives + 1);
             if (state.HasHome) (anchor, anchored) = (anchor + new Vector2(state.Home.X, state.Home.Z), anchored + 1);
             ThreatTick = Math.Max(ThreatTick, state.ThreatTick);
             if (state.Picture.Count == 0) continue;

@@ -1,3 +1,4 @@
+using Meitou.Game.Ui;
 using Meitou.Modding;
 using VehicleFramework.Display;
 using VehicleFramework.Vehicles;
@@ -125,6 +126,15 @@ public sealed class VehicleFrameworkMod : IMod
     /// The vehicle the player selected with a left click (its panel shown), null for none (host thread: a console command, a frame).
     /// </summary>
     public VehicleId? SelectedVehicle => _display?.Selected;
+
+    /// <summary>
+    /// The vehicle a right-click menu is for (null: something else's), for a mod's own rows in it (<see cref="UiRegistration.AddMenuVerbs"/>).
+    /// </summary>
+    public static VehicleId? MenuVehicle(UiMenuTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return VehicleMenus.Target(target);
+    }
 
     /// <summary>
     /// The vehicle system, its display and its interface, and the framework's translations.
