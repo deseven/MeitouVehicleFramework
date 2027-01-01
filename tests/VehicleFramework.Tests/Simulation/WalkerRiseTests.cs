@@ -259,21 +259,21 @@ public class WalkerRiseTests
         Assert.True(Vector3.Distance(first.Position, third.Position) < 0.1f, $"it stands at {first.Position}, the loaded one at {third.Position}");
     }
 
-    [Theory]
-    [InlineData(38)]
-    [InlineData(34)]
-    public void OneSavedHalfwayUpBeforeItRolledLiesAndGetsUpAnew(int oldHead)
+    [Fact]
+    public void OneSavedHalfwayUpWithOtherNumbersLiesAndGetsUpAnew()
     {
-        var (sim, walker) = Down(Legged("two"), 0, 92);
+        var definition = Legged("two");
+        var (sim, walker) = Down(definition, 0, 92);
         using var _ = sim;
         for (int tick = 0; tick < 450 && !Halfway(walker, standing: false); tick++) sim.Run(1);
 
-        var read = WalkerSave.Read(WalkerSlopeTests.Old(walker.Walk!, oldHead), walker.Definition.Walker!, walker.Rotation);
-
-        Assert.True(read is { Fallen: true, Rise: 0 });
-        sim.InTick(_ => walker.Walk = read);
-        sim.RunSeconds(15);
-        AssertStands(walker);
+        using var loaded = World(definition, save: WalkerSlopeTests.OtherNumbers(sim.Save()));
+        var same = Assert.Single(loaded.Vehicles.All);
+        Assert.Null(same.Walk);
+        loaded.RunSeconds(1);
+        Assert.True(loaded.Seat(same.Id, loaded.AddCharacter(-30, 0)));
+        loaded.RunSeconds(15);
+        AssertStands(same);
     }
 
     [Theory]

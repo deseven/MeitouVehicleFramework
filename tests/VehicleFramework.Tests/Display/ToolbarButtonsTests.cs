@@ -31,6 +31,11 @@ public class ToolbarButtonsTests
     static VehicleSnapshot Lamped(int id, bool off = false) =>
         Of(id, TestVehicles.Car() with { Lights = [new VehicleLight(default, default)] }) with { LightsOff = off };
 
+    static VehicleSnapshot Steamer(int id, bool keeps = false, bool draws = false, string? refusal = null) =>
+        Of(id, TestVehicles.Car()).OnSteam(DriveViews.Hot with { Keep = keeps }) with { DrawsWater = draws, DrawRefusal = refusal };
+
+    static VehicleSnapshot Electric(int id, bool plugged = false, string? refusal = null) => Of(id, TestVehicles.Car()).OnBatteries(new ChargeView(plugged, refusal, "Heng"));
+
     static readonly RampView Up = new(0, false, 1), Lowering = new(0.5f, true, 1), Lowered = new(1, true, 1), Raising = new(0.5f, false, 1);
 
     static ToolbarButton Button(string id, params VehicleSnapshot[] vehicles) => ToolbarButtons.Of(vehicles).Single(b => b.Id == id);
@@ -52,8 +57,9 @@ public class ToolbarButtonsTests
     {
         Assert.Empty(Ids());
         Assert.Equal(["speed", "combat"], Ids(Car(1)));
-        Assert.Equal(["speed", "height", "mode", "combat", "anchor", "ramp", "lights"],
-            Ids(Car(1), Ferry(2, Up), Ship(3, AnchorPhase.Stowed), Heli(4), Lamped(5)));
+        Assert.Equal(["speed", "height", "mode", "combat", "anchor", "ramp", "lights", "draw", "steam", "plug"],
+            Ids(Car(1), Electric(7), Steamer(6), Ferry(2, Up), Ship(3, AnchorPhase.Stowed), Heli(4), Lamped(5)));
+        Assert.Equal(ToolbarButtons.Most, Ids(Car(1), Electric(7), Steamer(6), Ferry(2, Up), Ship(3, AnchorPhase.Stowed), Heli(4), Lamped(5)).Length);
     }
 
     [Fact]
@@ -174,6 +180,50 @@ public class ToolbarButtonsTests
     }
 
     [Fact]
+    public void SteamIsKeptUpOrNotByAllAsTheFirstWasNot()
+    {
+        var steam = Button("steam", Car(1), Steamer(2), Steamer(3, keeps: true));
+
+        Assert.Equal("steam_off", steam.Icon);
+        Assert.True(steam.Mixed);
+        Assert.Equal([(2, true), (3, true)], Clicked<KeepSteam>(steam).Select(c => (c.Vehicle.Value, c.On)));
+        Assert.False(Clicked<KeepSteam>(Button("steam", Steamer(3, keeps: true)), back: true).Single().On);
+    }
+
+    /// <summary>
+    /// What is done only where there is a lake or electricity can be refused, but never its end.
+    /// </summary>
+    [Fact]
+    public void WaterAndThePlugAreRefusedWhereNoneCouldAndEndedAnywhere()
+    {
+        const string NoWater = "No water here.", NoPower = "No electricity here.";
+        var draw = Button("draw", Steamer(1, refusal: NoWater), Steamer(2, refusal: NoWater));
+        Assert.Equal(("draw_off", true), (draw.Icon, draw.Disabled));
+        Assert.Contains(NoWater, draw.Tooltip);
+        Assert.False(Button("draw", Steamer(1, refusal: NoWater), Steamer(2)).Disabled);
+
+        var plug = Button("plug", Electric(1, refusal: NoPower));
+        Assert.Equal(("plug_off", true), (plug.Icon, plug.Disabled));
+        Assert.Contains(NoPower, plug.Tooltip);
+
+        draw = Button("draw", Steamer(1, draws: true, refusal: NoWater));
+        Assert.Equal(("draw_on", false, false), (draw.Icon, draw.Disabled, Clicked<DrawWater>(draw).Single().On));
+        plug = Button("plug", Electric(1, plugged: true, refusal: NoPower));
+        Assert.Equal(("plug_in", false, false), (plug.Icon, plug.Disabled, Clicked<PlugVehicle>(plug, back: true).Single().On));
+    }
+
+    [Fact]
+    public void OneThatIsPluggedInAlreadyIsNotToldToPlugIn()
+    {
+        var plug = Button("plug", Electric(1), Electric(2, plugged: true), Electric(3));
+        Assert.True(plug.Mixed);
+        Assert.Equal([(1, true), (3, true)], Clicked<PlugVehicle>(plug).Select(c => (c.Vehicle.Value, c.On)));
+
+        // It alone could, but it is: the click would do nothing.
+        Assert.True(Button("plug", Electric(1, refusal: "It moves."), Electric(2, plugged: true)).Disabled);
+    }
+
+    [Fact]
     public void ATooltipTellsWhenTheVehiclesDiffer()
     {
         const string Differ = "The vehicles differ";
@@ -197,6 +247,7 @@ public class ToolbarButtonsTests
             .. Enum.GetValues<FlightMode>().Select(mode => Heli(1, mode: mode)),
             .. Enum.GetValues<AnchorPhase>().Select(phase => Ship(1, phase)),
             Ferry(1, Up), Ferry(1, Lowering), Ferry(1, Lowered), Lamped(1), Lamped(1, off: true),
+            Steamer(1), Steamer(1, keeps: true, draws: true), Electric(1), Electric(1, plugged: true),
         ];
         string folder = Path.Combine(GameAssemblies.RepoRoot, "mod", "ui", "toolbar");
         Assert.All(all.SelectMany(v => ToolbarButtons.Of([v])).Select(b => b.Icon).Append("mark_mixed").Distinct(),

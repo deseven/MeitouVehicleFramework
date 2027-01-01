@@ -18,7 +18,14 @@ sealed class FlatGround(float terrain, float? lakeBed = null, Func<float, float,
     public float Terrain(float x, float z) =>
         lakeBed is { } bed && Vector2.Distance(new(x, z), LakeCentre) < LakeRadius ? bed : terrain + (shape?.Invoke(x, z) ?? 0);
 
+    /// <summary>
+    /// The height of a floor over the ground (a pier's) by x and z, null where there is none: the ground of what stands no lower than it.
+    /// </summary>
+    public Func<float, float, float?>? Floor { get; set; }
+
     public float GroundHeight(float x, float z) => MathF.Max(Terrain(x, z), WorldWater.Height);
+
+    public float GroundHeight(float x, float z, float nearY) => Floor?.Invoke(x, z) is { } floor && nearY >= floor ? floor : GroundHeight(x, z);
 
     public float TerrainHeight(float x, float z) => Terrain(x, z);
 

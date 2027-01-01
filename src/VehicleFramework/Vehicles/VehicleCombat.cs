@@ -807,9 +807,10 @@ internal sealed class VehicleCombat(VehicleSystem vehicles)
 
     /// <summary>
     /// Whether the AI may drive <paramref name="v"/>: a watched one (<see cref="Watched"/>) with somebody at its controls, operable, able to move,
-    /// fuelled and not at anchor (<see cref="VehicleAnchors.Holding"/>: its gunners fight meanwhile).
+    /// fuelled, its steam up and neither at anchor nor plugged in (<see cref="Vehicle.Tied"/>: its gunners fight meanwhile).
     /// </summary>
-    static bool Eligible(Vehicle v) => !v.Driver.IsNone && v.Definition.Operable && !v.Definition.Powerless && !v.Dry && !VehicleAnchors.Holding(v);
+    static bool Eligible(Vehicle v) => !v.Driver.IsNone && v.Definition.Operable && !v.Definition.Powerless && !v.Dry && v.Boiler is not { Ready: false }
+        && !v.Tied;
 
     /// <summary>
     /// Whose enemies are the vehicle's: its driver's, else the first rider's who acts.

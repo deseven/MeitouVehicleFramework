@@ -17,6 +17,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Walkers on legs (experimental)
 - Modular vehicles built from in-game items
 - Fuel and electricity
+- Steam engines and electric motors, with boilers, batteries and charging
 - Weapon stations, guns, shells and ammunition
 - Combat AI for crews and convoys
 - Convoys that set off, drive and park without getting in each other's way
@@ -26,7 +27,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Mods can build features of their own: drive a vehicle, see what stands around it, have a say before it takes damage
 
 ## Phase III: a place in the world
-- More engine types and energy sources beyond combustion and muscle
+- Charging stations with batteries of their own
 - Integration with the game world: vehicles as a part of it, not only something spawned from the console
 - Ways to get a vehicle and to refit it: building or buying, and parts for upgrades as things to find, make or pay for
 - Vehicles of the world's factions: NPC crews, patrols and convoys

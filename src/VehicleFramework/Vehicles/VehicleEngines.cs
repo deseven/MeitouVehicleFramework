@@ -10,6 +10,11 @@ namespace VehicleFramework.Vehicles;
 /// vehicle does not drive until it is over. Broken, inoperable (<see cref="VehicleDefinition.Operable"/>) or out of fuel
 /// (<see cref="Vehicle.Dry"/>) it is off, and an air vehicle's never stops off the ground. A vehicle that is not driven by an engine runs
 /// whenever it is crewed. Saved with the vehicle.
+/// <para>An electric drive is on whenever somebody drives, at once: it uses nothing at rest, so nothing switches it off. A steam engine's fire
+/// (<see cref="Vehicle.EngineOn"/>) is lit while it has a driver, at rest too, since heating up takes minutes. Without one it goes out, however
+/// the driver left, unless the player's switch keeps it (<see cref="BoilerState.Keep"/>) or something aboard needs its dynamo
+/// (<see cref="VehicleElectrics.Wanted"/>); nothing but a driver lights it. Its engine runs while the fire is lit and the boiler hot enough
+/// (<see cref="VehicleBoiler"/>).</para>
 /// </summary>
 internal static class VehicleEngines
 {
@@ -20,9 +25,10 @@ internal static class VehicleEngines
     public const float StartSeconds = 1, AirStartSeconds = 0.5f, IdleLeast = 10, IdleMost = 30;
 
     /// <summary>
-    /// How long a start of <paramref name="d"/>'s engine takes (seconds).
+    /// How long a start of <paramref name="d"/>'s engine takes (seconds): none of an electric drive's or a steam engine's.
     /// </summary>
-    public static float StartFor(VehicleDefinition d) => d.Medium == VehicleMedium.Air ? AirStartSeconds : StartSeconds;
+    public static float StartFor(VehicleDefinition d) =>
+        d.Power is { Steam: not null } or { Electric: not null } ? 0 : d.Medium == VehicleMedium.Air ? AirStartSeconds : StartSeconds;
 
     /// <summary>
     /// How long <paramref name="v"/>'s engine idles this time before it stops (seconds, <see cref="IdleLeast"/> to <see cref="IdleMost"/>):
@@ -54,8 +60,8 @@ internal static class VehicleEngines
     public static void GetOut(Vehicle v, int seat) => v.EngineOffAsked |= v.Steers(seat);
 
     /// <summary>
-    /// One tick of <paramref name="v"/>'s engine, at <paramref name="night"/> with its lamps to supply; whether it drives the vehicle now
-    /// (running, its start over: <see cref="Vehicle.EngineRuns"/>).
+    /// One tick of <paramref name="v"/>'s engine and its boiler, at <paramref name="night"/> with its lamps to supply; whether it drives the
+    /// vehicle now (running, its start over: <see cref="Vehicle.EngineRuns"/>).
     /// </summary>
     public static bool Step(World world, Vehicle v, bool night)
     {
@@ -73,7 +79,14 @@ internal static class VehicleEngines
             return v.EngineRuns = true;
         }
 
-        if (!works) v.EngineOn = false;
+        if (d.Power is { Steam: not null } or { Electric: not null })
+        {
+            bool on = !driver.IsNone || works && v.EngineOn && v.Boiler is { } boiler && (boiler.Keep || VehicleElectrics.Wanted(world, v, night) > 0);
+            if (on && !v.EngineOn) v.EngineStarted = world.Tick;
+            v.EngineOn = on;
+            VehicleBoiler.Step(v, world.TickSeconds);
+        }
+        else if (!works) v.EngineOn = false;
         else if (driver.IsNone)
         {
             if (offAsked && !Needed(world, v, night)) v.EngineOn = false;
@@ -90,8 +103,10 @@ internal static class VehicleEngines
     }
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s engine drives it as things stand: running, its start over. One not driven by an engine always does.
+    /// Whether <paramref name="v"/>'s engine drives it as things stand: running, its start over, a boiler ready. One not driven by an engine
+    /// always does.
     /// </summary>
     public static bool Runs(World world, Vehicle v) =>
-        v.Definition.Power.Source != PowerSource.Engine || v.EngineOn && (world.Tick - v.EngineStarted) * world.TickSeconds >= StartFor(v.Definition);
+        v.Definition.Power.Source != PowerSource.Engine
+        || v.EngineOn && v.Boiler is not { Ready: false } && (world.Tick - v.EngineStarted) * world.TickSeconds >= StartFor(v.Definition);
 }

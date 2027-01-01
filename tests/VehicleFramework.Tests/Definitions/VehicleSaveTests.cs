@@ -31,6 +31,10 @@ public class VehicleSaveTests
         Takes = ["rack", "tank"],
         Weapons = new Dictionary<string, float[]> { ["rack/gun"] = [1, 2, 0.5f, -0.25f, 1, 3, 0.75f] },
         WeaponTargets = new Dictionary<string, ulong[]> { ["rack/gun"] = [Rider.Value, 0] },
+        FuelOwed = 0.004f,
+        MoreOwed = [-0.002f],
+        Boiler = 123.5f,
+        KeepSteam = true,
     };
 
     [Fact]
@@ -57,12 +61,27 @@ public class VehicleSaveTests
         Assert.True(read.LightsOff);
         Assert.Equal(FlightMode.Hover, read.FlightMode);
         Assert.True(read.Flying);
-        Assert.Equal((saved.OwnFuel, saved.OwnCargo, (float?)null), (read.OwnFuel, read.OwnCargo, read.Fuel));
+        Assert.Equal((saved.OwnFuel, saved.OwnCargo), (read.OwnFuel, read.OwnCargo));
         Assert.Equal(saved.Uses, read.Uses);
         Assert.Equal(saved.Gives, read.Gives);
         Assert.Equal(saved.Weapons!["rack/gun"], read.Weapons!["rack/gun"]);
         Assert.Equal(saved.WeaponTargets!["rack/gun"], read.WeaponTargets!["rack/gun"]);
         Assert.Equal(saved.Takes, read.Takes);
+        Assert.Equal((saved.FuelOwed, saved.Boiler, saved.KeepSteam), (read.FuelOwed, read.Boiler, read.KeepSteam));
+        Assert.Equal(saved.MoreOwed, read.MoreOwed);
+    }
+
+    /// <summary>
+    /// What only some vehicles have isn't in the others' saves at all: those stay what they were before it came.
+    /// </summary>
+    [Fact]
+    public void APlainVehiclesSaveSaysNothingOfStoresAndBoilers()
+    {
+        using var stream = new MemoryStream();
+        VehicleSave.Write(stream, [new SavedVehicle("test-car", Vector3.Zero, Quaternion.Identity, [LastingId.None], false, 0)]);
+        string json = Encoding.UTF8.GetString(stream.ToArray());
+
+        foreach (string field in (string[])["MoreOwed", "Boiler", "KeepSteam"]) Assert.DoesNotContain(field, json);
     }
 
     [Fact]

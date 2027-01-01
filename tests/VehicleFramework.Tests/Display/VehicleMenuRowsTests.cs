@@ -244,6 +244,61 @@ public class VehicleMenuRowsTests
         scene.Row("Vehicle info").Choose();
         Assert.Equal(1, scene.InfoShown);
     }
+
+    /// <summary>
+    /// Beside the toolbar only the work on it is left to the menu.
+    /// </summary>
+    [Fact]
+    public void WaterSteamAndThePlugHaveTheirRowsForAnybody()
+    {
+        var scene = new MenuScene(MenuScene.ArmedCar);
+        scene.Selected = [scene.Add("Ruka")];
+        scene.Change(v => v.OnSteam(DriveViews.Hot) with { Refillable = true });
+        Assert.Equal(["Board", "Draw water", "Keep steam up", "Refill water and carbon", "Vehicle info"], scene.Captions());
+        foreach (string row in new[] { "Draw water", "Keep steam up", "Refill water and carbon" }) scene.Row(row).Choose();
+        scene.Shift = true;
+        scene.Row("Refill water and carbon").Choose();
+        Assert.Equal([new DrawWater(MenuScene.Vehicle, true) { Tick = MenuScene.Tick }, new KeepSteam(MenuScene.Vehicle, true) { Tick = MenuScene.Tick }], scene.Sent.Take(2));
+        Assert.Equal(MenuScene.Vehicle, Assert.IsType<RefillVehicleOrder>(scene.Sent[2]).Vehicle);
+        Assert.Equal(scene.Selected, Assert.IsType<RefillJobOrder>(scene.Sent[3]).Characters);
+
+        scene.OnToolbar = true;
+        Assert.Equal(["Board", "Refill water and carbon", "Vehicle info"], scene.Captions());
+
+        scene = new MenuScene(MenuScene.ArmedCar);
+        scene.Selected = [scene.Add("Ruka")];
+        scene.Change(v => v.OnBatteries(DriveViews.Unplugged));
+        Assert.Equal(["Board", "Plug in", "Vehicle info"], scene.Captions());
+        scene.Row("Plug in").Choose();
+        Assert.Equal([new PlugVehicle(MenuScene.Vehicle, true) { Tick = MenuScene.Tick }], scene.Sent);
+        scene.OnToolbar = true;
+        Assert.Equal(["Board", "Vehicle info"], scene.Captions());
+    }
+
+    /// <summary>
+    /// A beginning is refused with its reason, an end never.
+    /// </summary>
+    [Fact]
+    public void WaterAndThePlugAreRefusedWithTheReasonAndCanAlwaysBeEnded()
+    {
+        var scene = new MenuScene(MenuScene.ArmedCar);
+        scene.Selected = [scene.Add("Ruka")];
+        scene.Change(v => v.OnSteam(DriveViews.Hot) with { DrawRefusal = "No water here." });
+        Assert.True(scene.Row("Draw water (No water here)").Unavailable);
+        scene.Change(v => v with { DrawsWater = true, Boiler = DriveViews.Hot with { Keep = true } });
+        Assert.False(scene.Row("Stop drawing water").Unavailable);
+        scene.Row("Stop drawing water").Choose();
+        scene.Row("Stop keeping steam up").Choose();
+        Assert.Equal([new DrawWater(MenuScene.Vehicle, false) { Tick = MenuScene.Tick }, new KeepSteam(MenuScene.Vehicle, false) { Tick = MenuScene.Tick }], scene.Sent);
+
+        scene.Change(v => v with { Boiler = null, Charging = new ChargeView(false, "No electricity here.", null) });
+        Assert.True(scene.Row("Plug in (No electricity here)").Unavailable);
+        scene.Change(v => v with { Charging = new ChargeView(true, "No electricity here.", "Heng") });
+        Assert.False(scene.Row("Unplug").Unavailable);
+        scene.Row("Unplug").Choose();
+        Assert.Equal(new PlugVehicle(MenuScene.Vehicle, false) { Tick = MenuScene.Tick }, scene.Sent[^1]);
+    }
+
     [Fact]
     public void WhatTheToolbarSetsIsLeftOutOfTheMenu()
     {

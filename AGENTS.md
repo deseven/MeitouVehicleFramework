@@ -25,18 +25,18 @@ Main types by area (in `Vehicles/` unless noted):
 - Finding the way: `RoutePlanner`, `GroundPaths`, `GroundMap`; `SeaChart`, `WaterPaths`, `HelmZones`; `FlightPilot`, `FlightSurvey`, `FlightSpots`; `VehicleDriver` follows it and does direct control.
 - Groups and settings: `VehicleConvoys`, `VehicleColumns`, `FlightWedges`; `SpeedLimits`, `FlightHeights`, `CombatStance`.
 - Combat: `VehicleCombat` with `GroundTactics`, `AirTactics`, `MechFight`; `WeaponDefinition`, `WeaponAiming`, `VehicleWeapons`, `VehicleShells`.
-- Components, engine and fuel: `VehicleComponents`, `VehicleFitting`; `VehicleEngines`, `VehicleElectrics`, `VehicleFuel`, `FuelTanks`, `VehicleRefuels`.
+- Components, engine and what it runs on: `VehicleComponents`, `VehicleFitting`; `VehicleEngines`, `VehicleElectrics`, `VehicleFuel`, `FuelTanks`, `VehicleRefuels`; `VehicleBoiler`, `VehicleWater` (drawing it); `VehicleCharging` with `TownPower`.
 - Crew and cargo: `VehicleRiders`, `VehicleSeatJobs`, `VehicleDecks`, `VehicleRamps`, `VehicleDeckRoutes`, `VehicleCargo`, `VehicleInventories`, `VehicleAmmo`; `VehicleAnchors`.
 - Damage: `VehicleCrashes`, `VehicleCollisions`, `VehicleSieges`, `VehicleBlasts`, `VehicleRepairs`.
 - Rocks and trees: `FoliageCollision` with `TrunkShape`, `RoughMesh` and `DriveThrough` (what of them stops a vehicle), `FoliagePosts` (for pilots), `VehicleRoom` (a vehicle found inside one).
 - For mods' own code: `VehicleClaim` (a mod drives a vehicle), `SceneHit` (what a mod sees of the scene), `IVehicleListener` with `PendingDamage`.
 - State: `VehicleSave`, `VehicleSnapshot` (what the display gets), `VehicleOrders`, `PlayerMoves` and `VehicleCommands` (what comes in).
-- Interface, in `Display/`: `VehicleMenuRows`, `VehiclePicker`, `VehicleWindow`, `VehicleToolbar`, `VehicleHud` with `SquadVehicles` (which vehicles it shows) and `SquadButtons`, `VehicleConsole`, `VehicleTools` with its window `VehicleToolsWindow`; `PlayerSettings` (the rows on the settings' Mods page).
+- Interface, in `Display/`: `VehicleMenuRows`, `VehiclePicker`, `VehicleWindow` with `EnergyTab` (boiler, batteries), `VehicleToolbar`, `VehicleHud` with `SquadVehicles` (which vehicles it shows) and `SquadButtons`, `VehicleConsole`, `VehicleTools` with its window `VehicleToolsWindow`; `PlayerSettings` (the rows on the settings' Mods page); `EngineRevs` with `EngineCrank` (the one crank that the sound, the steam and the moving parts go by).
 
 ## Invariants
 **Simulation and display**
 - The simulation is deterministic: nothing that decides behaviour reads the wall clock, unseeded randomness, the display or the audio. The one exception is the drawn waves (below).
-- New simulation state goes into the save (`VehicleSave`) and the state hash (`VehicleSystem` is `IStateHashed`). Older saves still load, and a vehicle that doesn't use a feature keeps its behaviour and its hash.
+- New simulation state goes into the save (`VehicleSave`) and the state hash (`VehicleSystem` is `IStateHashed`). Older saves still load, and a vehicle that doesn't use a feature keeps its behaviour and its hash. What a mod has changed about a saved vehicle since is never converted: a component it can't have any more gives way to the slot's stock one, and a vehicle whose own slots or built-in tanks are others comes back as a stock one (user; `VehicleSystem.Renewed`).
 - A vehicle keeps its id over a load and no other ever gets it: mods save what they know of it by that id.
 - Display and audio run on the host thread and only read snapshots; they send orders and commands back. Why something is refused is worked out in the tick and read from the snapshot, never by a second copy of the rule.
 - A sound is played through the `SoundGroup` whose volume the player sets, never through the mod's streams.
@@ -47,16 +47,18 @@ Main types by area (in `Vehicles/` unless noted):
 
 **Units and geometry**
 - 10 units to a metre. A vehicle's space: x across, y up, z forward, origin at the middle of its body box.
-- Speeds and burns (km/h, l/h) go by hours of 3600 seconds of game time. The game clock's hour is 33 times shorter: no figure shown goes by it (user).
+- Speeds and burns (km/h, l/h) go by hours of 3600 seconds of game time. The game clock's hour is 33 times shorter: no figure shown goes by it (user), but for how long a charge takes and what keeping steam up costs, which a player counts by that clock.
 - Over water the engine's `Walkability.GroundHeight` is the water's surface; the bed is `TerrainHeight`.
 - A vehicle may have no wheels at all (an empty slot, a walker): don't read `Wheels[0]` or divide by their count.
-- What is worked out of a vehicle's mass as a design (top speed, springs, buoyancy, take-off) takes `DesignMass`, its tanks full, never the live load.
+- What is worked out of a vehicle's mass as a design (top speed, springs, buoyancy, take-off) takes `DesignMass`, its tanks and stores full, never the live load.
 - Distances and times a driver goes by scale with the body, and a hull's behaviour follows from its mass, size, form, power and screws by the same laws at every size: no constants for one vehicle.
 
 **One place answers each question**: extend it, don't add a second.
 - What is fitted: what lies in the vehicle's components inventory, nothing else. `VehicleFitting.Sync` refits the vehicle to it, always from its `Bare` definition (`WithInstalled`). What fits a slot is `SlotDefinition.Takes`, whether an item may go in now is `VehicleSystem.Refusal`.
 - Who drives or works a weapon now: `Vehicle.Driver`, `Steers`, `Mans`. `VehicleDefinition.Drives` only says what a seat is for, and somebody who is down does nothing from it.
 - Whether a vehicle can go on: `Vehicle.Able`. How fast it goes at best now: `Vehicle.Makes`; how fast it may be taken: `Ceiling` and `SpeedCap`, never the player's limit itself. Whether its driver still takes its way off: `Vehicle.Stops`, never `Route.Stopping`, which a dead engine leaves on.
+- What an engine runs on and how much it uses: `VehicleDefinition.Feed`, whatever its kind. What it has run out of: `Vehicle.Lacking`.
+- Where a vehicle may be plugged in and what it gets there: `VehicleCharging`. Where it can draw water: `VehicleWater`.
 - What a hull has in the water, for the live step and the plans alike: `HullShape`.
 - What ground a walker's feet hold on: `WalkerDynamics.Hold`; what of it its plans take, at what cost and pace: `WalkerFooting`.
 - Who reaches a vehicle's inventories: `VehicleReach`. Whether a weapon has ammunition: `VehicleWeapons.Fed`. Where a carriage points: `WeaponAiming`.
@@ -76,7 +78,14 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 - Direct control has no hidden rules: straight at the point, no path, no stuck handling and no protection, on land, on water and in flight alike. How far the point is from the body is how hard the vehicle is driven (`VehicleDriver.Power`), and nothing slows it for a turn, an edge, steep ground or the point itself: planning ahead is the player's, falls and crashes included. A planned route goes round such ground, and an ordered driver slows for it (user).
 - Direct control is for placing a vehicle by hand: let go, the vehicle stops with all it has and never goes on to the last point (user).
 - A point close behind a vehicle is backed to, and one close beside a hull with thrusters is slid to (`HelmZones`, user).
-- A vehicle that lacks a required component, has too little power or is out of fuel is refused orders with the reason. Its seats, storage, damage and repair work as ever.
+- A vehicle that lacks a required component, has too little power or is out of what it runs on is refused orders with the reason. Its seats, storage, damage and repair work as ever.
+
+**Steam and batteries**
+- A boiler really heats up and shows its temperature (user). Orders to a cold one are taken, and it sets off once it is hot.
+- Its fire burns while the driver is aboard, or with the player's switch without them (user).
+- Drawing water is an action of its own, never done without being told (user).
+- Carbon goes by weight, in kilograms (user).
+- Charging is honest: a unit is a kilowatt by the hour of km/h, and a vehicle gets only what the place has to spare (user). It is a switch, nobody's job. A vehicle that is plugged in doesn't move, but its lamps and turrets work (user).
 
 **Combat**
 - Who drives a vehicle goes by the player's order first, then a mod's claim (`VehicleClaim`), then the combat AI (user): any new order takes it back at once from either, and the combat AI drives only one that nobody else has. It never flees: pulling out is the player's order.
@@ -98,13 +107,13 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 - A vehicle's inventories open from any distance, but items pass only near it (user). A tank's fuel is its item's charges, so it goes where the item goes (user).
 - The HUD shows the squad's vehicles, whoever is selected, and those of selected drivers of other squads. It works as the squad's portraits do: a click on a vehicle is one on its driver, and no vehicle moves when somebody gets in or out. The toolbar is for the selected drivers' vehicles (user).
 - The toolbar and the HUD are docks of the engine's Meitou interface, which its old interface doesn't have: nothing may be only there. A new setting needs a menu row too, a new button of the HUD a key, unbound by default (user).
-- The default rotor, the breakdown and the explosion are settled by ear: don't redo them without being asked. For any other sound, render it with `tools/EngineSound` and have it listened to before and after.
+- The default rotor, the breakdown, the explosion, the steam engine, the electric motor and the hum of charging are settled by ear: don't redo them without being asked. For any other sound, render it with `tools/EngineSound` and have it listened to before and after.
 
 ## Extension points
 Keep them general, and add a new one rather than a special case for one mod. `USING_FRAMEWORK.md` and `docs/` describe them for mod authors.
 - Events (`IVehicleListener`): raised inside the tick, so a listener is simulation code: deterministic, and its mod saves and hashes what it keeps.
 - Driving and seeing (`VehicleSystem.Claim`, `Raycast`, `SceneReady`): for features too specific for the framework, which a mod builds itself. When one can't be built with them, widen the access, don't add the feature.
-- Weapons (`IVehicleWeapon`, `IWeaponTargeting`), blast effects (`AddBlastEffect`), fuels (`AddFuel`), part motions (`VehiclePart.Motion`), track units (`WheelDefinition.Track`), fits by name (`VehicleDefinition.Templates`).
+- Weapons (`IVehicleWeapon`, `IWeaponTargeting`), blast effects (`AddBlastEffect`), fuels, water and carbon (`AddFuel`, `AddSupply`), part motions (`VehiclePart.Motion`), track units (`WheelDefinition.Track`), fits by name (`VehicleDefinition.Templates`).
 - Sounds: `EngineTone`, or a mod's own voice (`IEngineVoice`, `IRotorVoice`, `IOneShot`), always run behind `GuardedStream`.
 - Components (`AddComponent`): the engine gives a data phase only to a mod's own entry type, so each mod makes its records itself with `VehicleComponents.AddRecords`.
 - `Tether` (a line that pulls a body) and `Display/Rope` (a line drawn) know nothing of anchors, their first user: a crane or a tow line should use the same.
@@ -112,7 +121,7 @@ Keep them general, and add a new one rather than a special case for one mod. `US
 ## Mod and engine quirks
 - Content ids and resource names share one namespace with the game and every mod. The framework's own start with `vehicle_`.
 - The framework's texts go through `Texts.Tr`, a new one into all nine catalogs of `mod/locale/`. A mod's names are shown through `VehicleDefinition.Text`.
-- When a particle effect ends, its particles go with it: a one-burst effect needs an emitter `duration` and to be played as long as they live. A kept effect moves only while it emits, and a new tint restarts it.
+- A particle effect that ends stops emitting, and its particles live out where they are: a one-burst effect needs an emitter `duration`. A kept effect moves only while it emits, and a new tint restarts it.
 - A mod's mesh set that changes its number of meshes, or is left out for a frame, is made anew and fades in: keep a changing set at a fixed size, the unused ones shrunk to nothing.
 - The framework knows no vehicle mod, and the engine knows nothing of the framework. What the engine lacks is patched (`PATCHES.md`); propose an engine change to the owner first.
 

@@ -1,5 +1,5 @@
 # The vehicle window
-Every vehicle has a window (Vehicle info in its menu) with a tab for each thing it has: its condition, weapons, inventories, fuel, drive, electricity and parts. All of it is filled in from the definition. The one tab you lay out yourself is Parts, for a vehicle with [slots](components.md): a picture of the vehicle with a block for each slot round it. Without a picture the blocks stand in plain rows, which is fine to start with.
+Every vehicle has a window (Vehicle info in its menu) with a tab for each thing it has: its condition, weapons, inventories, fuel (a boiler or a battery where it runs on that), drive, electricity and parts. All of it is filled in from the definition. The one tab you lay out yourself is Parts, for a vehicle with [slots](components.md): a picture of the vehicle with a block for each slot round it. Without a picture the blocks stand in plain rows, which is fine to start with.
 
 ## The picture
 - A PNG of the vehicle from above: nose up, its right side on the right, on a transparent background.

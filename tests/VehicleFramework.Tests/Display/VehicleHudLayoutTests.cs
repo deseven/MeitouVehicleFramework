@@ -2,6 +2,7 @@ using Meitou.Data.Ui;
 using VehicleFramework.Display;
 using VehicleFramework.Tests.Definitions;
 using VehicleFramework.Vehicles;
+using TestDrives = VehicleFramework.Tests.Simulation.TestDrives;
 
 namespace VehicleFramework.Tests.Display;
 
@@ -19,15 +20,23 @@ public class VehicleHudLayoutTests
         VehicleHudLayout.Arrange(scene.Fleet.Vehicles, look, metrics ?? s_metrics)!;
 
     /// <summary>
-    /// <paramref name="count"/> vehicles of a squad's, by turns with every bar, with their health alone and without fuel.
+    /// <paramref name="count"/> vehicles of a squad's, by turns with fuel and ammunition, with their health alone, without fuel, getting up steam and
+    /// on batteries.
     /// </summary>
     static DrivenScene Drive(int count)
     {
         var scene = new DrivenScene();
         for (int i = 0; i < count; i++)
         {
-            bool fuel = i % 3 == 0, ammunition = i % 3 != 1;
-            scene.Drive(DrivenScene.Car, v => v with { Tanks = fuel ? [new(0, false, 60, 30, s_used)] : [], Fuel = fuel ? 30 : 0, AmmoFill = ammunition ? 0.25f : null });
+            int kind = i % 5;
+            scene.Drive(DrivenScene.Car, v => kind switch
+            {
+                0 => v with { Tanks = [new(0, FuelPool.Tanks, 60, 30, s_used)], Fuel = 30, AmmoFill = 0.25f },
+                1 => v,
+                2 => v with { AmmoFill = 0.25f },
+                3 => v.OnSteam(DriveViews.Heating) with { AmmoFill = 0.25f },
+                _ => v.OnBatteries(DriveViews.Unplugged),
+            });
         }
 
         return scene;
@@ -38,6 +47,11 @@ public class VehicleHudLayoutTests
     static float Right(UiRect r) => r.X + r.Width;
 
     static float Bottom(UiRect r) => r.Y + r.Height;
+
+    /// <summary>
+    /// All that is drawn or written of a vehicle.
+    /// </summary>
+    static IEnumerable<UiRect> Parts(HudCell c) => new[] { c.Name, c.Info, c.Driver }.Concat(c.Bars.SelectMany(b => new[] { b.Icon, b.Bar, b.Figure })).OfType<UiRect>();
 
     [Fact]
     public void ThereIsNothingToShowWithoutVehicles()
@@ -59,9 +73,9 @@ public class VehicleHudLayoutTests
     [Theory, InlineData(false), InlineData(true)]
     public void ALineHasTheDriverAndFiguresOnlyAndABlockTheRestToo(bool vertical)
     {
-        Assert.All(Plan(Drive(3), new(vertical, Compact: false)).Cells,
+        Assert.All(Plan(Drive(5), new(vertical, Compact: false)).Cells,
             c => Assert.True(c.Name is not null && c.Info is not null && c.Bars.All(b => b.Icon is not null)));
-        var lines = Plan(Drive(3), new(vertical, Compact: true)).Cells;
+        var lines = Plan(Drive(5), new(vertical, Compact: true)).Cells;
         Assert.All(lines, c => Assert.True(c.Name is null && c.Info is null && c.Bars.All(b => b.Icon is null && b.Mark is null)));
 
         // Whatever a vehicle has, a gauge's percentage stands at one place in its line.
@@ -85,12 +99,12 @@ public class VehicleHudLayoutTests
     {
         foreach (var look in s_looks)
         {
-            var plan = Plan(Drive(4), look, new(scale, nameLine, driverLine, percentage));
+            var plan = Plan(Drive(5), look, new(scale, nameLine, driverLine, percentage));
 
             List<UiRect> boxes =
             [
                 .. plan.Buttons,
-                .. plan.Cells.SelectMany(c => new[] { c.Name, c.Info, c.Driver }.Concat(c.Bars.SelectMany(b => new[] { b.Icon, b.Bar }))).OfType<UiRect>(),
+                .. plan.Cells.SelectMany(Parts),
             ];
             for (int i = 0; i < boxes.Count; i++)
             {
@@ -111,11 +125,13 @@ public class VehicleHudLayoutTests
     {
         foreach (var look in s_looks)
         {
-            var plan = Plan(Drive(4), look, new(scale, nameLine, driverLine, percentage));
+            var plan = Plan(Drive(5), look, new(scale, nameLine, driverLine, percentage));
             for (int i = 0; i < plan.Cells.Count; i++)
             {
                 var (frame, box) = (plan.Cells[i].Frame, plan.Cells[i].Box);
                 Assert.True(frame.X < box.X && frame.Y < box.Y && Right(frame) > Right(box) && Bottom(frame) > Bottom(box), $"{look}: {frame} round {box}");
+                Assert.All(Parts(plan.Cells[i]), part =>
+                    Assert.True(part.X >= box.X && part.Y >= box.Y && Right(part) <= Right(box) && Bottom(part) <= Bottom(box), $"{look}: {part} leaves {box}"));
                 Assert.True(frame is { X: >= 0, Y: >= 0 } && Right(frame) <= plan.Size.X && Bottom(frame) <= plan.Size.Y, $"{look}: {frame} leaves {plan.Size}");
                 foreach (var other in plan.Buttons.Concat(plan.Cells.Take(i).Select(c => c.Frame)))
                     Assert.True(frame.Intersect(other) is { Width: 0 } or { Height: 0 }, $"{look}: {frame} lies on {other}");
@@ -140,8 +156,8 @@ public class VehicleHudLayoutTests
     public void AVehicleHasTheGaugesOfWhatItHas(bool compact)
     {
         var scene = new DrivenScene();
-        scene.Drive(DrivenScene.Car, v => v with { Health = 0.8f, Fuel = 30, AmmoFill = 0, Tanks = [new(0, false, 40, 30, s_used), new(1, false, 50, 50, s_unused), new(2, true, 500, 100, s_unused)] });
-        scene.Drive(DrivenScene.Car, v => v with { FuelCargo = 100, Tanks = [new(0, true, 500, 100, s_unused)] });
+        scene.Drive(DrivenScene.Car, v => v with { Health = 0.8f, Fuel = 30, AmmoFill = 0, Tanks = [new(0, FuelPool.Tanks, 40, 30, s_used), new(1, FuelPool.Tanks, 50, 50, s_unused), new(2, FuelPool.Cargo, 500, 100, s_unused)] });
+        scene.Drive(DrivenScene.Car, v => v with { FuelCargo = 100, Tanks = [new(0, FuelPool.Cargo, 500, 100, s_unused)] });
         scene.Drive(TestVehicles.Car(), v => v with { AmmoFill = 0.5f });
         var cells = Plan(scene, new(Vertical: true, compact)).Cells;
 
@@ -149,6 +165,33 @@ public class VehicleHudLayoutTests
         Assert.Equal([(HudGauge.Health, 0.8f), (HudGauge.Fuel, 0.75f), (HudGauge.Ammunition, 0f)], cells[0].Bars.Select(b => (b.Gauge, b.Fill)));
         Assert.Equal([HudGauge.Health], cells[1].Bars.Select(b => b.Gauge));
         Assert.Equal([HudGauge.Health, HudGauge.Ammunition], cells[2].Bars.Select(b => b.Gauge));
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void WhateverAVehicleRunsOnHasAGaugeOfItsOwn(bool compact)
+    {
+        var scene = new DrivenScene();
+        scene.Drive(DrivenScene.Car, v => v.OnSteam(DriveViews.Heating, water: TestDrives.Water / 4, carbon: TestDrives.Carbon) with { AmmoFill = 1 });
+        scene.Drive(DrivenScene.Car, v => v.OnSteam(DriveViews.Hot));
+        scene.Drive(DrivenScene.Car, v => v.OnBatteries(DriveViews.Unplugged, charge: TestDrives.Charge / 5));
+        var cells = Plan(scene, new(Vertical: true, compact)).Cells;
+
+        // Half of the way from cold to the heat its engine works at.
+        Assert.Equal([(HudGauge.Health, 1f), (HudGauge.Water, 0.25f), (HudGauge.Carbon, 1f), (HudGauge.Ammunition, 1f), (HudGauge.Boiler, 0.5f)], cells[0].Bars.Select(b => (b.Gauge, b.Fill)));
+        Assert.Equal([HudGauge.Health, HudGauge.Water, HudGauge.Carbon], cells[1].Bars.Select(b => b.Gauge));
+        Assert.Equal([(HudGauge.Health, 1f), (HudGauge.Charge, 0.2f)], cells[2].Bars.Select(b => (b.Gauge, b.Fill)));
+        // Only the boiler's is a figure of its own and not a share; beside a bar it is written out.
+        Assert.Equal(compact ? [] : [HudGauge.Boiler], cells.SelectMany(c => c.Bars).Where(b => b.Figure is not null).Select(b => b.Gauge));
+    }
+
+    /// <summary>
+    /// Each more column would take room in every other vehicle's line too.
+    /// </summary>
+    [Fact]
+    public void FuelWaterAndChargeStandInOneColumnOfTheLines()
+    {
+        var lines = Plan(Drive(5), new(Vertical: true, Compact: true)).Cells;
+        Assert.Equal(3, lines.SelectMany(c => c.Bars.Where(b => b.Gauge is HudGauge.Fuel or HudGauge.Water or HudGauge.Charge)).GroupBy(b => b.Bar.X).Single().Count());
     }
 
     [Fact]

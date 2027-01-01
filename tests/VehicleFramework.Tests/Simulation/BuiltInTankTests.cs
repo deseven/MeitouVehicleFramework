@@ -10,8 +10,7 @@ namespace VehicleFramework.Tests.Simulation;
 /// capacity, come full with their switches on Use and Takes, the engine draws from the used ones together by what each holds (a pair stays
 /// in trim, one switched off is left alone), workers fill the taking ones and draw from the giving ones, a worker each at once or any number
 /// where the chassis' tanks are shared; their litres
-/// and switches go through a save and into the hash, an older save's single figure is spread over them by size with the default switches, and
-/// a vehicle without them saves as before.
+/// and switches go through a save and into the hash, and a vehicle without them saves as before.
 /// </summary>
 public class BuiltInTankTests
 {
@@ -273,30 +272,6 @@ public class BuiltInTankTests
         FuelTests.SetFuel(other, twin.Id, Half - 1, First);
         full.Run(2);
         Assert.NotEqual(full.Hash(), other.Hash());
-    }
-
-    /// <summary>
-    /// A save from before built-in tanks has the chassis' own litres as one figure and switches for its slots only: the figure is spread over
-    /// the tanks by their size and they keep their default switches.
-    /// </summary>
-    [Fact]
-    public void AnOlderSavesSingleFigureIsSpreadOverThemBySize()
-    {
-        using var sim = World(Uneven);
-        var id = sim.Spawn(Uneven.Id);
-        sim.RunSeconds(1);
-        var save = JsonNode.Parse(sim.Save())!;
-        var entry = save["Vehicles"]!.AsArray().First(v => v!["Definition"]!.GetValue<string>() == Uneven.Id)!.AsObject();
-        entry.Remove("BuiltIn");
-        entry["OwnFuel"] = 40;
-        entry["Uses"] = new JsonArray(TestVehicles.RackSlot);
-        entry["Gives"] = new JsonArray();
-        entry["Takes"] = new JsonArray(TestVehicles.RackSlot);
-
-        using var loaded = World(Uneven, System.Text.Encoding.UTF8.GetBytes(save.ToJsonString()));
-        var car = loaded.Get(id);
-        Assert.Equal([30f, 10f], Litres(car));
-        Assert.All(car.BuiltInTaps, tap => Assert.Equal(FuelTanks.BuiltInDefault, tap));
     }
 
     /// <summary>

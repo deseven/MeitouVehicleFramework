@@ -12,6 +12,9 @@ namespace VehicleFramework.Display;
 /// recent average (a throttle just opened). A hull's engine follows its way only as far as its screw works (none at idle). A hull whose
 /// screw is out of the water (<see cref="VehicleSnapshot.Immersion"/>, thrown off a crest) runs unloaded: its load goes, its speed runs
 /// up with its throttle, and the load comes back as a surge as it lands. Display only, by the frame.
+/// <para>An engine that turns only with what it drives (<see cref="EngineSoundDefinition.Direct"/>) has none of that: no start, idle, gears, slip or lag. It
+/// has a crank (<see cref="EngineCrank"/>), its speed is the crank's, and it turns with the vehicle whether it is on or not; its load is the power it gives
+/// (<see cref="Gives"/>).</para>
 /// </summary>
 sealed class EngineRevs
 {
@@ -66,6 +69,16 @@ sealed class EngineRevs
     const float ShiftSeconds = 0.25f, ShiftFall = 4, ShiftGap = 0.7f, DemandSeconds = 2, Slip = 0.35f;
 
     /// <summary>
+    /// The seconds a direct engine's load follows the power it gives over, those it does at the limit of its drive (<see cref="AtLimit"/>), and the load
+    /// under which it is none.
+    /// </summary>
+    const float GivesSeconds = 0.15f, LimitSeconds = 2, NoLoad = 0.01f;
+    /// <summary>
+    /// The share of its limit from which a drive counts as there: in a curve the outer wheels reach it before the vehicle does.
+    /// </summary>
+    const float NearLimit = 0.9f;
+
+    /// <summary>
     /// Gear <paramref name="gear"/>'s top as a share of the top speed, of <paramref name="gears"/> (the vehicle's gearing's, else 4):
     /// <see cref="GearTops"/> as a curve over the gears' places, straight to none under first.
     /// </summary>
@@ -91,6 +104,11 @@ sealed class EngineRevs
         /// </summary>
         public float Shifting, SinceShift = float.MaxValue, Demand;
         public int Gear;
+        /// <summary>
+        /// Whether the simulation has it on (<see cref="VehicleSnapshot.EngineOn"/>), and a direct engine's crank (null: any other's).
+        /// </summary>
+        public bool On = true;
+        public EngineCrank? Crank;
 
         public float RpmShare => Math.Clamp((Rpm - Sound.IdleRpm) / (Sound.MaxRpm - Sound.IdleRpm), 0, 1);
     }
@@ -105,34 +123,70 @@ sealed class EngineRevs
     /// </summary>
     readonly Dictionary<EngineKind, (float Up, float Down)> _pace = [];
     int _world = -1;
-
-    internal Engine? Of(VehicleId id) => _engines.GetValueOrDefault(id);
+    /// <summary>
+    /// When the last frame was drawn (ticks of the world; none yet: not a number).
+    /// </summary>
+    double _drawn = double.NaN;
 
     /// <summary>
-    /// Once a frame: the engines that run start (at idle) or follow their vehicle by the frame's game time; the others stop.
+    /// The engine <paramref name="id"/> has running (null: none, or it is off).
     /// </summary>
-    internal void Update(ModFrame frame)
+    internal Engine? Of(VehicleId id) => _engines.GetValueOrDefault(id) is { On: true } e ? e : null;
+
+    /// <summary>
+    /// The engine of <paramref name="id"/> that turns with what it drives, on or off (null: it has none such).
+    /// </summary>
+    internal Engine? Direct(VehicleId id) => _engines.GetValueOrDefault(id) is { Crank: not null } e ? e : null;
+
+    /// <summary>
+    /// Once a frame, before anything that reads it.
+    /// </summary>
+    internal void Update(ModFrame frame) =>
+        Update(frame.Snapshot, frame.PreviousSnapshot, frame.Alpha, (float)(frame.Seconds * frame.Speed), frame.WorldNumber);
+
+    /// <summary>
+    /// The engines that run start (at idle) or follow their vehicle by the frame's game time, <paramref name="seconds"/>; the others stop. The direct ones
+    /// follow it by how far on it is drawn, between <paramref name="before"/> and <paramref name="now"/> by <paramref name="alpha"/>.
+    /// </summary>
+    internal void Update(WorldSnapshot now, WorldSnapshot before, float alpha, float seconds, int world)
     {
-        if (_world != frame.WorldNumber)
+        if (_world != world)
         {
             _engines.Clear();
-            _world = frame.WorldNumber;
+            (_world, _drawn) = (world, double.NaN);
         }
 
-        float seconds = (float)(frame.Seconds * frame.Speed);
+        long ticks = Math.Max(0, now.Tick - before.Tick);
+        double drawn = now.Tick - ticks * (1 - (double)alpha);
+        var time = new DrawnTime(alpha, ticks * now.Clock.TickSeconds, double.IsNaN(_drawn) ? 0 : (float)((drawn - _drawn) * now.Clock.TickSeconds));
+        _drawn = drawn;
         _seen.Clear();
-        foreach (var v in frame.Snapshot.Vehicles)
+        foreach (var v in now.Vehicles)
         {
-            if (v.Definition.EngineSound is not { } sound || !v.EngineOn) continue;
+            if (v.Definition.EngineSound is not { } sound) continue;
 
-            if (!_engines.TryGetValue(v.Id, out var e) || !SameEngine(e.Sound, sound)) _engines[v.Id] = e = new Engine(sound);
-            e.Sound = sound;
-            Follow(e, v, seconds, v.Definition.Medium == VehicleMedium.Water && v.Flight is null ? v.Immersion : 1);
+            bool direct = sound.Direct > 0;
+            if (direct ? v.Destroyed : !v.EngineOn) continue;
+
+            var had = _engines.GetValueOrDefault(v.Id);
+            var e = had is not null && SameEngine(had.Sound, sound) ? had : _engines[v.Id] = new Engine(sound) { Crank = had?.Crank };
+            (e.Sound, e.On) = (sound, v.EngineOn);
+            float screw = v.Definition.Medium == VehicleMedium.Water && v.Flight is null ? v.Immersion : 1;
+            if (direct) Turn(e, v, Was(before, v.Id), time, screw);
+            else Follow(e, v, seconds, screw);
             _seen.Add(v.Id);
         }
 
         if (_seen.Count != _engines.Count)
             foreach (var id in _engines.Keys.Where(id => !_seen.Contains(id)).ToArray()) _engines.Remove(id);
+    }
+
+    static VehicleSnapshot? Was(WorldSnapshot before, VehicleId id)
+    {
+        foreach (var v in before.Vehicles)
+            if (v.Id == id) return v;
+
+        return null;
     }
 
     /// <summary>
@@ -168,6 +222,73 @@ sealed class EngineRevs
         e.Load = v.Flight is null ? load : e.Load + (load - e.Load) * MathF.Min(1, seconds / FlightLoadSeconds);
         e.AverageLoad += (e.Load - e.AverageLoad) * MathF.Min(1, seconds / SurgeSeconds);
         e.Surge = MathF.Max(0, e.Load - e.AverageLoad);
+    }
+
+    /// <summary>
+    /// One frame of a direct engine (<see cref="EngineSoundDefinition.Direct"/>).
+    /// </summary>
+    void Turn(Engine e, VehicleSnapshot v, VehicleSnapshot? before, DrawnTime time, float screw)
+    {
+        var (sound, crank) = (e.Sound, e.Crank ??= new EngineCrank());
+        if (v.Definition.Medium == VehicleMedium.Ground && v.Definition.Wheels.Any(static w => w.Driven)) crank.Roll(v, before, time, sound.Direct);
+        else crank.Run(Geared(e, v, time.Seconds, screw), time.Seconds);
+
+        e.Rpm = MathF.Abs(crank.Speed) * 60;
+        float gives = v.EngineOn ? Gives(v) * screw : 0, over = v.Flight is not null ? FlightLoadSeconds : AtLimit(v) ? LimitSeconds : GivesSeconds;
+        e.Load += (gives - e.Load) * Math.Clamp(time.Seconds / over, 0, 1);
+        if (gives == 0 && e.Load < NoLoad) e.Load = 0;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="v"/> is driven as fast as its drive goes (<see cref="TopSpeeds.DriveLimit"/>). The drive goes on and off there from step to step
+    /// to hold that speed, by chance as it is seen: what it gives is the average of it.
+    /// </summary>
+    static bool AtLimit(VehicleSnapshot v) =>
+        v.Throttle != 0 && v.Speed * MathF.Sign(v.Throttle) > NearLimit * (v.Throttle < 0 ? TopSpeeds.Astern(v.Definition) : TopSpeeds.DriveLimit(v.Definition));
+
+    /// <summary>
+    /// How fast a direct engine turns (turns a second, negative astern) that drives no wheels: with a helicopter's rotor; else, as what it drives has no speed
+    /// of its own, its top speed's share that any engine heads for with an airship's propellers or a hull's screw (<see cref="TargetRpm"/>), or that
+    /// legs walk at.
+    /// </summary>
+    static float Geared(Engine e, VehicleSnapshot v, float seconds, float screw)
+    {
+        var (sound, flight) = (e.Sound, v.Definition.Flight);
+        if (v.Flight is { } flies && flight is { Gas: null })
+            foreach (var rotor in flight.Rotors)
+                if (rotor.Drive == RotorDrive.Lift) return rotor.Rpm / 60 * flies.Rotor * sound.Direct;
+
+        float top = sound.MaxRpm / 60;
+        if (v.Definition.Medium == VehicleMedium.Ground) return v.Definition.TopSpeed > 0 ? top * Math.Clamp(v.Speed / v.Definition.TopSpeed, -1, 1) : 0;
+
+        float share = (TargetRpm(e, v, sound, seconds) - sound.IdleRpm) / (sound.MaxRpm - sound.IdleRpm);
+        if (screw < 1) share = Unloaded(share, v.Throttle, screw);
+        return (v.Flight?.Thrust ?? v.Throttle) < 0 ? -top * share : top * share;
+    }
+
+    /// <summary>
+    /// The power a direct engine gives now as a share of the most it has (0 to 1), which is its load: 0 as it rolls along or brakes. Under the speed at which
+    /// wheels are pulled the hardest (<see cref="TopSpeeds.PullSpeed"/>) it is how hard they are: no power is given at a standstill, but that is where a
+    /// steam engine beats the hardest.
+    /// </summary>
+    internal static float Gives(VehicleSnapshot v)
+    {
+        var d = v.Definition;
+        if (v.Flight is { } flies) return d.Flight is { Gas: not null } ? MathF.Min(1, MathF.Abs(flies.Thrust)) : MathF.Pow(Math.Clamp(flies.Lift, 0, 1), 1.5f);
+
+        float most = d.Power.Watts * VehicleDynamics.UnitsPerWatt, least = TopSpeeds.PullSpeed(d), gives = 0;
+        if (d.Medium != VehicleMedium.Ground || !(most > 0) || !d.Wheels.Any(static w => w.Driven)) return Math.Clamp(MathF.Abs(v.Throttle), 0, 1);
+
+        foreach (var wheel in v.Wheels)
+        {
+            var (drive, forward) = (wheel.Forces.Drive, wheel.Forces.Forward);
+            // One that turns against its drive brakes.
+            if (drive * forward < 0 && MathF.Abs(forward) > least) continue;
+
+            gives += MathF.Abs(drive) * MathF.Max(MathF.Abs(forward), least);
+        }
+
+        return Math.Clamp(gives / most, 0, 1);
     }
 
     /// <summary>

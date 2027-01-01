@@ -22,9 +22,13 @@ internal static class GroundPaths
     const int Side = 128;
     const float Lean = 0.35f;
     /// <summary>
-    /// The room kept round the body past its half width (units), how much farther out the ground still costs more, and the most it costs there.
+    /// The room kept round the body past its half width (units).
     /// </summary>
-    const float Margin = 12, Comfort = 40, ComfortCost = 4;
+    internal const float Margin = 12;
+    /// <summary>
+    /// How much farther out than that the ground still costs more (units), and the most it costs there.
+    /// </summary>
+    const float Comfort = 40, ComfortCost = 4;
     /// <summary>
     /// What a step costs on the way out from too near a closed cell, and what ground the vehicle cannot turn onto costs.
     /// </summary>

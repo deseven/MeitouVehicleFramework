@@ -57,7 +57,7 @@ internal static class HullEvasion
             v.EvadeHold = MathF.Max(0, v.EvadeHold - dt);
             if (v.EvadeHold <= 0) v.EvadeSide = 0;
             v.HelmRoom = float.MaxValue;
-            if (v.Definition.Medium != VehicleMedium.Water || v.Route.Goal is null || v.Route.Steering || v.Driver.IsNone || v.Carrier is not null) continue;
+            if (v.Definition.Medium != VehicleMedium.Water || v.Route.Goal is null || v.Route.Steering || v.Driver.IsNone || v.Carrier is not null || v.Awaits) continue;
 
             // Sliding or backing to a point close by (VehicleDriver.Manoeuvre): no turning off its way, only the room it has that way.
             if (v.Route is { Helm: Helm.Strafe or Helm.Astern, Goal: { } point })

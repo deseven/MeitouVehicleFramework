@@ -9,7 +9,8 @@ namespace VehicleFramework.Audio;
 /// The vehicles' engine sounds a vehicle whose definition has an <see cref="EngineSoundDefinition"/>
 /// runs an <see cref="EngineSynth"/> of its kind on a sound object of its own at its origin while it has a driver and is not broken, the
 /// <see cref="MaxEngines"/> nearest to the ears within its reach, its speed and load the running engine's (<see cref="EngineRevs"/>). It
-/// starts and stops with a short fade. Display only, by the frame (<see cref="ModContext.Streams"/>).
+/// starts and stops with a short fade. One that turns only with its wheels plays while there is something of it to hear (<see cref="Heard"/>). Beside them
+/// the vehicles that charge (<see cref="VehicleChargeAudio"/>). Display only, by the frame (<see cref="ModContext.Streams"/>).
 /// </summary>
 sealed class VehicleEngineAudio(ModContext mod, SoundGroup sounds, EngineRevs revs)
 {
@@ -20,6 +21,13 @@ sealed class VehicleEngineAudio(ModContext mod, SoundGroup sounds, EngineRevs re
     /// </summary>
     const float RadiusMargin = 1.1f;
     const float FadeSeconds = 0.4f;
+    /// <summary>
+    /// A direct engine that turns slower than this (rpm) stands, and how hot (<see cref="SteamExhaust.Heat"/>) a boiler whose fire is out is still heard:
+    /// until its water stops bubbling (<see cref="SteamVoice"/>).
+    /// </summary>
+    const float StandingRpm = 1, Bubbles = 0.25f;
+
+    readonly VehicleChargeAudio _charging = new(mod, sounds);
 
     sealed class SynthVoice(EngineSynth synth) : IEngineVoice
     {
@@ -59,7 +67,15 @@ sealed class VehicleEngineAudio(ModContext mod, SoundGroup sounds, EngineRevs re
         Gather(frame.Snapshot);
         StopUnwanted();
         foreach (var (v, _) in _wanted) Follow(v);
+        _charging.Update(frame);
     }
+
+    /// <summary>
+    /// Whether <paramref name="engine"/> is to be heard of <paramref name="v"/>, which turns only with its wheels (<see cref="EngineRevs.Direct"/>):
+    /// it turns or pulls, or its boiler has a fire or is hot. Else it is silent, and leaves its place to another that isn't.
+    /// </summary>
+    internal static bool Heard(VehicleSnapshot v, EngineRevs.Engine engine) =>
+        engine.Rpm >= StandingRpm || engine.Load > 0 || v.Boiler is { } boiler && (boiler.Fire > 0 || SteamExhaust.Heat(boiler) >= Bubbles);
 
     void Reset()
     {
@@ -76,7 +92,7 @@ sealed class VehicleEngineAudio(ModContext mod, SoundGroup sounds, EngineRevs re
         _wanted.Clear();
         foreach (var v in snapshot.Vehicles)
         {
-            if (v.Definition.EngineSound is not { } engine || revs.Of(v.Id) is null) continue;
+            if (v.Definition.EngineSound is not { } engine || !(revs.Direct(v.Id) is { } direct ? Heard(v, direct) : revs.Of(v.Id) is not null)) continue;
 
             float d2 = sounds.HeardDistanceSquared(v.Position);
             float radius = engine.Reach * RadiusMargin;
@@ -109,20 +125,29 @@ sealed class VehicleEngineAudio(ModContext mod, SoundGroup sounds, EngineRevs re
     void Follow(VehicleSnapshot v)
     {
         var engine = v.Definition.EngineSound!;
-        if (revs.Of(v.Id) is not { } running) return;
-        if (!_running.TryGetValue(v.Id, out var r))
+        if ((revs.Direct(v.Id) ?? revs.Of(v.Id)) is not { } running) return;
+
+        _running.TryGetValue(v.Id, out var r);
+        var voice = r?.Voice ?? new GuardedStream<IEngineVoice>(() => engine.Voice is { } make
+            ? make(Rate)
+            : new SynthVoice(new EngineSynth(Rate, engine.Tone ?? EngineTone.For(engine.Kind), engine.IdleRpm, engine.MaxRpm, engine.Turbo)),
+            $"the engine sound of {v.Definition.Id}");
+        // A new one before it plays: a boiler is heard as hot as it is from the start, not hissing like a ready one first.
+        voice.Set(told =>
         {
-            var voice = new GuardedStream<IEngineVoice>(() => engine.Voice is { } make
-                ? make(Rate)
-                : new SynthVoice(new EngineSynth(Rate, engine.Tone ?? EngineTone.For(engine.Kind), engine.IdleRpm, engine.MaxRpm, engine.Turbo)),
-                $"the engine sound of {v.Definition.Id}");
+            (told.Rpm, told.Load) = (running.Rpm, running.Load);
+            if (running.Crank is { } crank) told.Crank = crank.Place;
+            told.Heat = v.Boiler is { } boiler ? SteamExhaust.Heat(boiler) : 1;
+            if (v.Boiler is { Fire: var fire }) told.Fire = fire;
+        });
+        if (r is null)
+        {
             if (sounds.Play(voice, Rate, v.Position, engine.VolumeDb, engine.Reach) is not { } stream) return;
 
             _running[v.Id] = r = new Running(stream, voice, engine);
         }
 
         sounds.Move(r.Stream, v.Position);
-        r.Voice.Set(voice => (voice.Rpm, voice.Load) = (running.Rpm, running.Load));
-        r.Voice.Report(mod);
+        voice.Report(mod);
     }
 }

@@ -28,6 +28,23 @@ static class Sound
         return (float)Math.Sqrt(sum / Math.Max(1, samples.Length));
     }
 
+    /// <summary>
+    /// The bytes <paramref name="play"/> allocates on this thread: the least of a few goes, since a full collection that the tests beside it cause in
+    /// one makes the runtime count up to 8 KB nobody allocated.
+    /// </summary>
+    public static long Allocated(Action play)
+    {
+        long least = long.MaxValue;
+        for (int go = 0; go < 5 && least > 0; go++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            play();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        return least;
+    }
+
     public static bool AllFinite(ReadOnlySpan<float> samples)
     {
         foreach (float s in samples)

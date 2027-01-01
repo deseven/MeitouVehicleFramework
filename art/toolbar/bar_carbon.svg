@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="lumps">
+      <path d="M7 46L13 37L24 38L27 49L20 57L9 56Z"/>
+      <path d="M37 49L41 38L51 37L57 46L54 57L42 57Z"/>
+      <path d="M20 20L26 8L38 7L45 17L40 27L27 27Z"/>
+    </g>
+  </defs>
+  <use href="#lumps" fill="#000" stroke="#000" stroke-width="11"/>
+  <use href="#lumps" fill="#fff" stroke="#fff" stroke-width="5"/>
+  <path fill="none" stroke="#000" stroke-width="3" d="M28 20L33 14L40 16M14 49L18 44L23 45M44 49L48 44L53 46"/>
+</svg>

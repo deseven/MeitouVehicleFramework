@@ -10,14 +10,15 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
-/// The engine of a vehicle with powered buildings, batteries and generators on its deck: what of them its driver runs it for.
+/// The engine of a vehicle with powered buildings, batteries and generators on its deck: what of them its driver runs it for; and what of them an
+/// electric one's own batteries feed.
 /// </summary>
 public class DeckPowerTests
 {
     const string Base = "test-base";
     const float PastIdle = VehicleEngines.IdleMost + 2, Makes = 10, Draw = 5, Rate = 10, Store = 40;
 
-    static readonly VehicleDefinition Lorry = new(Base)
+    internal static readonly VehicleDefinition Lorry = new(Base)
     {
         Name = "Base", Size = new Vector3(100, 10, 300), Mass = 50_000, Health = 5000,
         Power = VehiclePower.Engine(500_000) with { Generates = Makes },
@@ -29,9 +30,15 @@ public class DeckPowerTests
         Ramp = new RampDefinition(new Vector3(0, 4.5f, -150), 60, 50) { Side = RampSide.Back, Slides = true, Lowered = 0.35f, Seconds = 1 },
     };
 
-    static (SimWorld Sim, Vehicle V, CharacterId Driver) World()
+    static readonly VehicleDefinition ElectricLorry = Lorry with
     {
-        var sim = new SimWorld(definitions: new Dictionary<string, VehicleDefinition>(TestVehicles.All) { [Base] = Lorry });
+        Power = VehiclePower.Engine(500_000) with { Electric = new ElectricDrive() },
+        Slots = [new SlotDefinition(TestDrives.BatterySlot) { Name = "Battery", Kind = "battery", Width = 2, Height = 2, Stock = TestDrives.Battery }],
+    };
+
+    static (SimWorld Sim, Vehicle V, CharacterId Driver) World(VehicleDefinition? lorry = null)
+    {
+        var sim = new SimWorld(definitions: new Dictionary<string, VehicleDefinition>(TestVehicles.All) { [Base] = lorry ?? Lorry }, components: TestDrives.Components);
         var v = sim.Get(sim.Spawn(Base));
         sim.RunSeconds(1);
         sim.Send(tick => new RampOrder(v.Id, true) { Tick = tick });
@@ -43,7 +50,7 @@ public class DeckPowerTests
     /// A machine on the deck of <paramref name="v"/>: a consumer (a negative <paramref name="output"/>), a generator or, with a
     /// <paramref name="store"/> (seconds at its rate), a battery. Set up as the game's power step does from its records, which the test world lacks.
     /// </summary>
-    static Machine Put(SimWorld sim, Vehicle v, int number, float output, float store = 0, float charge = 0)
+    internal static Machine Put(SimWorld sim, Vehicle v, int number, float output, float store = 0, float charge = 0)
     {
         string id = $"{number}-zone0.0-INGAME";
         var site = new BuildSite { Id = id, Record = "test-machine", Materials = [], Complete = true };
@@ -159,5 +166,36 @@ public class DeckPowerTests
         Assert.True(sim.Seat(v.Id, driver, 0));
         GetOut(sim, driver);
         Assert.False(v.EngineOn);
+    }
+
+    /// <summary>
+    /// With nobody aboard it gives what the deck's generator leaves uncovered, a kilowatt a unit, and the battery built there keeps its charge for
+    /// when its own are empty.
+    /// </summary>
+    [Fact]
+    public void AnElectricOneFeedsItsDeckAfterTheGeneratorsAndBeforeTheBatteriesThere()
+    {
+        const float Wind = 2;
+        var (sim, v, _) = World(ElectricLorry);
+        using var _ = sim;
+        var building = Put(sim, v, 1, -Draw);
+        Put(sim, v, 2, Wind);
+        var battery = Put(sim, v, 3, Rate, Store, Store / 2);
+        double before = TestDrives.Left(v, FuelPool.Battery);
+        float charge = battery.Charge;
+
+        sim.RunSeconds(60);
+
+        Assert.True(building.HasPower);
+        Assert.False(v.EngineOn);
+        Assert.Equal((Draw - Wind) * 60 / 3600, before - TestDrives.Left(v, FuelPool.Battery), 1e-3);
+        Assert.Equal(charge, battery.Charge);
+
+        TestDrives.Fill(sim, v, FuelPool.Battery, 0);
+        sim.RunSeconds(10);
+        Assert.True(building.HasPower);
+        Assert.Equal(charge - 10 * (Draw - Wind) / Rate, battery.Charge, 0.1f);
+        sim.RunSeconds(charge * Rate / (Draw - Wind));
+        Assert.False(building.HasPower);
     }
 }

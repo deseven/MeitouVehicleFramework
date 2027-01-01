@@ -49,7 +49,7 @@ static readonly RampDefinition[] BargeRamps =
 
 ## What the player can do there
 - **Characters** walk on with a move order, stay on their feet while the vehicle drives, use beds, seats and turrets built there, and put captives in cages.
-- **Buildings** are built on the open deck and travel with the vehicle. Their power comes from [the vehicle](fuel-and-electricity.md#electricity).
+- **Buildings** are built on the open deck and travel with the vehicle. Their power comes from [the vehicle](fuel-steam-and-electricity.md#electricity-aboard), and electric vehicles standing there can be plugged in to it.
 - **Vehicles** ordered onto the deck wait their turn, drive up and park; ordered away, they leave by the ramp nearest their goal.
 
 ## Pitfalls

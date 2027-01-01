@@ -24,8 +24,8 @@ public static class VehicleComponents
     public static string Key(VehicleId id) => Prefix + id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// An ITEM record for each of <paramref name="components"/>, from its definition: name, footprint, weight, value, a tank's litres as its
-    /// charges (<see cref="FuelTanks"/>), its mesh (also on the ground) and its icon: the picture the mod ships as <c>icons/&lt;component id&gt;.png</c> in its folder, else one the
+    /// An ITEM record for each of <paramref name="components"/>, from its definition: name, footprint, weight, value, a tank's litres (what any
+    /// store holds) as its charges (<see cref="FuelTanks"/>), its mesh (also on the ground) and its icon: the picture the mod ships as <c>icons/&lt;component id&gt;.png</c> in its folder, else one the
     /// game draws from the mesh (<see cref="ComponentDefinition.Icon"/>). Called from the mod's own data phase (<c>IModDataPhase.EditData</c>: the engine
     /// gives one only to the mod's entry type, so the framework cannot do it for its mods), with the definitions the mod registers
     /// later (<see cref="VehicleFrameworkMod.AddComponent"/>).
@@ -54,7 +54,7 @@ public static class VehicleComponents
         record.Ints["inventory footprint height"] = c.Height;
         record.Ints["value"] = c.Value;
         record.Ints["stackable"] = 1;
-        if (c.Fuel + c.FuelCargo > 0) record.Floats[ChargesField] = c.Fuel + c.FuelCargo;
+        if (c.Holds > 0) record.Floats[ChargesField] = c.Holds;
         // A picture the mod ships is found by its name in the game's icons, which a mod's icons folder is part of.
         record.Bools["auto icon image"] = !shipped;
         if (shipped) record.Filenames["icon"] = c.Id + IconExtension;
@@ -125,7 +125,7 @@ public static class VehicleComponents
 
     /// <summary>
     /// A new item of <paramref name="component"/>: the game's, from its record (<paramref name="items"/>), else (a world without the
-    /// game's data, or a mod that added no record) one with what the definition says. A tank is full.
+    /// game's data, or a mod that added no record) one with what the definition says. A tank, or any other store, is full.
     /// </summary>
     internal static ItemInstance Item(ItemFactory? items, ComponentDefinition component) =>
         items?.Create(component.Id) ?? new ItemInstance
@@ -136,8 +136,8 @@ public static class VehicleComponents
             Width = component.Width,
             Height = component.Height,
             UnitWeight = component.Weight,
-            Charges = MathF.Max(component.Fuel + component.FuelCargo, 1),
-            MaxCharges = MathF.Max(component.Fuel + component.FuelCargo, 1),
+            Charges = MathF.Max(component.Holds, 1),
+            MaxCharges = MathF.Max(component.Holds, 1),
         };
 
     /// <summary>

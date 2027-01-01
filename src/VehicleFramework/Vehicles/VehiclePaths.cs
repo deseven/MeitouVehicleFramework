@@ -236,11 +236,14 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         // A convoy's way is its widest member's, and where it ends there is room for all of them; one of several sent each to a spot of
         // its own needs room for itself only, off the others' spots (each of them sized for all, several ended on one spot).
         float halfWidth = v.Definition.HalfWidth, area = 0;
+        // It goes into the shallows to draw water only when all of its convoy do: they stand beside it.
+        bool draws = true;
         var taken = new List<GroundPaths.Block>();
         foreach (var other in vehicles)
         {
             if (other != v && (v.Convoy == 0 || other.Convoy != v.Convoy)) continue;
 
+            draws &= VehicleWater.Draws(other.Definition);
             halfWidth = MathF.Max(halfWidth, other.Definition.HalfWidth);
             area += (other.Definition.Size.X + FootprintPad) * (other.Definition.Size.Z + FootprintPad);
             if (other != v && other.Definition.Medium == VehicleMedium.Ground && other.Route.Goal is { } spot && spot != goal)
@@ -255,7 +258,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         if (!_worlds.TryGetValue(deep, out var world)) _worlds[deep] = world = new TripPaths.Map(Terrain, Kinds, Roads, deep);
         _world = world;
         var ask = new RoutePlanner.Ask(from, forward, goal, halfWidth, VehicleDriver.TurnRadius(v, goal), ClimbLimits.Of(v, vehicles),
-            Roads, Blocks(v, vehicles, tick)) { TopSpeed = v.Definition.TopSpeed, Length = v.Definition.Size.Z, Room = room, Circle = VehicleDriver.TurningCircle(v.Definition), Taken = taken, Placed = v.Route.Placed, Tilt = Stability.Across(MathF.Min(v.Tip, Stability.Tip(v.Definition))), Limit = SearchLimit() };
+            Roads, Blocks(v, vehicles, tick)) { TopSpeed = v.Definition.TopSpeed, Length = v.Definition.Size.Z, Room = room, Circle = VehicleDriver.TurningCircle(v.Definition), Taken = taken, Placed = v.Route.Placed, Water = draws && v.Route is { Placed: false, Final: null } ? goal : null, Tilt = Stability.Across(MathF.Min(v.Tip, Stability.Tip(v.Definition))), Limit = SearchLimit() };
 
         // Every core but two works on a plan: the game's own threads keep theirs.
         int workers = synchronous ? 1 : Math.Max(1, Environment.ProcessorCount - SparedCores);
@@ -531,14 +534,14 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             hold = new WaterPaths.Hold(MathF.Max(hold.Depth, theirs.Depth), MathF.Max(hold.Clearance, theirs.Clearance), MathF.Max(hold.Top, theirs.Top), MathF.Max(hold.Turn, theirs.Turn));
         }
 
-        // The hulls that lie still with nowhere to go, or until their turn in a column comes, are closed water (those under way are kept clear of as they come, HullEvasion).
+        // The hulls that lie still with nowhere to go, or until their turn in a column comes or their steam is up, are closed water (those under way are kept clear of as they come, HullEvasion).
         // So are its own convoy's that have not set off yet: they leave one at a time, and the convoy's route is laid before any of them waits.
         var blocks = new List<WaterPaths.Block>();
         foreach (var other in vehicles)
         {
             if (other == v || other.Definition.Medium != VehicleMedium.Water || other.Carrier is not null) continue;
             bool fellow = v.Convoy != 0 && other.Convoy == v.Convoy;
-            if (other.Route.Goal is not null && !other.Route.Lying && !fellow || other.GroundSpeed >= ParkedSpeed) continue;
+            if (other.Route.Goal is not null && !other.Route.Lying && !other.Awaits && !fellow || other.GroundSpeed >= ParkedSpeed) continue;
 
             var size = other.Definition.Size;
             int count = Math.Max(1, (int)MathF.Ceiling(size.Z / size.X));

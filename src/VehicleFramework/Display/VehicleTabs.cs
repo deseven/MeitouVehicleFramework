@@ -4,7 +4,8 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicle window's tabs, in the order they stand in.
+/// The vehicle window's tabs, in the order they stand in. Fuel is the one on whatever the vehicle runs on (<see cref="EnergyTab"/>), so that it stays
+/// open from one vehicle to another.
 /// </summary>
 enum VehicleTab
 {
@@ -47,17 +48,17 @@ sealed class VehicleTabs
     {
         VehicleTab.Weapons => WeaponsTab.Rows(v).Count > 0,
         VehicleTab.Inventory => v.Stores.Length > 0,
-        VehicleTab.Fuel => v.Definition.Fuelled || v.Definition.FuelCargoCapacity > 0,
+        VehicleTab.Fuel => v.Definition.Fuelled || v.Definition.FuelCargoCapacity > 0 || EnergyTab.Has(v),
         VehicleTab.Electricity => VehicleWindow.Electricity(v).Any(),
         VehicleTab.Parts => v.Slots.Any(s => s.Slot.Host is null),
         _ => true,
     };
 
-    internal static string Caption(VehicleTab tab) => tab switch
+    internal static string Caption(VehicleSnapshot v, VehicleTab tab) => tab switch
     {
         VehicleTab.Weapons => Texts.Tr("Weapons"),
         VehicleTab.Inventory => Texts.Tr("Inventory"),
-        VehicleTab.Fuel => Texts.Tr("Fuel"),
+        VehicleTab.Fuel => EnergyTab.Has(v) ? EnergyTab.Caption(v) : Texts.Tr("Fuel"),
         VehicleTab.Drive => Texts.Tr("Drive"),
         VehicleTab.Electricity => Texts.Tr("Electricity"),
         VehicleTab.Parts => Texts.Tr("Parts"),
@@ -91,14 +92,14 @@ sealed class VehicleTabs
     }
 
     /// <summary>
-    /// The tabs' buttons in a row <paramref name="width"/> by <paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>), the spare
-    /// ones hidden; the tab open.
+    /// The buttons of <paramref name="v"/>'s <paramref name="tabs"/> in a row <paramref name="width"/> by <paramref name="height"/> at
+    /// (<paramref name="x"/>, <paramref name="y"/>), the spare ones hidden; the tab open.
     /// </summary>
-    internal VehicleTab Bind(UiWindowBind bind, IReadOnlyList<VehicleTab> tabs, float x, float y, float width, float height)
+    internal VehicleTab Bind(UiWindowBind bind, VehicleSnapshot v, IReadOnlyList<VehicleTab> tabs, float x, float y, float width, float height)
     {
         var b = bind.Bindings;
         var open = Open(tabs);
-        string[] captions = [.. tabs.Select(t => Caption(t).ToUpperInvariant())];
+        string[] captions = [.. tabs.Select(t => Caption(v, t).ToUpperInvariant())];
         float[] widths = Widths([.. captions.Select(c => bind.TextSize(c, VehicleWindowLayout.CaptionFont).X)], width);
         for (int i = 0; i < s_all.Length; i++)
         {

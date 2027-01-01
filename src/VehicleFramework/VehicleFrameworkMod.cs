@@ -40,6 +40,11 @@ public sealed class VehicleFrameworkMod : IMod
     /// </summary>
     public const string GameFuel = "1514-gamedata.base";
     public const float GameFuelLitres = 1;
+    /// <summary>
+    /// The game's own Water and Carbon and what one holds, by its weight: supplies from the start as well (<see cref="AddSupply"/>).
+    /// </summary>
+    public const string GameWater = "1914-gamedata.base", GameCarbon = "42328-changes_otto.mod";
+    public const float GameWaterLitres = 10, GameCarbonKilograms = 2;
 
     /// <summary>
     /// The merged game data (null before <see cref="Initialize"/>), which a fuel item's record is checked against.
@@ -54,18 +59,48 @@ public sealed class VehicleFrameworkMod : IMod
     public IReadOnlyDictionary<string, float> Fuels => _fuels;
 
     /// <summary>
+    /// The items that fill water tanks and carbon stores: what one holds (litres, kilograms) by item record id.
+    /// </summary>
+    readonly Dictionary<string, float> _waters = new(StringComparer.Ordinal) { [GameWater] = GameWaterLitres },
+        _carbons = new(StringComparer.Ordinal) { [GameCarbon] = GameCarbonKilograms };
+
+    /// <summary>
+    /// The items a vehicle's stores of <paramref name="supply"/> are filled from: what one holds (litres of fuel or water, kilograms of carbon) by
+    /// item record id.
+    /// </summary>
+    public IReadOnlyDictionary<string, float> Supplies(Supply supply) => Registered(supply);
+
+    Dictionary<string, float> Registered(Supply supply) => supply switch
+    {
+        Supply.Fuel => _fuels,
+        Supply.Water => _waters,
+        Supply.Carbon => _carbons,
+        _ => throw new ArgumentOutOfRangeException(nameof(supply), supply, "No such supply."),
+    };
+
+    /// <summary>
     /// An item that is fuel: one of the ITEM record <paramref name="record"/> is worth <paramref name="litres"/>, poured into a vehicle's tanks
     /// whole by refuelling, once they have room for all of it (the game's own, <see cref="GameFuel"/>, is one already). Called from a mod's
     /// <see cref="IMod.Initialize"/>. A blank record, litres that are not positive, a record the game's data lacks or one registered already
     /// throws (refusing that mod).
     /// </summary>
-    public void AddFuel(string record, float litres)
+    public void AddFuel(string record, float litres) => AddSupply(Supply.Fuel, record, litres);
+
+    /// <summary>
+    /// An item that fills a vehicle's stores of <paramref name="supply"/>, as <see cref="AddFuel"/> has one fill its fuel tanks: one of the ITEM record
+    /// <paramref name="record"/> holds <paramref name="amount"/> (litres of fuel or water, kilograms of carbon). The game's own of each kind is
+    /// one already (<see cref="GameFuel"/>, <see cref="GameWater"/>, <see cref="GameCarbon"/>). Called from a mod's <see cref="IMod.Initialize"/>.
+    /// A blank record, an amount that is not positive, a record the game's data lacks or one registered already for that supply throws (refusing
+    /// that mod).
+    /// </summary>
+    public void AddSupply(Supply supply, string record, float amount)
     {
-        if (string.IsNullOrWhiteSpace(record)) throw new ArgumentException("A fuel item needs its record's id.", nameof(record));
-        if (!(litres > 0) || !float.IsFinite(litres)) throw new ArgumentException($"Fuel item '{record}': its litres must be positive.", nameof(litres));
+        var registered = Registered(supply);
+        if (string.IsNullOrWhiteSpace(record)) throw new ArgumentException($"A {supply} item needs its record's id.", nameof(record));
+        if (!(amount > 0) || !float.IsFinite(amount)) throw new ArgumentException($"{supply} item '{record}': what it holds must be positive.", nameof(amount));
         if (_data is not null && _data.Find(record) is null)
-            throw new ArgumentException($"Fuel item '{record}': its record must be in the game's data.", nameof(record));
-        if (!_fuels.TryAdd(record, litres)) throw new InvalidOperationException($"The fuel item '{record}' is registered already.");
+            throw new ArgumentException($"{supply} item '{record}': its record must be in the game's data.", nameof(record));
+        if (!registered.TryAdd(record, amount)) throw new InvalidOperationException($"The {supply} item '{record}' is registered already.");
     }
 
     /// <summary>
@@ -150,12 +185,14 @@ public sealed class VehicleFrameworkMod : IMod
         context.AddJobType(VehicleSeatJobs.Type, VehicleSeatJobs.Name, job => JobLabels.Seat(job, _display?.Shown));
         context.AddJobType(VehicleRepairs.Row, VehicleRepairs.RowName);
         context.AddJobType(VehicleRefuels.Type, VehicleRefuels.Name);
+        context.AddJobType(Refill.Boilers.Type, Refill.Boilers.Name);
         context.AddSystem("vehicles", build => Build(build, context.RngPurpose)!, SystemAnchor.AfterPart(StandardParts.Animation));
         context.AddSystem("vehicle-walkers", build => build.Find<Movement.MovementSystem>() is null ? null! : new VehicleWalkers(),
             SystemAnchor.Before(StandardParts.Animation));
         if (CombatTrace.On) context.AddSystem("vehicle-combat-trace", _ => new CombatTrace(), SystemAnchor.End);
         FoliageCollision.Install(context, _settings.TreeCollisions);
         FoliagePosts.Install(context);
+        TownPower.Install(context);
         _display = new VehicleDisplay(context, _settings, _blastEffects, _waves);
         _display.Register(settings);
         var tools = new VehicleTools(this, _display);
@@ -216,12 +253,24 @@ public sealed class VehicleFrameworkMod : IMod
         if (build.Find<Movement.MovementSystem>() is null) return null;
 
         var o = build.Options;
-        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes is { } ground ? new AshGround(ground) : null, o.SynchronousPaths, build.Data, crashRolls, _listeners, _components, _fuels)
+        return new VehicleSystem(_definitions, o.RagdollEnvironment, o.GroundTypes is { } ground ? new AshGround(ground) : null, o.SynchronousPaths, build.Data, crashRolls, _listeners, _components, _fuels,
+            waters: _waters, carbons: _carbons)
         {
             Waves = _waves,
             SearchLimit = () => _settings.SearchLimit,
         };
     }
+}
+
+/// <summary>
+/// What workers fill a vehicle's stores with, by items (<see cref="VehicleFrameworkMod.AddSupply"/>): fuel (litres), water (litres) or carbon
+/// (kilograms).
+/// </summary>
+public enum Supply : byte
+{
+    Fuel,
+    Water,
+    Carbon,
 }
 
 /// <summary>

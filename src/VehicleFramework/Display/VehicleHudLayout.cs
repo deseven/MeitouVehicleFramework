@@ -5,13 +5,18 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// What a figure of the vehicles' dock tells, in the order they stand in.
+/// What a figure of the vehicles' dock tells, in the order they stand in: the boiler's heat last, since it is there only until steam is up, and no
+/// other is to move with it.
 /// </summary>
 enum HudGauge
 {
     Health,
     Fuel,
+    Water,
+    Carbon,
+    Charge,
     Ammunition,
+    Boiler,
 }
 
 /// <summary>
@@ -38,9 +43,14 @@ readonly record struct HudMetrics(float Scale, float NameLine, float DriverLine,
 readonly record struct HudBar(HudGauge Gauge, float Fill, UiRect Bar, UiRect? Icon, UiRect? Mark)
 {
     /// <summary>
-    /// The bar with its icon.
+    /// Where its figure is written after the bar (null: none, as in most: it is in the tooltip).
     /// </summary>
-    internal UiRect Row => Icon is { } icon ? icon with { Width = Bar.X + Bar.Width - icon.X } : Bar;
+    internal UiRect? Figure { get; init; }
+
+    /// <summary>
+    /// The bar with its icon and its figure.
+    /// </summary>
+    internal UiRect Row => Icon is { } icon ? icon with { Width = (Figure is { } figure ? figure.X + figure.Width : Bar.X + Bar.Width) - icon.X } : Bar;
 }
 
 /// <summary>
@@ -58,7 +68,7 @@ sealed record HudPlan(Vector2 Size, IReadOnlyList<UiRect> Buttons, IReadOnlyList
 /// What the vehicles' dock shows of the squad's vehicles, and where: every one of them in one row or one column, however many there are (what
 /// doesn't fit on the screen is past its edge, decided by the user), after its buttons, which stand over a column and left of a row (decided by the
 /// user). A vehicle is a block, its name, its driver's and a bar with an icon for each of its gauges, or, compact, one line of its driver's name and
-/// percentages.
+/// percentages. A boiler's degrees are written out in both.
 /// </summary>
 static class VehicleHudLayout
 {
@@ -105,7 +115,7 @@ static class VehicleHudLayout
         if (vehicles.Count == 0) return null;
 
         // A gauge any of them has keeps its place in every line, so the percentages stand in columns.
-        List<HudGauge> gauges = [.. vehicles.SelectMany(d => Gauges(d.Vehicle)).Select(g => g.Gauge).Distinct().Order()];
+        List<HudGauge> gauges = [.. vehicles.SelectMany(d => Gauges(d.Vehicle)).Select(g => Column(g.Gauge)).Distinct().Order()];
         float pad = m.Px(Pad);
         var frame = new Vector2(m.Px(FrameSide), m.Px(look.Compact ? LineFrame : BlockFrame));
         float gap = look.Vertical ? MathF.Max(m.Px(look.Compact ? LineGap : BlockGap), 2 * frame.Y) : MathF.Max(m.Px(ColumnGap), 2 * frame.X);
@@ -159,16 +169,30 @@ static class VehicleHudLayout
         float width = m.Px(BlockWidth), icon = m.Px(IconSide), barAt = icon + m.Px(IconGap), high = m.Px(BarHeight), row = icon + m.Px(RowGap);
         float info = m.Px(InfoSide), driverAt = y + m.NameLine, barsAt = driverAt + m.DriverLine + m.Px(TextGap);
         var bars = new List<HudBar>();
+        float low = barsAt;
         foreach (var (gauge, fill) in Gauges(shown.Vehicle))
         {
             float at = barsAt + bars.Count * row;
+            low = at + icon;
             var bar = new UiRect(x + barAt, at + MathF.Floor((icon - high) / 2), width - barAt, high);
-            bars.Add(new(gauge, fill, bar, new UiRect(x, at, icon, icon), gauge == HudGauge.Health ? Mark(shown.Vehicle, bar, m) : null));
+            if (gauge != HudGauge.Boiler)
+            {
+                bars.Add(new(gauge, fill, bar, new UiRect(x, at, icon, icon), gauge == HudGauge.Health ? Mark(shown.Vehicle, bar, m) : null));
+                continue;
+            }
+
+            // A line of a big font is higher than the icon: the bar stands at the middle of it then.
+            float over = MathF.Floor(MathF.Max(0, m.DriverLine - icon) / 2);
+            low = at + MathF.Max(icon, m.DriverLine);
+            bars.Add(new(gauge, fill, bar with { Y = bar.Y + over, Width = bar.Width - m.Percentage - m.Px(IconGap) }, new UiRect(x, at + over, icon, icon), null)
+            {
+                Figure = new(x + width - m.Percentage, at + MathF.Floor(MathF.Max(0, icon - m.DriverLine) / 2), m.Percentage, m.DriverLine),
+            });
         }
 
         // The button stands beside both names: it may be higher than the first one's line.
         float named = width - info - m.Px(InfoGap);
-        var box = new UiRect(x, y, width, barsAt + bars.Count * row - m.Px(RowGap) - y);
+        var box = new UiRect(x, y, width, low - y);
         return new(shown, box, Around(box, frame), new UiRect(x, y, named, m.NameLine), new UiRect(x + width - info, y, info, info),
             new(x, driverAt, named, m.DriverLine), bars);
     }
@@ -179,25 +203,49 @@ static class VehicleHudLayout
         List<HudBar> bars =
         [
             .. Gauges(shown.Vehicle).Select(g => new HudBar(g.Gauge, g.Fill,
-                new(x + named + gauges.IndexOf(g.Gauge) * step + m.Px(PercentageGap), y, m.Percentage, m.DriverLine), null, null)),
+                new(x + named + gauges.IndexOf(Column(g.Gauge)) * step + m.Px(PercentageGap), y, m.Percentage, m.DriverLine), null, null)),
         ];
         var box = new UiRect(x, y, named + gauges.Count * step, m.DriverLine);
         return new(shown, box, Around(box, frame), null, null, new(x, y, named, m.DriverLine), bars);
     }
 
     /// <summary>
-    /// The gauges <paramref name="v"/> has and how full each is: its health, its fuel with tanks for its engine (what is in those the engine
-    /// uses, as its window shows it) and its ammunition with weapons that use some.
+    /// The gauge whose column <paramref name="gauge"/> stands in: what a vehicle runs on, whatever it is, in the fuel's, as it has only one of them.
+    /// </summary>
+    static HudGauge Column(HudGauge gauge) => gauge is HudGauge.Water or HudGauge.Charge ? HudGauge.Fuel : gauge;
+
+    /// <summary>
+    /// The gauges <paramref name="v"/> has and how full each is: its health, its fuel, or its water and carbon, or its charge, with stores of it for
+    /// its engine (what is in those the engine uses, as its window shows it), its ammunition with weapons that use some, and its boiler's heat, full
+    /// where the engine works, until it does.
     /// </summary>
     static IEnumerable<(HudGauge Gauge, float Fill)> Gauges(VehicleSnapshot v)
     {
         yield return (HudGauge.Health, Math.Clamp(v.Health, 0, 1));
 
-        if (v.Definition.Fuelled && v.Tanks.Any(t => !t.Transport && t.Capacity > 0))
+        if (v.Definition.Fuelled && v.Tanks.Any(t => t.Pool == FuelPool.Tanks && t.Capacity > 0))
             yield return (HudGauge.Fuel, VehicleWindow.UsedCapacity(v) is > 0 and var usable ? Math.Clamp(v.Fuel / usable, 0, 1) : 0);
 
+        foreach (var gauge in s_stores)
+            if (Store(gauge) is { } pool && v.Tanks.Any(t => t.Pool == pool && t.Capacity > 0)) yield return (gauge, EnergyTab.Share(v, pool));
+
         if (v.AmmoFill is { } ammunition) yield return (HudGauge.Ammunition, Math.Clamp(ammunition, 0, 1));
+        if (v.Boiler is { Ready: false } boiler)
+            yield return (HudGauge.Boiler, Math.Clamp((boiler.Temperature - SteamPlant.Ambient) / (SteamPlant.Ready - SteamPlant.Ambient), 0, 1));
     }
+
+    static readonly HudGauge[] s_stores = [HudGauge.Water, HudGauge.Carbon, HudGauge.Charge];
+
+    /// <summary>
+    /// The stores <paramref name="gauge"/> shows, those but fuel's (null: it shows something else).
+    /// </summary>
+    internal static FuelPool? Store(HudGauge gauge) => gauge switch
+    {
+        HudGauge.Water => FuelPool.Water,
+        HudGauge.Carbon => FuelPool.Carbon,
+        HudGauge.Charge => FuelPool.Battery,
+        _ => null,
+    };
 
     /// <summary>
     /// The mark over the health's <paramref name="bar"/> at the share of health under which <paramref name="v"/> breaks down; null for a vehicle that

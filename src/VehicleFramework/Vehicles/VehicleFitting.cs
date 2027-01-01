@@ -93,15 +93,15 @@ internal static class VehicleFitting
     }
 
     /// <summary>
-    /// A new vehicle's components: those its definition was made with (each slot's stock one, or a template's), as new items in
-    /// the slots' order; a regular tank full, a transport one empty.
+    /// The components <paramref name="v"/>'s definition was made with (each slot's stock one, a template's, a save's) as new items in the slots' order,
+    /// where none lies yet: in a new vehicle everywhere. A transport tank is empty, any other store full.
     /// </summary>
     public static void Stock(VehicleSystem system, Vehicle v, long tick)
     {
-        foreach (var slot in v.Definition.AllSlots)
-            if (v.Definition.Installed.TryGetValue(slot.Id, out var component))
-                VehicleComponents.Put(v.Components, slot.Id, VehicleComponents.Item(system.Factory, component));
-        foreach (var tank in FuelTanks.Of(v).Where(t => t.Pool == FuelPool.Cargo && !t.Own)) FuelTanks.Set(v, tank, 0, tick);
+        var installed = v.Definition.Installed;
+        var bare = v.Definition.AllSlots.Where(s => installed.ContainsKey(s.Id) && VehicleComponents.In(v.Components, s.Id) is null).Select(s => s.Id).ToList();
+        foreach (string slot in bare) VehicleComponents.Put(v.Components, slot, VehicleComponents.Item(system.Factory, installed[slot]));
+        foreach (var tank in FuelTanks.Of(v).Where(t => t.Pool == FuelPool.Cargo && !t.Own && bare.Contains(v.Definition.FuelSlots[t.Slot].Slot))) FuelTanks.Set(v, tank, 0, tick);
     }
 
     /// <summary>

@@ -492,8 +492,8 @@ msgstr "Системы"
 msgid "- Engines, tires, armor and weapons are items, changed in the vehicle's window."
 msgstr "- Двигатели, шины, броня и оружие — это предметы, их меняют в окне машины."
 
-msgid "- Engines burn fuel: refuel a vehicle with the game's Fuel items."
-msgstr "- Двигатели расходуют топливо: заправляйте машины топливом из игры."
+msgid "- Combustion engines burn fuel: refuel a vehicle with the game's Fuel items."
+msgstr "- ДВС расходуют топливо: заправляйте машины топливом из игры."
 
 msgid "- A running engine makes electricity for lamps, weapons and buildings on a deck."
 msgstr "- Работающий двигатель даёт ток лампам, оружию и постройкам на палубе."
@@ -908,3 +908,302 @@ msgstr "Машины отряда: все по местам"
 
 msgid "Squad's vehicles: select all drivers"
 msgstr "Машины отряда: выбрать всех водителей"
+
+msgid "{1} can't move: it is out of water."
+msgstr "{1} не может ехать: кончилась вода."
+
+msgid "{1} can't move: it is out of water in the tanks its engine uses."
+msgstr "{1} не может двигаться: в баках, которые использует двигатель, кончилась вода."
+
+msgid "{1} can't move: it is out of carbon."
+msgstr "{1} не может ехать: кончился уголь."
+
+msgid "{1} can't move: it is out of carbon in the stores its engine uses."
+msgstr "{1} не может двигаться: в бункерах, которые использует двигатель, кончился уголь."
+
+msgid "{1} can't move: it has no battery."
+msgstr "{1} не может ехать: нет батареи."
+
+msgid "{1} can't move: its battery is empty."
+msgstr "{1} не может ехать: батарея разряжена."
+
+msgid "{1} or {2}"
+msgstr "{1} или {2}"
+
+msgid "The convoy stopped: {1} is out of water."
+msgstr "Колонна остановилась: у {1} кончилась вода."
+
+msgid "The flight stopped: {1} is out of water."
+msgstr "Полёт прерван: у {1} кончилась вода."
+
+msgid "The convoy stopped: {1} is out of carbon."
+msgstr "Колонна остановилась: у {1} кончился уголь."
+
+msgid "The flight stopped: {1} is out of carbon."
+msgstr "Полёт прерван: у {1} кончился уголь."
+
+msgid "The convoy stopped: the battery of {1} is empty."
+msgstr "Колонна остановилась: у {1} разряжена батарея."
+
+msgid "The flight stopped: the battery of {1} is empty."
+msgstr "Полёт прерван: у {1} разряжена батарея."
+
+msgid "{1} gets up steam and sets off in {2}."
+msgstr "{1} разводит пары и тронется через {2}."
+
+msgid "{1} gets up steam: the convoy sets off in {2}."
+msgstr "{1} разводит пары: колонна тронется через {2}."
+
+msgid "{1} gets up steam: ready in {2}."
+msgstr "{1} разводит пары: готовность через {2}."
+
+msgid "{1} has no battery to charge."
+msgstr "У {1} нет батареи для зарядки."
+
+msgid "{1} can only be plugged in when it stands still."
+msgstr "{1} можно подключить к электричеству, только когда машина стоит."
+
+msgid "{1} can't be charged from a town: this version of the game doesn't let it."
+msgstr "{1} нельзя зарядить от города: эта версия игры этого не позволяет."
+
+msgid "{1} can only be plugged in where there is a generator: in a town, an outpost or on the deck of a vehicle."
+msgstr "{1} можно подключить к электричеству только там, где есть генератор: в городе, на аванпосте или на палубе другой машины."
+
+msgid "{1} came unplugged: there is no electricity here any more."
+msgstr "Зарядка {1} прервана: здесь больше нет электричества."
+
+msgid "{1} is plugged in: unplug it first."
+msgstr "{1} на зарядке: сначала отключите от электричества."
+
+msgid "The convoy stopped: {1} is plugged in."
+msgstr "Колонна остановилась: {1} на зарядке."
+
+msgid "The flight stopped: {1} is plugged in."
+msgstr "Полёт прерван: {1} на зарядке."
+msgid "Refilling boilers"
+msgstr "Заправка котлов"
+
+msgid "Refilling water"
+msgstr "Заправка водой"
+
+msgid "Refilling carbon"
+msgstr "Загрузка угля"
+
+msgid "Drawing water"
+msgstr "Набор воды"
+
+msgid "Taking carbon"
+msgstr "Набор угля"
+
+msgid "No water for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "Нет воды для {1}: ни с собой, ни в его хранилище, ни в стоящем рядом транспорте."
+
+msgid "No carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "Нет угля для {1}: ни с собой, ни в его хранилище, ни в стоящем рядом транспорте."
+
+msgid "No water or carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "Нет ни воды, ни угля для {1}: ни с собой, ни в его хранилище, ни в стоящем рядом транспорте."
+
+msgid "Somebody is refilling {1} already."
+msgstr "{1} уже кто-то заправляет."
+
+msgid "{1}'s stores that lack water or carbon do not take any."
+msgstr "Баки и бункеры {1}, которым не хватает воды или угля, ничего не принимают."
+
+msgid "{1}'s stores that lack water or carbon take only what is spare, and other vehicles still need it."
+msgstr "Баки и бункеры {1}, которым не хватает воды или угля, принимают только лишнее, а другим машинам оно ещё нужно."
+
+msgid "Drawing water needs a driver."
+msgstr "Чтобы набирать воду, нужен водитель."
+
+msgid "Water can only be drawn when the vehicle stands still."
+msgstr "Воду можно набирать, только когда машина стоит."
+
+msgid "The vehicle has no water tank."
+msgstr "У машины нет водяного бака."
+
+msgid "The vehicle's water tanks are full."
+msgstr "Водяные баки машины полны."
+
+msgid "The vehicle's water tanks that lack water do not take any."
+msgstr "Баки машины, которым не хватает воды, её не принимают."
+
+msgid "There is no open water at least 0.3 m deep within 1 m of the vehicle."
+msgstr "В пределах 1 м от машины нет открытой воды глубиной хотя бы 0,3 м."
+
+msgid "The water is more than 5 m below the vehicle."
+msgstr "Вода больше чем на 5 м ниже машины."
+
+msgid "The water here is acid."
+msgstr "Вода здесь кислотная."
+
+msgid "Water"
+msgstr "Вода"
+
+msgid "Carbon"
+msgstr "Уголь"
+
+msgid "Charge"
+msgstr "Заряд"
+
+msgid "Water tank"
+msgstr "Водяной бак"
+
+msgid "Carbon bunker"
+msgstr "Угольный бункер"
+
+msgid "Battery"
+msgstr "Батарея"
+
+msgid "Water tanks"
+msgstr "Водяные баки"
+
+msgid "Carbon bunkers"
+msgstr "Угольные бункеры"
+
+msgid "{1} / {2} kg"
+msgstr "{1} / {2} кг"
+
+msgid "{1} / {2} kWh"
+msgstr "{1} / {2} кВт·ч"
+
+msgid "{1} kWh"
+msgstr "{1} кВт·ч"
+
+msgid "{1} kW"
+msgstr "{1} кВт"
+
+msgid "{1} kg/h"
+msgstr "{1} кг/ч"
+
+msgid "{1} kg/100 km"
+msgstr "{1} кг/100 км"
+
+msgid "{1} kWh/100 km"
+msgstr "{1} кВт·ч/100 км"
+
+msgid "drive {1} kW, on board {2} kW"
+msgstr "привод {1} кВт, на борту {2} кВт"
+
+msgid "runs out first"
+msgstr "кончится раньше"
+
+msgid "{1} more"
+msgstr "Ещё {1}"
+
+msgid "Boiler"
+msgstr "Котёл"
+
+msgid "{1} °C"
+msgstr "{1} °C"
+
+msgid "Cold"
+msgstr "Холодный"
+
+msgid "Heating up, {1} left"
+msgstr "Греется, ещё {1}"
+
+msgid "Cooling"
+msgstr "Остывает"
+
+msgid "Keep steam up"
+msgstr "Держать под парами"
+
+msgid "Stop keeping steam up"
+msgstr "Не держать под парами"
+
+msgid "{1} kg of carbon an in-game hour"
+msgstr "{1} кг угля в игровой час"
+
+msgid "{1}: the fire stays lit with no driver. {2}: the boiler uses this store. {3}: workers may take from it for other stores. {4}: workers fill it, with {3} on only from what is spare."
+msgstr "{1}: огонь горит и без водителя. {2}: котёл берёт из этого запаса. {3}: рабочие могут брать из него для других запасов. {4}: рабочие пополняют его, при {3} только лишним."
+
+msgid "{1}, charges with up to {2}"
+msgstr "{1}, мощность зарядки до {2}"
+
+msgid "Charging"
+msgstr "Зарядка"
+
+msgid "Plugged in"
+msgstr "Подключено к"
+
+msgid "Full in"
+msgstr "Полная через"
+
+msgid "{1} in-game hours"
+msgstr "{1} игр. ч"
+
+msgid "It can be plugged in here: {1}."
+msgstr "Здесь можно подключить к электричеству: {1}."
+
+msgid "Its batteries are full."
+msgstr "Батареи заряжены полностью."
+
+msgid "All it gets is used on board."
+msgstr "Всё, что поступает, тратится на борту."
+
+msgid "It gets nothing yet: {1} charges its own batteries first."
+msgstr "Пока ничего не поступает: {1} сначала заряжает свои батареи."
+
+msgid "It gets nothing: {1} has no electricity to spare."
+msgstr "Ничего не поступает: у {1} нет лишнего электричества."
+
+msgid "From its batteries"
+msgstr "От батарей"
+
+msgid "By revs"
+msgstr "По оборотам"
+
+msgid "Steam: kept up. The fire stays lit with no driver."
+msgstr "Пар: держится. Огонь горит и без водителя."
+
+msgid "Steam: not kept up. With no driver the fire goes out."
+msgstr "Пар: не держится. Без водителя огонь гаснет."
+
+msgid "Drawing water: on."
+msgstr "Набор воды: идёт."
+
+msgid "Drawing water: off."
+msgstr "Набор воды: не идёт."
+
+msgid "Draw water"
+msgstr "Набирать воду"
+
+msgid "Stop drawing water"
+msgstr "Прекратить набор воды"
+
+msgid "Plug: in."
+msgstr "Зарядка: подключена."
+
+msgid "Plug: out."
+msgstr "Зарядка: отключена."
+
+msgid "Plug in"
+msgstr "Поставить на зарядку"
+
+msgid "Unplug"
+msgstr "Снять с зарядки"
+
+msgid "Refill water and carbon"
+msgstr "Заправить водой и углём"
+
+msgid "Gives what it holds when fitted"
+msgstr "Отдаёт содержимое после установки"
+
+msgid "Takes nothing when fitted"
+msgstr "Ничего не принимает после установки"
+
+msgid "Full charge"
+msgstr "Полная зарядка"
+
+msgid "{1} at best"
+msgstr "минимум {1}"
+
+msgid "- Steam vehicles run on the game's Water and Carbon items, and can draw water from a lake. Get in and wait until the boiler is hot."
+msgstr "- Паровые машины расходуют воду и уголь из игры, а воду могут набирать и из озера. Садитесь и ждите, пока нагреется котёл."
+
+msgid "- Electric vehicles run on batteries: plug them in at a town or an outpost with electricity to spare. Plugged in, they don't move."
+msgstr "- Электромашины ездят на батареях: заряжайте их в городе или на аванпосте, где есть лишнее электричество. На зарядке они не едут."
+
+msgid "Charging vehicles"
+msgstr "Зарядка машин"

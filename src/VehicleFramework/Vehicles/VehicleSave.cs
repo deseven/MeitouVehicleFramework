@@ -7,7 +7,7 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The framework's part of the mod sidecar file (<see cref="VehicleSystem"/> is its <c>IModSaveData</c>): a JSON object with the number of the
 /// last notice read and the list of the vehicles (a save from before the notices' number is that list alone), each with its id, definition, pose, riders (by lasting id, seated again at the first step once they are in
-/// the world), ramps (the first's down or not, and all of them only for a vehicle with several), damage, the chassis' own tanks' litres and the tanks' switches, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section; a tank's litres are its item's charges), how it stood or moved (wheel compressions, velocity, parked), its inventory's items (the engine's container format; a storage of several grids
+/// the world), ramps (the first's down or not, and all of them only for a vehicle with several), damage, the chassis' own tanks' litres and the tanks' switches, a steam engine's boiler, components (each slot's component id, and their items as one container in the engine's format, each in its slot's section; a tank's litres are its item's charges), how it stood or moved (wheel compressions, velocity, parked), its inventory's items (the engine's container format; a storage of several grids
 /// the first's there and the others' in <c>MoreItems</c>, absent with one) and its ammo store's (<c>Ammo</c>, the same format; absent when empty). Those on its deck are not kept, and its cargo (the buildings there) only by id, for when
 /// its definition is gone: both are taken aboard again where they stand. Neither is a driver's route nor a mod's claim (<see cref="VehicleClaim"/>): a vehicle under way coasts to a stop after a load.
 /// </summary>
@@ -113,16 +113,27 @@ static class VehicleSave
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public float? FuelOwed { get; init; }
         /// <summary>
-        /// The litres in each of its built-in tanks, always written when it has them (absent: a save from before them, which has their sum as
-        /// <see cref="OwnFuel"/> and no switches of theirs).
+        /// The same of its engine's further feeds, from the second on (<see cref="Vehicle.Feeds"/>; absent: none owed).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public float[]? MoreOwed { get; init; }
+        /// <summary>
+        /// A steam engine's boiler (<see cref="BoilerState"/>): its temperature (absent: cold, or none) and whether its fire is kept.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public float? Boiler { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool KeepSteam { get; init; }
+        /// <summary>
+        /// Whether it is plugged in (<see cref="Vehicle.Plug"/>; absent: no).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Plugged { get; init; }
+        /// <summary>
+        /// The litres in each of its built-in tanks, always written when it has them (absent: none, or a save from before them).
         /// </summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public float[]? BuiltIn { get; init; }
-        /// <summary>
-        /// The litres of all its regular and all its transport tanks in a save of the unreleased pooled fuel (never written now).
-        /// </summary>
-        public float? Fuel { get; init; }
-        public float? FuelCargo { get; init; }
         /// <summary>
         /// Its fuel slots whose tank the engine uses, gives fuel and takes fuel (<see cref="FuelTap"/>; absent: as their components say).
         /// </summary>
@@ -233,6 +244,10 @@ static class VehicleSave
             OwnFuel = v.OwnFuel,
             OwnCargo = v.OwnCargo,
             FuelOwed = v.FuelOwed,
+            MoreOwed = v.MoreOwed,
+            Boiler = v.Boiler,
+            KeepSteam = v.KeepSteam,
+            Plugged = v.Plugged,
             BuiltIn = v.BuiltIn,
             Uses = v.Uses,
             Gives = v.Gives,
@@ -316,9 +331,11 @@ static class VehicleSave
                 OwnFuel = e.OwnFuel,
                 OwnCargo = e.OwnCargo,
                 FuelOwed = e.FuelOwed,
+                MoreOwed = e.MoreOwed,
+                Boiler = e.Boiler,
+                KeepSteam = e.KeepSteam,
+                Plugged = e.Plugged,
                 BuiltIn = e.BuiltIn,
-                Fuel = e.Fuel,
-                FuelCargo = e.FuelCargo,
                 Uses = e.Uses,
                 Gives = e.Gives,
                 Takes = e.Takes,

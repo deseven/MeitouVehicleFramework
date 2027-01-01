@@ -76,6 +76,7 @@ public class DeckBoardingTests
         all[Broad] = BroadLorry();
         all[Front] = Lorry(Front, RampSide.Front);
         all[DeckLevelTests.PlatformDefinition.Id] = DeckLevelTests.PlatformDefinition;
+        all[TestDrives.SlowSteam] = TestDrives.SlowSteamCar;
         all[Wide] = TestVehicles.CarDefinition with { Id = Wide, Name = "Wide car", Size = new Vector3(60, 6, 24) };
         all[Long] = TestVehicles.CarDefinition with
         {
@@ -289,6 +290,71 @@ public class DeckBoardingTests
         Order(sim, new Vector3(0, SimWorld.Ground, -500), [.. cars.Select(k => k.Driver)]);
         Assert.True(Done(sim, 240, [.. cars.Select(k => k.Car)]), "not all of them off");
         Assert.All(cars, k => Assert.False(VehicleLoads.OnDeck(sim.Get(k.Car), c)));
+    }
+
+    /// <summary>
+    /// A car whose steam takes longer to get up than anybody waits for a ramp to be free: it waits where it stands and neither takes the ramp nor
+    /// gives its order up; one sent after it goes aboard and off meanwhile; then it boards, and off the deck it goes the same way.
+    /// </summary>
+    [Fact]
+    public void ACarGettingUpSteamWaitsForItWithoutHoldingUpTheRamp()
+    {
+        var (sim, c) = Carrier(Back, 0);
+        using var _ = sim;
+        var (cold, coldDriver) = Car(sim, 0, -400, 0, TestDrives.SlowSteam);
+        var (car, driver) = Car(sim, 80, -450, 0);
+        var ashore = new Vector3(80, SimWorld.Ground, -450);
+        sim.World.TakeMessages();
+        void Waits(float seconds)
+        {
+            for (float t = 0; t < seconds; t += 1)
+            {
+                sim.RunSeconds(1);
+                if (sim.Get(cold) is not { Awaits: true, GroundSpeed: < 1 }) Assert.Fail($"it waits no more after {t} s: {string.Join(" / ", sim.World.TakeMessages())}");
+            }
+        }
+
+        Order(sim, OnDeck(c, 20, 60), coldDriver);
+        Waits(5);
+        Assert.Contains("gets up steam", Assert.Single(sim.World.TakeMessages()));
+        Order(sim, OnDeck(c, -20, 60), driver);
+        Assert.True(Done(sim, 50, car), $"held up at {Local(c, sim.Get(car).Position)}");
+        Assert.True(VehicleLoads.OnDeck(sim.Get(car), c));
+        Order(sim, ashore, driver);
+        Assert.True(Done(sim, 50, car), $"held up aboard at {Local(c, sim.Get(car).Position)}");
+        Waits(5);
+        Assert.Empty(sim.World.TakeMessages());
+
+        TestDrives.Heat(sim, sim.Get(cold));
+        Assert.True(Done(sim, 120, cold), $"still going at {Local(c, sim.Get(cold).Position)}");
+        Assert.True(VehicleLoads.OnDeck(sim.Get(cold), c), $"not aboard: at {Local(c, sim.Get(cold).Position)}");
+
+        TestDrives.Heat(sim, sim.Get(cold), SteamPlant.Ambient);
+        Order(sim, new Vector3(0, SimWorld.Ground, -500), coldDriver);
+        Waits(60);
+        Assert.Contains("gets up steam", Assert.Single(sim.World.TakeMessages()));
+        TestDrives.Heat(sim, sim.Get(cold));
+        Assert.True(Done(sim, 120, cold), $"still leaving at {Local(c, sim.Get(cold).Position)}");
+        Assert.False(VehicleLoads.OnDeck(sim.Get(cold), c));
+        Assert.Empty(sim.World.TakeMessages());
+    }
+
+    /// <summary>
+    /// What makes an order aboard impossible is told at once, not once the steam is up.
+    /// </summary>
+    [Fact]
+    public void ACarWithoutSteamIsRefusedAClosedDeckAtOnce()
+    {
+        var (sim, c) = Carrier(Back);
+        using var _ = sim;
+        var (cold, driver) = Car(sim, 0, -400, 0, TestDrives.SlowSteam);
+        sim.World.TakeMessages();
+
+        Order(sim, OnDeck(c, 0, 60), driver);
+        sim.RunSeconds(5);
+
+        Assert.True(sim.Get(cold).Route is { Goal: null, Final: null });
+        Assert.Contains(sim.World.TakeMessages(), m => !m.Contains("gets up steam"));
     }
 
     [Fact]

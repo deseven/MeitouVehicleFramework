@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Laid over the other icons: only the top right corner may be used. -->
+  <defs>
+    <path id="mark" d="M42 6H58L50 19Z"/>
+  </defs>
+  <use href="#mark" fill="#000" stroke="#000" stroke-width="10"/>
+  <use href="#mark" fill="#ffb020" stroke="#ffb020" stroke-width="4"/>
+</svg>

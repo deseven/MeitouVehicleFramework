@@ -7,7 +7,7 @@ How fast a vehicle goes is an outcome: its power against its weight, the ground'
 - **An engine built in:** give `Power` and the `TopSpeed` it should reach. The framework works out the resistance that speed stands for.
 - **Engines as [components](components.md):** give `Power = VehiclePower.Engine(0)` and a `Resistance`. The top speed then follows from whatever engine is installed.
 
-`TopSpeed` is a figure for ideal conditions, not a limit: the same vehicle is slower uphill or laden and faster downhill. The real limits are a gearbox's redline (`Gearing.TopSpeed`, from a component) and, for a vehicle moved by muscle, the pace of whoever moves it.
+`TopSpeed` is a figure for ideal conditions, not a limit: the same vehicle is slower uphill or laden and faster downhill. The real limits are the redline of its gearing (`Gearing.TopSpeed`, a gearbox component's or the chassis' own) and, for a vehicle moved by muscle, the pace of whoever moves it.
 
 Backwards it goes at `BackShare` of its `TopSpeed` at most. Left out, that is what a reverse gear gives, or a walking pace for a motorcycle, which has none. The player backs it that fast under direct control; drivers by themselves stay slow.
 
@@ -18,6 +18,7 @@ Backwards it goes at `BackShare` of its `TopSpeed` at most. Left out, that is wh
 | `Travel`, `Rest` | How far the wheel moves under its mount, and how far into that the spring is pressed at rest. |
 | `Frequency`, `Damping` | How stiff the spring is and how soon it settles. |
 | `Steers`, `Driven` | What the wheel does. At least one must be driven. |
+| `Watts` | The power of a [motor](fuel-steam-and-electricity.md#motors-and-batteries) of its own. The other driven wheels share the rest of the vehicle's. |
 | `Grip` | A factor on the ground's grip. |
 | `Share` | How much of the weight it carries beside the others. |
 | `Mesh`, `Mirrored` | The mesh, its axle along x and its middle at the origin; mirrored for the other side. |

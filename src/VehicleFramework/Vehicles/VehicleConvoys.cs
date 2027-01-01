@@ -57,7 +57,7 @@ internal static class VehicleConvoys
     /// The move order <paramref name="v"/>'s convoy was sent by: a second column of one order (its hulls beside its cars) has a number of its own
     /// made from the order's (<see cref="VehicleColumns.Form"/>).
     /// </summary>
-    static int OrderOf(Vehicle v) => v.Convoy < 0 ? -v.Convoy - 1 : v.Convoy;
+    internal static int OrderOf(Vehicle v) => v.Convoy < 0 ? -v.Convoy - 1 : v.Convoy;
 
     /// <summary>
     /// Whether <paramref name="v"/> is on its way by an order (its last stage or one on the way to it).
@@ -119,7 +119,18 @@ internal static class VehicleConvoys
     /// </summary>
     public static void Send(World world, VehicleSystem system, IReadOnlyList<Vehicle> moved, Vector3 target, int convoy, bool steer = false)
     {
-        foreach (var v in moved) v.Convoy = convoy;
+        // Under direct control each goes as soon as it can: one without steam yet would have those wait that follow it or keep behind it. Alone
+        // until then: it is one of them again with the button's next order after.
+        if (steer && moved.Count > 1 && moved.Any(v => v.Heating))
+        {
+            foreach (var v in moved.Where(v => v.Heating)) Send(world, system, [v], target, ++system.LastConvoy, steer: true);
+            moved = [.. moved.Where(v => !v.Heating)];
+            if (moved.Count == 0) return;
+        }
+
+        // The ways planned at once must know already that they wait for steam (VehicleBoiler.Await, each tick from then on).
+        bool awaits = !steer && moved.Any(v => v.Heating);
+        foreach (var v in moved) (v.Convoy, v.Awaits) = (convoy, awaits);
 
         // Air vehicles fly as a wedge of their own (one alone lands by its own point).
         var air = moved.Where(v => v.Flight is not null).ToList();

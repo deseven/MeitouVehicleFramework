@@ -20,10 +20,10 @@ sealed class VehicleHud(ModContext mod, VehicleDisplay display, PlayerSettings s
 {
     internal const string Dock = "vehicles";
 
-    const string Pictures = "ui/toolbar/", InfoPicture = Pictures + "info.png";
+    const string Pictures = "ui/toolbar/", InfoPicture = Pictures + "info.png", FirstMark = Pictures + "mark_first.png";
 
     /// <summary>
-    /// How far the dock stands from the screen's corner, as the HUD's own do, and its height with one vehicle of all three bars, which its
+    /// How far the dock stands from the screen's corner, as the HUD's own do, and its height with one vehicle of three bars, which its
     /// placeholder in HUD Edit Mode has (logical units).
     /// </summary>
     const float Margin = 16, OneHigh = 104 + VehicleHudLayout.ButtonSide + VehicleHudLayout.ButtonsGap;
@@ -51,12 +51,17 @@ sealed class VehicleHud(ModContext mod, VehicleDisplay display, PlayerSettings s
     const float PlaceShare = 0.6f, PlaceGap = 6;
 
     /// <summary>
-    /// The gauges' colours, a bar's and a brighter one for text. Apart in brightness as well as in hue (the fuel's lightest, the ammunition's
-    /// darkest), which the green and amber of the HUD's own bars are not: with red-green colour-blindness they look alike.
+    /// The gauges' colours, a bar's and a brighter one for text. Those a vehicle has together are apart in brightness as well as in hue (the fuel's
+    /// and the water's lightest, the ammunition's and the carbon's darkest), which the green and amber of the HUD's own bars are not: with red-green
+    /// colour-blindness they look alike.
     /// </summary>
     static readonly (string Icon, Vector4 Bar, Vector4 Text) s_health = (Pictures + "bar_health.png", UiTokens.Hex(0x5c9140), UiTokens.Hex(0x7fbf5c)),
         s_fuel = (Pictures + "bar_fuel.png", UiTokens.Hex(0xd9a648), UiTokens.Hex(0xf0c878)),
-        s_ammunition = (Pictures + "bar_ammo.png", UiTokens.Hex(0x41709e), UiTokens.Hex(0x6ca3da));
+        s_water = (Pictures + "bar_water.png", UiTokens.Hex(0x7fcfdc), UiTokens.Hex(0xa6e6f0)),
+        s_carbon = (Pictures + "bar_carbon.png", UiTokens.Hex(0x96573a), UiTokens.Hex(0xcf8c66)),
+        s_charge = (Pictures + "bar_charge.png", UiTokens.Hex(0xe8dc62), UiTokens.Hex(0xf7f0a0)),
+        s_ammunition = (Pictures + "bar_ammo.png", UiTokens.Hex(0x41709e), UiTokens.Hex(0x6ca3da)),
+        s_boiler = (Pictures + "bar_boiler.png", UiTokens.Hex(0xe8704f), UiTokens.Hex(0xff9d80));
 
     static readonly Vector4 s_outline = new(0, 0, 0, 0.8f);
 
@@ -178,11 +183,18 @@ sealed class VehicleHud(ModContext mod, VehicleDisplay display, PlayerSettings s
         foreach (var bar in cell.Bars)
         {
             var (icon, colour, _) = Looks(bar.Gauge);
-            if (bar.Icon is { } beside) ui.Image(icon, beside.RelativeTo(dock, real: false), away ? s_faded : null);
+            if (bar.Icon is { } beside)
+            {
+                ui.Image(icon, beside.RelativeTo(dock, real: false), away ? s_faded : null);
+                // Of a boiler's water and carbon the one that runs out first counts, and that is not the emptier bar.
+                if (VehicleHudLayout.Store(bar.Gauge) is { } store && EnergyTab.First(v) == store) ui.Image(FirstMark, beside.RelativeTo(dock, real: false), away ? s_faded : null);
+            }
+
             ui.Bar($"{v.Id.Value} {bar.Gauge}", bar.Bar.RelativeTo(dock, real: false), bar.Fill, away ? Gray(colour) : colour,
                 settings.StatusFrameless ? null : ui.Tokens.Main with { W = Track });
             if (bar.Mark is { } mark) ui.Fill(mark.RelativeTo(dock, real: false), away ? Away(ui) : ui.Tokens.PaperLight);
-            ui.Tooltip(bar.Row.RelativeTo(dock, real: false), Figure(v, bar.Gauge));
+            if (bar.Figure is { } figure) WriteFigure(ui, v, bar, figure.RelativeTo(dock, real: false), away);
+            ui.Tooltip(bar.Row.RelativeTo(dock, real: false), Figures(v, bar.Gauge));
         }
 
         if (cell.Info is { } info && ui.ImageButton($"{v.Id.Value} info", info.RelativeTo(dock, real: false), InfoPicture, tooltip: Texts.Tr("Vehicle info")) == MeitouClick.Left)
@@ -196,19 +208,27 @@ sealed class VehicleHud(ModContext mod, VehicleDisplay display, PlayerSettings s
         // A line has no room for the word.
         Write(ui, driver.Name, cell.Driver.RelativeTo(dock, real: false), DriverSize,
             place == DriverPlace.Down ? Down(ui) : away ? Away(ui) : ui.Tokens.BrassLight);
-        foreach (var bar in cell.Bars)
-        {
-            var at = bar.Bar.RelativeTo(dock, real: false);
-            string percentage = Percentage(bar.Fill);
-            var ink = Looks(bar.Gauge).Text;
-            Ink(ui, percentage, at.X + at.Width - ui.MeasureText(percentage, DriverSize), at.Y, DriverSize, away ? Gray(ink) : ink);
-        }
+        foreach (var bar in cell.Bars) WriteFigure(ui, cell.Shown.Vehicle, bar, bar.Bar.RelativeTo(dock, real: false), away);
+    }
+
+    /// <summary>
+    /// Writes a gauge's figure at the right end of <paramref name="at"/>: how full it is, or a boiler's degrees.
+    /// </summary>
+    void WriteFigure(IMeitouCanvas ui, VehicleSnapshot v, HudBar bar, UiRect at, bool away)
+    {
+        string figure = bar.Gauge == HudGauge.Boiler && v.Boiler is { } boiler ? EnergyTab.Degrees(boiler) : Percentage(bar.Fill);
+        var ink = Looks(bar.Gauge).Text;
+        Ink(ui, figure, at.X + at.Width - ui.MeasureText(figure, DriverSize), at.Y, DriverSize, away ? Gray(ink) : ink);
     }
 
     static (string Icon, Vector4 Bar, Vector4 Text) Looks(HudGauge gauge) => gauge switch
     {
         HudGauge.Health => s_health,
         HudGauge.Fuel => s_fuel,
+        HudGauge.Water => s_water,
+        HudGauge.Carbon => s_carbon,
+        HudGauge.Charge => s_charge,
+        HudGauge.Boiler => s_boiler,
         _ => s_ammunition,
     };
 
@@ -275,6 +295,16 @@ sealed class VehicleHud(ModContext mod, VehicleDisplay display, PlayerSettings s
     {
         HudGauge.Health => Texts.Tr("Condition") + "\t" + VehicleWindow.Condition(v),
         HudGauge.Fuel => Texts.Tr("Fuel") + "\t" + VehicleWindow.FuelLeft(v),
-        _ => Texts.Tr("Ammunition") + "\t" + Percentage(v.AmmoFill ?? 0),
+        HudGauge.Ammunition => Texts.Tr("Ammunition") + "\t" + Percentage(v.AmmoFill ?? 0),
+        HudGauge.Boiler => Texts.Tr("Boiler") + "\t" + (v.Boiler is { } boiler ? EnergyTab.BoilerText(v, boiler) : "-"),
+        _ => Row(EnergyTab.Brief(v, VehicleHudLayout.Store(gauge) ?? default)),
     };
+
+    /// <summary>
+    /// The tooltip of a gauge that has one of its own: of a store of water, carbon or charge also how long or how far it lasts, and what a plug gives.
+    /// </summary>
+    static string Figures(VehicleSnapshot v, HudGauge gauge) => VehicleHudLayout.Store(gauge) is not { } store ? Figure(v, gauge)
+        : string.Join('\n', EnergyTab.Rows(v, store).Concat(gauge == HudGauge.Charge && v.Charging is { Plugged: true } plug ? EnergyTab.Charging(plug) : []).Select(Row));
+
+    static string Row((string Name, string Value) row) => row.Name + "\t" + row.Value;
 }

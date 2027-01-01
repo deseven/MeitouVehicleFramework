@@ -84,10 +84,11 @@ internal sealed class VehicleExits
     /// Whether the rider of <paramref name="seat"/> may get out of <paramref name="v"/> now: the vehicle slow enough and, but for the player's
     /// order (<paramref name="ordered"/>), the rider seated longer than <see cref="GraceSeconds"/>, the driver after no order
     /// (<see cref="Committed"/>) and, a driver, not driving under direct control (<see cref="VehicleRoute.Steering"/>: the player has the
-    /// wheel, however slow the vehicle is). Every way out but the player's order and being thrown asks this.
+    /// wheel, however slow the vehicle is) nor drawing water (<see cref="VehicleWater"/>, which a job would cut short). Every way out but the
+    /// player's order and being thrown asks this.
     /// </summary>
     public static bool MayLeave(World world, Vehicle v, int seat, bool ordered) =>
-        !Moving(v) && (ordered || world.Tick - v.SeatedAt[seat] >= GraceSeconds / world.TickSeconds && !Committed(world, v) && !(v.Route.Steering && v.Steers(seat)));
+        !Moving(v) && (ordered || world.Tick - v.SeatedAt[seat] >= GraceSeconds / world.TickSeconds && !Committed(world, v) && !((v.Route.Steering || v.DrawsWater) && v.Steers(seat)));
 
     /// <summary>
     /// Holds <paramref name="character"/>, riding <paramref name="v"/>, by the player's order until it may get out (<see cref="MayLeave"/>), then

@@ -109,7 +109,9 @@ static class VehicleIntro
         new(Texts.Tr("Systems"),
         [
             (Texts.Tr("- Engines, tires, armor and weapons are items, changed in the vehicle's window."), 1),
-            (Texts.Tr("- Engines burn fuel: refuel a vehicle with the game's Fuel items."), 1),
+            (Texts.Tr("- Combustion engines burn fuel: refuel a vehicle with the game's Fuel items."), 1),
+            (Texts.Tr("- Steam vehicles run on the game's Water and Carbon items, and can draw water from a lake. Get in and wait until the boiler is hot."), 2),
+            (Texts.Tr("- Electric vehicles run on batteries: plug them in at a town or an outpost with electricity to spare. Plugged in, they don't move."), 2),
             (Texts.Tr("- A running engine makes electricity for lamps, weapons and buildings on a deck."), 1),
             (Texts.Tr("- Weapons use the vehicle's ammo store, and a crew without orders defends itself."), 1),
             (Texts.Tr("- The Meitou interface shows a toolbar and a HUD for the vehicles you drive."), 1),

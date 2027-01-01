@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using VehicleFramework.Audio;
 using VehicleFramework.Vehicles;
+using static Wav;
 
 // Renders engine sounds to 16-bit mono WAV files: a run of idle, a pull to the top at full throttle, a hold there, the throttle closed and
 // the fall back to idle. Usage: EngineSound [kind...|all|horn] [--turbo] [--idle rpm] [--max rpm] [--seconds pull] [--out folder].
@@ -12,7 +13,14 @@ using VehicleFramework.Vehicles;
 // "rotor" renders a helicopter's rotor (rotor.wav): its run-up, a hover, a pull at full lift and its run-down: [--blades n] [--rpm n]
 // [--name file] and its tone (RotorTone): [--thump-low hz] [--thump-high hz] [--thump x] [--slap x] [--slap-hz hz] [--rush x] [--decay x] [--punch octaves]
 // [--punch-seconds s] [--drive x] [--knock x] [--knock-hz hz] [--knock-decay x] [--rumble x] [--tail x] [--tail-hz hz] [--attack s] [--pulse x] [--pulse-hz hz] [--pulse-decay x] [--pulse-fall octaves] [--pulse-seconds s].
-const int Rate = 48000, Block = Rate / 60;
+// "steam", "motor" and "charge", as the first word, render a steam engine (steam.wav: lit cold, heated, pulling away, at speed, coasting, stopping, cooling
+// with its fire out), an electric motor (motor.wav: pulling away, at speed, easing off, stopping, backing) and a battery that charges (charge.wav):
+// [--name file] [--seed n] [--out folder], for the first two [--wheel radius in m] [--direct turns for one of the wheel] [--top km/h], for steam
+// [--heating seconds], for a motor [--steady km/h] (that speed all along), and each setting of their tones by its name (SteamTone, MotorTone, ChargeTone):
+// --size 2.6 --chimney 220.
+const int Block = Rate / 60;
+
+if (args is ["steam" or "motor" or "charge", ..]) return Drives.Run(args);
 
 var kinds = new List<EngineKind>();
 string folder = "dist/enginesound";
@@ -251,34 +259,6 @@ void Shot(string name, int n, float seconds, ReadSamples read)
     WriteWav(path, [.. samples]);
     Console.WriteLine($"{path}: {seconds:0.0} s, peak {samples.Max(MathF.Abs):0.000}, rms 0-0.3 s {Rms([.. samples], 0, 0.3f):0.000} 0.3-1 s "
         + $"{Rms([.. samples], 0.3f, 1):0.000} 1-2 s {Rms([.. samples], 1, 2):0.000}");
-}
-
-// The root mean square of the samples between two times (seconds).
-float Rms(List<float> samples, float from, float to)
-{
-    double sum = 0;
-    int a = (int)(from * Rate), b = Math.Min(samples.Count, (int)(to * Rate));
-    for (int i = a; i < b; i++) sum += samples[i] * samples[i];
-    return (float)Math.Sqrt(sum / Math.Max(1, b - a));
-}
-
-void WriteWav(string path, List<float> samples)
-{
-    using var w = new BinaryWriter(File.Create(path));
-    int bytes = samples.Count * 2;
-    w.Write("RIFF"u8);
-    w.Write(36 + bytes);
-    w.Write("WAVEfmt "u8);
-    w.Write(16);
-    w.Write((short)1);
-    w.Write((short)1);
-    w.Write(Rate);
-    w.Write(Rate * 2);
-    w.Write((short)2);
-    w.Write((short)16);
-    w.Write("data"u8);
-    w.Write(bytes);
-    foreach (float s in samples) w.Write((short)MathF.Round(Math.Clamp(s, -1, 1) * 32767));
 }
 
 delegate void ReadSamples(Span<float> buffer);

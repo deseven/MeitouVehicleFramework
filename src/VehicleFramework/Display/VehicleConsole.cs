@@ -40,10 +40,15 @@ static class VehicleConsole
         ("repair", "<vehicle>", ""),
         ("refuel", "<vehicle>", ""),
         ("refuelling", "", "take the Refuelling job"),
+        ("refill", "<vehicle>", "its water and carbon"),
+        ("refilling", "", "take the job Refilling boilers"),
+        ("draw", "<vehicle> on|off", "water from a lake"),
         ("stop", "<vehicle>", "end its move order"),
         ("ramp", "<vehicle> up|down [ramp id|all]", ""),
         ("anchor", "<vehicle> drop|weigh", ""),
         ("lights", "<vehicle> auto|off", ""),
+        ("steam", "<vehicle> on|off", "keep steam up"),
+        ("plug", "<vehicle> on|off", "charge its batteries where it stands"),
         ("mode", "<vehicle> land|hover", "what an aircraft does at its goal"),
         ("speed", "<vehicle> max|half|quarter", "speed limit"),
         ("height", "<vehicle> <metres>", "flying height"),
@@ -68,7 +73,9 @@ static class VehicleConsole
     ];
     static readonly (string Name, string Takes, string Does)[] Tests =
     [
-        ("fuel", "<vehicle> <litres> [slot]", ""),
+        ("fuel", "<vehicle> <amount> [transport|water|carbon|battery|<slot>]", "l, kg, kWh"),
+        ("fill", "<vehicle>", "all it runs on"),
+        ("boiler", "<vehicle> <degrees>", ""),
         ("stow", "<vehicle> <item record> [count]", "put items in"),
         ("damage", "<vehicle> <amount>", ""),
         ("break", "<vehicle>", ""),
@@ -105,8 +112,9 @@ static class VehicleConsole
     /// <summary>
     /// A vehicle's line in the listing. Not plain from the words: wheels on the ground of all of them; riders by seat, ~ after one who does nothing
     /// from it (an animal, one who is down); aboard, how many stand on its closed deck; mass and load in kg; the fuel in litres, its burn in litres an
-    /// hour, dry when its engine's tanks are empty; horn, the tick it last sounded. A setting of the player's is there only when it is not as it
-    /// comes.
+    /// hour, dry when its engine's tanks are empty; horn, the tick it last sounded. Of a steam engine and an electric drive in the same way what they
+    /// run on, "water 180/200 burn 12.3 per-100-km 31" (litres, kilograms, kilowatt hours, and of each what those it uses hold), dry and what of it is
+    /// out. A setting of the player's is there only when it is not as it comes.
     /// </summary>
     static string Line(VehicleSnapshot v)
     {
@@ -127,10 +135,15 @@ static class VehicleConsole
         if (!v.Operable) health += " inoperable";
         if (v.Definition.Powerless) health += " powerless";
         if (v.Definition.Fuelled) health += string.Create(CultureInfo.InvariantCulture, $" fuel {v.Fuel:0.#} burn {v.FuelBurn:0.##}{(v.Dry ? " dry" : "")}");
-        if (v.FuelPer100Km >= 0) health += string.Create(CultureInfo.InvariantCulture, $" per-100-km {v.FuelPer100Km:0.#}");
+        if (v.Definition.Fuelled && v.FuelPer100Km >= 0) health += string.Create(CultureInfo.InvariantCulture, $" per-100-km {v.FuelPer100Km:0.#}");
+        if (!v.Definition.Fuelled) health += string.Concat(v.Feeds.Select(Feed)) + (v.Lacking is { } lacking ? " dry " + Word(lacking) : "");
+        if (v.Boiler is { } boiler) health += Boiler(v, boiler);
         if (v.Tanks.Length > 0) health += " tanks " + string.Join(',', v.Tanks.Select(t => Tank(v.Definition, t)));
+        if (v.DrawsWater) health += " draws-water";
         if (v.Definition.Power.Generates > 0 || v.ElectricAsked > 0 || v.DeckMakes > 0)
             health += string.Create(CultureInfo.InvariantCulture, $" electricity {v.ElectricLoad:0.#}/{v.Definition.Power.Generates + v.DeckMakes:0.#} asked {v.ElectricAsked:0.#} batteries {v.DeckFlow:+0.#;-0.#;0}");
+        if (v.Charging is { } charging) health += Plug(charging, v.BatteryFlow);
+        if (v.FedLoad > 0) health += string.Create(CultureInfo.InvariantCulture, $" charges others {v.FedLoad:0.#}");
         if (v.Definition.Lights.Count > 0) health += " lights " + (v.LightsOff ? "off" : v.LightsLit ? "lit" : "auto");
         if (v.Definition.Inventory is { } grid) health += $" items {v.Items} in {(grid.Count > 1 ? $"{grid.Count}x" : "")}{grid.Width}x{grid.Height}";
         if (Ammo(v) is { } ammo) health += " " + ammo;
@@ -152,10 +165,11 @@ static class VehicleConsole
 
     /// <summary>
     /// <c>settings</c>: every setting of the player's as it is, "speed max height 30 mode land stance auto ordered 0 claimed 0 ammo 0.50 speeds vehicles"
-    /// (height and mode an air vehicle's only; ammo -: no weapon fitted needs any).
+    /// (height and mode an air vehicle's only, and steam, whether it is kept up, a steam one's; ammo -: no weapon fitted needs any).
     /// </summary>
     static string Settings(ConsoleCommandContext c, VehicleSnapshot v) => $"speed {Word(v.SpeedLimit)}"
         + (v.Flight is { } flight ? $" height {Metres(flight.CruiseHeight)} mode {Word(flight.Mode)}" : "")
+        + (v.Boiler is { } boiler ? $" steam {(boiler.Keep ? "on" : "off")}" : "")
         + $" stance {Word(v.CombatStance)} ordered {(v.Ordered ? 1 : 0)} claimed {(v.Claimed ? 1 : 0)} ammo {v.AmmoFill?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"}"
         + $" speeds {(c.Snapshot.VehicleCharacterSpeeds ? "characters" : "vehicles")}";
 
@@ -170,16 +184,43 @@ static class VehicleConsole
         Enum.GetValues<T>().Where(value => Word(value) == word).Select(value => (T?)value).FirstOrDefault();
 
     /// <summary>
+    /// One thing a steam engine or an electric drive runs on in the listing (<see cref="Line"/>).
+    /// </summary>
+    static string Feed(FeedView feed) => string.Create(CultureInfo.InvariantCulture,
+        $" {Word(feed.Pool)} {feed.Amount:0.#}/{feed.Capacity:0.#} burn {feed.Burn:0.##}{(feed.Per100Km >= 0 ? $" per-100-km {feed.Per100Km.ToString("0.#", CultureInfo.InvariantCulture)}" : "")}");
+
+    /// <summary>
+    /// A steam vehicle's boiler in the listing, " boiler 93 lit ready-in 80 keeps-steam awaits-steam": its degrees C, its fire lit or out, the seconds
+    /// until its engine works (0: it does; -: its fire is out), whether the player has steam kept up, and whether its order waits for steam, its
+    /// own or that of another one sent with it.
+    /// </summary>
+    static string Boiler(VehicleSnapshot v, BoilerView boiler) => string.Create(CultureInfo.InvariantCulture,
+        $" boiler {boiler.Temperature:0} {(v.EngineOn ? "lit" : "out")} ready-in {(boiler.Ready ? "0" : v.EngineOn ? boiler.SecondsLeft.ToString("0", CultureInfo.InvariantCulture) : "-")}{(boiler.Keep ? " keeps-steam" : "")}{(v.Awaits ? " awaits-steam" : "")}");
+
+    /// <summary>
     /// A tank in the listing: its slot (chassis, chassis-cargo: the chassis' own), its litres of what it holds and its switches (u used, g gives,
     /// t takes, - none): "rack=62/100:ut".
     /// </summary>
     static string Tank(VehicleDefinition d, TankView t)
     {
-        string name = t.Slot >= 0 ? d.FuelSlots[t.Slot].Slot : t.Slot <= FuelTank.BuiltInSlot(0) ? FuelTanks.BuiltInKey(-3 - t.Slot)
-            : t.Transport ? "chassis-cargo" : "chassis";
+        string name = SlotOf(d, t) ?? (t.Transport ? "chassis-cargo" : "chassis");
         string taps = (t.Tap.Use ? "u" : "") + (t.Tap.Gives ? "g" : "") + (t.Tap.Takes ? "t" : "");
         return string.Create(CultureInfo.InvariantCulture, $"{name}={t.Litres:0.#}/{t.Capacity:0.#}:{(taps.Length > 0 ? taps : "-")}");
     }
+
+    /// <summary>
+    /// The slot's id or the key a command names the tank <paramref name="t"/> of <paramref name="d"/> by (null: the chassis' own, which has none).
+    /// </summary>
+    static string? SlotOf(VehicleDefinition d, TankView t) =>
+        t.Slot >= 0 ? d.FuelSlots[t.Slot].Slot : t.Slot <= FuelTank.BuiltInSlot(0) ? FuelTanks.BuiltInKey(-3 - t.Slot) : null;
+
+    /// <summary>
+    /// An electric vehicle's plug in the listing, " plug in 150.2/186 full 870 flow +147.2 at Heng": whether it is plugged in, what it gets of what it
+    /// asks for (-: not known yet), what the place's own batteries take before it (+99.5, where they do), the seconds until it is full (-: never),
+    /// what goes into its batteries (kW) and where it is, or would be, plugged in (nowhere: it can't be).
+    /// </summary>
+    static string Plug(ChargeView plug, float flow) => string.Create(CultureInfo.InvariantCulture,
+        $" plug {(plug.Plugged ? "in" : "out")} {plug.Got?.ToString("0.#", CultureInfo.InvariantCulture) ?? "-"}/{plug.Asked:0.#}{(plug.OwnBatteries > 0 ? $"+{plug.OwnBatteries.ToString("0.#", CultureInfo.InvariantCulture)}" : "")} full {plug.SecondsLeft?.ToString("0", CultureInfo.InvariantCulture) ?? "-"} flow {flow:+0.#;-0.#;0} at {(plug.Refusal is null ? plug.Place : null) ?? "nowhere"}");
 
     /// <summary>
     /// A usage error throws (shown as the console's error line). Only a listed command runs.
@@ -230,11 +271,16 @@ static class VehicleConsole
             "repair" when a.Count == 2 && Id(a, 1) is { } v => (new RepairVehicleOrder([], v) { Tick = c.Tick }, "repair issued"),
             "refuel" when a.Count == 2 && Id(a, 1) is { } v => (new RefuelVehicleOrder([], v) { Tick = c.Tick }, "refuel issued"),
             "refuelling" when a.Count == 1 => (new RefuelJobOrder([]) { Tick = c.Tick }, "refuelling job issued"),
+            "refill" when a.Count == 2 && Id(a, 1) is { } v => (new RefillVehicleOrder([], v) { Tick = c.Tick }, "refill issued"),
+            "refilling" when a.Count == 1 => (new RefillJobOrder([]) { Tick = c.Tick }, "refilling job issued"),
+            "draw" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "on" or "off" => (new DrawWater(v, a[2] == "on") { Tick = c.Tick }, "draw " + a[2] + " issued"),
             "tap" when a.Count == 5 && Id(a, 1) is { } v && a[3] is "use" or "gives" or "takes" && a[4] is "on" or "off" =>
                 (new SetFuelTap(v, a[2], a[3] switch { "use" => FuelSwitch.Use, "gives" => FuelSwitch.Gives, _ => FuelSwitch.Takes }, a[4] == "on") { Tick = c.Tick },
                     "tap " + a[3] + " " + a[4] + " issued"),
-            "fuel" when VehicleDebug.Allowed() && a.Count is 3 or 4 && Id(a, 1) is { } v && Num(a[2]) is >= 0 and var litres =>
-                (new SetVehicleFuel(v, litres) { Slot = a.Count == 4 ? a[3] : null, Tick = c.Tick }, "fuel issued"),
+            "fuel" when VehicleDebug.Allowed() && a.Count is 3 or 4 && Find(c, a) is { } v && Num(a[2]) is >= 0 and var amount && Store(v, a.Count == 4 ? a[3] : null) is var (pool, slot) =>
+                (new SetVehicleFuel(v.Id, amount) { Pool = pool, Slot = slot, Tick = c.Tick }, "fuel issued"),
+            "fill" when VehicleDebug.Allowed() && a.Count == 2 && Id(a, 1) is { } v => (new FillVehicle(v) { Tick = c.Tick }, "fill issued"),
+            "boiler" when VehicleDebug.Allowed() && a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is { } hot => (new SetBoiler(v, hot) { Tick = c.Tick }, "boiler issued"),
             "stow" when VehicleDebug.Allowed() && a.Count is 3 or 4 && Id(a, 1) is { } v && (a.Count == 3 ? 1 : Num(a[3])) is >= 1 and var count =>
                 (new StowVehicleItems(v, a[2], (int)count) { Tick = c.Tick }, "stow issued"),
             "damage" when VehicleDebug.Allowed() && a.Count == 3 && Id(a, 1) is { } v && Num(a[2]) is > 0 and var amount =>
@@ -243,6 +289,9 @@ static class VehicleConsole
                 (hit, "break issued"),
             "lights" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "auto" or "off" =>
                 (new VehicleLightsOrder(v, a[2] == "off") { Tick = c.Tick }, "lights " + a[2] + " issued"),
+            "steam" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "on" or "off" => (new KeepSteam(v, a[2] == "on") { Tick = c.Tick }, "steam " + a[2] + " issued"),
+            "plug" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "on" or "off" =>
+                (new PlugVehicle(v, a[2] == "on") { Tick = c.Tick }, "plug " + a[2] + " issued"),
             "mode" when a.Count == 3 && Id(a, 1) is { } v && a[2] is "land" or "hover" =>
                 (new FlightModeOrder(v, a[2] == "hover" ? FlightMode.Hover : FlightMode.Land) { Tick = c.Tick }, "mode " + a[2] + " issued"),
             "speed" when a.Count == 3 && Id(a, 1) is { } v && Named<SpeedLimit>(a[2]) is { } limit =>
@@ -277,12 +326,31 @@ static class VehicleConsole
     }
 
     /// <summary>
+    /// The stores of <paramref name="v"/> that <c>fuel</c> sets: all of the kind <paramref name="named"/>, filled in their order, or the one in that
+    /// slot. A kind's word counts before a slot's id. Without one its tanks, or the only kind it has; with none such it throws and says which there are.
+    /// </summary>
+    internal static (FuelPool Pool, string? Slot) Store(VehicleSnapshot v, string? named)
+    {
+        static string Kind(FuelPool pool) => pool switch { FuelPool.Tanks => "fuel", FuelPool.Cargo => "transport", _ => Word(pool) };
+        FuelPool[] kinds = [.. v.Tanks.Select(t => t.Pool).Distinct()];
+        if (kinds.Length == 0) throw new ArgumentException("it has no stores");
+        if (named is null && kinds.Contains(FuelPool.Tanks)) return (FuelPool.Tanks, null);
+        if (named is null && kinds.Length == 1) return (kinds[0], null);
+
+        foreach (var pool in kinds)
+            if (named == Kind(pool)) return (pool, null);
+        string[] slots = [.. v.Tanks.Select(t => SlotOf(v.Definition, t)).OfType<string>()];
+        return named is not null && slots.Contains(named) ? (default, named)
+            : throw new ArgumentException((named is null ? "which store: " : $"no store '{named}': ") + string.Join(", ", kinds.Select(Kind).Concat(slots).Distinct()));
+    }
+
+    /// <summary>
     /// <c>slots</c>: a line per slot (id, kind, size, required or not, its component's id or empty), then whether the vehicle works.
     /// </summary>
     static string Slots(VehicleSnapshot v)
     {
         var lines = v.Slots.Select(s =>
-            $"{s.Slot.Id} {s.Slot.Kind} {s.Slot.Width}x{s.Slot.Height}{(s.Slot.Required ? " required" : "")}: {s.Component?.Id ?? "empty"}").ToList();
+            $"{s.Slot.Id} {s.Slot.Kind} {s.Slot.Width}x{s.Slot.Height}{(s.Slot.Required ? " required" : s.Slot.OneOf is { } several ? $" one of {several} required" : "")}: {s.Component?.Id ?? "empty"}").ToList();
         lines.Add(v.Slots.Count == 0 ? "no slots" : v.Destroyed ? "a wreck" : !v.Operable ? "inoperable, missing: " + string.Join(", ", v.Missing.Select(s => s.Id))
             : v.Definition.Powerless ? "powerless: no top speed as fitted" : "operable");
         return string.Join('\n', lines);

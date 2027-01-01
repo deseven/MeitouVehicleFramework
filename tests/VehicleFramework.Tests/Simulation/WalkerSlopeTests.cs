@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text;
+using System.Text.Json.Nodes;
 using Meitou.Data.World;
 using VehicleFramework.Vehicles;
 
@@ -218,35 +220,38 @@ public class WalkerSlopeTests
     }
 
     /// <summary>
-    /// <paramref name="walk"/> as a save from before slopes and footholds has it, its head of <paramref name="head"/> numbers: what was added since came
-    /// at the end of the head and of each leg.
+    /// <paramref name="save"/> with one number less of its one walker's legs than there are today.
     /// </summary>
-    internal static float[] Old(WalkState walk, int head)
+    internal static byte[] OtherNumbers(byte[] save)
     {
-        const int OldLeg = 55;
-        float[] now = WalkerSave.Write(walk);
-        int nowHead = WalkerSave.Write(new WalkState(0)).Length, leg = (now.Length - nowHead) / walk.Legs.Length;
-        return [.. now.Take(head), .. Enumerable.Range(0, walk.Legs.Length).SelectMany(i => now.Skip(nowHead + leg * i).Take(OldLeg))];
+        var json = JsonNode.Parse(save)!;
+        json["Vehicles"]![0]!["Walk"]!.AsArray().RemoveAt(0);
+        return Encoding.UTF8.GetBytes(json.ToJsonString());
     }
 
+    /// <summary>
+    /// Numbers of its legs that are not today's say nothing: it stands anew, on a slope as well.
+    /// </summary>
     [Theory]
-    [InlineData(38)]
-    [InlineData(34)]
-    public void ASaveFromBeforeItHadSlopesOfItsOwnStandsItOnTheOneItsSolesLieAlong(int oldHead)
+    [InlineData(0)]
+    [InlineData(25)]
+    public void OneSavedWithOtherNumbersStandsAnewWhereItWas(float degrees)
     {
         var definition = SixLegged();
-        var (sim, walker) = Ridden(definition, Slope(25));
+        var (sim, walker) = Ridden(definition, Slope(degrees));
         using var _ = sim;
 
-        var read = WalkerSave.Read(Old(walker.Walk!, oldHead), definition.Walker!, walker.Rotation);
-
-        Assert.NotNull(read);
-        float rise = MathF.Tan(25 * Degree);
-        Assert.InRange(read.Lies.Y, 0.7f * rise, 1.3f * rise);
-        for (int i = 0; i < 6; i++)
+        var (loaded, same) = Ridden(definition, Slope(degrees), save: OtherNumbers(sim.Save()));
+        using var __ = loaded;
+        Assert.Null(same.Walk);
+        Assert.True(loaded.Seat(same.Id, loaded.AddCharacter(-30, 0)));
+        for (int tick = 0; tick < 150; tick++)
         {
-            Assert.Equal((walker.Walk!.Legs[i].Foot, walker.Walk.Legs[i].Planted), (read.Legs[i].Foot, read.Legs[i].Planted));
-            Assert.InRange(read.Legs[i].Slope.Y, 0.9f * rise, 1.1f * rise);
+            loaded.Run(1);
+            Assert.False(same.Walk is { Toppling: true } or { Fallen: true }, $"it fell at tick {tick}");
         }
+
+        Assert.All(same.Walk!.Legs, leg => Assert.True(leg.Planted, $"a foot hangs at {leg.Foot}"));
+        Assert.InRange(Vector3.Distance(walker.Position, same.Position), 0, 5);
     }
 }

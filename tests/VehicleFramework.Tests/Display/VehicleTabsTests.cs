@@ -24,6 +24,14 @@ public class VehicleTabsTests
     }
 
     [Fact]
+    public void TheTabOnWhatAVehicleRunsOnIsNamedAfterIt()
+    {
+        static string Caption(VehicleSnapshot v) =>
+            WindowScene.Draw(v, VehicleTab.Fuel).Bindings.Text[VehicleWindowLayout.Tab(VehicleTabs.Of(v).ToList().IndexOf(VehicleTab.Fuel))];
+        Assert.Equal(["FUEL", "BOILER", "BATTERY"], new[] { WindowScene.Snapshot(WindowScene.Unarmed), DriveViews.Steam(), DriveViews.Electric() }.Select(Caption));
+    }
+
+    [Fact]
     public void TheWindowHasNothingToShowOnceItsVehicleIsDestroyedOrGone()
     {
         var shown = WindowScene.Snapshot(WindowScene.Armed);
@@ -98,20 +106,24 @@ public class VehicleTabsTests
             };
             var bindings = WindowScene.Draw(v, tab).Bindings;
             string page = tab switch { VehicleTab.Weapons => WeaponsTab.Page, VehicleTab.Inventory => InventoryTab.Page, _ => VehicleWindowLayout.FiguresPage };
-            Assert.DoesNotContain(page, bindings.Hidden);
+            StaysInItsPageAndApart(bindings, page);
+        }
+    }
 
-            var shown = VehicleWindowLayout.Build().Find(page)!.Children.Where(c => !bindings.Hidden.Contains(c.Name))
-                .Select(c => (c.Name, Box: bindings.LocalPositions[c.Name])).ToList();
-            Assert.NotEmpty(shown);
-            for (int i = 0; i < shown.Count; i++)
-            {
-                var (widget, box) = shown[i];
-                float right = box.X + box.Width, bottom = box.Y + box.Height;
-                Assert.True(box is { X: >= 0, Y: >= 0, Width: > 0, Height: > 0 } && right <= VehicleWindow.DollRoom.X && bottom <= VehicleWindow.DollRoom.Y,
-                    $"{widget} reaches out: {box}");
-                foreach (var (other, at) in shown.Skip(i + 1))
-                    Assert.False(box.X < at.X + at.Width && at.X < right && box.Y < at.Y + at.Height && at.Y < bottom, $"{widget} {box} and {other} {at} meet");
-            }
+    internal static void StaysInItsPageAndApart(Meitou.Data.Ui.UiBindings bindings, string page)
+    {
+        Assert.DoesNotContain(page, bindings.Hidden);
+        var shown = VehicleWindowLayout.Build().Find(page)!.Children.Where(c => !bindings.Hidden.Contains(c.Name))
+            .Select(c => (c.Name, Box: bindings.LocalPositions[c.Name])).ToList();
+        Assert.NotEmpty(shown);
+        for (int i = 0; i < shown.Count; i++)
+        {
+            var (widget, box) = shown[i];
+            float right = box.X + box.Width, bottom = box.Y + box.Height;
+            Assert.True(box is { X: >= 0, Y: >= 0, Width: > 0, Height: > 0 } && right <= VehicleWindow.DollRoom.X && bottom <= VehicleWindow.DollRoom.Y,
+                $"{widget} reaches out: {box}");
+            foreach (var (other, at) in shown.Skip(i + 1))
+                Assert.False(box.X < at.X + at.Width && at.X < right && box.Y < at.Y + at.Height && at.Y < bottom, $"{widget} {box} and {other} {at} meet");
         }
     }
 

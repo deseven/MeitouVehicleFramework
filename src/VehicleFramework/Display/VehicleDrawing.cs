@@ -150,7 +150,7 @@ sealed class VehicleDrawing(ModContext mod, PlayerSettings settings, EngineRevs 
             Lamps(v, position, rotation);
         }
         mod.Meshes.Lamps(_lamps);
-        _exhaust.Show();
+        _exhaust.Show(_seconds);
         _wakes.Show();
         _surf.Show(_seconds);
         _bow.Show(_seconds);
@@ -425,19 +425,27 @@ sealed class VehicleDrawing(ModContext mod, PlayerSettings settings, EngineRevs 
             case PartInput.Rudder: return Followed(key, motion, Mixed(static s => s.Rudder));
         }
 
+        var crank = motion.Input == PartInput.Engine ? revs.Direct(now.Id)?.Crank : null;
         double step = motion.Input switch
         {
             PartInput.Travel => now.Speed * _seconds,
             PartInput.Screw => ScrewStep(key, motion, now),
+            _ when crank is not null => crank.Step,
             _ => revs.Of(now.Id) is { } engine ? engine.Rpm / SecondsPerMinute * _seconds : 0,
         };
-        step = Math.Clamp(step, -MostStep(motion), MostStep(motion));
-        double value = _accumulated.GetValueOrDefault(key) + step;
-        // A pure turn repeats after a whole one: keep the sum small.
-        if (motion.Slide == Vector3.Zero && motion.Turn != 0) value %= Math.Tau / Math.Abs(motion.Turn);
+        double most = MostStep(motion), value = _accumulated.GetValueOrDefault(key) + Math.Clamp(step, -most, most);
+        // What is geared to a crank stands where that does, or the parts of one engine wouldn't fit together. Blades are still kept from seeming to turn back.
+        if (crank is not null && double.IsPositiveInfinity(most)) value = crank.Turns;
+        value = Kept(value, motion);
         _accumulated[key] = value;
         return (float)value;
     }
+
+    /// <summary>
+    /// What is kept of an accumulated <paramref name="value"/>: a pure turn repeats after a whole one, which keeps the sum small.
+    /// </summary>
+    internal static double Kept(double value, PartMotion motion) =>
+        motion.Slide == Vector3.Zero && motion.Turn != 0 ? value % (Math.Tau / Math.Abs(motion.Turn)) : value;
 
     const float SecondsPerMinute = 60;
 

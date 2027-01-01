@@ -53,9 +53,10 @@ static void SpawnTestDrive(ModContext context, Vector3 at) => context.Enqueue(ne
 | `SpawnVehicle`, `RemoveVehicle` | Put a vehicle in the world, take one out. |
 | `BoardOrder`, `LeaveVehicleOrder`, `SeatJobOrder` | Send characters into a vehicle, out of it, or to a seat for good. |
 | `BoardCrewsOrder` | Send everyone who has a seat of these vehicles for good back to it. |
-| `RepairVehicleOrder`, `RefuelVehicleOrder` | Send characters to work on it. |
+| `RepairVehicleOrder`, `RefuelVehicleOrder`, `RefillVehicleOrder` | Send characters to work on it: to fill its fuel tanks, or its water and carbon. |
 | `InstallComponent`, `RemoveComponent`, `RefitVehicle` | Change its parts, one or all. |
 | `RampOrder`, `AnchorOrder`, `VehicleLightsOrder` | Work its gear. |
+| `KeepSteam`, `DrawWater`, `PlugVehicle` | Keep its boiler's fire lit, draw water, plug it in. |
 | `SetSpeedLimit`, `SetFlightHeight`, `SetCombatStance`, `FlightModeOrder`, `SetWeaponSwitch`, `SetFuelTap` | The player's settings of a vehicle. |
 | `DamageVehicle`, `ShoveVehicle`, `PlaceVehicle` | An explosion's damage, a blow, a teleport. |
 | `StopVehicle`, `RecoverVehicle` | End its move order, stand it up again. |
@@ -64,7 +65,7 @@ static void SpawnTestDrive(ModContext context, Vector3 at) => context.Enqueue(ne
 All of them are in `VehicleCommands.cs`. A move order is the engine's own, given to the driver: one is planned and driven a moment later, one sent every tick for half a second is direct control for as long as it is sent, and then the vehicle stops.
 
 ## Reading state
-- **On the display side** a world snapshot has `Vehicles`, a `VehicleSnapshot` each: place, speed, health, fuel, riders, slots, weapons and settings. A character's snapshot has `Riding`, the vehicle it is in.
+- **On the display side** a world snapshot has `Vehicles`, a `VehicleSnapshot` each: place, speed, health, what it runs on, riders, slots, weapons and settings. A character's snapshot has `Riding`, the vehicle it is in.
 - **In the simulation** `world.SystemOf<VehicleSystem>()` gives the system and its `View(world, id)` the same snapshot of one vehicle, as it is now.
 - **The player's pick** is `VehicleFrameworkMod.SelectedVehicle`.
 
@@ -134,7 +135,7 @@ Systems, commands and menu rows are the engine's: its `docs/modding.md` describe
 - **`ordered: true` is only for what the player told your mod to do.** Without it `Claim` gives no vehicle that has an order of the player's or had one in the last ten seconds, so a mod that acts by itself doesn't get in their way.
 - **`Steer` goes straight at a point** and is called every tick. It avoids other vehicles, but looks for no way round a wall or a rock. **`DriveTo` finds its way** like a click of the player's and is called once; `Driving` is true until the vehicle is there or gave up.
 - **Call `Stop` while you wait.** A claim that isn't used for a second ends by itself, so a mod that failed doesn't keep the vehicle.
-- **It drives as on an order**: only with a driver, a working engine and fuel, with its crew staying aboard, its gunners still fighting, and no faster than the player's speed limit.
+- **It drives as on an order**: only with a driver, a working engine and what that runs on, with its crew staying aboard, its gunners still fighting, and no faster than the player's speed limit.
 
 ## Seeing what stands around a vehicle
 `VehicleSystem.Raycast` finds the first thing in a direction that a vehicle would collide with: the ground, a building with its battlements, a rock, a trunk or another vehicle, but no character. For the height of a wall's top, look straight down from above it.
@@ -156,5 +157,5 @@ static void AddBlasts(ModContext context, VehicleFrameworkMod vehicles) => vehic
 });
 ```
 
-## Fuels
-`vehicles.AddFuel("mycars-biofuel", 20)` in `Initialize` makes an item count as fuel, 20 litres each. An item is poured whole, whatever charges it has, so a tank with less room than that doesn't take it. The game's own Fuel item is known already, a litre each.
+## Supplies
+`vehicles.AddFuel("mycars-biofuel", 20)` in `Initialize` makes an item count as fuel, 20 litres each. `vehicles.AddSupply(Supply.Water, "mycars-canister", 5)` does the same for the water of steam engines, and `Supply.Carbon` for their carbon, in kilograms. An item is poured whole, whatever charges it has, so a tank with less room than that doesn't take it. The game's own are known already: Fuel is a litre, Water ten, Carbon two kilograms.

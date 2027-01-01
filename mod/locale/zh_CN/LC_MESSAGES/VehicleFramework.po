@@ -492,8 +492,8 @@ msgstr "系统"
 msgid "- Engines, tires, armor and weapons are items, changed in the vehicle's window."
 msgstr "- 引擎、轮胎、装甲和武器都是物品，在载具窗口中更换。"
 
-msgid "- Engines burn fuel: refuel a vehicle with the game's Fuel items."
-msgstr "- 引擎消耗燃料：用游戏中的燃料物品为载具加油。"
+msgid "- Combustion engines burn fuel: refuel a vehicle with the game's Fuel items."
+msgstr "- 内燃机消耗燃料：用游戏中的燃料物品为载具加油。"
 
 msgid "- A running engine makes electricity for lamps, weapons and buildings on a deck."
 msgstr "- 运转的引擎为车灯、武器和甲板上的建筑供电。"
@@ -908,3 +908,302 @@ msgstr "小队载具：全员上车"
 
 msgid "Squad's vehicles: select all drivers"
 msgstr "小队载具：选择所有驾驶员"
+
+msgid "{1} can't move: it is out of water."
+msgstr "{1}无法移动：水已耗尽。"
+
+msgid "{1} can't move: it is out of water in the tanks its engine uses."
+msgstr "{1}无法移动：发动机使用的水箱里没有水了。"
+
+msgid "{1} can't move: it is out of carbon."
+msgstr "{1}无法移动：碳已耗尽。"
+
+msgid "{1} can't move: it is out of carbon in the stores its engine uses."
+msgstr "{1}无法移动：发动机使用的碳仓里没有碳了。"
+
+msgid "{1} can't move: it has no battery."
+msgstr "{1}无法移动：没有电池。"
+
+msgid "{1} can't move: its battery is empty."
+msgstr "{1}无法移动：电池没电了。"
+
+msgid "{1} or {2}"
+msgstr "{1}或{2}"
+
+msgid "The convoy stopped: {1} is out of water."
+msgstr "车队已停下：{1}的水已耗尽。"
+
+msgid "The flight stopped: {1} is out of water."
+msgstr "编队已停下：{1}的水已耗尽。"
+
+msgid "The convoy stopped: {1} is out of carbon."
+msgstr "车队已停下：{1}的碳已耗尽。"
+
+msgid "The flight stopped: {1} is out of carbon."
+msgstr "编队已停下：{1}的碳已耗尽。"
+
+msgid "The convoy stopped: the battery of {1} is empty."
+msgstr "车队已停下：{1}的电池没电了。"
+
+msgid "The flight stopped: the battery of {1} is empty."
+msgstr "编队已停下：{1}的电池没电了。"
+
+msgid "{1} gets up steam and sets off in {2}."
+msgstr "{1}正在给锅炉升温，{2}后出发。"
+
+msgid "{1} gets up steam: the convoy sets off in {2}."
+msgstr "{1}正在给锅炉升温：车队{2}后出发。"
+
+msgid "{1} gets up steam: ready in {2}."
+msgstr "{1}正在给锅炉升温：{2}后就绪。"
+
+msgid "{1} has no battery to charge."
+msgstr "{1}没有可充电的电池。"
+
+msgid "{1} can only be plugged in when it stands still."
+msgstr "{1}只有停稳时才能接上电源。"
+
+msgid "{1} can't be charged from a town: this version of the game doesn't let it."
+msgstr "{1}无法用城镇的电力充电：此版本的游戏不支持。"
+
+msgid "{1} can only be plugged in where there is a generator: in a town, an outpost or on the deck of a vehicle."
+msgstr "{1}只能在有发电机的地方接上电源：城镇、前哨或载具的甲板上。"
+
+msgid "{1} came unplugged: there is no electricity here any more."
+msgstr "{1}已断开电源：这里不再有电了。"
+
+msgid "{1} is plugged in: unplug it first."
+msgstr "{1}已接上电源：请先断开。"
+
+msgid "The convoy stopped: {1} is plugged in."
+msgstr "车队已停下：{1}已接上电源。"
+
+msgid "The flight stopped: {1} is plugged in."
+msgstr "编队已停下：{1}已接上电源。"
+msgid "Refilling boilers"
+msgstr "补给锅炉中"
+
+msgid "Refilling water"
+msgstr "加水中"
+
+msgid "Refilling carbon"
+msgstr "加碳中"
+
+msgid "Drawing water"
+msgstr "正在取水"
+
+msgid "Taking carbon"
+msgstr "正在取碳"
+
+msgid "No water for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "没有可给{1}加的水：身上、它的储物里和附近停着的载具里都没有。"
+
+msgid "No carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "没有可给{1}加的碳：身上、它的储物里和附近停着的载具里都没有。"
+
+msgid "No water or carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "没有可给{1}加的水或碳：身上、它的储物里和附近停着的载具里都没有。"
+
+msgid "Somebody is refilling {1} already."
+msgstr "已经有人在给{1}补给了。"
+
+msgid "{1}'s stores that lack water or carbon do not take any."
+msgstr "{1}缺水或缺碳的水箱和碳仓不接收补给。"
+
+msgid "{1}'s stores that lack water or carbon take only what is spare, and other vehicles still need it."
+msgstr "{1}缺水或缺碳的水箱和碳仓只接收多余的部分，而其他车辆仍然需要。"
+
+msgid "Drawing water needs a driver."
+msgstr "取水需要驾驶员。"
+
+msgid "Water can only be drawn when the vehicle stands still."
+msgstr "只有载具停稳时才能取水。"
+
+msgid "The vehicle has no water tank."
+msgstr "载具没有水箱。"
+
+msgid "The vehicle's water tanks are full."
+msgstr "载具的水箱已满。"
+
+msgid "The vehicle's water tanks that lack water do not take any."
+msgstr "载具缺水的水箱不接收水。"
+
+msgid "There is no open water at least 0.3 m deep within 1 m of the vehicle."
+msgstr "载具周围1米内没有至少0.3米深的开阔水面。"
+
+msgid "The water is more than 5 m below the vehicle."
+msgstr "水面比载具低5米以上。"
+
+msgid "The water here is acid."
+msgstr "这里的水是酸性的。"
+
+msgid "Water"
+msgstr "水"
+
+msgid "Carbon"
+msgstr "碳"
+
+msgid "Charge"
+msgstr "电量"
+
+msgid "Water tank"
+msgstr "水箱"
+
+msgid "Carbon bunker"
+msgstr "碳仓"
+
+msgid "Battery"
+msgstr "电池"
+
+msgid "Water tanks"
+msgstr "水箱"
+
+msgid "Carbon bunkers"
+msgstr "碳仓"
+
+msgid "{1} / {2} kg"
+msgstr "{1} / {2} 千克"
+
+msgid "{1} / {2} kWh"
+msgstr "{1} / {2} 千瓦时"
+
+msgid "{1} kWh"
+msgstr "{1} 千瓦时"
+
+msgid "{1} kW"
+msgstr "{1} 千瓦"
+
+msgid "{1} kg/h"
+msgstr "{1} 千克/小时"
+
+msgid "{1} kg/100 km"
+msgstr "{1} 千克/100 公里"
+
+msgid "{1} kWh/100 km"
+msgstr "{1} 千瓦时/100 公里"
+
+msgid "drive {1} kW, on board {2} kW"
+msgstr "驱动 {1} 千瓦，车载 {2} 千瓦"
+
+msgid "runs out first"
+msgstr "先耗尽"
+
+msgid "{1} more"
+msgstr "另有 {1} 个"
+
+msgid "Boiler"
+msgstr "锅炉"
+
+msgid "{1} °C"
+msgstr "{1} °C"
+
+msgid "Cold"
+msgstr "冷"
+
+msgid "Heating up, {1} left"
+msgstr "升温中，还需 {1}"
+
+msgid "Cooling"
+msgstr "冷却中"
+
+msgid "Keep steam up"
+msgstr "保持蒸汽"
+
+msgid "Stop keeping steam up"
+msgstr "停止保持蒸汽"
+
+msgid "{1} kg of carbon an in-game hour"
+msgstr "每游戏小时 {1} 千克碳"
+
+msgid "{1}: the fire stays lit with no driver. {2}: the boiler uses this store. {3}: workers may take from it for other stores. {4}: workers fill it, with {3} on only from what is spare."
+msgstr "{1}：没有驾驶员时火也不灭。{2}：锅炉使用这份储备。{3}：工人可以从中取出给其他储备。{4}：工人为它补给（{3}开启时只用多余的）。"
+
+msgid "{1}, charges with up to {2}"
+msgstr "{1}，充电功率最高 {2}"
+
+msgid "Charging"
+msgstr "充电"
+
+msgid "Plugged in"
+msgstr "电源来自"
+
+msgid "Full in"
+msgstr "充满还需"
+
+msgid "{1} in-game hours"
+msgstr "{1} 游戏小时"
+
+msgid "It can be plugged in here: {1}."
+msgstr "可在此接上电源：{1}。"
+
+msgid "Its batteries are full."
+msgstr "电池已充满。"
+
+msgid "All it gets is used on board."
+msgstr "得到的电力全被车载设备用掉了。"
+
+msgid "It gets nothing yet: {1} charges its own batteries first."
+msgstr "暂时没有电：{1}先给自己的电池充电。"
+
+msgid "It gets nothing: {1} has no electricity to spare."
+msgstr "没有电：{1}没有多余的电力。"
+
+msgid "From its batteries"
+msgstr "来自电池"
+
+msgid "By revs"
+msgstr "按转速"
+
+msgid "Steam: kept up. The fire stays lit with no driver."
+msgstr "蒸汽：保持中。没有驾驶员时火也不灭。"
+
+msgid "Steam: not kept up. With no driver the fire goes out."
+msgstr "蒸汽：未保持。没有驾驶员时火会熄灭。"
+
+msgid "Drawing water: on."
+msgstr "取水：进行中。"
+
+msgid "Drawing water: off."
+msgstr "取水：未进行。"
+
+msgid "Draw water"
+msgstr "取水"
+
+msgid "Stop drawing water"
+msgstr "停止取水"
+
+msgid "Plug: in."
+msgstr "电源：已接上。"
+
+msgid "Plug: out."
+msgstr "电源：未接上。"
+
+msgid "Plug in"
+msgstr "接上电源"
+
+msgid "Unplug"
+msgstr "断开电源"
+
+msgid "Refill water and carbon"
+msgstr "补给水和碳"
+
+msgid "Gives what it holds when fitted"
+msgstr "安装后供出储备"
+
+msgid "Takes nothing when fitted"
+msgstr "安装后不接收补给"
+
+msgid "Full charge"
+msgstr "充满"
+
+msgid "{1} at best"
+msgstr "最快 {1}"
+
+msgid "- Steam vehicles run on the game's Water and Carbon items, and can draw water from a lake. Get in and wait until the boiler is hot."
+msgstr "- 蒸汽载具使用游戏中的水和碳物品，也可以从湖中取水。上车后，等锅炉变热。"
+
+msgid "- Electric vehicles run on batteries: plug them in at a town or an outpost with electricity to spare. Plugged in, they don't move."
+msgstr "- 电动载具靠电池行驶：在有余电的城镇或前哨接上电源。接着电源时不能移动。"
+
+msgid "Charging vehicles"
+msgstr "为载具充电"

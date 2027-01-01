@@ -26,7 +26,7 @@ public partial class TranslationTests
         Sources().SelectMany(file => TrCall().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value.Replace("\\\"", "\"").Replace("\\\\", "\\")));
 
     static IEnumerable<string> RegisteredTexts() =>
-        [VehicleSeatJobs.Name, VehicleRepairs.RowName, VehicleRefuels.Name, SquadButtons.EnterKey, SquadButtons.DriversKey, .. PlayerSettings.EveryText()];
+        [VehicleSeatJobs.Name, VehicleRepairs.RowName, VehicleRefuels.Name, Refill.Boilers.Name, SquadButtons.EnterKey, SquadButtons.DriversKey, .. PlayerSettings.EveryText()];
 
     static Dictionary<string, PoCatalogue> Catalogues() => PoCatalogue.Files().Select(PoCatalogue.Read).ToDictionary(c => c.Language);
 

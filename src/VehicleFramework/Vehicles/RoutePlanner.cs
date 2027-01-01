@@ -21,6 +21,11 @@ internal static class RoutePlanner
     /// </summary>
     const float NearGoal = 500;
     /// <summary>
+    /// How near the goal as given one that draws goes to the water from where it stands (units; <see cref="Ask.Water"/>): a click far out on a lake lies
+    /// farther off than the bank by it.
+    /// </summary>
+    const float NearWater = 1000;
+    /// <summary>
     /// How long a stage waits for ground to be read between tries (ms), how many tries, and the patches of closed ground kept.
     /// </summary>
     const int WaitMillis = 250, MaxWaits = 480, MaxBarriers = 64;
@@ -53,6 +58,11 @@ internal static class RoutePlanner
         /// Whether the goal is kept as given (<see cref="VehicleRoute.Placed"/>).
         /// </summary>
         public bool Placed { get; init; }
+        /// <summary>
+        /// The goal as given to one that draws water (<see cref="VehicleWater.Draws"/>, all of its convoy; null: another): from where its way ends it goes on
+        /// to the water there (<see cref="ToWater"/>).
+        /// </summary>
+        public Vector3? Water { get; init; }
         /// <summary>
         /// The steepest the ground may lean across the way (<see cref="GroundPaths.Ask.Tilt"/>).
         /// </summary>
@@ -128,6 +138,9 @@ internal static class RoutePlanner
         try
         {
             if (!ask.Placed) ask = ask with { Goal = GoalFit.Find(fine, given, ask.Room, ask.Climb, [.. ask.Blocks, .. ask.Taken], ask.From) };
+            // The water near by is gone to from where it stands: the dry ground nearest the goal may be across it.
+            List<Vector3> way = [ask.From];
+            if (ask.Water is { } water && Vector2.Distance(Flat(ask.From), Flat(water)) <= NearWater && ToWater(fine, ask, water, way, [1], wait)) ask = ask with { Goal = way[^1] };
         }
         finally
         {
@@ -245,6 +258,7 @@ internal static class RoutePlanner
         log.AddRange(ways);
         log.Add($"taken: candidate {best} of {plans.Length}, {workers} workers, {Driving} driving ahead at once");
         progress?.Finish(best, best >= 0 ? plans[best]!.Points : []);
+        if (best >= 0 && ask.Water is not null) progress?.MoveGoal(plans[best]!.Points[^1]);
         if (best >= 0) return plans[best]! with { Log = log, Millis = millis };
 
         // None reached: the one that got farthest tells why.
@@ -320,6 +334,7 @@ internal static class RoutePlanner
 
         Plan Done(bool reached, string why)
         {
+            bool draws = reached && ask.Water is { } water && (GoalFit.Drinks(fine, points[^1].X, points[^1].Z, ask.HalfWidth) || ToWater(fine, ask, water, points, costs, wait));
             int before = points.Count;
             if (reached)
             {
@@ -327,6 +342,7 @@ internal static class RoutePlanner
                 int straightened = points.Count;
                 Pull(fine, ask, points, costs);
                 log.Add($"straightened {before} points to {straightened}, pulled straight to {points.Count}");
+                if (draws) Land(fine, ask, points, costs);
             }
             else if (!why.StartsWith("cancelled", StringComparison.Ordinal)) progress?.Fail(index);
 
@@ -776,6 +792,69 @@ internal static class RoutePlanner
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Leads the way of one that draws water on from its end to where it can at the goal as given (<see cref="GoalFit.Shore"/>), turned off to there as
+    /// soon as a near search gets that far. False: it ends where any other's does.
+    /// </summary>
+    static bool ToWater(GroundMap fine, Ask ask, Vector3 goal, List<Vector3> points, List<float> costs, bool wait)
+    {
+        if (GoalFit.Shore(fine, goal, points[^1], ask.Room, ask.Climb, [.. ask.Blocks, .. ask.Taken], ask.HalfWidth) is not { } spot) return false;
+
+        int near = points.FindIndex(p => Vector2.Distance(Flat(p), Flat(spot)) <= GroundPaths.Reach);
+        foreach (int at in near < 0 || near == points.Count - 1 ? (int[])[points.Count - 1] : [near, points.Count - 1])
+        {
+            var search = new GroundPaths.Ask(points[at], Heading(points[..(at + 1)], ask.Forward), spot, true, null, ask.HalfWidth, ask.Circle, ask.Blocks) { Climb = ask.Climb, Roads = ask.Roads, Tilt = ask.Tilt };
+            var way = GroundPaths.Find(fine, search);
+            for (int waits = 0; !way.Whole && wait && waits < MaxWaits; waits++)
+            {
+                Sleep();
+                way = GroundPaths.Find(fine, search);
+            }
+
+            if (!way.Final || Vector2.Distance(Flat(way.Points[^1]), Flat(spot)) > 1) continue;
+
+            points.RemoveRange(at + 1, points.Count - at - 1);
+            costs.RemoveRange(at + 1, costs.Count - at - 1);
+            Add(points, costs, way.Points, way.Costs);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Ends the way of one that goes to the water to draw it at the first spot for that (<see cref="GoalFit.Drinks"/>) after its last dry ground:
+    /// the less of it stands in the water, the surer it comes out again.
+    /// </summary>
+    static void Land(GroundMap fine, Ask ask, List<Vector3> points, List<float> costs)
+    {
+        const float Step = GroundMap.Cell / 4;
+        (int At, Vector3 Spot)? first = null;
+        for (int k = points.Count - 1; k > 0; k--)
+        {
+            Vector2 a = Flat(points[k]), b = Flat(points[k - 1]);
+            float length = Vector2.Distance(a, b);
+            for (float far = 0; far < length; far += Step)
+            {
+                var p = Vector2.Lerp(a, b, far / length);
+                float height = fine.Height(p.X, p.Y);
+                if (height >= Meitou.Data.World.WorldWater.Height)
+                {
+                    k = 0;
+                    break;
+                }
+
+                if (GoalFit.Drinks(fine, p.X, p.Y, ask.HalfWidth)) first = (k, new Vector3(p.X, height, p.Y));
+            }
+        }
+
+        if (first is not var (at, spot)) return;
+
+        points.RemoveRange(at, points.Count - at);
+        costs.RemoveRange(at + 1, costs.Count - at - 1);
+        points.Add(spot);
     }
 
     static void Sleep()

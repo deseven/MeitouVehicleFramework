@@ -162,7 +162,8 @@ internal sealed class FlightWedges
                 _wedges.Remove(convoy);
                 told.Add((lost, lost.Broken ? Texts.Tr("The flight stopped: {1} is broken.", lost.Definition.Text(lost.Definition.Name))
                     : lost.Driver.IsNone ? Texts.Tr("The flight stopped: {1} lost its pilot.", lost.Definition.Text(lost.Definition.Name))
-                    : lost.Dry ? Texts.Tr("The flight stopped: {1} is out of fuel.", lost.Definition.Text(lost.Definition.Name))
+                    : lost.Lacking is { } lacking ? VehicleSystem.StoppedText(lost, lacking, flight: true)
+                    : lost.Plug is not null ? Texts.Tr("The flight stopped: {1} is plugged in.", lost.Definition.Text(lost.Definition.Name))
                     : lost.Flight is { Stuck: true } ? Texts.Tr("The flight stopped: {1} got stuck.", who(lost))
                     : Texts.Tr("The flight stopped: {1} dropped out.", who(lost))));
                 continue;

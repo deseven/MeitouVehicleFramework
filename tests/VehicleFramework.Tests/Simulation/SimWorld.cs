@@ -32,12 +32,13 @@ sealed class SimWorld : IDisposable
     /// A new world, or one loaded from <paramref name="save"/> (what <see cref="Save"/> wrote). Its water is flat unless a test gives it
     /// <paramref name="waves"/> (<see cref="IHullWaves"/>; the game's come from the drawn water). <paramref name="components"/> are registered
     /// besides <see cref="TestVehicles.Components"/>, <paramref name="fuels"/> are the fuel items (the game's own unless given), <paramref name="tick"/> the seconds of a tick. The characters play no clips unless a test gives their <paramref name="animation"/>.
-    /// With <paramref name="workers"/> the vehicles' ways are searched on other threads, as in the game, and not within the tick.
+    /// With <paramref name="workers"/> the vehicles' ways are searched on other threads, as in the game, and not within the tick. <paramref name="before"/>
+    /// are systems of the game's that step before the vehicles.
     /// </summary>
     public SimWorld(IReadOnlyList<IVehicleListener>? listeners = null, IReadOnlyDictionary<string, VehicleDefinition>? definitions = null, float? lakeBed = null,
         byte[]? save = null, bool carrying = false, bool combat = false, Func<float, float, float>? shape = null, IHullWaves? waves = null,
         IEnumerable<ComponentDefinition>? components = null, AnimationSystem? animation = null, IReadOnlyDictionary<string, float>? fuels = null, float tick = 1f / 30,
-        bool workers = false)
+        bool workers = false, IReadOnlyList<Meitou.Simulation.ITickSystem>? before = null)
     {
         var registered = TestVehicles.Components.Values.Concat(components ?? []).ToDictionary(c => c.Id);
         definitions ??= TestVehicles.All;
@@ -58,6 +59,7 @@ sealed class SimWorld : IDisposable
         if (carrying) systems.Add(new Meitou.Simulation.Carrying.CarrySystem(Meitou.Data.Gameplay.GameConstants.Default, Meitou.Simulation.Bodies.BodyOptions.Default));
         if (combat) systems.Add(Combat());
         if (animation is not null) systems.Add(animation);
+        systems.AddRange(before ?? []);
         systems.Add(Vehicles);
         World = new World(new WorldSettings { Threads = 1, PublishSnapshots = false, TickSeconds = tick }, Walk, [.. systems]);
         if (save is not null)

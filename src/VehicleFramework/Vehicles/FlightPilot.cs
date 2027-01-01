@@ -458,8 +458,9 @@ internal static partial class FlightPilot
     {
         if (v.Route.Goal is null && !(f.DirectLeft > 0 && f.DirectSteer.Y > 0)) return;
 
-        // Not with its ramp down: it waits for it, as a ground vehicle does. Nor before its engine has started.
-        if (!VehicleRamps.Up(v) || !v.EngineRuns) return;
+        // Not with its ramp down: it waits for it, as a ground vehicle does. Nor before its engine has started, or those of its order have steam, nor
+        // plugged in.
+        if (!VehicleRamps.Up(v) || !v.EngineRuns || v.Awaits || v.Tied) return;
 
         var flight = v.Definition.Flight!;
         float watts = v.Definition.Power.Watts;

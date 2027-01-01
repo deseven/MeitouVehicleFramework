@@ -99,6 +99,7 @@ There is no way yet to build or buy a vehicle in play: for now they come from th
 - Select a character and right-click the car to board it; a move order to the driver drives it.
 - `vehicles` lists every vehicle with its number and state, `vehicle-recover` moves the selected one upright to the middle of the view, `vehicle-clone` puts a copy of it there.
 - `vehicle-despawn` takes the selected one out of the world for good, with its parts and cargo.
+- The window's Debug tab also fills or empties the selected vehicle's tanks and batteries and heats or cools its boiler.
 
 ## What a vehicle can have
 | Topic | What it covers |
@@ -107,7 +108,7 @@ There is no way yet to build or buy a vehicle in play: for now they come from th
 | [Seats and cargo](docs/seats-and-cargo.md) | Seats, open and closed cabins, the riders' poses, storage. |
 | [Components](docs/components.md) | Slots and the parts that fit them: engines, tyres, benches as real items; templates. |
 | [The vehicle window](docs/vehicle-window.md) | The picture of the vehicle and where its slots stand on it. |
-| [Fuel and electricity](docs/fuel-and-electricity.md) | Tanks, consumption, generators and what draws on them. |
+| [Fuel, steam and electricity](docs/fuel-steam-and-electricity.md) | What an engine runs on: fuel, a steam engine's water and carbon, an electric one's batteries; the electricity aboard. |
 | [Weapons](docs/weapons.md) | Turrets and guns, who works them, ammunition. |
 | [Weapons of your own](docs/own-weapons.md) | Weapon behaviour in code, shells, choosing targets. |
 | [Hulls](docs/hulls.md) | Boats and ships, their screws, thrusters and anchors. |
@@ -123,7 +124,8 @@ A few things need no page: `Health` and `BreaksUnder` (when it breaks down), `Cr
 - **Units** are the game's: 10 to a metre, so a speed in units per second is km/h divided by 0.36.
 - **Vehicle space** is x across, y up, z forward, with the origin at the middle of the physics box. Facing forward, +x is the left side and -x the right.
 - **Prefix your names.** Ids of vehicles and components, and names of meshes, materials, textures and particle systems, share one namespace with the game and every other mod.
-- **Never rename an id** once players have saves. A save knows a vehicle and its components by their ids: a vehicle whose id is gone is dropped when the save loads, with the buildings on its deck, and a component's slot is left empty.
+- **Never rename an id** once players have saves. A save knows a vehicle and its components by their ids: a vehicle whose id is gone is dropped when the save loads, with the buildings on its deck.
+- **Parts and slots may change after that.** In a saved vehicle a component that is gone, or that its slot no longer takes, gives way to the slot's stock one, and a new slot is empty. A vehicle saved with a slot it no longer has, or with other built-in tanks, comes back as a stock one: what the player had fitted to it is lost, what is in its storage is not.
 - **A model may change after that.** A vehicle saved before it got taller wheels or a higher deck is lifted onto them when the save loads, with everybody and everything on its deck.
 - **Texts are written in English** and shown through the definition's `Translate`. Set it to your `ModContext.Tr` to have them translated.
 - **Make changed copies with `with`.** Definitions are immutable records, so a variant of a vehicle is `Buggy() with { ... }` under another id.

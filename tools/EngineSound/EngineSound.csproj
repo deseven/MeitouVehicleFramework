@@ -6,6 +6,11 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
+  <!-- The one type of the game the voices need is declared here (ISampleStream.cs). -->
+  <ItemGroup>
+    <Reference Remove="@(MeitouAssembly)" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Include="../../src/VehicleFramework/Audio/Engine*.cs" Link="Synth/%(Filename)%(Extension)" />
     <Compile Include="../../src/VehicleFramework/Vehicles/EngineKind.cs" Link="Synth/EngineKind.cs" />
@@ -18,6 +23,13 @@
     <Compile Include="../../src/VehicleFramework/Audio/WhooshSynth.cs" Link="Synth/WhooshSynth.cs" />
     <Compile Include="../../src/VehicleFramework/Audio/MechanismSynths.cs" Link="Synth/MechanismSynths.cs" />
     <Compile Include="../../src/VehicleFramework/Audio/SpinGunSynth.cs" Link="Synth/SpinGunSynth.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/Voices.cs" Link="Synth/Voices.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/SoundFilters.cs" Link="Synth/SoundFilters.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/CrankPhase.cs" Link="Synth/CrankPhase.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/SteamVoice.cs" Link="Synth/SteamVoice.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/SteamParts.cs" Link="Synth/SteamParts.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/MotorVoice.cs" Link="Synth/MotorVoice.cs" />
+    <Compile Include="../../src/VehicleFramework/Audio/ChargeHum.cs" Link="Synth/ChargeHum.cs" />
   </ItemGroup>
 
 </Project>

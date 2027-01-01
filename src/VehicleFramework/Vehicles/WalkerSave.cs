@@ -11,10 +11,6 @@ namespace VehicleFramework.Vehicles;
 internal static class WalkerSave
 {
     const int Head = 48, PerLeg = 64;
-    /// <summary>
-    /// The numbers of a leg in a save from before footholds, and of the head then and before kicks.
-    /// </summary>
-    const int OldPerLeg = 55, OldHead = 38, OldestHead = 34;
 
     public static float[] Write(WalkState walk)
     {
@@ -45,15 +41,13 @@ internal static class WalkerSave
     }
 
     /// <summary>
-    /// The state <paramref name="numbers"/> hold for <paramref name="walker"/> with its body turned by <paramref name="rotation"/>, or null when they
-    /// are not one's (it stands anew).
+    /// The state <paramref name="numbers"/> hold for <paramref name="walker"/>, or null when they are not one's (it stands anew).
     /// </summary>
-    public static WalkState? Read(float[] numbers, WalkerDefinition walker, Quaternion rotation)
+    public static WalkState? Read(float[] numbers, WalkerDefinition walker)
     {
         int legs = walker.Legs.Count, walks = Head + PerLeg * legs;
         bool runs = numbers.Length == walks + RunState.Count(legs);
-        int perLeg = numbers.Length == walks || runs ? PerLeg : OldPerLeg, head = runs ? Head : numbers.Length - perLeg * legs;
-        if (perLeg == OldPerLeg && head is not (OldHead or OldestHead) || !numbers.All(float.IsFinite)) return null;
+        if (!runs && numbers.Length != walks || !numbers.All(float.IsFinite)) return null;
 
         var walk = new WalkState(legs)
         {
@@ -64,23 +58,13 @@ internal static class WalkerSave
             Rise = numbers[20], RiseFrom = new Vector3(numbers[21], numbers[22], numbers[23]),
             RiseTurn = new Quaternion(numbers[24], numbers[25], numbers[26], numbers[27]), RiseTo = new Vector3(numbers[28], numbers[29], numbers[30]),
             RiseYaw = numbers[31], Lain = numbers[32], Rises = numbers[33] != 0,
+            Striking = (int)numbers[34], StrikeAt = new Vector3(numbers[35], numbers[36], numbers[37]),
+            Lies = new Vector2(numbers[38], numbers[39]), Slide = new Vector2(numbers[40], numbers[41]), Aloft = numbers[42], Pull = numbers[43],
+            Stage = (RiseStage)(int)numbers[44], RollWay = Math.Clamp((int)numbers[45], 0, WalkerDynamics.RollAxes.Length), RollSpin = numbers[46], RollStill = numbers[47],
         };
-        if (head >= OldHead) (walk.Striking, walk.StrikeAt) = ((int)numbers[34], new Vector3(numbers[35], numbers[36], numbers[37]));
-        if (head == Head)
-        {
-            (walk.Lies, walk.Slide, walk.Aloft, walk.Pull) = (new Vector2(numbers[38], numbers[39]), new Vector2(numbers[40], numbers[41]), numbers[42], numbers[43]);
-            (walk.Stage, walk.RollWay, walk.RollSpin, walk.RollStill) = ((RiseStage)(int)numbers[44], Math.Clamp((int)numbers[45], 0, WalkerDynamics.RollAxes.Length), numbers[46], numbers[47]);
-        }
-        else
-        {
-            // From before it had a slope of its own: the one its body was turned along. One that was getting up went another way: it lies and starts anew.
-            if (WalkerStance.Stands(walker)) walk.Lies = WalkerDynamics.Slope(Vector3.Transform(Vector3.UnitY, rotation));
-            walk.Rise = 0;
-        }
-
         for (int i = 0; i < legs; i++)
         {
-            var n = numbers.AsSpan(head + perLeg * i, perLeg);
+            var n = numbers.AsSpan(Head + PerLeg * i, PerLeg);
             walk.Legs[i] = new LegState
             {
                 Foot = new Vector3(n[0], n[1], n[2]), Yaw = n[3], Normal = new Vector3(n[4], n[5], n[6]), Planted = n[7] != 0, Rests = (byte)n[8],
@@ -88,11 +72,8 @@ internal static class WalkerSave
                 Rest = new Vector3(n[18], n[19], n[20]), Bend = new Vector3(n[21], n[22], n[23]), Locked = n[24] != 0,
                 Upper = Pose(n[25..]), UpperMotion = Motion(n[32..]), Lower = Pose(n[38..]), LowerMotion = Motion(n[45..]),
                 Lock = new Vector2(n[51], n[52]), Blocked = n[54] != 0,
+                Mark = new Vector3(n[55], n[56], n[57]), Marked = n[58] != 0, Slope = new Vector2(n[59], n[60]), Toes = new Vector3(n[61], n[62], n[63]),
             };
-            if (perLeg == PerLeg)
-                (walk.Legs[i].Mark, walk.Legs[i].Marked, walk.Legs[i].Slope, walk.Legs[i].Toes) =
-                    (new Vector3(n[55], n[56], n[57]), n[58] != 0, new Vector2(n[59], n[60]), new Vector3(n[61], n[62], n[63]));
-            else walk.Legs[i].Slope = WalkerDynamics.Slope(walk.Legs[i].Normal);
             // A bone with no turn is none: the leg locks anew.
             walk.Legs[i].Jointed = n[53] != 0 && walk.Legs[i].Upper.Orientation.LengthSquared() > 0.5f && walk.Legs[i].Lower.Orientation.LengthSquared() > 0.5f;
         }

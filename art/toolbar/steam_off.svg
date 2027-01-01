@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="flame" d="M33 7C36 17 51 24 51 39.5A19 17.5 0 0 1 13 39.5C13 32 18 28 21 22C22 27 24 29.5 27 30.5C26 22 28 13 33 7Z"/>
+    <path id="off" fill="none" d="M9 9L55 55"/>
+  </defs>
+  <use href="#flame" fill="#000" stroke="#000" stroke-width="11"/>
+  <use href="#flame" fill="#fff" stroke="#fff" stroke-width="5"/>
+  <path fill="#000" stroke="#000" stroke-width="3" d="M33 37C34 41 39 43 39 48A7 7 0 0 1 25 48C25 43 31 42 33 37Z"/>
+  <use href="#off" fill="#000" stroke="#000" stroke-width="11"/>
+  <use href="#off" fill="#fff" stroke="#fff" stroke-width="5"/>
+</svg>

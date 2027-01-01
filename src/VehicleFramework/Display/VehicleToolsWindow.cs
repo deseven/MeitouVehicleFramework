@@ -195,6 +195,8 @@ sealed class VehicleToolsWindow(VehicleFrameworkMod framework, Func<WorldSnapsho
             VehicleToolsLayout.Clone => Waits(tools.Clone("", _target, tick, _mod.Enqueue)),
             VehicleToolsLayout.Recover => Waits(tools.Recover("", _target, tick, _mod.Enqueue)),
             VehicleToolsLayout.Despawn => Waits(tools.Despawn("", tick, _mod.Enqueue)),
+            VehicleToolsLayout.Fill or VehicleToolsLayout.Empty => Waits(tools.Fill(action == VehicleToolsLayout.Fill, tick, _mod.Enqueue)),
+            VehicleToolsLayout.Steam or VehicleToolsLayout.Cool => Waits(tools.Heat(action == VehicleToolsLayout.Steam, tick, _mod.Enqueue)),
             _ => null,
         };
     }
@@ -323,22 +325,34 @@ sealed class VehicleToolsWindow(VehicleFrameworkMod framework, Func<WorldSnapsho
             : string.Create(CultureInfo.InvariantCulture, $"{selected.Definition.Text(selected.Definition.Name)}, number {selected.Id.Value}"), Pad, y, wide, Row);
         y += Row;
 
-        float x = Pad;
-        foreach (var (widget, caption) in ((string, string)[])[(VehicleToolsLayout.Clone, "CLONE"), (VehicleToolsLayout.Recover, "RECOVER"), (VehicleToolsLayout.Despawn, "DESPAWN")])
-        {
-            float width = VehicleWindow.ButtonWidth(bind, caption);
-            VehicleWindow.Button(bind, widget, caption, widget, x, y, width);
-            if (selected is null || selected.Destroyed && widget == VehicleToolsLayout.Clone) VehicleWindow.Disable(bind.Bindings, widget);
-            x += width + Gap;
-        }
-
-        Text(bind, VehicleToolsLayout.Actions, "Clone and Recover: to the middle of the view", x, y, Pad + wide - x, VehicleWindow.ButtonHeight);
-        y += VehicleWindow.ButtonHeight + Gap;
+        bool stands = selected is { Destroyed: false }, stores = stands && selected!.Tanks.Any(t => !t.Transport), boiler = stands && selected!.Boiler is not null;
+        y = Buttons(bind, y, wide, VehicleToolsLayout.Actions, "Clone and Recover: to the middle of the view",
+            (VehicleToolsLayout.Clone, "CLONE", stands), (VehicleToolsLayout.Recover, "RECOVER", selected is not null), (VehicleToolsLayout.Despawn, "DESPAWN", selected is not null));
+        y = Buttons(bind, y, wide, VehicleToolsLayout.Stores, "Tanks, bunkers, batteries; boiler",
+            (VehicleToolsLayout.Fill, "FILL", stores), (VehicleToolsLayout.Empty, "EMPTY", stores), (VehicleToolsLayout.Steam, "HEAT UP", boiler), (VehicleToolsLayout.Cool, "COOL DOWN", boiler));
         Text(bind, VehicleToolsLayout.FitsHead, "FIT WITH TEMPLATE", Pad, y, wide, HeadHeight);
         y += HeadHeight;
         List(bind, VehicleToolsLayout.Fits, Templates(selected?.Definition), _fit, Pad, y, FitsWidth, FitsHeight);
         VehicleWindow.Button(bind, VehicleToolsLayout.Refit, "FIT", VehicleToolsLayout.Refit, Pad + FitsWidth + Gap, y, VehicleWindow.ButtonWidth(bind, "FIT"));
         if (selected is null or { Destroyed: true }) VehicleWindow.Disable(bind.Bindings, VehicleToolsLayout.Refit);
+    }
+
+    /// <summary>
+    /// A row of buttons at <paramref name="y"/>, those that would do nothing disabled, and <paramref name="told"/> after them; gives where the next row is.
+    /// </summary>
+    static float Buttons(UiWindowBind bind, float y, float wide, string note, string told, params ReadOnlySpan<(string Widget, string Caption, bool Works)> buttons)
+    {
+        float x = Pad;
+        foreach (var (widget, caption, works) in buttons)
+        {
+            float width = VehicleWindow.ButtonWidth(bind, caption);
+            VehicleWindow.Button(bind, widget, caption, widget, x, y, width);
+            if (!works) VehicleWindow.Disable(bind.Bindings, widget);
+            x += width + Gap;
+        }
+
+        Text(bind, note, told, x, y, Pad + wide - x, VehicleWindow.ButtonHeight);
+        return y + VehicleWindow.ButtonHeight + Gap;
     }
 
     static void Text(UiWindowBind bind, string widget, string text, float x, float y, float width, float height)
@@ -389,8 +403,11 @@ sealed class VehicleToolsWindow(VehicleFrameworkMod framework, Func<WorldSnapsho
         if (!walked && d.Operable) yield return "Top speed: " + bind.SpeedText(d.TopSpeed);
         yield return string.Create(CultureInfo.InvariantCulture, $"Seats: {d.Seats.Count}");
         if (d.FuelCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Fuel: {d.FuelCapacity:0} l");
+        if (d.WaterCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Water: {d.WaterCapacity:0} l");
+        if (d.CarbonCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Carbon: {d.CarbonCapacity:0} kg");
+        if (d.BatteryCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Batteries: {d.BatteryCapacity:0.#} kWh");
         if (weapons > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Weapons: {weapons}");
-        if (d.Missing.Count > 0) yield return "Can't move without: " + string.Join(", ", d.Missing.Select(s => d.Text(s.Name)));
+        if (d.Missing.Count > 0) yield return "Can't move without: " + string.Join(", ", VehicleSystem.Lacks(d));
     }
 
     #endregion

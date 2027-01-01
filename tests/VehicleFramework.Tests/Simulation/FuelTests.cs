@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.Json.Nodes;
 using Meitou.Simulation;
 using VehicleFramework.Vehicles;
 
@@ -534,28 +533,6 @@ public class FuelTests
         SetFuel(loaded, id, 20);
         sim.Run(1);
         Assert.NotEqual(sim.Hash(), loaded.Hash());
-    }
-
-    [Fact]
-    public void ASaveOfPooledFuelPutsItsLitresIntoTheTanksInTheirOrder()
-    {
-        using var sim = World();
-        var id = sim.Spawn(FuelCar);
-        var tanker = sim.Spawn(TestVehicles.Car, 600, 0);
-        sim.RunSeconds(1);
-        var save = JsonNode.Parse(sim.Save())!;
-        // As the pooled save wrote it: a level per kind, no litres of the chassis' own.
-        var entry = save["Vehicles"]!.AsArray().First(v => v!["Definition"]!.GetValue<string>() == FuelCar)!.AsObject();
-        entry.Remove("OwnFuel");
-        entry["Fuel"] = ChassisTank + 5;
-
-        using var loaded = World(System.Text.Encoding.UTF8.GetBytes(save.ToJsonString()));
-        Assert.Equal((ChassisTank, 5f), (loaded.Get(id).OwnFuel, Rack(loaded.Get(id))));
-        Assert.Equal(ChassisTank + 5, loaded.Get(id).Fuel, 0.01f);
-        Assert.False(loaded.Get(tanker).Definition.Fuelled);
-
-        // Saved again, it is a save of tanks of their own.
-        Assert.DoesNotContain($"\"Fuel\":{ChassisTank + 5}", System.Text.Encoding.UTF8.GetString(loaded.Save()));
     }
 
     [Fact]

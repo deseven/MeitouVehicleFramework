@@ -7,8 +7,9 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The framework's dev tools for every registered vehicle: the <c>vehicle-</c> console commands and what they do, which their window
-/// (<see cref="VehicleToolsWindow"/>) does by its buttons. Spawn puts an empty vehicle at the camera's target, recover moves one there, despawn takes one out for good, and the cheats
-/// (<see cref="VehicleCheat"/>) switch on and off.
+/// (<see cref="VehicleToolsWindow"/>) does by its buttons. Spawn puts an empty vehicle at the camera's target, recover moves one there, despawn takes one
+/// out for good, and the cheats (<see cref="VehicleCheat"/>) switch on and off. What a vehicle runs on and its boiler's heat are set by the window
+/// (<see cref="Fill"/>, <see cref="Heat"/>) and by the <c>vehicle</c> command's tests.
 /// </summary>
 sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
 {
@@ -19,7 +20,7 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
     [
         (VehicleCheat.NoDamage, "vehicle-nodamage", "No damage", "the vehicles take no damage"),
         (VehicleCheat.MaxGrip, "vehicle-maxgrip", "Max grip", "every tyre grips as well as any can, on any ground"),
-        (VehicleCheat.FreeFuel, "vehicle-freefuel", "Free fuel", "engines burn no fuel and run on empty tanks"),
+        (VehicleCheat.FreeFuel, "vehicle-freefuel", "Free fuel", "engines use up no fuel, water, carbon or charge and need none"),
         (VehicleCheat.FreePower, "vehicle-freepower", "Free electricity", "everything aboard that draws electricity has it, from nothing"),
         (VehicleCheat.FreeAmmo, "vehicle-freeammo", "Free ammo", "the vehicles' weapons use no ammunition and fire without any"),
     ];
@@ -44,7 +45,7 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
             foreach (var (cheat, _, _, _) in Cheats) mod.Enqueue(new SetVehicleCheat(cheat, false) { Tick = mod.Tick });
         };
         mod.AddConsoleCommand("vehicle-debug", "vehicle-debug [on|off]", "the vehicles' test tools (the test keys, their window, vehicle-spawn, "
-            + "vehicle-recover, vehicle-despawn, the cheats, the vehicle command's damage, fuel, tip and launch) allowed or refused (off also ends the cheats); the same as "
+            + "vehicle-recover, vehicle-despawn, the cheats, the vehicle command's tests) allowed or refused (off also ends the cheats); the same as "
             + "Developer tools in the mod's settings, and kept with them; without on or off it tells", c => VehicleDebug.Set(Word(c, "vehicle-debug [on|off]"), allowed));
         mod.AddConsoleCommand("vehicle-spawn", "vehicle-spawn [vehicle[:template]]", "put an empty vehicle at the middle of the camera's view, with "
             + "its stock parts or a template's (a boat on the nearest water; a ground vehicle not in water deeper than 1 m), by its id or name; "
@@ -164,6 +165,29 @@ sealed class VehicleTools(VehicleFrameworkMod framework, VehicleDisplay display)
         var vehicle = Chosen(number);
         enqueue(new RemoveVehicle(vehicle.Id) { Tick = tick });
         return $"{vehicle.Definition.Name} ({vehicle.Id.Value}) despawned";
+    }
+
+    /// <summary>
+    /// Everything the selected vehicle runs on filled (its tanks, bunkers and batteries: <see cref="FillVehicle"/>), or what it has of it used up; with none
+    /// selected it throws.
+    /// </summary>
+    internal string Fill(bool full, long tick, Action<SimCommand> enqueue)
+    {
+        var vehicle = Chosen("");
+        if (full) enqueue(new FillVehicle(vehicle.Id) { Tick = tick });
+        else
+            foreach (var pool in vehicle.Tanks.Select(t => t.Pool).Where(p => p != FuelPool.Cargo).Distinct()) enqueue(new SetVehicleFuel(vehicle.Id, 0) { Pool = pool, Tick = tick });
+        return $"{vehicle.Definition.Name} ({vehicle.Id.Value}) {(full ? "filled" : "emptied")}";
+    }
+
+    /// <summary>
+    /// The boiler of the selected vehicle under full steam at once, or cold; with none selected it throws.
+    /// </summary>
+    internal string Heat(bool hot, long tick, Action<SimCommand> enqueue)
+    {
+        var vehicle = Chosen("");
+        enqueue(new SetBoiler(vehicle.Id, hot ? SteamPlant.Working : SteamPlant.Ambient) { Tick = tick });
+        return $"{vehicle.Definition.Name} ({vehicle.Id.Value}): its boiler is {(hot ? "under steam" : "cold")}";
     }
 
     /// <summary>

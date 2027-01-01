@@ -52,6 +52,29 @@ public class ComponentTextsTests
     }
 
     /// <summary>
+    /// A wait is told in the game's hours: 20 kWh with up to 60 kW take a third of an hour of the speeds, 11 of the clock's.
+    /// </summary>
+    [Fact]
+    public void AStoresFiguresAreWhatItHoldsAndABatterysHowItChargesToo()
+    {
+        Assert.Equal([("Water tank", "40 l")], ComponentTexts.Figures(new ComponentDefinition("w") { Kind = "water", Water = 40 }));
+        Assert.Equal([("Carbon bunker", "30 kg")], ComponentTexts.Figures(new ComponentDefinition("c") { Kind = "carbon", Carbon = 30 }));
+        // A store that starts otherwise than most says so.
+        Assert.Equal(3, ComponentTexts.Figures(new ComponentDefinition("r") { Kind = "water", Water = 40, FuelUsed = false, FuelGives = true }).Count());
+
+        var battery = new ComponentDefinition("b") { Kind = "battery", Battery = 20, ChargeRate = 60 };
+        Assert.Equal([("Battery", "20 kWh, charges with up to 60"), ("Full charge", "11 in-game hours at best")], ComponentTexts.Figures(battery));
+        Assert.Equal([("Battery", "2.5 kWh")], ComponentTexts.Figures(battery with { Battery = 2.5f, ChargeRate = 0 }));
+    }
+
+    [Fact]
+    public void AnItemThatIsFuelWaterOrCarbonTellsWhatOneHolds()
+    {
+        Assert.Equal([("-Fuel:", "1 l"), ("-Water:", "10 l"), ("-Carbon:", "2 kg")],
+            new[] { ComponentTexts.SupplyLine(Supply.Fuel, 1), ComponentTexts.SupplyLine(Supply.Water, 10), ComponentTexts.SupplyLine(Supply.Carbon, 2) }.Select(l => (l.Label, l.Value)));
+    }
+
+    /// <summary>
     /// A part with a weapon built into it tells what that draws, as the weapon's own item would.
     /// </summary>
     [Fact]

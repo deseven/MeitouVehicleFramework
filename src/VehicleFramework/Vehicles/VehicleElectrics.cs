@@ -9,12 +9,16 @@ namespace VehicleFramework.Vehicles;
 /// cost: a driver keeps a running engine on until they are charged, <see cref="Charges"/>), by the game's own figures.
 /// What draws: its lamps while they shine (<see cref="VehicleLight.Draw"/>), each weapon station while somebody sits at it (its armed
 /// weapons' <see cref="WeaponDefinition.Draw"/>) and the buildings it carries on its deck that draw power as the game has them (a lamp by
-/// night, a turret always; switched off at the building, none). When more is asked than the generator makes, whole consumers go
+/// night, a turret always; switched off at the building, none); last of all, with what everything else leaves over, the batteries of the vehicles
+/// plugged in on its deck (<see cref="VehicleCharging"/>). When more is asked than the generator makes, whole consumers go
 /// without until the rest fits: the deck's buildings from the last taken aboard back, then the stations from the last back, the
 /// lamps last. A station without power is not worked (<see cref="Vehicle.Mans"/>: its operator is an ordinary rider meanwhile), lamps
 /// without do not shine, a building without is as one the game gives no power. Found again every tick from what is saved: no
 /// state of its own. With <see cref="VehicleCheat.FreePower"/> every consumer has what it asks for and nothing is taken for it: the engine
 /// makes none, the deck's batteries only charge, from the deck's generators.
+/// <para>An electric drive (<see cref="VehiclePower.Electric"/>) has no generator: as long as its own batteries hold charge they give all that the
+/// deck's generators don't, drive on or off, before the deck's batteries do, and the drive has its power all the same
+/// (<see cref="VehicleFuel"/> takes it out of them).</para>
 /// <para>A carried building is the vehicle's to supply: the game has it on no town's power, and what the vehicle gives is written
 /// over what the game's power step, which runs before the vehicles', left it with (<see cref="Supply"/>, <see cref="Load"/>).</para>
 /// </summary>
@@ -135,6 +139,13 @@ internal static class VehicleElectrics
             : MathF.Max(0, Asks(world, v, night) - DeckMakes(world, v) - DeckStores(world, v, 2 * VehicleEngines.StartFor(v.Definition)));
 
     /// <summary>
+    /// Whether anything of <paramref name="v"/>'s makes electricity, running or not: its engine, or a generator built on its deck. Asked of the
+    /// machines and not of its cargo, which a loaded vehicle has only from its first step on.
+    /// </summary>
+    public static bool HasGenerator(World world, Vehicle v) =>
+        !v.Destroyed && (EngineMakes(v, runs: true) > 0 || world.Machines.All.Any(m => m.Data.IsGenerator && Machine(world, v, m.Site) == m));
+
+    /// <summary>
     /// What <paramref name="v"/>'s lamps, manned turrets and the buildings on its deck ask for now (units). The lamps shine only while somebody
     /// drives: nobody leaves the engine on for them (decided by the user).
     /// </summary>
@@ -148,12 +159,12 @@ internal static class VehicleElectrics
     }
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s engine, running, charges the batteries on its deck: one switched on is not full, the generators there leave
-    /// too little for it, and the engine makes more than is asked for (<see cref="Asks"/>).
+    /// Whether <paramref name="v"/>'s engine, running, charges the batteries on its deck, those of the vehicles plugged in there too: one switched on
+    /// is not full, the generators there leave too little for it, and the engine makes more than is asked for (<see cref="Asks"/>).
     /// </summary>
     public static bool Charges(World world, Vehicle v, bool night)
     {
-        float takes = 0;
+        float takes = VehicleCharging.Ask(v.Fed);
         foreach (string id in v.Cargo)
             if (Machine(world, v, id) is { Data.IsBattery: true, PowerOn: true } battery && battery.Charge < battery.Store) takes += MathF.Max(0, battery.Rated);
 
@@ -182,15 +193,16 @@ internal static class VehicleElectrics
     /// </summary>
     public static void Step(World world, Vehicle v, bool runs, bool night)
     {
-        bool free = Free(v);
+        bool free = Free(v), battery = !free && OnBattery(v);
         float deck = DeckMakes(world, v), stores = DeckStores(world, v), engine = free ? 0 : EngineMakes(v, runs);
         float capacity = deck + engine + stores, left = capacity;
+        bool Given(float draw) => free || battery || Take(ref left, draw);
         float asked = LampsAsk(v, night);
-        v.LampsDead = !free && !Take(ref left, asked);
+        v.LampsDead = !Given(asked);
         for (int i = 0; i < v.Stations.Length; i++)
         {
             float draw = VehicleWeapons.Asks(v, i);
-            v.Stations[i].Unpowered = !free && !Take(ref left, draw);
+            v.Stations[i].Unpowered = !Given(draw);
             asked += draw;
         }
 
@@ -199,20 +211,23 @@ internal static class VehicleElectrics
         {
             if (Carried(world, v, id) is not var (machine, draw)) continue;
 
-            bool given = free || Take(ref left, draw);
+            bool given = Given(draw);
             asked += draw;
             if (!given) v.DeckDead++;
             Supply(machine, draw, given);
         }
 
-        float used = capacity - left, fromDeck = MathF.Min(used, deck), fromEngine = MathF.Min(used - fromDeck, engine);
+        float used = battery ? asked : capacity - left, fromDeck = MathF.Min(used, deck);
+        float fromEngine = battery ? used - fromDeck : MathF.Min(used - fromDeck, engine);
         float drawn = used - fromDeck - fromEngine;
         float charged = Store(world, v, drawn, stores, deck + engine - fromDeck - fromEngine);
-        float spare = MathF.Min(charged, deck - fromDeck);
+        // What the vehicles plugged in there take comes last: of the deck's generators first, as all of it.
+        float fed = v.FedLoad = VehicleCharging.Give(v.Fed, deck + engine - fromDeck - fromEngine - charged, charged);
+        float spare = MathF.Min(charged + fed, deck - fromDeck);
         Load(world, v, fromDeck + spare, deck);
-        (v.ElectricAsked, v.ElectricLoad, v.EngineLoad, v.DeckMakes) = (asked, used, fromEngine + charged - spare, deck + stores);
+        (v.ElectricAsked, v.ElectricLoad, v.EngineLoad, v.DeckMakes) = (asked, used, fromEngine + charged + fed - spare, deck + stores);
         v.DeckFlow = charged - drawn;
-        if (v.EngineLoad > 0) v.Watts = MathF.Max(0, v.Watts - v.EngineLoad * v.Definition.Power.UnitWatts);
+        if (v.EngineLoad > 0 && !battery) v.Watts = MathF.Max(0, v.Watts - v.EngineLoad * v.Definition.Power.UnitWatts);
     }
 
     /// <summary>
@@ -222,7 +237,7 @@ internal static class VehicleElectrics
     public static bool[] Unpowered(World world, Vehicle v, bool night)
     {
         var without = new bool[v.Stations.Length];
-        if (Free(v)) return without;
+        if (Free(v) || OnBattery(v)) return without;
 
         float left = DeckMakes(world, v) + DeckStores(world, v) + EngineMakes(v, VehicleEngines.Runs(world, v));
         Take(ref left, LampsAsk(v, night));
@@ -235,6 +250,11 @@ internal static class VehicleElectrics
     /// Whether its electricity comes from nothing (<see cref="VehicleCheat.FreePower"/>).
     /// </summary>
     static bool Free(Vehicle v) => v.Cheats.Contains(VehicleCheat.FreePower);
+
+    /// <summary>
+    /// Whether its electricity is its drive's batteries' to give: an electric one's, while they hold charge.
+    /// </summary>
+    static bool OnBattery(Vehicle v) => v.Definition.Power.Electric is not null && !v.Dry;
 
     /// <summary>
     /// What its engine's generator can make now (units).

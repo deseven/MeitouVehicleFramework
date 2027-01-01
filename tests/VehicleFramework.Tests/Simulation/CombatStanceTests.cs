@@ -12,7 +12,7 @@ namespace VehicleFramework.Tests.Simulation;
 /// </summary>
 public class CombatStanceTests
 {
-    const string GunCar = "test-stance-car", GunHeli = "test-stance-heli", GunWalker = "test-stance-walker";
+    const string GunCar = "test-stance-car", GunHeli = "test-stance-heli", GunWalker = "test-stance-walker", GunSteamer = "test-stance-steamer", GunElectric = "test-stance-electric";
     const int Driver = 0, Passenger = 1;
 
     static readonly WeaponDefinition Rifle = TestVehicles.Rifle.Weapon! with { Carriage = new CarriageDefinition { TurnRate = 3, Down = 1.4f } };
@@ -37,6 +37,7 @@ public class CombatStanceTests
         [GunCar] = Armed(GunCar, TestVehicles.CarDefinition),
         [GunHeli] = Armed(GunHeli, TestVehicles.HeliDefinition),
         [GunWalker] = Armed(GunWalker, TestVehicles.WalkerDefinition),
+        [GunSteamer] = Armed(GunSteamer, TestDrives.SlowSteamCar),
     };
 
     /// <summary>
@@ -184,6 +185,53 @@ public class CombatStanceTests
         Stand(sim, v, CombatStance.Auto);
         Attack(sim, 1, [foe], [v]);
         Assert.Equal(CombatMode.GroundRange, v.Combat.Mode);
+    }
+
+    /// <summary>
+    /// Without its steam up it goes nowhere, and the AI leaves it alone as it does one out of fuel; once it is, it fights like any.
+    /// </summary>
+    [Fact]
+    public void TheCombatAiDrivesASteamOneOnlyOnceItsSteamIsUp()
+    {
+        using var sim = Fight();
+        var v = Manned(sim, GunSteamer);
+        var foe = sim.AddCharacter(150, 150);
+        Attack(sim, 5, [foe], [v], () => Assert.False(Driven(v)));
+        Assert.True(v.Heating);
+
+        TestDrives.Heat(sim, v);
+        Attack(sim, 5, [foe], [v]);
+
+        Assert.True(Driven(v));
+        Assert.Equal(CombatMode.GroundRange, v.Combat!.Mode);
+    }
+
+    /// <summary>
+    /// One that is plugged in stays so: its gunner fights from where it stands, and the AI has it once it is unplugged.
+    /// </summary>
+    [Fact]
+    public void TheCombatAiLeavesOnePluggedInWhereItIs()
+    {
+        var town = new TestTown();
+        using var sim = town.World(combat: true, Armed(GunElectric, TestDrives.ElectricCar));
+        sim.World.SystemOf<CombatSystem>()!.Memory = new SquadMemory();
+        town.Found(sim, "Town", new Vector3(0, SimWorld.Ground, 0), 1000, TestTown.Generator);
+        var v = Manned(sim, GunElectric);
+        sim.RunSeconds(2);
+        void Plug(bool on)
+        {
+            sim.Send(tick => new PlugVehicle(v.Id, on) { Tick = tick });
+            sim.Run(1);
+        }
+
+        Plug(true);
+        var foe = sim.AddCharacter(150, 150);
+        Attack(sim, 5, [foe], [v], () => Assert.False(Driven(v)));
+        Assert.NotNull(v.Plug);
+
+        Plug(false);
+        Attack(sim, 5, [foe], [v]);
+        Assert.True(Driven(v));
     }
 
     /// <summary>

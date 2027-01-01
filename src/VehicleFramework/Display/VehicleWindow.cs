@@ -10,7 +10,8 @@ namespace VehicleFramework.Display;
 
 /// <summary>
 /// The vehicle window, opened from a vehicle's context menu: one size for every vehicle, its contents under tabs (<see cref="VehicleTabs"/>).
-/// A tab for each group of what its definition gives and how it is now (condition, mass, seats; fuel; power and speeds; electricity; N/A where a
+/// A tab for each group of what its definition gives and how it is now (condition, mass, seats; fuel, or what else it runs on,
+/// <see cref="EnergyTab"/>; power and speeds; electricity; N/A where a
 /// missing component leaves a figure without meaning), what it can't move without under the first group's figures; its weapons with their
 /// switches (<see cref="WeaponsTab"/>) and its inventories (<see cref="InventoryTab"/>). Last, for a vehicle with slots,
 /// its doll: the vehicle's picture from above with a block per slot over it (<see cref="VehicleDoll"/> places them): a button named
@@ -89,13 +90,17 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     const string TapAction = "tap:";
 
     /// <summary>
-    /// A tab's figures: its rows, the rows that are a heading over the ones after them (their name) and the rows with a fuel
-    /// slot's switches (its id, its switches and whether it has Use: a regular tank), which a note under the rows explains.
+    /// A tab's figures: its rows, the rows that are a heading over the ones after them (their name), the rows with a fuel
+    /// slot's switches (its id, its switches and whether it has Use: any but a transport tank), the rows whose name is a switch of the
+    /// vehicle's own (what its tick button sends and whether it is on), those whose value is to catch the eye, and a note under the rows (null: none).
     /// </summary>
     internal sealed record Figures(List<(string Name, string Value)> Rows)
     {
         public HashSet<int> Headings { get; init; } = [];
         public Dictionary<int, (string Slot, FuelTap Tap, bool Use)> Switches { get; init; } = [];
+        public Dictionary<int, (string Action, bool On)> Ticks { get; init; } = [];
+        public HashSet<int> Marked { get; init; } = [];
+        public string? Note { get; init; }
     }
 
     const string Ellipsis = "...";
@@ -136,6 +141,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             if (InventoryTab.Opened(v, action) is { } store) mod.Interface.OpenContainer(store);
             foreach (var command in WeaponsTab.Commands(v, action, mod.Tick)) mod.Enqueue(command);
             if (action.StartsWith(TapAction, StringComparison.Ordinal)) SwitchTap(v, action[TapAction.Length..]);
+            if (action == EnergyTab.KeepAction && v.Boiler is { } boiler) mod.Enqueue(new KeepSteam(v.Id, !boiler.Keep) { Tick = mod.Tick });
         }
     }
 
@@ -195,7 +201,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         bind.Place(VehicleWindowLayout.Tabs, Pad, Pad, TabsSize.X, TabsSize.Y);
         // The tab control is the pages' frame only: with no captions of its own it makes no buttons and shows the one page not hidden.
         b.TabCaptions[VehicleWindowLayout.Tabs] = [];
-        BindPage(bind, v, _tabs.Bind(bind, VehicleTabs.Of(v), Pad + TabsInset, Pad, TabsSize.X - 2 * TabsInset, TabsHeader));
+        BindPage(bind, v, _tabs.Bind(bind, v, VehicleTabs.Of(v), Pad + TabsInset, Pad, TabsSize.X - 2 * TabsInset, TabsHeader));
     }
 
     /// <summary>
@@ -217,7 +223,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             case VehicleTab.Weapons: WeaponsTab.Bind(bind, v, DollRoom); break;
             case VehicleTab.Inventory: InventoryTab.Bind(bind, v, DollRoom); break;
             case VehicleTab.Parts: BindDollPage(bind, v); break;
-            case VehicleTab.Fuel: BindFigures(bind, Fuel(v)); break;
+            case VehicleTab.Fuel: BindFigures(bind, EnergyTab.Has(v) ? EnergyTab.Of(v) : Fuel(v)); break;
             case VehicleTab.Drive: BindFigures(bind, Drive(v, bind)); break;
             case VehicleTab.Electricity: BindFigures(bind, new([.. Electricity(v)])); break;
             default: BindOverview(bind, v); break;
@@ -244,7 +250,10 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         var d = v.Definition;
         List<SlotView> own = [.. v.Slots.Where(s => s.Slot.Host is null)];
         string[] captions = [.. own.Select(s => SlotName(d, s.Slot).ToUpperInvariant())];
-        var doll = Doll(d, [.. own.Select(s => s.Slot)], Block(captions.Select(c => bind.TextSize(c).X)), DollRoom);
+        // In the font they are drawn in. The other vehicles' names are still measured in the standard one, narrower in some languages: with blocks as
+        // wide as these need, a few hulls with long ones would have their picture covered.
+        string font = EnergyTab.Has(v) ? VehicleWindowLayout.CaptionFont : UiWindowBind.StandardFont;
+        var doll = Doll(d, [.. own.Select(s => s.Slot)], Block(captions.Select(c => bind.TextSize(c, font).X)), DollRoom);
         bind.Place(VehicleWindowLayout.Doll, 0, 0, DollRoom.X, DollRoom.Y);
         int open = _open is null ? -1 : own.FindIndex(s => s.Slot.Id == _open);
         if (open < 0) _open = null;
@@ -259,9 +268,9 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     static void BindWarning(UiWindowBind bind, VehicleSnapshot v, int rows)
     {
         var d = v.Definition;
-        string? warning = !v.Operable ? Texts.Tr("{1} can't move without: {2}.", d.Text(d.Name), string.Join(", ", v.Missing.Select(s => SlotName(d, s))))
+        string? warning = !v.Operable ? VehicleSystem.LacksText(d)
             : d.Powerless ? VehicleSystem.PowerlessText(d)
-            : v.Dry ? VehicleSystem.DryText(d, v.Tanks.Any(t => t.Litres > 0))
+            : v.Lacking is { } lacking ? VehicleSystem.DryText(d, v.Tanks.Any(t => VehicleSystem.Serves(t.Pool, lacking) && t.Litres > 0), lacking)
             : null;
         if (warning is null)
         {
@@ -543,15 +552,16 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     }
 
     /// <summary>
-    /// The rows of the page of figures (spare ones hidden), and the note under them that explains the switches. A row with
+    /// The rows of the page of figures (spare ones hidden), and the note under them where it finds room. A row with
     /// switches has their tick buttons in columns at its right, Use, Gives and Takes, each as wide as its caption in this language (Use's column
-    /// left empty on a row without it), its figure just before them and its name in what is left (cut short where it must be).
+    /// left empty on a row without it), its figure just before them and its name in what is left (cut short where it must be). One that is a
+    /// switch itself has its tick button in its name's place.
     /// </summary>
     static void BindFigures(UiWindowBind bind, Figures group)
     {
         var b = bind.Bindings;
         var rows = group.Rows;
-        float width = DollRoom.X - 2 * Pad, value = Pad + width * ValueAt, values = width * (1 - ValueAt), top = Pad;
+        float width = DollRoom.X - 2 * Pad, value = Pad + width * ValueAt, top = Pad;
         string use = Texts.Tr("Use"), gives = Texts.Tr("Gives"), takes = Texts.Tr("Takes");
         bool used = group.Switches.Values.Any(s => s.Use);
         float takesWidth = TickWidth(bind, takes), givesWidth = TickWidth(bind, gives), useWidth = used ? TickWidth(bind, use) : 0;
@@ -586,6 +596,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
 
             bind.Hide(heading);
             (b.Text[name], b.Text[text]) = rows[row];
+            if (group.Marked.Contains(row)) b.Properties[text] = new Dictionary<string, string> { ["TextColour"] = VehicleWindowLayout.MarkInk };
             float y = top;
             top += RowHeight;
             if (group.Switches.TryGetValue(row, out var tap))
@@ -599,32 +610,49 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
                 else bind.Hide(using_);
                 Tick(bind, giving, gives, Action(FuelSwitch.Gives), tap.Tap.Gives, givesAt, y, givesWidth, RowHeight);
                 Tick(bind, taking, takes, Action(FuelSwitch.Takes), tap.Tap.Takes, takesAt, y, takesWidth, RowHeight);
+                continue;
+            }
+
+            bind.Hide(giving);
+            bind.Hide(taking);
+            float valueAt = value;
+            if (group.Ticks.TryGetValue(row, out var tick))
+            {
+                bind.Hide(name);
+                float ticked = TickWidth(bind, rows[row].Name);
+                Tick(bind, using_, rows[row].Name, tick.Action, tick.On, Pad, y, ticked, RowHeight);
+                valueAt = MathF.Max(value, Pad + ticked + FigureGap);
             }
             else
             {
                 bind.Hide(using_);
-                bind.Hide(giving);
-                bind.Hide(taking);
+                b.Text[name] = Fit(bind, rows[row].Name, width * ValueAt);
                 bind.Place(name, Pad, y, width * ValueAt, RowHeight);
-                bind.Place(text, value, y, values, RowHeight);
             }
+
+            bind.Place(text, valueAt, y, Pad + width - valueAt, RowHeight);
         }
 
         bind.Hide(VehicleWindowLayout.Warning);
-        if (group.Switches.Count == 0 || rows.Count >= VehicleWindowLayout.Rows) bind.Hide(VehicleWindowLayout.Note);
+        top += Pad / 2;
+        float left = DollRoom.Y - Pad - top;
+        if (group.Note is not { } note || Lines(bind, note, width) * bind.TextSize(note).Y > left) bind.Hide(VehicleWindowLayout.Note);
         else
         {
-            b.Text[VehicleWindowLayout.Note] = used
-                ? Texts.Tr("{1}: its engine burns this tank. {2}: workers may take its fuel for other tanks. {3}: workers refuel it, with {2} on only from spare fuel.", use, gives, takes)
-                : Texts.Tr("{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel.", gives, takes);
-            bind.Place(VehicleWindowLayout.Note, Pad, top + Pad / 2, width, MathF.Max(RowHeight, DollRoom.Y - Pad - top - Pad / 2));
+            b.Text[VehicleWindowLayout.Note] = note;
+            bind.Place(VehicleWindowLayout.Note, Pad, top, width, left);
         }
     }
 
     /// <summary>
+    /// How many lines <paramref name="text"/> takes wrapped at <paramref name="width"/>, at the most: a line is taken to stay a tenth short of it.
+    /// </summary>
+    static int Lines(UiWindowBind bind, string text, float width) => (int)MathF.Ceiling(bind.TextSize(text).X / (width * 0.9f));
+
+    /// <summary>
     /// A heading row's height and the gap over one that is not the page's first (layout pixels).
     /// </summary>
-    const float HeadingHeight = 34, HeadingGap = 8;
+    internal const float HeadingHeight = 34, HeadingGap = 8;
 
     /// <summary>
     /// The room a switch's tick box and the space round its caption take beside the caption, and the gap between a name, its figure and the
@@ -703,7 +731,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     /// <summary>
     /// The litres the tanks the engine of <paramref name="v"/> uses hold when full.
     /// </summary>
-    internal static float UsedCapacity(VehicleSnapshot v) => v.Tanks.Where(t => !t.Transport && t.Tap.Use).Sum(t => t.Capacity);
+    internal static float UsedCapacity(VehicleSnapshot v) => v.Tanks.Where(t => t.Pool == FuelPool.Tanks && t.Tap.Use).Sum(t => t.Capacity);
 
     /// <summary>
     /// What drives a vehicle and how fast it goes.
@@ -717,18 +745,38 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             (Texts.Tr("Power"), d.Power.Source != PowerSource.Engine ? d.Seats.Any(s => s.Walks) ? Power(v.Watts) : Texts.Tr("Pedalled")
                 : d.Power.Watts > 0 ? Power(d.Power.Watts) : Texts.Tr("N/A")),
             (Texts.Tr("Top speed (ideal)"), walks ? "-" : d.Operable ? bind.SpeedText(d.TopSpeed) : Texts.Tr("N/A")),
-            .. !walks && d.Operable && TopSpeeds.Limits(d) is { } limits ? Limited(limits, bind) : [],
+            .. !walks && d.Operable && TopSpeeds.Limits(d) is { } limits ? Limited(d, limits, bind) : [],
         ]);
     }
+
+    /// <summary>
+    /// What a store of <paramref name="pool"/> holds now and full, in that kind's measure.
+    /// </summary>
+    internal static string Amount(FuelPool pool, float amount, float capacity) => pool switch
+    {
+        FuelPool.Carbon => Texts.Tr("{1} / {2} kg", N(amount), N(capacity)),
+        FuelPool.Battery => Texts.Tr("{1} / {2} kWh", KilowattHours(amount), KilowattHours(capacity)),
+        _ => Texts.Tr("{1} / {2} l", N(amount), N(capacity)),
+    };
+
+    /// <summary>
+    /// To a tenth where it has one: a small battery holds only a dozen or two.
+    /// </summary>
+    internal static string KilowattHours(float amount) => amount.ToString("0.#", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The most rows of the fuel's page, which leave its note room.
+    /// </summary>
+    const int FuelRows = 12;
 
     /// <summary>
     /// A vehicle's fuel, for one that needs it or carries fuel cargo. First its totals of the tanks its engine uses: what is in them of what
     /// they hold, what its engine burns and how far or how long that lasts (<see cref="Burns"/>). Then
     /// a row per tank, each with what it holds: its fuel slots' in slot order with their switches, the chassis' own (none; each of its named
     /// built-in tanks with its switches), and under a heading of
-    /// their own its transport tanks the same way. Rows past the page's end are counted in its last one, and a note says what the switches do.
+    /// their own its transport tanks the same way. Rows past <paramref name="most"/> are counted in the last one, and a note says what the switches do.
     /// </summary>
-    static Figures Fuel(VehicleSnapshot v)
+    internal static Figures Fuel(VehicleSnapshot v, int most = FuelRows)
     {
         var d = v.Definition;
         var headings = new HashSet<int>();
@@ -745,7 +793,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         int transport = -1;
         void Kind(bool cargo)
         {
-            var kind = v.Tanks.Where(t => t.Transport == cargo).ToList();
+            var kind = v.Tanks.Where(t => t.Pool == (cargo ? FuelPool.Cargo : FuelPool.Tanks)).ToList();
             foreach (var t in kind.Where(t => t.Slot >= 0))
             {
                 var slot = d.FuelSlots[t.Slot];
@@ -774,7 +822,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             }
         }
 
-        int room = VehicleWindowLayout.Rows - rows.Count;
+        int room = most - rows.Count;
         for (int i = 0; i < tanks.Count; i++)
         {
             if (i == room - 1 && tanks.Count > room)
@@ -792,7 +840,15 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             rows.Add((name, value));
         }
 
-        return new(rows) { Headings = headings, Switches = switches };
+        string use = Texts.Tr("Use"), gives = Texts.Tr("Gives"), takes = Texts.Tr("Takes");
+        return new(rows)
+        {
+            Headings = headings, Switches = switches,
+            Note = switches.Count == 0 || rows.Count >= most ? null
+                : switches.Values.Any(s => s.Use)
+                ? Texts.Tr("{1}: its engine burns this tank. {2}: workers may take its fuel for other tanks. {3}: workers refuel it, with {2} on only from spare fuel.", use, gives, takes)
+                : Texts.Tr("{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel.", gives, takes),
+        };
     }
 
     /// <summary>
@@ -816,13 +872,14 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     /// <summary>
     /// <paramref name="figure"/> to a tenth, from <see cref="WholeFrom"/> up whole, so that a big one doesn't flicker.
     /// </summary>
-    static string Tenths(float figure) => figure.ToString(figure >= WholeFrom ? "0" : "0.0", CultureInfo.InvariantCulture);
+    internal static string Tenths(float figure) => figure.ToString(figure >= WholeFrom ? "0" : "0.0", CultureInfo.InvariantCulture);
 
     const float WholeFrom = 10;
 
     /// <summary>
-    /// A vehicle's electricity, for one that makes or draws any: what its generator makes now of the most it can, the drive power
-    /// that takes, and what goes without (<see cref="VehicleElectrics"/>).
+    /// A vehicle's electricity, for one that makes or draws any: what its generator makes now of the most it can and the drive power
+    /// that takes, or what an electric drive's batteries give of what is used, what goes into the batteries on its deck and into the
+    /// vehicles plugged in there, and what goes without (<see cref="VehicleElectrics"/>).
     /// </summary>
     internal static IEnumerable<(string Name, string Value)> Electricity(VehicleSnapshot v)
     {
@@ -830,9 +887,19 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         float most = (d.Power.Source == PowerSource.Engine ? d.Power.Generates : 0) + v.DeckMakes;
         if (!(most > 0) && !(VehicleElectrics.LampDraw(d) > 0) && !d.Stations.Any(s => s.Draw > 0) && v.DeckDead == 0) yield break;
 
-        yield return (Texts.Tr("In use"), Texts.Tr("{1} of {2}", N(v.ElectricLoad), N(most)));
-        if (most > 0) yield return (Texts.Tr("Generator load"), Power(v.EngineLoad * d.Power.UnitWatts));
+        if (d.Power.Electric is not null)
+        {
+            yield return (Texts.Tr("In use"), N(v.ElectricLoad));
+            yield return (Texts.Tr("From its batteries"), Texts.Tr("{1} kW", EnergyTab.Tenths(v.EngineLoad)));
+        }
+        else
+        {
+            yield return (Texts.Tr("In use"), Texts.Tr("{1} of {2}", N(v.ElectricLoad), N(most)));
+            if (most > 0) yield return (Texts.Tr("Generator load"), Power(v.EngineLoad * d.Power.UnitWatts));
+        }
+
         if (v.DeckFlow != 0) yield return (Texts.Tr("Batteries"), (v.DeckFlow > 0 ? "+" : "-") + N(MathF.Abs(v.DeckFlow)));
+        if (v.FedLoad > 0) yield return (Texts.Tr("Charging vehicles"), N(v.FedLoad));
         int turrets = v.Stations.Count(s => s.Unpowered);
         string[] without =
         [
@@ -851,10 +918,12 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     /// <summary>
     /// What sets a ground vehicle's top speed, a row each under it: the speed its power gives and its gearbox's cap, the one that
     /// limits it marked, and its drag beside the chassis'. None when that says no more than the top speed itself (no gearbox, the
-    /// chassis' drag). Rows, not one line: a line of all three does not fit the value column in every language.
+    /// chassis' drag). Rows, not one line: a line of all three does not fit the value column in every language. A steam engine and an
+    /// electric drive have no gearbox: their cap is the revs'.
     /// </summary>
-    static (string Name, string Value)[] Limited(GroundLimits limits, UiWindowBind bind)
+    static (string Name, string Value)[] Limited(VehicleDefinition d, GroundLimits limits, UiWindowBind bind)
     {
+        bool direct = d.Walker is null && (d.Power.Steam is not null || d.Power.Electric is not null);
         bool dragged = MathF.Abs(limits.Drag - 1) >= DragShown;
         if (limits.Gearbox is null && !dragged) return [];
 
@@ -862,7 +931,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         return
         [
             (Texts.Tr("By power"), Speed(limits.Power, limits.Gearbox is not null && !limits.ByGearbox)),
-            .. limits.Gearbox is { } cap ? [(Texts.Tr("By gearbox"), Speed(cap, limits.ByGearbox))] : Array.Empty<(string, string)>(),
+            .. limits.Gearbox is { } cap ? [(direct ? Texts.Tr("By revs") : Texts.Tr("By gearbox"), Speed(cap, limits.ByGearbox))] : Array.Empty<(string, string)>(),
             .. dragged ? [(Texts.Tr("Drag"), MathF.Round((limits.Drag - 1) * 100).ToString("+0;-0;0", CultureInfo.InvariantCulture) + "%")]
                 : Array.Empty<(string, string)>(),
         ];

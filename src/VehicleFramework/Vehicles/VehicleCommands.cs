@@ -139,12 +139,24 @@ public sealed record RepairVehicleOrder(IReadOnlyList<CharacterId> Characters, V
 
 /// <summary>
 /// Sets a vehicle's fuel to <see cref="Litres"/>: with <see cref="Slot"/> that fuel slot's tank's, no more than it holds, else its regular
-/// tanks' in their order, the chassis' own first (the console's <c>vehicle fuel</c>, a test tool; <see cref="FuelTanks.Fill"/>).
+/// tanks' in their order, the chassis' own first (the console's <c>vehicle fuel</c>, a test tool; <see cref="FuelTanks.Fill"/>). In the same way
+/// what its stores of another kind hold (<see cref="Pool"/>, or the slot named: kilograms of carbon, kilowatt hours).
 /// </summary>
 public sealed record SetVehicleFuel(VehicleId Vehicle, float Litres) : SimCommand
 {
     public string? Slot { get; init; }
+    public FuelPool Pool { get; init; }
 }
+
+/// <summary>
+/// Fills everything a vehicle's engine may work on (a test tool): its regular tanks, water, carbon and batteries, not its transport tanks.
+/// </summary>
+public sealed record FillVehicle(VehicleId Vehicle) : SimCommand;
+
+/// <summary>
+/// Sets how hot a steam vehicle's boiler is (a test tool): degrees C, from <see cref="SteamPlant.Ambient"/> to <see cref="SteamPlant.Working"/>.
+/// </summary>
+public sealed record SetBoiler(VehicleId Vehicle, float Temperature) : SimCommand;
 
 /// <summary>
 /// Puts <see cref="Count"/> items of <see cref="Record"/> into a vehicle as a hand does: ammunition into its ammo store where it has one, anything
@@ -164,6 +176,26 @@ public sealed record RefuelVehicleOrder(IReadOnlyList<CharacterId> Characters, V
 /// with Shift held): it refuels every standing vehicle in its range that takes fuel (<see cref="VehicleRefuels"/>).
 /// </summary>
 public sealed record RefuelJobOrder(IReadOnlyList<CharacterId> Characters) : OrderCommand;
+
+/// <summary>
+/// Refill water and carbon on a vehicle whose stores lack any they take: as <see cref="RefuelVehicleOrder"/> for its fuel, what it lacks most
+/// first.
+/// </summary>
+public sealed record RefillVehicleOrder(IReadOnlyList<CharacterId> Characters, VehicleId Vehicle) : OrderCommand;
+
+/// <summary>
+/// The job Refilling boilers given to each of the player's characters named (the selection when none named), as <see cref="RefuelJobOrder"/> gives
+/// the Refuelling one: it fills the water and carbon of every standing vehicle in its range.
+/// </summary>
+public sealed record RefillJobOrder(IReadOnlyList<CharacterId> Characters) : OrderCommand;
+
+/// <summary>
+/// Has a steam vehicle draw water out of the open water beside or under it, or stop (<see cref="VehicleWater"/>). One that can't now does nothing,
+/// and the player is told why (<see cref="VehicleSnapshot.DrawRefusal"/>). Taken while paused too.
+/// </summary>
+/// <param name="Vehicle">The vehicle.</param>
+/// <param name="On">On; false: it stops.</param>
+public sealed record DrawWater(VehicleId Vehicle, bool On) : SimCommand, IPausedCommand;
 
 /// <summary>
 /// Damage dealt to a vehicle (a mod's explosion, the agent's test): it takes <see cref="Damage"/> as a besieger's blow
@@ -276,7 +308,23 @@ public sealed record RemoveComponent(VehicleId Vehicle, string Slot) : SimComman
 public sealed record VehicleLightsOrder(VehicleId Vehicle, bool Off) : SimCommand, IPausedCommand;
 
 /// <summary>
-/// Switches one of a vehicle's fuel slot's tank's switches on or off (Use only on a regular tank) (<see cref="FuelTap"/>, <see cref="Vehicle.Taps"/>), or a
+/// Sets the switch "Keep steam up" of a steam vehicle: on, its fire isn't let go out as its driver leaves (one that is out stays out until somebody
+/// drives). Taken while paused too.
+/// </summary>
+/// <param name="Vehicle">The vehicle.</param>
+/// <param name="On">On; false: the fire goes out with the driver.</param>
+public sealed record KeepSteam(VehicleId Vehicle, bool On) : SimCommand, IPausedCommand;
+
+/// <summary>
+/// Plugs an electric vehicle in where it stands, to charge its batteries, or unplugs it (<see cref="VehicleCharging"/>). Plugged in it takes no orders
+/// to move. Refused with the reason told where it can't be (<see cref="ChargeView.Refusal"/>). Taken while paused too.
+/// </summary>
+/// <param name="Vehicle">The vehicle.</param>
+/// <param name="On">Plug it in; false: unplug it.</param>
+public sealed record PlugVehicle(VehicleId Vehicle, bool On) : SimCommand, IPausedCommand;
+
+/// <summary>
+/// Switches one of a vehicle's fuel slot's tank's switches on or off (<see cref="FuelTanks.Settable"/>: a transport tank has no Use, a battery none of them) (<see cref="FuelTap"/>, <see cref="Vehicle.Taps"/>), or a
 /// built-in tank's (<see cref="Slot"/> its key, <c>built-in-0</c>..., <see cref="Vehicle.BuiltInTaps"/>): its Fuel tab's tick
 /// buttons, the console's <c>vehicle tap</c>. Taken while paused too.
 /// </summary>

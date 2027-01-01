@@ -146,15 +146,18 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     /// The system over the registered <paramref name="definitions"/>; <paramref name="environment"/> and <paramref name="ground"/> are the host's
     /// (null: the world's walkable ground, <see cref="PlainGround"/>); it tells <paramref name="listeners"/> (null: none) what happens.
     /// <paramref name="components"/> are the registered components (null: none), besides the definitions' stock ones;
-    /// <paramref name="fuels"/> the fuel items, litres by item record (null: the game's own, <see cref="VehicleFrameworkMod.GameFuel"/>);
+    /// <paramref name="fuels"/> the fuel items, litres by item record (null: the game's own, <see cref="VehicleFrameworkMod.GameFuel"/>), and so
+    /// <paramref name="waters"/> (litres) and <paramref name="carbons"/> (kilograms) for the other stores workers fill;
     /// <paramref name="items"/> makes the components' items where there is no game data (null: <paramref name="data"/>'s, else none).
     /// </summary>
     public VehicleSystem(IReadOnlyDictionary<string, VehicleDefinition> definitions, IRagdollEnvironment? environment, IGroundTypes? ground,
         bool synchronousPaths, Population.PopulationData? data, RngPurpose crashRolls, IReadOnlyList<IVehicleListener>? listeners = null,
         IReadOnlyDictionary<string, ComponentDefinition>? components = null, IReadOnlyDictionary<string, float>? fuels = null,
-        Items.ItemFactory? items = null)
+        Items.ItemFactory? items = null, IReadOnlyDictionary<string, float>? waters = null, IReadOnlyDictionary<string, float>? carbons = null)
     {
         Fuels = fuels ?? new Dictionary<string, float>(StringComparer.Ordinal) { [VehicleFrameworkMod.GameFuel] = VehicleFrameworkMod.GameFuelLitres };
+        _waters = waters ?? new Dictionary<string, float>(StringComparer.Ordinal) { [VehicleFrameworkMod.GameWater] = VehicleFrameworkMod.GameWaterLitres };
+        _carbons = carbons ?? new Dictionary<string, float>(StringComparer.Ordinal) { [VehicleFrameworkMod.GameCarbon] = VehicleFrameworkMod.GameCarbonKilograms };
         foreach (var stock in definitions.Values.SelectMany(d => d.Slots).Select(s => s.Stock).OfType<ComponentDefinition>()) _components.TryAdd(stock.Id, stock);
         foreach (var named in definitions.Values.SelectMany(d => d.Templates).SelectMany(t => t.Components.Values)) _components.TryAdd(named.Id, named);
         foreach (var component in components?.Values ?? []) _components[component.Id] = component;
@@ -176,7 +179,8 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         Orders = new VehicleOrders(this);
         Sieges = new VehicleSieges(this);
         Repairs = new VehicleRepairs(this);
-        Refuels = new VehicleRefuels(this);
+        Refuels = new VehicleRefuels(this, Refill.Fuel);
+        Refills = new VehicleRefuels(this, Refill.Boilers);
         SeatJobs = new VehicleSeatJobs(this);
         Horns = new VehicleHorns(data);
     }
@@ -230,10 +234,29 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     internal VehicleSieges Sieges { get; }
     internal VehicleRepairs Repairs { get; }
     internal VehicleRefuels Refuels { get; }
+    internal VehicleRefuels Refills { get; }
+    internal TownPower Towns { get; } = new();
+
+    /// <summary>
+    /// Drops what <paramref name="character"/> does to fill a vehicle's stores, fuel or water and carbon (an order or a repair replaces it).
+    /// </summary>
+    internal void StopFilling(World world, CharacterId character)
+    {
+        Refuels.Forget(world, character);
+        Refills.Forget(world, character);
+    }
+
     /// <summary>
     /// The items that are fuel, litres by item record (<see cref="FuelItems"/>).
     /// </summary>
     internal IReadOnlyDictionary<string, float> Fuels { get; }
+    readonly IReadOnlyDictionary<string, float> _waters, _carbons;
+
+    /// <summary>
+    /// The items a store of <paramref name="supply"/> is filled from: what one holds (litres of fuel or water, kilograms of carbon) by item record.
+    /// </summary>
+    internal IReadOnlyDictionary<string, float> Supplies(Supply supply) =>
+        supply switch { Supply.Water => _waters, Supply.Carbon => _carbons, _ => Fuels };
     /// <summary>
     /// The items that are ammunition (<see cref="VehicleAmmo.Kinds"/>), found once they are first asked for.
     /// </summary>
@@ -252,6 +275,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         ArgumentNullException.ThrowIfNull(chooser);
         chooser.Jobs(VehicleSeatJobs.Type, SeatJobs);
         chooser.Jobs(VehicleRefuels.Type, Refuels);
+        chooser.Jobs(Refill.Boilers.Type, Refills);
         chooser.JobWork(Meitou.Data.Gameplay.Ai.TaskType.JobBuilder, Repairs);
     }
     internal VehicleSpaces Spaces { get; } = new();
@@ -709,7 +733,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         if (!v.Able)
         {
-            if (ordered && (VehicleOrders.Refusal(v) ?? (VehicleAnchors.Holding(v) ? VehicleOrders.AnchoredText(v) : null)) is { } why) world.Post(why);
+            if (ordered && (VehicleOrders.Refusal(v) ?? (v.Tied ? VehicleOrders.TiedText(v) : null)) is { } why) world.Post(why);
             return null;
         }
 
@@ -809,6 +833,9 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             else if (command is RampOrder ramp && Find(ramp.Vehicle) is { } rampVehicle) VehicleRamps.Order(world, rampVehicle, ramp.Lower, ramp.Ramp);
             else if (command is AnchorOrder anchor && Find(anchor.Vehicle) is { } anchoring) VehicleAnchors.Order(world, anchoring, anchor.Drop, _rolls);
             else if (command is VehicleLightsOrder lights && Find(lights.Vehicle) is { } lit) lit.LightsOff = lights.Off;
+            else if (command is KeepSteam keep && Find(keep.Vehicle) is { Destroyed: false, Boiler: { } kept }) kept.Keep = keep.On;
+            else if (command is PlugVehicle plug && Find(plug.Vehicle) is { } plugged) VehicleCharging.Order(world, this, plugged, plug.On);
+            else if (command is DrawWater draw && Find(draw.Vehicle) is { } drawn) VehicleWater.Order(world, drawn, draw.On);
             else if (command is FlightModeOrder mode && Find(mode.Vehicle) is { Flight: { } flight } flown)
             {
                 // Taken from a mod it lands where it is, as from the combat AI.
@@ -830,11 +857,17 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 SteerFlight(world, steered, steerFlight, steer);
             else if (command is DamageVehicle hit && Find(hit.Vehicle) is { } hurt && hit.Damage > 0) Hurt(world, hurt, hit.Damage, DamageCause.Command);
             else if (command is SetVehicleFuel fill && Find(fill.Vehicle) is { Destroyed: false } filled && float.IsFinite(fill.Litres))
-                FuelTanks.Fill(filled, fill.Litres, fill.Slot, world.Tick);
+                FuelTanks.Fill(filled, fill.Litres, fill.Slot, world.Tick, fill.Pool);
+            else if (command is FillVehicle full && Find(full.Vehicle) is { Destroyed: false } brimmed)
+            {
+                foreach (var pool in FuelTanks.Pools.Where(p => p != FuelPool.Cargo)) FuelTanks.Fill(brimmed, FuelTanks.Capacity(brimmed.Definition, pool), null, world.Tick, pool);
+            }
+            else if (command is SetBoiler heat && Find(heat.Vehicle) is { Destroyed: false, Boiler: { } heated } && float.IsFinite(heat.Temperature))
+                heated.Temperature = Math.Clamp(heat.Temperature, SteamPlant.Ambient, SteamPlant.Working);
             else if (command is SetWeaponSwitch weapon && Find(weapon.Vehicle) is { Destroyed: false } switched) VehicleWeapons.Set(switched, weapon);
             else if (command is SetFuelTap tap && Find(tap.Vehicle) is { Destroyed: false } tapped
                 && tapped.Definition.FuelSlots.ToList().FindIndex(s => s.Slot == tap.Slot) is >= 0 and var at
-                && (tap.Switch != FuelSwitch.Use || tapped.Definition.FuelSlots[at].Fuel > 0))
+                && FuelTanks.Settable(tapped.Definition.FuelSlots[at], tap.Switch))
                 tapped.Taps[at] = tapped.Taps[at].With(tap.Switch, tap.On);
             else if (command is SetFuelTap builtInTap && Find(builtInTap.Vehicle) is { Destroyed: false } builtInTapped
                 && FuelTanks.BuiltInOf(builtInTapped.Definition, builtInTap.Slot) is >= 0 and var tank && tank < builtInTapped.BuiltInTaps.Length)
@@ -905,6 +938,12 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         if (clamped == Vector3.Zero && order.Yaw is null)
         {
             if (flight.DirectLeft > 0) FlightPilot.ReleaseDirect(v, flight);
+            return;
+        }
+
+        if (v.Tied)
+        {
+            VehicleOrders.Refuse(world, v, VehicleOrders.TiedText(v));
             return;
         }
 
@@ -1007,6 +1046,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         SeatJobs.Step(world);
         Exits.Step(world, this);
         Spaces.Publish(world, _vehicles, Horns);   // where the bodies ended last tick, for this tick's movement
+        VehicleCharging.Step(world, this, _vehicles);
         if (_vehicles.Count == 0)
         {
             StepShells(world);
@@ -1018,6 +1058,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         if (CombatTrace.On) CombatTrace.SiegeTime += System.Diagnostics.Stopwatch.GetTimestamp() - started;
         Repairs.Step(world);
         Refuels.Step(world);
+        Refills.Step(world);
 
         _paths = Paths(world);
         int budget = TileBudget;
@@ -1036,6 +1077,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
 
         foreach (var lost in VehicleConvoys.Check(_vehicles, Wedges))
             if (Halt(world, lost, "can't go on")) world.Post(HaltText(world, lost));
+        VehicleBoiler.Await(_vehicles);
         SpeedLimits.Step(_vehicles, CharacterSpeeds);
         Columns.Step(world, _vehicles, _paths.Map, _paths.TerrainAt, world.TickSeconds, CharacterSpeeds);
         VehicleConvoys.Step(world, _vehicles, Columns, Wedges, CharacterSpeeds);
@@ -1077,7 +1119,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 if (v.Limbs is { } limbs && v.Walk is { } walk) limbs.Follow(v, _physics, walk);
         }
 
-        foreach (var v in _vehicles) VehicleFuel.Step(world, v);
+        foreach (var v in _vehicles)
+        {
+            VehicleFuel.Step(world, v);
+            VehicleCharging.Charge(world, v);
+        }
+
+        foreach (var v in _vehicles) VehicleWater.Step(world, v);
         foreach (var v in _vehicles) _collisions.Step(world, v, _physics!);
         foreach (var v in _vehicles) _legs.Step(world, this, v, _vehicles, _physics!);
         foreach (var v in _vehicles) Settle(world, v);
@@ -1205,22 +1253,30 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         var map = v.Definition.Medium == VehicleMedium.Ground ? _paths!.MapFor(v, _vehicles) : null;
         bool sent = v.Route.Goal is not null || v.Route.Final is not null;
         if (v.Definition.Powerless && sent) Refuse(world, v, PowerlessText(v.Definition));
-        else if (v.Dry && sent) Refuse(world, v, DryText(v.Definition, FuelTanks.Of(v).Any(t => FuelTanks.Litres(v, t) > 0)));
+        else if (sent && DryText(v) is { } dry) Refuse(world, v, dry);
+        else if (sent && v.Plug is not null) Refuse(world, v, VehicleOrders.TiedText(v));
         bool night = Night(world), runs = VehicleEngines.Step(world, v, night);
         VehicleElectrics.Step(world, v, runs, night);
         v.Attainable = v.Definition.Medium == VehicleMedium.Water ? HullDynamics.Attainable(v.Definition, v.Watts, v.Mass) : TopSpeeds.Attainable(v.Definition, v.Mass, v.Watts);
+        if (v.Boiler is { Ready: false })
+        {
+            // What it makes is counted with its steam up; until then its engine gives nothing. Let go under direct control meanwhile it is done with
+            // that point, as its driver would be, who isn't asked yet.
+            v.Watts = 0;
+            if (v.Route.Steering && v.Route.SinceOrder > PlayerMoves.ClickSeconds) v.Route.Arrive(v);
+        }
         VehicleDeckRoutes.Follow(world, this, v);
         v.Route.SinceOrder += PlayerSeconds(world);
         v.Input = v.Flight is not null ? FlightPilot.Fly(world, this, _physics, v, world.TickSeconds)
-            : v.Driver.IsNone || v.Broken || !v.Definition.Operable || !runs || !VehicleRamps.Up(v) || VehicleAnchors.Holding(v) ? DriveInput.Hold
+            : v.Driver.IsNone || v.Broken || !v.Definition.Operable || !runs || v.Awaits || !VehicleRamps.Up(v) || v.Tied ? DriveInput.Hold
             : HullAground.Refloat(world, v, Grounded) ?? v.Manual ?? VehicleDriver.Drive(v, world.TickSeconds, map, v.Definition.Medium == VehicleMedium.Water ? _bed ??= _paths!.TerrainAt : null);
         VehicleExits.Stamp(world, v);
         if (v.Route.Goal is null && v.Route.Final is not null) VehicleDeckRoutes.Plan(world, this, v);   // a stage ended (or waits for its turn): the next one
         _paths!.Ask(v, _vehicles, world.Tick);
         if (v.Route.Failure != RouteFailure.None) GiveUp(world, v);
 
-        // A walker that has not set its feet down yet, or is asked to kick, is not parked.
-        bool going = v.Route.Goal is not null && !v.Driver.IsNone || v.Airborne || v.Walk is { Settled: false } or { StrikeAsk: not null };
+        // A walker that has not set its feet down yet, or is asked to kick, is not parked. One that waits for steam is: its brakes alone would let it creep downhill.
+        bool going = v.Route.Goal is not null && !v.Driver.IsNone && !v.Awaits || v.Airborne || v.Walk is { Settled: false } or { StrikeAsk: not null };
         // A kneeling ramp on the move keeps the body free: held, it would not sink or rise on its springs.
         bool kneeling = false;
         for (int i = 0; i < v.Ramps.Length && i < v.Definition.Ramps.Count; i++)
@@ -1284,12 +1340,50 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     internal static string PowerlessText(VehicleDefinition d) => Texts.Tr("{1} can't move: not enough power for what is fitted.", d.Text(d.Name));
 
     /// <summary>
-    /// What a player is told of a vehicle out of fuel (<see cref="Vehicle.Dry"/>): with <paramref name="elsewhere"/>, that it has fuel only in
-    /// tanks its engine does not use.
+    /// What a player is told of a vehicle that lacks components it needs (<see cref="VehicleDefinition.Operable"/>).
     /// </summary>
-    internal static string DryText(VehicleDefinition d, bool elsewhere) => elsewhere
-        ? Texts.Tr("{1} can't move: it is out of fuel in the tanks its engine uses.", d.Text(d.Name))
-        : Texts.Tr("{1} can't move: it is out of fuel.", d.Text(d.Name));
+    internal static string LacksText(VehicleDefinition d) => Texts.Tr("{1} can't move without: {2}.", d.Text(d.Name), string.Join(", ", Lacks(d)));
+
+    /// <summary>
+    /// The names of the slots <paramref name="d"/> can't do without and that are empty (<see cref="VehicleDefinition.Missing"/>), those of which one
+    /// is enough in one name ("front motor or rear motor").
+    /// </summary>
+    internal static IEnumerable<string> Lacks(VehicleDefinition d) => d.Missing
+        .GroupBy(s => (s.OneOf, s.OneOf is null ? s.Id : ""))
+        .Select(several => several.Select(s => s.Name.Length > 0 ? d.Text(s.Name) : s.Id).Aggregate((one, other) => Texts.Tr("{1} or {2}", one, other)));
+
+    /// <summary>
+    /// What a player is told of a vehicle with nothing left of what its engine works on (<paramref name="lacking"/>, <see cref="Vehicle.Lacking"/>):
+    /// with <paramref name="elsewhere"/>, that it has some only in stores its engine does not use.
+    /// </summary>
+    internal static string DryText(VehicleDefinition d, bool elsewhere, FuelPool lacking = FuelPool.Tanks)
+    {
+        string name = d.Text(d.Name);
+        return (lacking, elsewhere) switch
+        {
+            (FuelPool.Water, false) => Texts.Tr("{1} can't move: it is out of water.", name),
+            (FuelPool.Water, true) => Texts.Tr("{1} can't move: it is out of water in the tanks its engine uses.", name),
+            (FuelPool.Carbon, false) => Texts.Tr("{1} can't move: it is out of carbon.", name),
+            (FuelPool.Carbon, true) => Texts.Tr("{1} can't move: it is out of carbon in the stores its engine uses.", name),
+            (FuelPool.Battery, _) when !(d.BatteryCapacity > 0) => Texts.Tr("{1} can't move: it has no battery.", name),
+            (FuelPool.Battery, _) => Texts.Tr("{1} can't move: its battery is empty.", name),
+            (_, true) => Texts.Tr("{1} can't move: it is out of fuel in the tanks its engine uses.", name),
+            _ => Texts.Tr("{1} can't move: it is out of fuel.", name),
+        };
+    }
+
+    /// <summary>
+    /// The same of <paramref name="v"/> as it is now (null: it isn't dry).
+    /// </summary>
+    internal static string? DryText(Vehicle v) => v.Lacking is { } lacking
+        ? DryText(v.Definition, FuelTanks.Of(v).Any(t => Serves(t.Pool, lacking) && FuelTanks.Litres(v, t) > 0), lacking)
+        : null;
+
+    /// <summary>
+    /// Whether what a store of <paramref name="pool"/> holds is what an engine out of <paramref name="lacking"/> needs: a transport tank's fuel is,
+    /// though the engine can't get at it.
+    /// </summary>
+    internal static bool Serves(FuelPool pool, FuelPool lacking) => pool == lacking || lacking == FuelPool.Tanks && pool == FuelPool.Cargo;
 
     /// <summary>
     /// The terrain's ground type a wheel finds at (x, z) where it is <paramref name="steepness"/> steep (dirt while its maps load).
@@ -1352,9 +1446,30 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         string name = v.Definition.Text(v.Definition.Name);
         return v.Broken ? Texts.Tr("The convoy stopped: {1} is broken.", name)
             : v.Driver.IsNone ? Texts.Tr("The convoy stopped: {1} lost its driver.", name)
-            : v.Dry ? Texts.Tr("The convoy stopped: {1} is out of fuel.", name)
+            : v.Lacking is { } lacking ? StoppedText(v, lacking, flight: false)
             : VehicleAnchors.Holding(v) ? Texts.Tr("The convoy stopped: {1} lies at anchor.", name)
+            : v.Plug is not null ? Texts.Tr("The convoy stopped: {1} is plugged in.", name)
             : Texts.Tr("The convoy stopped: {1} can't go on.", Who(world, v));
+    }
+
+    /// <summary>
+    /// What the player is told of a convoy, or of a <paramref name="flight"/>, that stopped because <paramref name="v"/> has nothing left of what its
+    /// engine works on (<paramref name="lacking"/>, <see cref="Vehicle.Lacking"/>).
+    /// </summary>
+    internal static string StoppedText(Vehicle v, FuelPool lacking, bool flight)
+    {
+        string name = v.Definition.Text(v.Definition.Name);
+        return (lacking, flight) switch
+        {
+            (FuelPool.Water, false) => Texts.Tr("The convoy stopped: {1} is out of water.", name),
+            (FuelPool.Water, true) => Texts.Tr("The flight stopped: {1} is out of water.", name),
+            (FuelPool.Carbon, false) => Texts.Tr("The convoy stopped: {1} is out of carbon.", name),
+            (FuelPool.Carbon, true) => Texts.Tr("The flight stopped: {1} is out of carbon.", name),
+            (FuelPool.Battery, false) => Texts.Tr("The convoy stopped: the battery of {1} is empty.", name),
+            (FuelPool.Battery, true) => Texts.Tr("The flight stopped: the battery of {1} is empty.", name),
+            (_, false) => Texts.Tr("The convoy stopped: {1} is out of fuel.", name),
+            (_, true) => Texts.Tr("The flight stopped: {1} is out of fuel.", name),
+        };
     }
 
     /// <summary>
@@ -1721,8 +1836,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             bool gunner = v.Mans(s);
             // One whose list has a job to do elsewhere (not its seat's) gets out for it as for a fight, once it may.
             bool called = seated && !down && cold!.Running is { Source: Ai.TaskSource.Job, Implicit: false } job && job.Row != VehicleSeatJobs.Type;
+            bool fights = seated && !down && cold!.InCombat && !gunner && !VehicleCombat.Kept(v);
+            if (fights && v.Steers(s)) VehicleWater.Stop(v);
             // Nobody gets out to fight or for a job while the driver is after an order, the combat AI's included (MayLeave).
-            bool leaves = seated && !down && (called || cold!.InCombat && !gunner && !VehicleCombat.Kept(v)) && VehicleExits.MayLeave(world, v, s, ordered: false);
+            bool leaves = (called || fights) && VehicleExits.MayLeave(world, v, s, ordered: false);
             bool stays = !wrecked && seated && !leaves;
             if (stays) continue;
 
@@ -2099,7 +2216,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     bool Settle(World world, Items.ItemInstance item) => Fuels.ContainsKey(item.Record) ? FuelItems.Settle(item)
-        : _components.TryGetValue(item.Record, out var c) && c.Fuel + c.FuelCargo > 0
+        : _components.TryGetValue(item.Record, out var c) && c.Holds > 0
             && FuelTanks.Settle(item, FormattableString.Invariant($"tank {world.Tick}.load.{_settled++}"));
 
     /// <summary>
@@ -2350,12 +2467,22 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             FuelCargo = v.FuelCargo,
             FuelUnused = FuelTanks.Of(v).Where(t => t.Pool == FuelPool.Tanks && !t.Tap.Use).Sum(t => FuelTanks.Litres(v, t)),
             Taps = [.. v.Taps],
-            Tanks = [.. FuelTanks.Of(v).Select(t => new TankView(t.Slot, t.Pool == FuelPool.Cargo, t.Capacity, FuelTanks.Litres(v, t), t.Tap))],
+            Tanks = [.. FuelTanks.Of(v).Select(t => new TankView(t.Slot, t.Pool, t.Capacity, FuelTanks.Litres(v, t), t.Tap))],
             FuelBurn = v.FuelBurn,
             FuelRate = v.FuelRate,
             FuelPer100Km = v.FuelPer100Km,
             Dry = v.Dry,
+            Lacking = v.Lacking,
+            Feeds = [.. Enumerable.Range(0, v.Definition.Feeds).Select(i => FeedOf(v, i))],
+            Boiler = VehicleBoiler.View(v),
+            Awaits = v.Awaits,
+            BatteryFlow = v.BatteryFlow,
+            Charging = world is { } grid ? VehicleCharging.View(grid, this, v) : null,
+            FedLoad = v.FedLoad,
             Refuelable = VehicleRefuels.Refuelable(v),
+            Refillable = VehicleRefuels.Refillable(v),
+            DrawsWater = v.DrawsWater,
+            DrawRefusal = world is { } lake ? VehicleWater.Refusal(lake, v) : null,
             // A hull's brake is its screw turned against its way: heard and drawn as its throttle.
             Throttle = v.Definition.Medium == VehicleMedium.Water ? HullDynamics.Screw(v) : v.Input.Throttle,
             Brake = v.Input.Brake,
@@ -2373,6 +2500,21 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             BlastFloor = v.BlastFloor,
             Blown = v.Blown,
             Flight = v.Flight is { } f ? new FlightView(f.Mode, f.Phase, f.Rotor, f.Lift, f.Above) { CruiseHeight = v.CruiseHeight, Thrust = f.Thrust, Turn = f.Turn } : null,
+        };
+    }
+
+    /// <summary>
+    /// Feed <paramref name="index"/> of <paramref name="v"/>'s engine as it is shown.
+    /// </summary>
+    static FeedView FeedOf(Vehicle v, int index)
+    {
+        var feed = v.Feeds[index];
+        List<FuelTank> used = [.. FuelTanks.Burnt(v, feed.Pool)];
+        return new FeedView(feed.Pool, used.Sum(t => FuelTanks.Litres(v, t)), used.Sum(t => t.Capacity))
+        {
+            Burn = feed.Burn,
+            Rate = feed.Rate,
+            Per100Km = v.Per100Km(index),
         };
     }
 
@@ -2490,6 +2632,10 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 BuiltIn = v.BuiltIn.Length > 0 ? [.. v.BuiltIn] : null,
                 OwnCargo = v.OwnCargo > 0 ? v.OwnCargo : null,
                 FuelOwed = v.FuelOwed != 0 ? v.FuelOwed : null,
+                MoreOwed = v.Feeds.Skip(1).Any(f => f.Owed != 0) ? [.. v.Feeds.Skip(1).Select(f => f.Owed)] : null,
+                Boiler = v.Boiler is { Temperature: > SteamPlant.Ambient and var hot } ? hot : null,
+                KeepSteam = v.Boiler is { Keep: true },
+                Plugged = v.Plug is not null,
                 Uses = Switched(v, FuelSwitch.Use),
                 Gives = Switched(v, FuelSwitch.Gives),
                 Takes = Switched(v, FuelSwitch.Takes),
@@ -2526,23 +2672,48 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
     }
 
     /// <summary>
-    /// A saved vehicle's components by slot: each slot's saved one that is still registered and is still kept there
-    /// (<see cref="VehicleDefinition.Kept"/>); a save from before the components names none, and the vehicle gets its stock ones.
+    /// A saved vehicle as it comes back, with its definition as it is fitted. What a mod has changed about it since is not converted, there is one rule
+    /// for it (user): a component that is gone or that its slot no longer takes (<see cref="VehicleDefinition.Kept"/>) gives way to the slot's stock one,
+    /// or to none, and the rest stays. One that is another vehicle by now is a new one with the stock components, whatever it had: it was saved with a
+    /// slot it doesn't have any more, with other built-in tanks or before the components. A wreck stays what it is.
     /// </summary>
-    Dictionary<string, ComponentDefinition> Installed(VehicleDefinition bare, SavedVehicle saved)
+    (SavedVehicle Saved, VehicleDefinition Fitted) Renewed(SavedVehicle saved, VehicleDefinition bare)
     {
-        if (saved.Components is not { } named) return bare.Kept(bare.Slots.Where(s => s.Stock is not null).ToDictionary(s => s.Id, s => s.Stock!)).Kept;
+        var named = saved.Components ?? new Dictionary<string, string>();
+        var given = named.Where(n => _components.ContainsKey(n.Value)).ToDictionary(n => n.Key, n => _components[n.Value]);
+        var kept = bare.Kept(given).Kept;
+        var d = bare.WithInstalled(kept);
+        // A slot of one of its components goes with that one.
+        bool Own(string slot) => !named.Keys.Any(host => slot.StartsWith(SlotDefinition.FittedId(host, ""), StringComparison.Ordinal));
+        bool other = saved.Components is null && bare.Slots.Count > 0 || (saved.BuiltIn?.Length ?? 0) != bare.BuiltInTanks.Count
+            || named.Keys.Any(slot => Own(slot) && bare.Slots.All(s => s.Id != slot));
+        if (!other && kept.Count == named.Count || saved.Damage >= d.Health) return (saved, d);
 
-        var given = new Dictionary<string, ComponentDefinition>();
-        foreach (var (slot, id) in named)
-            if (_components.GetValueOrDefault(id) is { } component) given[slot] = component;
+        // It settles anew on its wheels or feet.
+        saved = saved with { Held = false, Still = 0, Wheels = null, Walk = null };
+        if (!other)
+        {
+            foreach (var slot in bare.Slots)
+                if (named.ContainsKey(slot.Id) && !kept.ContainsKey(slot.Id) && slot.Stock is { } stock) given[slot.Id] = stock;
+            d = bare.WithInstalled(given);
+            if (d.FitProblem() is null)
+            {
+                string gone = string.Join(", ", named.Where(n => !kept.ContainsKey(n.Key)).Select(n => n.Value));
+                Console.Error.WriteLine($"vehicles  a saved {bare.Id} had parts it can't have any more ({gone}): it has those slots' stock ones, or none");
+                return (saved, d);
+            }
+        }
 
-        return bare.Kept(given).Kept;
+        Console.Error.WriteLine($"vehicles  a saved {bare.Id} is another vehicle by now: replaced by a stock one");
+        return (saved with
+        {
+            Damage = 0, ComponentItems = null, OwnFuel = null, OwnCargo = null, BuiltIn = null, FuelOwed = null, MoreOwed = null, Uses = null, Gives = null, Takes = null,
+        }, bare.Stocked);
     }
 
     /// <summary>
     /// A restored vehicle's component items, one per slot of its definition's: the saved item (read as the engine's container
-    /// save has it, into its slot's section), else a new one of the component. What the save holds beside them is not kept.
+    /// save has it, into its slot's section), else a new one (<see cref="VehicleFitting.Stock"/>). What the save holds beside them is not kept.
     /// </summary>
     void Restock(Vehicle v, SavedVehicle saved)
     {
@@ -2551,37 +2722,13 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             Locks.ContainerSave.Read(text, kept, factory, null, VehicleComponents.Sections(v.Definition));
 
         foreach (var (slot, component) in v.Definition.Installed.OrderBy(i => i.Key, StringComparer.Ordinal))
-        {
-            var item = kept.Items.Find(i => i.Section == slot && i.Record == component.Id);
-            VehicleComponents.Put(v.Components, slot, item ?? VehicleComponents.Item(Factory, component));
-        }
+            if (kept.Items.Find(i => i.Section == slot && i.Record == component.Id) is { } item) VehicleComponents.Put(v.Components, slot, item);
+        VehicleFitting.Stock(this, v, _world?.Tick ?? 0);
     }
 
     /// <summary>
-    /// A save of the unreleased pooled fuel (one level per kind for the whole vehicle, its tank items holding a charge each): the saved litres
-    /// put into the tanks of each kind in their order (the chassis' own first, then slot order), the rest of them emptied; a wreck's all empty.
-    /// </summary>
-    void Unpool(Vehicle v, SavedVehicle saved)
-    {
-        if (saved.Fuel is null && saved.FuelCargo is null) return;
-
-        long tick = _world?.Tick ?? 0;
-        foreach (var pool in (FuelPool[])[FuelPool.Tanks, FuelPool.Cargo])
-        {
-            float left = v.Destroyed ? 0 : (pool == FuelPool.Tanks ? saved.Fuel ?? FuelTanks.Capacity(v.Definition, pool) : saved.FuelCargo ?? 0);
-            if (!float.IsFinite(left)) left = 0;
-            foreach (var tank in FuelTanks.Of(v).Where(t => t.Pool == pool))
-            {
-                float put = Math.Clamp(left, 0, tank.Capacity);
-                FuelTanks.Set(v, tank, put, tick);
-                left -= put;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Puts a saved vehicle back: its body at the pose with its components (one that is no longer registered or no longer fits: none), its riders seated at its first
-    /// step once they are in the world (a definition no mod registers now is dropped with a log line: null); the caller fills its inventories and its ammo store.
+    /// Puts a saved vehicle back: its body at the pose with its components (<see cref="Renewed"/>), its riders seated at its first step once they are in
+    /// the world (a definition no mod registers now is dropped with a log line: null); the caller fills its inventories and its ammo store.
     /// It keeps its id; a save from before they were kept numbers its vehicles in their order.
     /// </summary>
     Vehicle? Restore(SavedVehicle saved)
@@ -2592,13 +2739,14 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             return null;
         }
 
-        var d = bare.WithInstalled(Installed(bare, saved));
+        (saved, var d) = Renewed(saved, bare);
         _physics ??= new VehiclePhysics();
         var kept = new VehicleId(saved.Id);
         var id = saved.Id > 0 && Find(kept) is null ? kept : new VehicleId(++_lastId);
         var v = new Vehicle(id, d, _physics.AddBody(d, saved.Position, saved.Rotation, id.Value)) { Position = saved.Position, Rotation = saved.Rotation, Cheats = _cheats };
         Restock(v, saved);
-        v.Waiting = saved.Riders.Length == v.Riders.Length ? saved.Riders : null;
+        // Those whose seats it has.
+        v.Waiting = [.. v.Riders.Select((_, seat) => saved.Riders.ElementAtOrDefault(seat))];
         // Several ramps' states when written, else the first's alone; one missing stays up, one more than the vehicle has is dropped.
         for (int i = 0; i < v.Ramps.Length; i++)
         {
@@ -2611,36 +2759,37 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         v.LightsOff = saved.LightsOff;
         (v.SpeedLimit, v.CombatStance) = (saved.SpeedLimit, saved.CombatStance);
         if (d.Flight is not null && saved.CruiseHeight is { } height && float.IsFinite(height) && height > 0) v.CruiseHeight = height;
-        // Absent: the chassis' own regular tank full, its transport tank empty.
-        // Built-in tanks: their own litres, else (another layout's, or an older save's single figure) their sum spread over them by size.
-        bool builtInSaved = saved.BuiltIn is { } savedBuiltIn && savedBuiltIn.All(float.IsFinite);
-        if (d.BuiltInTanks.Count > 0)
-        {
-            if (builtInSaved && saved.BuiltIn!.Length == v.BuiltIn.Length)
-                for (int i = 0; i < v.BuiltIn.Length; i++) v.BuiltIn[i] = Math.Clamp(saved.BuiltIn[i], 0, d.BuiltInTanks[i].Capacity);
-            else if ((builtInSaved ? saved.BuiltIn!.Sum() : saved.OwnFuel) is { } spread && float.IsFinite(spread)) v.BuiltIn = FuelTanks.Spread(d.BuiltInTanks, spread);
-        }
-        else if ((saved.OwnFuel ?? (builtInSaved ? saved.BuiltIn!.Sum() : (float?)null)) is { } own && float.IsFinite(own))
-            v.OwnFuel = Math.Clamp(own, 0, FuelTanks.Own(d, FuelPool.Tanks));
+        // Absent: the chassis' own regular and built-in tanks full, its transport tank empty.
+        if (saved.OwnFuel is { } ownFuel && float.IsFinite(ownFuel)) v.OwnFuel = Math.Clamp(ownFuel, 0, FuelTanks.Own(d, FuelPool.Tanks));
         if (saved.OwnCargo is { } ownCargo && float.IsFinite(ownCargo)) v.OwnCargo = Math.Clamp(ownCargo, 0, FuelTanks.Own(d, FuelPool.Cargo));
-        if (saved.FuelOwed is { } owed && float.IsFinite(owed)) v.FuelOwed = Math.Clamp(owed, -VehicleFuel.Portion, VehicleFuel.Portion);
-        // Absent: as the components say.
+        foreach (var (i, litres) in (saved.BuiltIn ?? []).Take(v.BuiltIn.Length).Index())
+            if (float.IsFinite(litres)) v.BuiltIn[i] = Math.Clamp(litres, 0, d.BuiltInTanks[i].Capacity);
+        float[] owing = [saved.FuelOwed ?? 0, .. saved.MoreOwed ?? []];
+        for (int i = 0; i < v.Feeds.Length && i < owing.Length; i++)
+            if (float.IsFinite(owing[i])) v.Feeds[i].Owed = Math.Clamp(owing[i], -VehicleFuel.Portion, VehicleFuel.Portion);
+        if (v.Boiler is { } boiler)
+        {
+            if (saved.Boiler is { } hot && float.IsFinite(hot)) boiler.Temperature = Math.Clamp(hot, SteamPlant.Ambient, SteamPlant.Working);
+            boiler.Keep = saved.KeepSteam;
+        }
+        if (saved.Plugged) v.Plug = new PlugState();
+        // Absent, a battery's, and another component's than the one saved there: as the components say.
         for (int i = 0; i < d.FuelSlots.Count; i++)
         {
             string slot = d.FuelSlots[i].Slot;
-            if (saved.Uses is { } uses) v.Taps[i] = v.Taps[i] with { Use = d.FuelSlots[i].Fuel > 0 && uses.Contains(slot) };
+            if (d.FuelSlots[i].Battery > 0 || saved.Components?.GetValueOrDefault(slot) != d.FuelSlots[i].Component) continue;
+
+            if (saved.Uses is { } uses) v.Taps[i] = v.Taps[i] with { Use = FuelTanks.Settable(d.FuelSlots[i], FuelSwitch.Use) && uses.Contains(slot) };
             if (saved.Gives is { } gives) v.Taps[i] = v.Taps[i] with { Gives = gives.Contains(slot) };
             if (saved.Takes is { } takes) v.Taps[i] = v.Taps[i] with { Takes = takes.Contains(slot) };
         }
-        // A save written with built-in tanks has their litres (always) and their switches; an older one keeps the defaults.
-        for (int i = 0; i < (builtInSaved ? v.BuiltInTaps.Length : 0); i++)
+        for (int i = 0; i < v.BuiltInTaps.Length; i++)
         {
             string key = FuelTanks.BuiltInKey(i);
             if (saved.Uses is { } uses) v.BuiltInTaps[i] = v.BuiltInTaps[i] with { Use = uses.Contains(key) };
             if (saved.Gives is { } gives) v.BuiltInTaps[i] = v.BuiltInTaps[i] with { Gives = gives.Contains(key) };
             if (saved.Takes is { } takes) v.BuiltInTaps[i] = v.BuiltInTaps[i] with { Takes = takes.Contains(key) };
         }
-        Unpool(v, saved);
         VehicleWeapons.Restore(v, saved.Weapons);
         v.TargetsWaiting = saved.WeaponTargets;
         if (saved.Engine is { Length: 4 } engine && !v.Broken)
@@ -2670,7 +2819,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
                 if (float.IsFinite(wheels[w])) v.Wheels[w].Compression = wheels[w];
 
         v.StillTicks = Math.Max(0, saved.Still);
-        if (v.Definition.Walker is { } walker && saved.Walk is { } walk) v.Walk = WalkerSave.Read(walk, walker, v.Rotation);
+        if (v.Definition.Walker is { } walker && saved.Walk is { } walk) v.Walk = WalkerSave.Read(walk, walker);
         if (v.Definition.Medium == VehicleMedium.Water)
         {
             v.TiltedTicks = Math.Max(0, saved.Tilted ?? 0);
@@ -2778,6 +2927,15 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
             foreach (var tank in FuelTanks.Of(v)) hasher.Add(FuelTanks.Litres(v, tank));
             // Only while some is owed: a vehicle that never burnt any keeps its hash.
             if (v.FuelOwed != 0) hasher.Add(v.FuelOwed);
+            for (int i = 1; i < v.Feeds.Length; i++)
+                if (v.Feeds[i].Owed != 0) hasher.Add(v.Feeds[i].Owed);
+            if (v.Boiler is { } boiler)
+            {
+                hasher.Add(boiler.Temperature);
+                if (boiler.Keep) hasher.Add(true);
+                if (boiler.Draws) hasher.Add(-1);   // told apart from the switch
+            }
+            if (v.Plug is not null) hasher.Add(true);
             foreach (var tap in v.Taps.Concat(v.BuiltInTaps))
             {
                 hasher.Add(tap.Use);
@@ -2885,6 +3043,7 @@ public sealed class VehicleSystem : ITickSystem, IStateHashed, IDisposable, ISna
         hasher.Add(Repairs.Count);
         // Only where it shows: a world nobody refuels in hashes as it did.
         if (Refuels.Count > 0) hasher.Add(Refuels.Count);
+        if (Refills.Count > 0) hasher.Add(-Refills.Count);   // told apart from those who refuel
         hasher.Add(SeatJobs.Count);
         hasher.Add(_collisions.Count);
         hasher.Add(_legs.Count);

@@ -154,7 +154,10 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
         // A height nobody set goes with the definition's.
         if (CruiseHeight == (Definition.Flight?.CruiseHeight ?? 0)) CruiseHeight = next.Flight?.CruiseHeight ?? 0;
         (Definition, Riders, SeatedAt, Passive, Sheltering, Covered) = (next, riders, seated, passive, sheltering, covered);
-        (TripLitres, TripWay, TripSeconds) = (0, 0, 0);
+        Feeds = FeedState.Refit(Feeds, next);
+        foreach (var feed in Feeds) feed.Trip = 0;
+        (TripWay, TripSeconds) = (0, 0);
+        Boiler = next.Power.Steam is null ? null : Boiler ?? new BoilerState();
         OwnFuel = next.BuiltInTanks.Count > 0 ? 0 : MathF.Min(OwnFuel, FuelTanks.Own(next, FuelPool.Tanks));
         if (next.BuiltInTanks.Count != BuiltIn.Length)
         {
@@ -198,11 +201,15 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     public float Fuel => FuelTanks.Used(this);
     public float FuelCargo => FuelTanks.Total(this, FuelPool.Cargo);
     /// <summary>
-    /// What its engine burnt at the last tick (litres an hour, <see cref="VehicleFuel"/>; not saved), and the litres burnt but not yet taken from
-    /// its tanks (under <see cref="VehicleFuel.Portion"/>; saved and hashed).
+    /// What its engine uses of each kind of store it works on, in the order of its definition's <see cref="VehicleDefinition.Feed"/> (one that
+    /// does nothing for a vehicle that works on none).
     /// </summary>
-    public float FuelBurn { get; set; }
-    public float FuelOwed { get; set; }
+    internal FeedState[] Feeds { get; private set; } = FeedState.Refit([], definition);
+    /// <summary>
+    /// The first feed's figures: an engine's fuel, a steam engine's water, a drive's charge.
+    /// </summary>
+    public float FuelBurn { get => Feeds[0].Burn; set => Feeds[0].Burn = value; }
+    public float FuelOwed { get => Feeds[0].Owed; set => Feeds[0].Owed = value; }
     /// <summary>
     /// The work its drive did this tick on its wheels, its legs or a rotor's way (joules): summed over the physics steps, taken by
     /// <see cref="VehicleFuel.Step"/> after them, so 0 between ticks.
@@ -214,26 +221,61 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public FuelTap[] Taps { get; set; } = [.. definition.FuelSlots.Select(s => s.Default)];
     /// <summary>
-    /// What its engine burns standing, <see cref="FuelBurn"/> averaged to be read (<see cref="VehicleFuel.Tell"/>; negative: it travels, its
-    /// engine is off or it has only just stopped), and the burn summed over the window under way and its seconds. Shown only: not saved or hashed.
+    /// The seconds of the window its feeds' rates are averaged over (<see cref="FeedState.Rate"/>), and the way (units) and the seconds of its
+    /// travelling that their use on 100 km is told by (<see cref="Per100Km"/>), the older the fainter. Shown only: not saved or hashed.
     /// </summary>
-    public float FuelRate { get; set; } = -1;
-    internal float RateSum { get; set; }
     internal float RateSeconds { get; set; }
-    /// <summary>
-    /// The litres it burns on 100 km as it last travelled (<see cref="VehicleFuel.Tell"/>; negative: not far enough yet to tell), kept while it
-    /// stands, and what that is made of: the litres, the way (units) and the seconds of its travelling, the older the fainter. Shown only: not
-    /// saved or hashed.
-    /// </summary>
-    public float FuelPer100Km => TripSeconds >= VehicleFuel.TripLeast ? TripLitres / TripWay * VehicleFuel.UnitsPer100Km : -1;
-    internal float TripLitres { get; set; }
     internal float TripWay { get; set; }
     internal float TripSeconds { get; set; }
     /// <summary>
-    /// Whether it needs fuel and has none in the tanks its engine burns (no tank at all included): its engine does not run and it takes no move
-    /// order. Never with <see cref="VehicleCheat.FreeFuel"/>.
+    /// What it uses of feed <paramref name="index"/> on 100 km as it last travelled (<see cref="VehicleFuel.Tell"/>; negative: not far enough yet
+    /// to tell), kept while it stands.
     /// </summary>
-    public bool Dry => Definition.Fuelled && !Cheats.Contains(VehicleCheat.FreeFuel) && !(Fuel > 0);
+    internal float Per100Km(int index) => TripSeconds >= VehicleFuel.TripLeast ? Feeds[index].Trip / TripWay * VehicleFuel.UnitsPer100Km : -1;
+    /// <summary>
+    /// The first feed's rate standing and its use on 100 km.
+    /// </summary>
+    public float FuelRate => Feeds[0].Rate;
+    public float FuelPer100Km => Per100Km(0);
+    /// <summary>
+    /// The kind of store its engine works on and has nothing left of in those it uses (no such store at all included; the first, of several; null:
+    /// none). Never with <see cref="VehicleCheat.FreeFuel"/>.
+    /// </summary>
+    internal FuelPool? Lacking
+    {
+        get
+        {
+            var d = Definition;
+            if (d.Feeds == 0 || Cheats.Contains(VehicleCheat.FreeFuel)) return null;
+
+            for (int i = 0; i < d.Feeds; i++)
+                if (d.Feed(i).Pool is var pool && !(FuelTanks.Used(this, pool) > 0)) return pool;
+
+            return null;
+        }
+    }
+    /// <summary>
+    /// Whether what its engine works on ran out (<see cref="Lacking"/>): fuel, a steam engine's water or carbon, a drive's charge. Its engine does
+    /// not run and it takes no move order.
+    /// </summary>
+    public bool Dry => Lacking is not null;
+    /// <summary>
+    /// A steam engine's boiler (null: no steam engine).
+    /// </summary>
+    internal BoilerState? Boiler { get; private set; } = definition.Power.Steam is null ? null : new BoilerState();
+    /// <summary>
+    /// Whether it draws water out of a lake or a river now (<see cref="VehicleWater"/>).
+    /// </summary>
+    internal bool DrawsWater => Boiler is { Draws: true };
+    /// <summary>
+    /// Whether it could go, but for its boiler, which isn't hot enough yet: its fire is lit, and it takes orders.
+    /// </summary>
+    internal bool Heating => Boiler is { Ready: false } && Able;
+    /// <summary>
+    /// Whether it is under way by an order and waits for steam, its own or that of another one the same order sent (<see cref="VehicleBoiler.Await"/>):
+    /// it stands or lies where it is, and nothing counts as stuck or lost meanwhile. Found again every tick, not saved.
+    /// </summary>
+    internal bool Awaits;
     /// <summary>
     /// Who was aboard at the last count (<see cref="VehicleWeights"/>): a change of rider or deck passenger counts the load again at once.
     /// </summary>
@@ -287,8 +329,9 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// </summary>
     public long BurnUntil { get; set; }
     /// <summary>
-    /// Whether its engine runs or is starting (<see cref="VehicleEngines"/>), the tick its last start began, the ticks it has idled with
-    /// nothing to do (all saved), and the driver it last had (a new one starts it; not saved: <see cref="EngineResumed"/>).
+    /// Whether its engine runs or is starting (<see cref="VehicleEngines"/>; a steam engine's: whether its fire is lit), the tick its last start
+    /// began, the ticks it has idled with nothing to do (all saved), and the driver it last had (a new one starts it; not saved:
+    /// <see cref="EngineResumed"/>).
     /// </summary>
     public bool EngineOn { get; set; }
     public long EngineStarted { get; set; }
@@ -310,9 +353,23 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     /// <summary>
     /// The electricity asked for aboard, what is made of that now, the engine's share of it (with what it charges), what the generators and
     /// batteries on its deck can give now and what goes into its batteries (negative: out of them; units, <see cref="VehicleElectrics"/>), and whether its lamps ask and get none, and how many of its deck's
-    /// buildings do. Found again every tick.
+    /// buildings do. An electric drive's share is what its batteries give for it. Found again every tick.
     /// </summary>
     public float ElectricAsked, ElectricLoad, EngineLoad, DeckMakes, DeckFlow;
+    /// <summary>
+    /// The power that went into its batteries (<see cref="ComponentDefinition.Battery"/>) at the last tick, in kilowatts (negative: out of them,
+    /// for its drive and for what is used aboard). Shown only: not saved or hashed.
+    /// </summary>
+    public float BatteryFlow;
+    /// <summary>
+    /// That it is plugged in (<see cref="VehicleCharging"/>; null: it isn't).
+    /// </summary>
+    internal PlugState? Plug;
+    /// <summary>
+    /// The vehicles on its deck that are plugged in to it, and what they get of its electricity (units). Found again every tick.
+    /// </summary>
+    internal readonly List<Vehicle> Fed = [];
+    public float FedLoad;
     public bool LampsDead;
     public int DeckDead;
     /// <summary>
@@ -617,10 +674,15 @@ internal sealed class Vehicle(VehicleId id, VehicleDefinition definition, BodyHa
     internal int Bound;
     /// <summary>
     /// Whether it can go anywhere as it is now: somebody drives it, it works, has its parts and power enough for them, fuel, stands (or can get
-    /// up by itself) and no anchor holds it.
+    /// up by itself) and isn't <see cref="Tied"/>.
     /// </summary>
     internal bool Able => !Driver.IsNone && !Broken && !Destroyed && Definition.Operable && !Definition.Powerless && !Dry && !Down
-        && Walk is not { Fallen: true, Rises: false, Lain: > LainLong } && !VehicleAnchors.Holding(this);
+        && Walk is not { Fallen: true, Rises: false, Lain: > LainLong } && !Tied;
+    /// <summary>
+    /// Whether the player has it stay where it is, whatever else it could do: an anchor holds it (<see cref="VehicleAnchors.Holding"/>) or it is
+    /// plugged in (<see cref="VehicleCharging"/>). It is refused every order to move until that is undone (<see cref="VehicleOrders.TiedText"/>).
+    /// </summary>
+    internal bool Tied => Plug is not null || VehicleAnchors.Holding(this);
     /// <summary>
     /// Whether its driver takes its way off now (<see cref="VehicleRoute.Stopping"/>), which keeps it as busy as an order does. Not with its engine
     /// dead: nothing stops it then.

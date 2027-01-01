@@ -531,11 +531,12 @@ internal sealed class VehicleColumns
     /// <summary>
     /// Each tick of a ground column: the members on their way out checked (out at their way's end, when backing off something cleared it
     /// or after <see cref="ExitSeconds"/>: then a leader drives its way to its goal and a follower finds its to the trail), and the next one let
-    /// go. Nobody moves until the ways planned from their ways out are in (<see cref="PlanAhead"/>).
+    /// go. Nobody moves until the ways planned from their ways out are in (<see cref="PlanAhead"/>), nor while they wait for steam
+    /// (<see cref="Vehicle.Awaits"/>).
     /// </summary>
     void Depart(World world, VehicleColumn column, GroundMap? map, float dt)
     {
-        if (column.Members.Any(Planning))
+        if (column.Members.Any(v => Planning(v) || v.Awaits))
         {
             // Sent elsewhere while on its way out, it stands until its new way is in and then goes on out as it was.
             foreach (var v in column.Members)
@@ -956,6 +957,9 @@ internal sealed class VehicleColumns
             column.LeaderCap = ExitSpeed;
             return;
         }
+
+        // Waiting for steam, its own or another's, it has not begun to form up.
+        if (leader.Awaits) return;
 
         if (column.Forming)
         {
@@ -1763,11 +1767,12 @@ internal sealed class VehicleColumns
     /// them). A hull under way comes to its place and keeps it (<see cref="Keep"/>); none runs up on another
     /// (<see cref="Clear(VehicleColumn)"/>). Once all are in their places the formation is formed: from then on its head is where
     /// the slowest member is, which sails as fast as it goes, eases off while one is behind its place, and waits for one far behind
-    /// (<see cref="Pace"/>). At the route's end each hull stops at its own place.
+    /// (<see cref="Pace"/>). At the route's end each hull stops at its own place. While they wait for steam (<see cref="Vehicle.Awaits"/>)
+    /// nothing of this goes on, nor any of its clocks: only the route is taken.
     /// </summary>
     static void Sail(VehicleColumn column, Vehicle leader, Func<float, float, float>? terrain, float dt)
     {
-        if (!Routed(column, leader)) return;
+        if (leader.Awaits && column.Stage == 2 || !Routed(column, leader) || leader.Awaits) return;
 
         if (column.Layout is null || column.Layout.Count != column.Members.Count || column.Members.Any(v => !column.Layout.ContainsKey(v)))
             (column.Layout, column.Sequence) = Layout(column, column.Members.ToDictionary(v => v, v => State(column, v).Across),

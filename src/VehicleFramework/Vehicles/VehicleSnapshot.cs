@@ -359,6 +359,47 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     public bool Dry { get; init; }
     public bool Refuelable { get; init; }
     /// <summary>
+    /// Whether workers would fill its water or carbon now as it stands (<see cref="VehicleRefuels.Refillable"/>: <see cref="RefillVehicleOrder"/> has
+    /// something to do).
+    /// </summary>
+    public bool Refillable { get; init; }
+    /// <summary>
+    /// Whether a steam vehicle draws water now (<see cref="VehicleWater"/>), and why it can't begin to now (the player's text; null: it can, it draws
+    /// already, or it has no <see cref="Boiler"/>).
+    /// </summary>
+    public bool DrawsWater { get; init; }
+    public string? DrawRefusal { get; init; }
+    /// <summary>
+    /// The kind of store its engine works on and has nothing left of in those it uses (<see cref="Vehicle.Lacking"/>; null: it isn't <see cref="Dry"/>).
+    /// </summary>
+    public FuelPool? Lacking { get; init; }
+    /// <summary>
+    /// What its engine works on, each kind by itself (a fuel engine's fuel; a steam engine's water, then its carbon; an electric drive's charge);
+    /// none for one that works on nothing. The figures above are the first one's.
+    /// </summary>
+    public FeedView[] Feeds { get; init; } = [];
+    /// <summary>
+    /// A steam engine's boiler (null: none). Its fire is lit while <see cref="EngineOn"/>.
+    /// </summary>
+    public BoilerView? Boiler { get; init; }
+    /// <summary>
+    /// Whether it is under way by an order and stands until steam is up, its own or that of another one the same order sent.
+    /// </summary>
+    public bool Awaits { get; init; }
+    /// <summary>
+    /// How fast its batteries fill (kilowatts; negative: they are drawn on, for the drive and for what is used aboard, <see cref="EngineLoad"/>; 0
+    /// without any).
+    /// </summary>
+    public float BatteryFlow { get; init; }
+    /// <summary>
+    /// An electric vehicle's plug (null: it has none): whether it is plugged in, where, and what it gets there.
+    /// </summary>
+    public ChargeView? Charging { get; init; }
+    /// <summary>
+    /// What the vehicles plugged in on its deck get of its electricity (units, a part of what its engine and its deck's generators make).
+    /// </summary>
+    public float FedLoad { get; init; }
+    /// <summary>
     /// The litres in its transport tanks (of its definition's <see cref="VehicleDefinition.FuelCargoCapacity"/>), and in its regular tanks its
     /// engine does not use.
     /// </summary>
@@ -595,10 +636,73 @@ public enum AnchorPhase : byte
 public readonly record struct AnchorView(AnchorPhase Phase, Vector3 Position, Quaternion Rotation, Vector3 Hawse, float Chain, float Tension, float Out);
 
 /// <summary>
-/// One of a vehicle's tanks as the display reads it: its fuel slot's index (negative: the chassis' own), whether it is a transport tank, the
-/// litres it holds when full and now, and its switches.
+/// One of a vehicle's tanks or other stores as the display reads it: its fuel slot's index (negative: the chassis' own), its kind, what it holds when
+/// full and now (litres; a carbon store's kilograms, a battery's kilowatt hours), and its switches.
 /// </summary>
-public readonly record struct TankView(int Slot, bool Transport, float Capacity, float Litres, FuelTap Tap);
+public readonly record struct TankView(int Slot, FuelPool Pool, float Capacity, float Litres, FuelTap Tap)
+{
+    /// <summary>
+    /// Whether it is a transport tank.
+    /// </summary>
+    public bool Transport => Pool == FuelPool.Cargo;
+}
+
+/// <summary>
+/// What a vehicle's engine uses of one kind of store: what is in those of that kind it uses, and what they hold when full (litres, kilograms,
+/// kilowatt hours).
+/// </summary>
+public readonly record struct FeedView(FuelPool Pool, float Amount, float Capacity)
+{
+    /// <summary>
+    /// What is used of it now (an hour; a battery's with what is used aboard).
+    /// </summary>
+    public float Burn { get; init; }
+    /// <summary>
+    /// The same while it stands, averaged over the last seconds (negative: it travels, or nothing is used), and the use on 100 km as it last
+    /// travelled (negative: not known yet).
+    /// </summary>
+    public float Rate { get; init; } = -1;
+    public float Per100Km { get; init; } = -1;
+}
+
+/// <summary>
+/// A steam engine's boiler as the display reads it: how hot it is (degrees C), whether its engine works at that, the seconds of game time until it
+/// does with the fire lit (0: it does), whether the player has its fire kept (<see cref="KeepSteam"/>) and how hard that burns (0: out, 1: all the
+/// carbon it takes).
+/// </summary>
+public readonly record struct BoilerView(float Temperature, bool Ready, float SecondsLeft, bool Keep, float Fire)
+{
+    /// <summary>
+    /// What its fire burns only to keep steam up (kilograms of carbon an hour, as every use).
+    /// </summary>
+    public float Keeping { get; init; }
+}
+
+/// <summary>
+/// An electric vehicle's plug as the display reads it (<see cref="VehicleCharging"/>): whether it is plugged in; if not, why the player's order to
+/// (<see cref="PlugVehicle"/>) would be refused now (null: it wouldn't); and the name of the town, the outpost or the vehicle it is plugged in to, or
+/// would be (null: none).
+/// </summary>
+public readonly record struct ChargeView(bool Plugged, string? Refusal, string? Place)
+{
+    /// <summary>
+    /// What its batteries ask for as full as they are (kilowatts, which are units of electricity), plugged in or not.
+    /// </summary>
+    public float Asked { get; init; }
+    /// <summary>
+    /// What they get, averaged over the last seconds (kilowatts; null: not plugged in, or not known yet, for a second after it was). What is used
+    /// aboard meanwhile still goes out of them (<see cref="VehicleSnapshot.BatteryFlow"/> is the sum).
+    /// </summary>
+    public float? Got { get; init; }
+    /// <summary>
+    /// What the place's own batteries take meanwhile (kilowatts): they come first, so until they are full there may be nothing for the vehicle.
+    /// </summary>
+    public float OwnBatteries { get; init; }
+    /// <summary>
+    /// The seconds of game time until they are full at that rate (0: they are; null: they don't fill).
+    /// </summary>
+    public float? SecondsLeft { get; init; }
+}
 
 /// <summary>
 /// A vehicle as a save keeps it (<see cref="Saving.VehicleSave"/>): its definition's id, pose, each seat's rider by lasting id, whether its ramp is
@@ -611,8 +715,7 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public int Id { get; init; }
     /// <summary>
-    /// The component in each slot, by slot id: its id (its item's record). Null in a save from before the components: it gets its
-    /// stock ones.
+    /// The component in each slot, by slot id: its id (its item's record). Null in a save from before the components.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Components { get; init; }
     /// <summary>
@@ -691,15 +794,22 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     /// </summary>
     public float? FuelOwed { get; init; }
     /// <summary>
+    /// The same of its engine's further feeds, from the second on (<see cref="Vehicle.Feeds"/>; null: none owed).
+    /// </summary>
+    public float[]? MoreOwed { get; init; }
+    /// <summary>
+    /// A steam engine's boiler (<see cref="BoilerState"/>): its temperature (null: cold, or none) and whether its fire is kept.
+    /// </summary>
+    public float? Boiler { get; init; }
+    public bool KeepSteam { get; init; }
+    /// <summary>
+    /// Whether it is plugged in (<see cref="Vehicle.Plug"/>).
+    /// </summary>
+    public bool Plugged { get; init; }
+    /// <summary>
     /// The litres in each of its built-in tanks (<see cref="Vehicle.BuiltIn"/>; null: none, or a save from before them).
     /// </summary>
     public float[]? BuiltIn { get; init; }
-    /// <summary>
-    /// The litres in all its regular tanks and in all its transport tanks, as a save of the unreleased pooled fuel had them (null: a save of
-    /// tanks of their own): put into the tanks once, in their order (<see cref="FuelTanks.Fill"/>).
-    /// </summary>
-    public float? Fuel { get; init; }
-    public float? FuelCargo { get; init; }
     /// <summary>
     /// Its fuel slots whose tank the engine uses, gives fuel and takes fuel (<see cref="FuelTap"/>; null: as their components say).
     /// </summary>

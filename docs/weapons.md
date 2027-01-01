@@ -92,7 +92,7 @@ static void AddRounds(ModDataContext data)
 - **`LoadsWeapons` is the seat's**: with it the gunner uses the rounds it carries before the store's. Leave it off a seat that fires from afar, such as a pilot's.
 - **One target for each operator.** Give two guns to one seat only when they cover the same side; two gunners choose for themselves.
 - **A game turret stands on a plain mount only**, not on a station with a `Carriage`: there it is left out.
-- **A flash needs an end.** Give its emitter a `duration`, and `FlashSeconds` as long as the particles live: when the effect ends, its particles go with it.
+- **A flash emits for `FlashSeconds`.** For one burst a shot, give its emitter a `duration`; its particles live out by themselves.
 - **To test**, `vehicle weapons <number>` tells what keeps each gun from firing, and `vehicle stow <number> <item id> [count]` fills the store.
 
 For shells, or a gun that behaves in its own way, see [Weapons of your own](own-weapons.md).

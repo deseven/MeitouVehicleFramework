@@ -113,7 +113,7 @@ internal enum LeaveReason : byte
     /// </summary>
     Reseat,
     /// <summary>
-    /// It went to refuel a vehicle.
+    /// It went to refuel a vehicle, or to fill its water and carbon.
     /// </summary>
     Refuel,
     /// <summary>

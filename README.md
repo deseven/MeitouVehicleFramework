@@ -40,11 +40,22 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - Refuel in the vehicle's menu sends characters to fill it up, with Shift held as a permanent job. They use what they carry, what is in the vehicle's storage, or another vehicle nearby.
 - Each tank has switches: whether the engine uses it, whether others may take fuel from it, and whether it gets refilled. That is how a fuel truck works.
 
+### Steam
+- Steam engines run on water and carbon, the game's own items. Refill water and carbon in the vehicle's menu works as Refuel does, as an order or a job.
+- Water is free at a lake, a river or the sea, unless it is acid: stop beside it with the driver aboard and choose Draw water. Sent there, a ground vehicle with a boiler drives into the shallows by itself.
+- A cold boiler takes a few minutes to heat up. You can send the vehicle off at once: it leaves when it is ready, and the vehicles sent with it wait.
+- The fire burns as long as the driver is aboard. Keep steam up has it burn on without them, at the cost of some carbon.
+
+### Batteries
+- Electric vehicles are ready at once, and their motors use nothing while they stand.
+- Plug in charges one where there is a generator: in a town, in an outpost or on the deck of another vehicle. It gets what the place has to spare, so a full charge can take many hours.
+- A vehicle that is plugged in doesn't move until you unplug it, but its lamps and turrets work.
+
 ### Electricity
-- An engine makes electricity while it runs, at the cost of some drive power. Generators and batteries built on a deck add to it.
-- It feeds the lamps, the weapons that need it and the powered buildings on a deck. When it runs short, the buildings are cut off first and the lamps last.
-- Only the driver starts and stops the engine. They start it on getting in, for an order, or when the lamps, a manned turret or a building on the deck lack power, and stop it once the deck's batteries are charged and nothing has needed it for 10 to 30 seconds.
-- A driver getting out stops it too, unless a turret or a building (not just the lamps) still needs it. It then runs until a driver is back.
+- An engine makes electricity while it runs (a steam engine once it is hot), at the cost of some drive power. An electric vehicle has it from its batteries, standing or driving. Generators and batteries built on a deck add to it.
+- It feeds the lamps, the weapons that need it, the powered buildings on a deck and the vehicles plugged in there. When it runs short, those at the end of this list are cut off first and the lamps last.
+- Only the driver starts and stops the engine. One that burns fuel they start on getting in, for an order, or when the lamps, a manned turret or a building on the deck lack power, and stop once the deck's batteries are charged and nothing has needed it for 10 to 30 seconds.
+- A driver getting out stops it too, unless a turret or a building (not just the lamps) still needs it. It then runs until a driver is back, a steam engine until nothing needs it.
 
 ### Weapons
 - Mounts take the game's turrets or a mod's own guns, Gatling guns and launchers, and are worked by a gunner or by the driver. Aim goes by the shooter's Turrets skill.
@@ -65,14 +76,15 @@ Everything about a vehicle is in one window, opened with Vehicle info in its men
 | Weapons | Every weapon with its status, ammunition and switches |
 | Inventory | The storage and the ammo store, to open from any distance (items are moved within 10 m) |
 | Fuel | Every tank with its switches, the consumption and how far the fuel lasts, or how long while it stands |
+| Boiler or Battery | The same for what runs on steam or on batteries, with the boiler's temperature, or the charge and how long until it is full |
 | Drive | Power, gearbox and drag, and which of them limits the top speed |
 | Electricity | What is made, what is used, and what goes without |
 | Parts | A picture of the vehicle with its slots, to drag parts in and out |
 
 ### The HUD
 In the Meitou interface vehicles get two panels:
-- **Status**: the vehicles your current squad drives or has driving jobs in, with bars for health, fuel and ammunition. Gray ones have nobody at the controls.
-- **Toolbar**: speed limit, flying height, landing or hovering, combat AI, anchors, ramps and lights. A click sets the vehicles of all the selected drivers at once.
+- **Status**: the vehicles your current squad drives or has driving jobs in, with bars for health, what it runs on and ammunition, and a boiler's temperature while it heats up. Gray ones have nobody at the controls.
+- **Toolbar**: speed limit, flying height, landing or hovering, combat AI, anchors, ramps, lights, drawing water, keeping steam up and charging. A click sets the vehicles of all the selected drivers at once.
 
 A click on a vehicle in the status selects its driver (with Shift held, adds or removes them), a right click opens its window. Its two buttons get everyone who has a seat as a job into their vehicles and select all the drivers. Both can be given keys, which work in the old interface too.
 
@@ -80,7 +92,7 @@ The panels can be moved, turned vertical or hidden in HUD Edit Mode, and the sta
 
 ### Look and sound
 - Synthesized engines, rotors, horns, guns and explosions, no samples needed
-- Lights, smoke, wakes, spray, tyre tracks and footprints
+- Lights, smoke, steam, wakes, spray, tyre tracks and footprints
 - Translated into nine languages
 
 ### Settings

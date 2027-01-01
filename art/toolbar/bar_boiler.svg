@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="thermometer">
+      <path d="M14 36V14A7.5 7.5 0 0 1 29 14V36A12.5 12.5 0 1 1 14 36Z"/>
+      <path fill="none" d="M42 10H55M42 22H51M42 34H55"/>
+    </g>
+  </defs>
+  <use href="#thermometer" fill="#000" stroke="#000" stroke-width="11"/>
+  <use href="#thermometer" fill="#fff" stroke="#fff" stroke-width="5"/>
+  <path fill="none" stroke="#000" stroke-width="5" d="M21.5 46V19"/>
+  <circle cx="21.5" cy="45.5" r="6"/>
+</svg>

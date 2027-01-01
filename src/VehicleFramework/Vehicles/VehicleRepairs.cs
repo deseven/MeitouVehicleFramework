@@ -88,7 +88,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
             if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { Riding: null } cold) continue;
 
             // One pair of hands: a repair replaces a refuelling under way.
-            vehicles.Refuels.Forget(world, id);
+            vehicles.StopFilling(world, id);
             var job = new Job(id, v.Id);
             _jobs.Add(job);
             job.Walked = Send(world, id, v, table.Next[slot].Position, cold);
@@ -229,7 +229,7 @@ internal sealed class VehicleRepairs(VehicleSystem vehicles) : Ai.IJobSource
         if (_jobs.Exists(j => j.Character == id && j.Vehicle == v.Id && j.Listed) && cold.Running is { Source: Ai.TaskSource.Job, Row: Row }) return;
 
         Forget(id);
-        vehicles.Refuels.Forget(world, id);
+        vehicles.StopFilling(world, id);
         if (cold.Riding is { } seat && vehicles.Find(seat.Vehicle) is { } ridden) VehicleRiders.Leave(world, ridden, seat.Seat, slot, LeaveReason.Repair);
 
         var at = table.Next[slot].Position;

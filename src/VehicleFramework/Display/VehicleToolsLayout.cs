@@ -25,7 +25,7 @@ static class VehicleToolsLayout
     /// The Debug page: the cheats, and what can be done to the selected vehicle.
     /// </summary>
     internal const string CheatsHead = "CheatsHead", SelectedHead = "SelectedHead", Selected = "Selected", Clone = "Clone", Recover = "Recover",
-        Despawn = "Despawn", Actions = "Actions", FitsHead = "FitsHead", Fits = "Fits", Refit = "Refit";
+        Despawn = "Despawn", Actions = "Actions", Fill = "Fill", Empty = "Empty", Steam = "Steam", Cool = "Cool", Stores = "Stores", FitsHead = "FitsHead", Fits = "Fits", Refit = "Refit";
 
     /// <summary>
     /// The tick button of the cheat <paramref name="cheat"/>, and what it does beside it.
@@ -77,6 +77,11 @@ static class VehicleToolsLayout
         {VehicleWindowLayout.ButtonWidget(Recover)}
         {VehicleWindowLayout.ButtonWidget(Despawn)}
         {Label(Actions, VehicleWindowLayout.DimInk)}
+        {VehicleWindowLayout.ButtonWidget(Fill)}
+        {VehicleWindowLayout.ButtonWidget(Empty)}
+        {VehicleWindowLayout.ButtonWidget(Steam)}
+        {VehicleWindowLayout.ButtonWidget(Cool)}
+        {Label(Stores, VehicleWindowLayout.DimInk)}
         {Heading(FitsHead)}
         {List(Fits)}
         {VehicleWindowLayout.ButtonWidget(Refit)}

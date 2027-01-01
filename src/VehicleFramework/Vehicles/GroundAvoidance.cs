@@ -226,13 +226,13 @@ internal static class GroundAvoidance
 
     /// <summary>
     /// Whether <paramref name="v"/> is driven along a planned or searched path by its driver or toward the combat AI's point: on the ground, not steered by hand
-    /// or along a deck's lane, and not getting unstuck or backing a turn.
+    /// or along a deck's lane, not waiting for steam, and not getting unstuck or backing a turn.
     /// </summary>
     static bool Driven(Vehicle v)
     {
         var r = v.Route;
         return v.Definition.Medium == VehicleMedium.Ground && r.Goal is not null && !v.Driver.IsNone && v.Carrier is null && !r.Steering
-            && r.Forced == 0 && (r.Tactic is not null || r.Path.Count > 0 && r.Next < r.Path.Count);
+            && r.Forced == 0 && !v.Awaits && (r.Tactic is not null || r.Path.Count > 0 && r.Next < r.Path.Count);
     }
 
     /// <summary>

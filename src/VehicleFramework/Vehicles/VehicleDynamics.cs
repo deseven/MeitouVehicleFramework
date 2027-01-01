@@ -69,11 +69,18 @@ internal static class VehicleDynamics
         var definition = v.Definition;
         var body = physics.Simulation.Bodies[v.Body];
         var frame = new Frame(definition, body.Pose, body.Velocity);
-        float shares = 0, driven = 0;
-        foreach (var wheel in definition.Wheels) (shares, driven) = (shares + wheel.Share, driven + (wheel.Driven ? wheel.Share : 0));
+        float shares = 0, driven = 0, motors = 0;
+        foreach (var wheel in definition.Wheels)
+            (shares, driven, motors) = (shares + wheel.Share, driven + (wheel is { Driven: true, Watts: 0 } ? wheel.Share : 0), motors + wheel.Watts);
+        // The share of its rated power there is now: a motor at a wheel gives as much of its own, to that wheel alone.
+        float there = motors > 0 && definition.Power.Watts > 0 ? power / definition.Power.Watts : 0;
+        float shared = motors > 0 ? MathF.Max(0, power - motors * there) : power;
         // The drive, for a driven wheel of share 1: each gets it by its share of the weight among them.
-        float watts = power * UnitsPerWatt / MathF.Max(driven, float.Epsilon);
-        var tyre = new Tyre(definition, v.Mass, input, watts, dt) { MaxGrip = maxGrip, YawForce = YawForce(definition, body, frame, input, dt), Shares = shares };
+        float watts = shared * UnitsPerWatt / MathF.Max(driven, float.Epsilon);
+        var tyre = new Tyre(definition, v.Mass, input, watts, dt)
+        {
+            MaxGrip = maxGrip, YawForce = YawForce(definition, body, frame, input, dt), Shares = shares, Motors = there * UnitsPerWatt,
+        };
 
         v.Under = 0;
         bool leans = definition.Balance is not null;
@@ -451,6 +458,10 @@ internal static class VehicleDynamics
         /// </summary>
         public SideGive Give { get; init; } = SideGive.None;
         /// <summary>
+        /// The power there is now for a watt of a wheel's own motor (<see cref="WheelDefinition.Watts"/>; world units).
+        /// </summary>
+        public float Motors { get; init; }
+        /// <summary>
         /// The most of the brakes that goes on (0 .. 1): a balanced vehicle's rider's (<see cref="VehicleBalance.Braking"/>).
         /// </summary>
         public float BrakeMost { get; init; } = 1;
@@ -551,7 +562,7 @@ internal static class VehicleDynamics
         }
 
         /// <summary>
-        /// A driven wheel's pull: its share of the power over the speed, in the throttle's direction (none past its drive's limit that way,
+        /// A driven wheel's pull: its share of the power (its own motor's) over the speed, in the throttle's direction (none past its drive's limit that way,
         /// <see cref="TopSpeeds.DriveLimit"/>: the top gear's redline, a puller's pace; never the figure shown; or <see cref="TopSpeeds.Astern"/>),
         /// and a skid-steered one's share of the turn.
         /// </summary>
@@ -560,15 +571,16 @@ internal static class VehicleDynamics
             if (!wheel.Driven) return 0;
 
             // Under the gearing's pull speed the pull is first gear's, the power over it (TopSpeeds.PullSpeed).
-            float most = watts * wheel.Share / MathF.Max(MathF.Abs(forward), pullSpeed);
+            float most = (wheel.Watts > 0 ? wheel.Watts * Motors : watts * wheel.Share) / MathF.Max(MathF.Abs(forward), pullSpeed);
             float drive = input.Throttle == 0 || forward * MathF.Sign(input.Throttle) > (input.Throttle < 0 ? back : limit) ? 0 : input.Throttle * most;
             if (YawForce == 0) return drive;
 
             // A skid-steered side: its drive with the turn's share, within the engine's power the way it rolls (none past its limit) and
             // within that or its brake against it (the inner side of a turn at speed is braked).
             float turning = wheel.Mount.X < definition.CentreOfMass.X ? YawForce : -YawForce, asked = drive + turning;
-            // The side that pushes the turn gets the power the other side gives up (both sides' shares at most: all of the engine's).
-            if (turning * asked > 0) most *= 2;
+            // The side that pushes the turn gets the power the other side gives up (both sides' shares at most: all of the engine's). A wheel's
+            // own motor has no more than its own.
+            if (turning * asked > 0 && !(wheel.Watts > 0)) most *= 2;
             if (asked * forward < 0) most = MathF.Max(most, definition.Braking * Braked(wheel));
             else if (MathF.Abs(forward) > limit) most = 0;
 

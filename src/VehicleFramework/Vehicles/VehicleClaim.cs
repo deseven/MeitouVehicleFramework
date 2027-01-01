@@ -21,7 +21,7 @@ public enum ClaimEnd : byte
     /// </summary>
     Ordered,
     /// <summary>
-    /// It can't go on: broken, out of fuel, without a driver, at anchor, lying on its side, removed.
+    /// It can't go on: broken, out of fuel, without a driver, at anchor, plugged in, lying on its side, removed.
     /// </summary>
     Unable,
     /// <summary>

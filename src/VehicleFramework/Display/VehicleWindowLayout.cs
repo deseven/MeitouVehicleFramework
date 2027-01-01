@@ -6,7 +6,7 @@ namespace VehicleFramework.Display;
 /// <summary>
 /// The vehicle window's widgets (<see cref="VehicleWindow"/>): its tabs' buttons, and a tab control that frames their pages, one shown at a time:
 /// the page of figures, rows of a name and a value with a warning and a note in wrapped text under them (the one page for every tab that is only
-/// figures; a row may have tick buttons beside its value, the Fuel tab's switches), the weapons' (<see cref="WeaponsTab"/>), the inventories'
+/// figures; a row may have tick buttons beside its value, the Fuel tab's switches, or one in its name's place), the weapons' (<see cref="WeaponsTab"/>), the inventories'
 /// (<see cref="InventoryTab"/>) and the doll's page (the doll's panel with the picture and the slots' blocks, a
 /// button named after its slot and the slot's state under it, right on the parchment, or an open slot's view: a back button, the slot's name
 /// and the captions of its component's own slots). The window places each one by its name at every drawing and hides the spare ones, so the layout itself gives no positions.
@@ -33,7 +33,7 @@ static class VehicleWindowLayout
     /// The rows of figures, the slots' blocks and the captions of an open slot's component's own slots (a vehicle with more
     /// shows the first ones).
     /// </summary>
-    internal const int Rows = 12, Blocks = 24, Fittings = 8;
+    internal const int Rows = 16, Blocks = 24, Fittings = 8;
 
     /// <summary>
     /// What the game's window template takes of a window round its inside, in template pixels: the borders, and the caption
@@ -41,7 +41,7 @@ static class VehicleWindowLayout
     /// </summary>
     internal const float FrameLeft = 3, FrameTop = 41, FrameRight = 3, FrameBottom = 4;
 
-    internal const string LightInk = "0.894737 0.860072 0.811019", DimInk = "0.62 0.58 0.52", BadInk = "0.93 0.36 0.27";
+    internal const string LightInk = "0.894737 0.860072 0.811019", DimInk = "0.62 0.58 0.52", BadInk = "0.93 0.36 0.27", MarkInk = "0.96 0.72 0.36";
 
     /// <summary>
     /// The ink of a disabled button's caption that is still to be read: the game's own, black, can't be on these windows' dark ground.

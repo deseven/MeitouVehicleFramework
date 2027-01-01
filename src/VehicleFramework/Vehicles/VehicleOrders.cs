@@ -137,9 +137,21 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         if (command is RefuelJobOrder refuelling)
         {
             changed = true;
-            foreach (var id in Recipients(world, refuelling.Characters))
-                if (world.Characters.TryResolveNext(id, out int slot) && world.Characters.Next[slot].Alive && world.Characters.Cold(slot) is { IsPlayer: true } cold)
-                    Production.PermaJobs.GiveOffered(cold, VehicleRefuels.Type, VehicleRefuels.Site);
+            GiveJob(world, refuelling.Characters, Refill.Fuel);
+            return null;
+        }
+
+        if (command is RefillVehicleOrder refill)
+        {
+            changed = true;
+            vehicles.Refills.Order(world, Recipients(world, refill.Characters), refill.Vehicle);
+            return null;
+        }
+
+        if (command is RefillJobOrder refilling)
+        {
+            changed = true;
+            GiveJob(world, refilling.Characters, Refill.Boilers);
             return null;
         }
 
@@ -176,8 +188,9 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         foreach (var id in who) Answer(world, command, id, who, driven, moved);
         if (command is MoveOrder move && moved.Count > 0)
         {
-            // One of them at anchor keeps them all where they are (decided by the user): their drivers stay, the order goes nowhere.
-            if (moved.Find(VehicleAnchors.Holding) is { } anchored) Refuse(world, anchored, AnchoredText(anchored));
+            // One of them at anchor keeps them all where they are (decided by the user), and so does one plugged in: their drivers stay, the order
+            // goes nowhere.
+            if (moved.Find(v => v.Tied) is { } tied) Refuse(world, tied, TiedText(tied));
             else Moves.Take(world, moved, move.Target);
         }
         if (driven.Count == 0) return command;
@@ -185,6 +198,16 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         changed = true;
         var keep = who.Where(id => !driven.Contains(id)).ToArray();
         return keep.Length == 0 ? null : OrderGiver.With(command, keep);
+    }
+
+    /// <summary>
+    /// Gives the job of <paramref name="work"/> to those of the player's among <paramref name="named"/> (the selection when it names nobody).
+    /// </summary>
+    static void GiveJob(World world, IReadOnlyList<CharacterId> named, Refill work)
+    {
+        foreach (var id in Recipients(world, named))
+            if (world.Characters.TryResolveNext(id, out int slot) && world.Characters.Next[slot].Alive && world.Characters.Cold(slot) is { IsPlayer: true } cold)
+                Production.PermaJobs.GiveOffered(cold, work.Type, work.Site);
     }
 
     /// <summary>
@@ -256,7 +279,7 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         _boarding.RemoveAll(b => b.Character == id);
         vehicles.Exits.Forget(id);
         vehicles.Repairs.Forget(id);
-        vehicles.Refuels.Forget(world, id);
+        vehicles.StopFilling(world, id);
         if (!world.Characters.TryResolveNext(id, out int slot)) return;
 
         // On a closed deck: the order walks it there, or is dropped.
@@ -344,19 +367,23 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     internal static string? Refusal(Vehicle v)
     {
         var d = v.Definition;
-        return !d.Operable ? Texts.Tr("{1} can't move without: {2}.", d.Text(d.Name), string.Join(", ", d.Missing.Select(s => d.Text(s.Name.Length > 0 ? s.Name : s.Id))))
+        return !d.Operable ? VehicleSystem.LacksText(d)
             : d.Powerless ? VehicleSystem.PowerlessText(d)
             : v is { Broken: true, Aloft: false } ? Texts.Tr("{1} is broken and needs repair.", d.Text(d.Name))
-            : v.Dry ? VehicleSystem.DryText(d, FuelTanks.Of(v).Any(t => FuelTanks.Litres(v, t) > 0))
-            : null;
+            : VehicleSystem.DryText(v);
     }
 
-    internal static string AnchoredText(Vehicle v) => Texts.Tr("{1} lies at anchor: weigh the anchor first.", v.Definition.Text(v.Definition.Name));
+    /// <summary>
+    /// Why <paramref name="v"/>, which is <see cref="Vehicle.Tied"/>, takes no move order, as the player is told.
+    /// </summary>
+    internal static string TiedText(Vehicle v) => VehicleAnchors.Holding(v)
+        ? Texts.Tr("{1} lies at anchor: weigh the anchor first.", v.Definition.Text(v.Definition.Name))
+        : Texts.Tr("{1} is plugged in: unplug it first.", v.Definition.Text(v.Definition.Name));
 
     /// <summary>
     /// Tells the player why <paramref name="v"/> takes no move order: once for all those of a button held down.
     /// </summary>
-    static void Refuse(World world, Vehicle v, string why)
+    internal static void Refuse(World world, Vehicle v, string why)
     {
         if (v.Route.SinceOrder >= VehicleRoute.SteerGap) world.Post(why);
         v.Route.SinceOrder = 0;

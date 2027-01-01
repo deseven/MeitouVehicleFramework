@@ -20,16 +20,16 @@ sealed record ToolbarButton(string Id, string Icon, string Tooltip, Func<bool, l
 
 /// <summary>
 /// The toolbar's icons for the vehicles the player's selected characters drive, in this order: speed limit, flying height, flight mode, combat
-/// stance, anchors, ramps and lights, each only while one of the vehicles has what it sets. One rule for all: an icon shows the first
-/// vehicle that has it (marked where the others differ), and a click sets the state after that one's (a right click: before it) on every one
-/// that has it (decided by the user).
+/// stance, anchors, ramps, lights, drawing water, the kept steam and the plug, each only while one of the vehicles has what it sets. One rule for
+/// all: an icon shows the first vehicle that has it (marked where the others differ), and a click sets the state after that one's (a right click:
+/// before it) on every one that has it (decided by the user).
 /// </summary>
 static class ToolbarButtons
 {
     /// <summary>
     /// The most icons there can be.
     /// </summary>
-    internal const int Most = 7;
+    internal const int Most = 10;
 
     internal static List<ToolbarButton> Of(IReadOnlyList<VehicleSnapshot> vehicles)
     {
@@ -39,12 +39,16 @@ static class ToolbarButtons
         var moored = vehicles.Where(v => v.Anchors.Count > 0).ToList();
         var ramped = vehicles.Where(v => v.Ramps.Count > 0).ToList();
         var lit = vehicles.Where(v => v.Definition.Lights.Count > 0).ToList();
+        var steaming = vehicles.Where(v => v.Boiler is not null).ToList();
+        var plugged = vehicles.Where(v => v.Charging is not null).ToList();
         var buttons = new List<ToolbarButton> { Speed(vehicles) };
         if (flying.Count > 0) buttons.AddRange([Height(flying), Mode(flying)]);
         buttons.Add(Combat(vehicles));
         if (moored.Count > 0) buttons.Add(Anchor(moored));
         if (ramped.Count > 0) buttons.Add(Ramp(ramped));
         if (lit.Count > 0) buttons.Add(Lights(lit));
+        if (steaming.Count > 0) buttons.AddRange([Draw(steaming), Steam(steaming)]);
+        if (plugged.Count > 0) buttons.Add(Plug(plugged));
         return buttons;
     }
 
@@ -93,6 +97,17 @@ static class ToolbarButtons
         Click(having[0].LightsOff ? Texts.Tr("Turn lights on") : Texts.Tr("Turn lights off")), (off, _) => !off,
         (id, off, tick) => new VehicleLightsOrder(id, off) { Tick = tick });
 
+    static ToolbarButton Steam(IReadOnlyList<VehicleSnapshot> having)
+    {
+        var (first, boiler) = (having[0], having[0].Boiler!.Value);
+        return Setting("steam", having, v => v.Boiler!.Value.Keep,
+            keep => keep
+                ? ("steam_up", Rows(Texts.Tr("Steam: kept up. The fire stays lit with no driver."), EnergyTab.Boiler(first, boiler)))
+                : ("steam_off", Rows(Texts.Tr("Steam: not kept up. With no driver the fire goes out."), EnergyTab.Boiler(first, boiler))),
+            Click(boiler.Keep ? Texts.Tr("Stop keeping steam up") : Texts.Tr("Keep steam up")), (keep, _) => !keep,
+            (id, keep, tick) => new KeepSteam(id, keep) { Tick = tick });
+    }
+
     /// <summary>
     /// A setting's icon: the states follow each other by <paramref name="next"/> (true: back), and every vehicle is set to the one after the
     /// first's.
@@ -111,6 +126,42 @@ static class ToolbarButtons
             return [.. having.Select(v => set(v.Id, to, tick))];
         }
     }
+
+    #region Water and plug
+
+    static ToolbarButton Draw(IReadOnlyList<VehicleSnapshot> having)
+    {
+        bool draws = having[0].DrawsWater;
+        return Switch("draw", draws ? "draw_on" : "draw_off", having, v => v.DrawsWater, v => v.DrawRefusal,
+            Rows(draws ? Texts.Tr("Drawing water: on.") : Texts.Tr("Drawing water: off."), [EnergyTab.Brief(having[0], FuelPool.Water)]),
+            draws ? Texts.Tr("Stop drawing water") : Texts.Tr("Draw water"), (id, on, tick) => new DrawWater(id, on) { Tick = tick });
+    }
+
+    static ToolbarButton Plug(IReadOnlyList<VehicleSnapshot> having)
+    {
+        var (first, plug) = (having[0], having[0].Charging!.Value);
+        string state = plug.Plugged ? Rows(Texts.Tr("Plug: in."), EnergyTab.Charging(plug)) : Rows(Texts.Tr("Plug: out."), [EnergyTab.Brief(first, FuelPool.Battery)]);
+        // Out, the reason it can't be plugged in stands in the click's place.
+        if (plug.Plugged && EnergyTab.PlugHint(first) is { } hint) state += "\n" + hint;
+        return Switch("plug", plug.Plugged ? "plug_in" : "plug_off", having, v => v.Charging!.Value.Plugged, v => v.Charging!.Value.Refusal, state,
+            plug.Plugged ? Texts.Tr("Unplug") : Texts.Tr("Plug in"), (id, on, tick) => new PlugVehicle(id, on) { Tick = tick });
+    }
+
+    /// <summary>
+    /// The icon of what is switched on where a vehicle can (<paramref name="refusal"/>: why it can't now) and off anywhere: a click, a right one too,
+    /// orders the first vehicle's other state, for those that don't have it yet. Disabled where they would all refuse it.
+    /// </summary>
+    static ToolbarButton Switch(string id, string icon, IReadOnlyList<VehicleSnapshot> having, Func<VehicleSnapshot, bool> state, Func<VehicleSnapshot, string?> refusal,
+        string text, string act, Func<VehicleId, bool, long, SimCommand> give)
+    {
+        bool on = !state(having[0]);
+        var told = having.Where(v => state(v) != on).ToList();
+        string? refused = on && told.TrueForAll(v => refusal(v) is not null) ? refusal(told[0]) : null;
+        bool mixed = told.Count < having.Count;
+        return new(id, icon, Tip(text, mixed, refused ?? Click(act)), (_, tick) => [.. told.Select(v => give(v.Id, on, tick))]) { Mixed = mixed, Disabled = refused is not null };
+    }
+
+    #endregion
 
     #region Anchors and ramps
 
@@ -201,6 +252,11 @@ static class ToolbarButtons
     }
 
     #endregion
+
+    /// <summary>
+    /// <paramref name="state"/> with figures under it, a tab between a name and its value.
+    /// </summary>
+    static string Rows(string state, IEnumerable<(string Name, string Value)> figures) => string.Join('\n', figures.Select(f => f.Name + "\t" + f.Value).Prepend(state));
 
     static string Cycles() => Texts.Tr("Click: next. Right click: previous.");
 

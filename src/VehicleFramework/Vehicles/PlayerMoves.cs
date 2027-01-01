@@ -69,6 +69,7 @@ internal sealed class PlayerMoves(VehicleSystem vehicles)
 
         foreach (var v in moved) v.Claim?.End(ClaimEnd.Ordered);
         VehicleConvoys.Send(world, vehicles, moved, target, ++vehicles.LastConvoy, steer: true);
+        VehicleBoiler.Tell(world, moved, together: false);
     }
 
     /// <summary>
@@ -107,14 +108,17 @@ internal sealed class PlayerMoves(VehicleSystem vehicles)
             else moved.Add(v);
         }
 
-        if (moved.Find(VehicleAnchors.Holding) is { } anchored)
+        if (moved.Find(v => v.Tied) is { } tied)
         {
-            world.Post(VehicleOrders.AnchoredText(anchored));
+            world.Post(VehicleOrders.TiedText(tied));
             return;
         }
 
         foreach (var v in moved) v.Claim?.End(ClaimEnd.Ordered);
-        if (moved.Count > 0) VehicleConvoys.Send(world, vehicles, moved, move.Target, ++vehicles.LastConvoy);
+        if (moved.Count == 0) return;
+
+        VehicleConvoys.Send(world, vehicles, moved, move.Target, ++vehicles.LastConvoy);
+        VehicleBoiler.Tell(world, moved, together: true);
     }
 
     /// <summary>

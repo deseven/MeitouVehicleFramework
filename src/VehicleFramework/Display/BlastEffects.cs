@@ -55,9 +55,8 @@ sealed class BlastEffects(ModContext mod, SoundGroup explosions, SoundGroup othe
     /// </summary>
     const float BreakDb = 0, BreakReach = 2000;
     /// <summary>
-    /// The fireball, the smoke and the sparks, and how long each is kept: its emitter stops by itself after one burst, and the
-    /// effect's end takes its particles with it, so each is kept as long as its particles live (the game's own kenshi_explosion1
-    /// showed as a small glow only).
+    /// The fireball, the smoke and the sparks, and how long each is kept, which is as long as its particles live: its emitter stops by
+    /// itself after one burst (the game's own kenshi_explosion1 showed as a small glow only).
     /// </summary>
     const string FireSystem = "vehicle_blast_fire", SmokeSystem = "vehicle_blast_smoke", SparkSystem = "vehicle_blast_sparks";
     const float FireSeconds = 1.2f, SmokeSeconds = 7, SparkSeconds = 2;

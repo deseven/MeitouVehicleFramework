@@ -95,8 +95,8 @@ To get one while testing, use the dev console's `give "<component id>"`.
 | `Kind`, `Width`, `Height` | What slot it fits. |
 | `Weight`, `Value`, `Description` | The item's; the weight is added to the vehicle's. |
 | `Mesh`, `Parts` | The item on the ground and on the vehicle; `Parts` when it looks different installed. |
-| `Watts`, `Sound`, `Burn`, `Gearing` | An engine's or a gearbox's. Several engines add up. |
-| `Fuel`, `FuelCargo`, `Generates` | A tank or a generator ([Fuel and electricity](fuel-and-electricity.md)). |
+| `Watts`, `Sound`, `Burn`, `Generates`, `Gearing` | An engine's or a gearbox's. Several engines add up. |
+| `Fuel`, `FuelCargo`, `Water`, `Carbon`, `Battery` | What a tank, a bunker or a battery holds, one kind each ([Fuel, steam and electricity](fuel-steam-and-electricity.md)). |
 | `Seats`, `Inventory` | More seats, the storage ([Seats and cargo](seats-and-cargo.md)). |
 | `Weapon`, `Weapons`, `AmmoStore` | A gun, a mount for guns, room for ammunition ([Weapons](weapons.md)). |
 | `Apply` | Any other change to the vehicle, whichever it is. |
@@ -109,6 +109,7 @@ To get one while testing, use the dev console's `give "<component id>"`.
 | `Kind`, `Width`, `Height`, `Smaller` | What fits: the same kind and exactly this size, or one of the smaller ones listed. |
 | `Refuses` | A rule of your own: the reason why a component doesn't fit, or null. |
 | `Required` | Without a component here the vehicle doesn't move. |
+| `OneOf` | A name that several slots share: the vehicle doesn't move without a component in at least one of them. |
 | `Stock` | What a new vehicle has in it. |
 | `Mount`, `Rotation`, `Draws` | Where the component's mesh is drawn, or that it isn't. |
 | `Adapt`, `AdaptBeside` | The component as this vehicle has it: its look, seats and weapon mounts here. |

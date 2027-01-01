@@ -171,6 +171,11 @@ internal static class VehicleDriver
     /// </summary>
     const float GroupSlack = 200;
     /// <summary>
+    /// The seconds without getting nearer, within <see cref="ShortSlack"/> of its way's end, after which one sent to the water stays where it is: enough
+    /// to get off what it got stuck on and try again.
+    /// </summary>
+    const float ShoreSeconds = 10;
+    /// <summary>
     /// Direct control (<see cref="Power"/>): how far from the body the point stops the vehicle (units, 1 m), and the least and the most of what it
     /// must be for full power (10 and 20 m, else the body's width; decided with the user).
     /// </summary>
@@ -282,7 +287,7 @@ internal static class VehicleDriver
         // A hull sent alone goes by its helm's zones: a point abeam it slides to on its thrusters, one close astern it backs to.
         if (water && Helmed(v, goal, bed) is Helm.Strafe or Helm.Astern) return Manoeuvre(v, route, goal, dt);
 
-        if (route.Forced != 0 ? Passed(v, route, goal) : !following && (Touches(v, goal) || Near(v, route, goal, dt)))
+        if (route.Forced != 0 ? Passed(v, route, goal) : !following && There(v, route, goal, map, dt))
         {
             // A hull's order ends once it is all but stopped there; what way it still has is taken off after it (Arrive).
             if (water && MathF.Abs(v.Speed) > Arrived(v)) return Stop(v);
@@ -309,8 +314,9 @@ internal static class VehicleDriver
         if (route.StuckAt is { } spot && Vector2.Distance(at, spot) > Unstuck + Escaped(v.Definition)) (route.StuckAt, route.Retries) = (null, 0);
 
         // A path that ends short of the goal (a boat's goal on land: its last point is the nearest water; a car's in a rock: the nearest open
-        // ground) ends at its last point; a stale one's end is not the goal's, nor is the end of one on the way to it.
-        if (route.Forced == 0 && route.Chase is null && route.Next == route.Path.Count - 1 && left - route.Beyond < v.Definition.Size.Z / 2 + Touch)
+        // ground) ends at its last point; a stale one's end is not the goal's, nor is the end of one on the way to it. At the water it goes on
+        // until it is There: short of that spot beside it, it has no water in reach.
+        if (route.Forced == 0 && route.Chase is null && Shore(v, route) is null && route.Next == route.Path.Count - 1 && left - route.Beyond < v.Definition.Size.Z / 2 + Touch)
         {
             if (route.Stale || route.Partial) return DriveInput.Hold;
 
@@ -334,7 +340,7 @@ internal static class VehicleDriver
         if (Swings(v, route, angle, left, map)) return Swing(v, route, angle, dt);
 
         bool backing = Backing(v, route, angle, left, dt);
-        return backing ? Back(v, route, angle, aim, at, left, dt) : Ahead(v, route, angle, turn, left, map, dt, bed);
+        return backing ? Back(v, route, angle, aim, at, left, map, dt) : Ahead(v, route, angle, turn, left, map, dt, bed);
     }
 
     /// <summary>
@@ -920,6 +926,69 @@ internal static class VehicleDriver
     }
 
     /// <summary>
+    /// Where the way of a vehicle that draws water ends, when that is at the water (<see cref="RoutePlanner.Ask.Water"/>; null: it isn't). The goal as
+    /// given may lie on the way there, or far out on the lake.
+    /// </summary>
+    static Vector3? Shore(Vehicle v, VehicleRoute route) =>
+        VehicleWater.Draws(v.Definition) && route is { Forced: 0, Final: null, Placed: false, Chase: null, Trailing: false, Stale: false, Partial: false, Path: [.., var end] }
+            && end.Y < Meitou.Data.World.WorldWater.Height ? end : null;
+
+    /// <summary>
+    /// From how near the end of its way at the water a vehicle goes slowly and is done where it first can draw (body lengths), and how far apart the
+    /// places for that are looked at, at first and at last (units).
+    /// </summary>
+    const float DrinkLengths = 3, DrinkStep = 8, DrinkLeast = 0.5f;
+
+    /// <summary>
+    /// How much farther on, going straight <paramref name="way"/> (1 ahead, -1 backing), <paramref name="v"/> first can draw water
+    /// (<see cref="VehicleWater.Within"/>; units, 0: here), near the end of its way at the water (<see cref="Shore"/>). Null: nowhere up to there, or it is
+    /// not near yet.
+    /// </summary>
+    static float? Drinks(Vehicle v, VehicleRoute route, GroundMap? map, float way = 1)
+    {
+        if (map is null || Shore(v, route) is not { } end || Outside(v, end) is var left && left > DrinkLengths * v.Definition.Size.Z) return null;
+
+        for (float ahead = 0; ahead < left + DrinkStep; ahead += DrinkStep)
+        {
+            if (!VehicleWater.Within(v, map.Height, ahead * way)) continue;
+
+            for (float step = ahead > 0 ? DrinkStep / 2 : 0; step >= DrinkLeast; step /= 2)
+                if (VehicleWater.Within(v, map.Height, (ahead - step) * way)) ahead -= step;
+
+            return ahead;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// How much farther on, <paramref name="way"/> (1 ahead, -1 backing), a vehicle whose way ends at the water stops (units; null: it doesn't end there):
+    /// where it first can draw, else with that end under it.
+    /// </summary>
+    static float? ToShore(Vehicle v, VehicleRoute route, GroundMap? map, float way) =>
+        Shore(v, route) is { } end ? Drinks(v, route, map, way) ?? MathF.Max(0, Outside(v, end) - Touch) : null;
+
+    /// <summary>
+    /// Whether the vehicle is where its order sent it, or as near as it gets (<see cref="Near"/>). One that goes to the water to draw it
+    /// (<see cref="Shore"/>) is there where it first can, or with its way's end under it, and only once it has all but stopped: done at speed, it would
+    /// brake straight down a steep bank instead of along its way. Until its plan is in it isn't there, however near the water.
+    /// </summary>
+    static bool There(Vehicle v, VehicleRoute route, Vector3 goal, GroundMap? map, float dt)
+    {
+        if (Shore(v, route) is { } end)
+        {
+            float left = Vector2.Distance(Flat(v.Position), Flat(end));
+            if (left > ShortSlack || left < route.Nearest - SlackGain) (route.Nearest, route.NoCloser) = (left, 0);
+            else if (v.Avoid.Cap == float.MaxValue) route.NoCloser += dt;
+
+            return MathF.Abs(v.Speed) <= 2 * StopLead && (Drinks(v, route, map) == 0 || Outside(v, end) == 0) || route.NoCloser > ShoreSeconds;
+        }
+
+        bool waits = VehicleWater.Draws(v.Definition) && route is { Placed: false, Final: null } && route.PlanFor != goal && map?.Height(goal.X, goal.Z) < Meitou.Data.World.WorldWater.Height;
+        return !waits && (Touches(v, goal) || Near(v, route, goal, dt));
+    }
+
+    /// <summary>
     /// Whether the goal lies within the body's footprint grown by <see cref="Touch"/> (in the vehicle's own X and Z).
     /// </summary>
     static bool Touches(Vehicle v, Vector3 goal)
@@ -1257,7 +1326,10 @@ internal static class VehicleDriver
         else if (MathF.Abs(angle) < HullTurnFrom) route.TurnSide = 0;
         float corner = hull ? HullTurnSpeed(v, angle) : CornerSpeed(v, turn);
         if (definition.Turning is { } skid) (steer, corner) = (SkidSteer(skid, angle), SkidSpeed(definition, skid, angle));
-        float ending = hull ? Ending(v, route, left) : left, stop = StopSpeed(v, ending, 1);
+        float? shore = ToShore(v, route, map, 1);
+        float ending = shore ?? (hull ? Ending(v, route, left) : left), stop = StopSpeed(v, ending, 1);
+        // Slowly down to the water: a steep bank leaves its brakes less than the ground before it, and it slid on into the deep.
+        if (shore is not null) stop = MathF.Min(stop, MathF.Max(BackingSpeed, StopSpeed(v, MathF.Max(0, left - DrinkLengths * definition.Size.Z), 1)));
         float top = hull ? definition.TopSpeed : Full(v);
         float wanted = MathF.Min(MathF.Min(top, corner), stop);
         wanted = MathF.Min(wanted, Anticipated(v, route, map, out float ground, out float bend));
@@ -1322,7 +1394,7 @@ internal static class VehicleDriver
     /// Backs up toward the aim: the pursuit turn of the vehicle's rear, steered the other way (going backwards a turn of the wheels swings the rear
     /// the opposite way); it brakes first while still rolling forward.
     /// </summary>
-    static DriveInput Back(Vehicle v, VehicleRoute route, float angle, Vector2 aim, Vector2 at, float left, float dt)
+    static DriveInput Back(Vehicle v, VehicleRoute route, float angle, Vector2 aim, Vector2 at, float left, GroundMap? map, float dt)
     {
         var definition = v.Definition;
         float rear = angle - MathF.PI * MathF.Sign(angle);
@@ -1330,7 +1402,7 @@ internal static class VehicleDriver
         float turn = MathF.Atan(2 * Wheelbase(definition) * MathF.Sin(rear) / distance);
         float steer = definition.Medium == VehicleMedium.Water ? -Math.Clamp(rear / HelmTurn, -1, 1) : -Math.Clamp(turn / definition.MaxSteer, -1, 1);
         if (definition.Turning is { } skid) steer = SkidSteer(skid, rear);
-        float wanted = MathF.Min(MathF.Min(BackingSpeed, StopSpeed(v, left, -1)), Cap(v));
+        float wanted = MathF.Min(MathF.Min(BackingSpeed, StopSpeed(v, ToShore(v, route, map, -1) ?? left, -1)), Cap(v));
 
         if (v.Speed > StuckSpeed && definition.Medium != VehicleMedium.Water) return new DriveInput(0, 1, steer);
 

@@ -492,8 +492,8 @@ msgstr "システム"
 msgid "- Engines, tires, armor and weapons are items, changed in the vehicle's window."
 msgstr "- エンジン、タイヤ、装甲、武器はアイテムで、乗り物のウィンドウで交換します。"
 
-msgid "- Engines burn fuel: refuel a vehicle with the game's Fuel items."
-msgstr "- エンジンは燃料を消費します。ゲームの燃料アイテムで給油してください。"
+msgid "- Combustion engines burn fuel: refuel a vehicle with the game's Fuel items."
+msgstr "- 内燃エンジンは燃料を消費します。ゲームの燃料アイテムで給油してください。"
 
 msgid "- A running engine makes electricity for lamps, weapons and buildings on a deck."
 msgstr "- 動いているエンジンは、ライト、武器、甲板の建物に電力を供給します。"
@@ -908,3 +908,302 @@ msgstr "部隊の乗り物：全員乗り込む"
 
 msgid "Squad's vehicles: select all drivers"
 msgstr "部隊の乗り物：運転手を全員選択"
+
+msgid "{1} can't move: it is out of water."
+msgstr "{1}は動けません。水切れです。"
+
+msgid "{1} can't move: it is out of water in the tanks its engine uses."
+msgstr "{1}は動けない：エンジンが使うタンクの水が切れている。"
+
+msgid "{1} can't move: it is out of carbon."
+msgstr "{1}は動けません。カーボン切れです。"
+
+msgid "{1} can't move: it is out of carbon in the stores its engine uses."
+msgstr "{1}は動けない：エンジンが使う貯蔵庫のカーボンが切れている。"
+
+msgid "{1} can't move: it has no battery."
+msgstr "{1}は動けません。バッテリーがありません。"
+
+msgid "{1} can't move: its battery is empty."
+msgstr "{1}は動けません。バッテリーが空です。"
+
+msgid "{1} or {2}"
+msgstr "{1}または{2}"
+
+msgid "The convoy stopped: {1} is out of water."
+msgstr "車列が停止した：{1}が水切れになった。"
+
+msgid "The flight stopped: {1} is out of water."
+msgstr "編隊が停止した：{1}が水切れになった。"
+
+msgid "The convoy stopped: {1} is out of carbon."
+msgstr "車列が停止した：{1}がカーボン切れになった。"
+
+msgid "The flight stopped: {1} is out of carbon."
+msgstr "編隊が停止した：{1}がカーボン切れになった。"
+
+msgid "The convoy stopped: the battery of {1} is empty."
+msgstr "車列が停止した：{1}のバッテリーが空になった。"
+
+msgid "The flight stopped: the battery of {1} is empty."
+msgstr "編隊が停止した：{1}のバッテリーが空になった。"
+
+msgid "{1} gets up steam and sets off in {2}."
+msgstr "{1}はボイラーを加熱中：{2}後に出発する。"
+
+msgid "{1} gets up steam: the convoy sets off in {2}."
+msgstr "{1}はボイラーを加熱中：車列は{2}後に出発する。"
+
+msgid "{1} gets up steam: ready in {2}."
+msgstr "{1}はボイラーを加熱中：{2}後に準備完了。"
+
+msgid "{1} has no battery to charge."
+msgstr "{1}には充電するバッテリーがない。"
+
+msgid "{1} can only be plugged in when it stands still."
+msgstr "{1}は停止しているときにしか電源につなげない。"
+
+msgid "{1} can't be charged from a town: this version of the game doesn't let it."
+msgstr "{1}は街の電力では充電できない：このバージョンのゲームでは対応していない。"
+
+msgid "{1} can only be plugged in where there is a generator: in a town, an outpost or on the deck of a vehicle."
+msgstr "{1}は発電機のある場所でしか電源につなげない：街、拠点、または車両の甲板の上。"
+
+msgid "{1} came unplugged: there is no electricity here any more."
+msgstr "{1}の電源が外れた：ここにはもう電力がない。"
+
+msgid "{1} is plugged in: unplug it first."
+msgstr "{1}は電源につながっている。先に外せ。"
+
+msgid "The convoy stopped: {1} is plugged in."
+msgstr "車列が停止した：{1}が電源につながっている。"
+
+msgid "The flight stopped: {1} is plugged in."
+msgstr "編隊が停止した：{1}が電源につながっている。"
+msgid "Refilling boilers"
+msgstr "ボイラー補給中"
+
+msgid "Refilling water"
+msgstr "給水中"
+
+msgid "Refilling carbon"
+msgstr "カーボン補給中"
+
+msgid "Drawing water"
+msgstr "水を汲み出し中"
+
+msgid "Taking carbon"
+msgstr "カーボンを取り出し中"
+
+msgid "No water for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "{1}に入れる水がありません。手持ちにも、その収納にも、近くに停まっている乗り物にもありません。"
+
+msgid "No carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "{1}に入れるカーボンがありません。手持ちにも、その収納にも、近くに停まっている乗り物にもありません。"
+
+msgid "No water or carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "{1}に入れる水もカーボンもありません。手持ちにも、その収納にも、近くに停まっている乗り物にもありません。"
+
+msgid "Somebody is refilling {1} already."
+msgstr "{1}にはすでに誰かが補給しています。"
+
+msgid "{1}'s stores that lack water or carbon do not take any."
+msgstr "{1}の水やカーボンが足りないタンクと貯蔵庫は補給を受け付けません。"
+
+msgid "{1}'s stores that lack water or carbon take only what is spare, and other vehicles still need it."
+msgstr "{1}の水やカーボンが足りないタンクと貯蔵庫は余った分しか受け付けず、他の車両がまだ必要としています。"
+
+msgid "Drawing water needs a driver."
+msgstr "水を汲むには運転手が必要だ。"
+
+msgid "Water can only be drawn when the vehicle stands still."
+msgstr "水は車両が停止しているときにしか汲めない。"
+
+msgid "The vehicle has no water tank."
+msgstr "この車両には水タンクがない。"
+
+msgid "The vehicle's water tanks are full."
+msgstr "この車両の水タンクは満タンだ。"
+
+msgid "The vehicle's water tanks that lack water do not take any."
+msgstr "この車両の水が足りないタンクは水を受け付けない。"
+
+msgid "There is no open water at least 0.3 m deep within 1 m of the vehicle."
+msgstr "車両から1 m以内に、深さ0.3 m以上の開けた水面がない。"
+
+msgid "The water is more than 5 m below the vehicle."
+msgstr "水面は車両より5 m以上低い位置にある。"
+
+msgid "The water here is acid."
+msgstr "ここの水は酸性だ。"
+
+msgid "Water"
+msgstr "水"
+
+msgid "Carbon"
+msgstr "カーボン"
+
+msgid "Charge"
+msgstr "充電量"
+
+msgid "Water tank"
+msgstr "水タンク"
+
+msgid "Carbon bunker"
+msgstr "カーボン貯蔵庫"
+
+msgid "Battery"
+msgstr "バッテリー"
+
+msgid "Water tanks"
+msgstr "水タンク"
+
+msgid "Carbon bunkers"
+msgstr "カーボン貯蔵庫"
+
+msgid "{1} / {2} kg"
+msgstr "{1} / {2} kg"
+
+msgid "{1} / {2} kWh"
+msgstr "{1} / {2} kWh"
+
+msgid "{1} kWh"
+msgstr "{1} kWh"
+
+msgid "{1} kW"
+msgstr "{1} kW"
+
+msgid "{1} kg/h"
+msgstr "{1} kg/時"
+
+msgid "{1} kg/100 km"
+msgstr "{1} kg/100 km"
+
+msgid "{1} kWh/100 km"
+msgstr "{1} kWh/100 km"
+
+msgid "drive {1} kW, on board {2} kW"
+msgstr "駆動 {1} kW、搭載機器 {2} kW"
+
+msgid "runs out first"
+msgstr "先に尽きる"
+
+msgid "{1} more"
+msgstr "他 {1} 個"
+
+msgid "Boiler"
+msgstr "ボイラー"
+
+msgid "{1} °C"
+msgstr "{1} °C"
+
+msgid "Cold"
+msgstr "冷えている"
+
+msgid "Heating up, {1} left"
+msgstr "加熱中、残り {1}"
+
+msgid "Cooling"
+msgstr "冷却中"
+
+msgid "Keep steam up"
+msgstr "蒸気を保つ"
+
+msgid "Stop keeping steam up"
+msgstr "蒸気を保つのをやめる"
+
+msgid "{1} kg of carbon an in-game hour"
+msgstr "ゲーム内1時間にカーボン {1} kg"
+
+msgid "{1}: the fire stays lit with no driver. {2}: the boiler uses this store. {3}: workers may take from it for other stores. {4}: workers fill it, with {3} on only from what is spare."
+msgstr "{1}：運転手がいなくても火を消さない。{2}：ボイラーがこの貯蔵分を使う。{3}：作業者が他の貯蔵庫用に抜き取れる。{4}：作業者が補給する（{3}がオンなら余った分だけ）。"
+
+msgid "{1}, charges with up to {2}"
+msgstr "{1}、最大 {2} で充電"
+
+msgid "Charging"
+msgstr "充電"
+
+msgid "Plugged in"
+msgstr "接続先"
+
+msgid "Full in"
+msgstr "満充電まで"
+
+msgid "{1} in-game hours"
+msgstr "ゲーム内 {1} 時間"
+
+msgid "It can be plugged in here: {1}."
+msgstr "ここで電源につなげる：{1}。"
+
+msgid "Its batteries are full."
+msgstr "バッテリーは満充電だ。"
+
+msgid "All it gets is used on board."
+msgstr "届く電力はすべて搭載機器が使っている。"
+
+msgid "It gets nothing yet: {1} charges its own batteries first."
+msgstr "まだ電力が来ない：{1}は自分のバッテリーを先に充電する。"
+
+msgid "It gets nothing: {1} has no electricity to spare."
+msgstr "電力が来ない：{1}に余っている電力がない。"
+
+msgid "From its batteries"
+msgstr "バッテリーから"
+
+msgid "By revs"
+msgstr "回転数による"
+
+msgid "Steam: kept up. The fire stays lit with no driver."
+msgstr "蒸気：保っている。運転手がいなくても火は消えない。"
+
+msgid "Steam: not kept up. With no driver the fire goes out."
+msgstr "蒸気：保っていない。運転手がいないと火は消える。"
+
+msgid "Drawing water: on."
+msgstr "水汲み：作動中。"
+
+msgid "Drawing water: off."
+msgstr "水汲み：停止中。"
+
+msgid "Draw water"
+msgstr "水を汲む"
+
+msgid "Stop drawing water"
+msgstr "水を汲むのをやめる"
+
+msgid "Plug: in."
+msgstr "電源：接続中。"
+
+msgid "Plug: out."
+msgstr "電源：未接続。"
+
+msgid "Plug in"
+msgstr "電源につなぐ"
+
+msgid "Unplug"
+msgstr "電源から外す"
+
+msgid "Refill water and carbon"
+msgstr "水とカーボンを補給"
+
+msgid "Gives what it holds when fitted"
+msgstr "取り付け時は中身を供給"
+
+msgid "Takes nothing when fitted"
+msgstr "取り付け時は何も受給しない"
+
+msgid "Full charge"
+msgstr "満充電"
+
+msgid "{1} at best"
+msgstr "最短 {1}"
+
+msgid "- Steam vehicles run on the game's Water and Carbon items, and can draw water from a lake. Get in and wait until the boiler is hot."
+msgstr "- 蒸気の乗り物はゲームの水とカーボンのアイテムで動き、湖の水も汲めます。乗り込んで、ボイラーが熱くなるまで待ってください。"
+
+msgid "- Electric vehicles run on batteries: plug them in at a town or an outpost with electricity to spare. Plugged in, they don't move."
+msgstr "- 電気の乗り物はバッテリーで動きます。電力が余っている街や拠点で電源につないでください。つないでいる間は動けません。"
+
+msgid "Charging vehicles"
+msgstr "車両の充電"

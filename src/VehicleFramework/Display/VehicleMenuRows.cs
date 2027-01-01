@@ -30,10 +30,11 @@ interface IMenuWindows
 /// somebody, Change seat when it sits in the vehicle, else Board; each opens the seat picker (<see cref="SeatPicker"/>), but a vehicle's only seat is
 /// taken directly while it is free (with Shift held, as a job). Several characters only have Board, and take the free seats in their order (with
 /// Shift held, each has one as a job; a vehicle's only seat goes to the first of them). Then Exit vehicle for those in it, its anchors' and ramps'
-/// for its driver, its lights and flight mode, its flying height and combat stance for its driver, Repair while it is damaged (with Shift held: the
-/// Engineer job), Refuel while it stands and its tanks or transport tank take fuel (with Shift held: the Refuelling job), Recover while it lies
+/// for its driver, drawing water and keeping steam up, or its plug, its lights and flight mode, its flying height and combat stance for its driver,
+/// Repair while it is damaged (with Shift held: the Engineer job), Refuel while it stands and its tanks or transport tank take fuel (with Shift held:
+/// the Refuelling job), Refill water and carbon in the same way (the Refilling boilers job), Recover while it lies
 /// flipped, Inventory (its only one, else the inventory picker, <see cref="StorePicker"/>) and Vehicle info. While the toolbar has the vehicle
-/// (<see cref="MenuAsk.OnToolbar"/>), its anchors, an only ramp, lights, flight mode, height and stance are left to it.
+/// (<see cref="MenuAsk.OnToolbar"/>), its anchors, an only ramp, water, steam, plug, lights, flight mode, height and stance are left to it.
 /// </summary>
 static class VehicleMenuRows
 {
@@ -53,6 +54,7 @@ static class VehicleMenuRows
         Exit(rows, vehicle, characters, ask);
         Anchor(rows, vehicle, ask);
         Ramps(rows, vehicle, ask);
+        Supply(rows, vehicle, ask);
         Switches(rows, vehicle, ask);
         Work(rows, vehicle, ask);
         Inventory(rows, vehicle, ask);
@@ -164,6 +166,30 @@ static class VehicleMenuRows
     }
 
     /// <summary>
+    /// Draw water and Keep steam up of a steam vehicle, Plug in of an electric one, each or its end, for anybody: who can, and where, is the
+    /// simulation's to say. None beside the toolbar.
+    /// </summary>
+    static void Supply(List<UiMenuVerb> rows, VehicleSnapshot vehicle, MenuAsk ask)
+    {
+        if (ask.OnToolbar) return;
+
+        if (vehicle.Boiler is { } boiler)
+        {
+            bool draw = !vehicle.DrawsWater, keep = !boiler.Keep;
+            rows.Add(Refusable(draw ? Texts.Tr("Draw water") : Texts.Tr("Stop drawing water"), draw ? vehicle.DrawRefusal : null,
+                () => ask.Enqueue(new DrawWater(vehicle.Id, draw) { Tick = ask.Tick })));
+            rows.Add(new(keep ? Texts.Tr("Keep steam up") : Texts.Tr("Stop keeping steam up"),
+                () => ask.Enqueue(new KeepSteam(vehicle.Id, keep) { Tick = ask.Tick })));
+        }
+
+        if (vehicle.Charging is { } plug)
+        {
+            rows.Add(Refusable(plug.Plugged ? Texts.Tr("Unplug") : Texts.Tr("Plug in"), plug.Plugged ? null : plug.Refusal,
+                () => ask.Enqueue(new PlugVehicle(vehicle.Id, !plug.Plugged) { Tick = ask.Tick })));
+        }
+    }
+
+    /// <summary>
     /// Its lights, off or back to auto, its flight mode, what it does where it is sent, and for its driver its flying height and combat stance,
     /// each row naming the state it sets, the one after the present one; none of them beside the toolbar, which sets them all.
     /// </summary>
@@ -205,7 +231,7 @@ static class VehicleMenuRows
     }
 
     /// <summary>
-    /// Repair and Refuel, the work on it of the selected characters not seated (with Shift held the job of the kind instead, as on a building),
+    /// Repair, Refuel and Refill water and carbon, the work on it of the selected characters not seated (with Shift held the job of the kind instead, as on a building),
     /// and Recover, which sets a tilted vehicle upright nearby, a hull that touches the ground or lies capsized on the water.
     /// </summary>
     static void Work(List<UiMenuVerb> rows, VehicleSnapshot vehicle, MenuAsk ask)
@@ -222,6 +248,13 @@ static class VehicleMenuRows
             rows.Add(new(Texts.Tr("Refuel"), () => ask.Enqueue(ask.Shift()
                 ? new RefuelJobOrder([.. ask.Selected]) { Tick = ask.Tick }
                 : new RefuelVehicleOrder([.. ask.Selected], vehicle.Id) { Tick = ask.Tick })));
+        }
+
+        if (vehicle.Refillable)
+        {
+            rows.Add(new(Texts.Tr("Refill water and carbon"), () => ask.Enqueue(ask.Shift()
+                ? new RefillJobOrder([.. ask.Selected]) { Tick = ask.Tick }
+                : new RefillVehicleOrder([.. ask.Selected], vehicle.Id) { Tick = ask.Tick })));
         }
 
         if (vehicle.Recoverable) rows.Add(new(Texts.Tr("Recover"), () => ask.Enqueue(new RecoverVehicle(vehicle.Id) { Tick = ask.Tick })));

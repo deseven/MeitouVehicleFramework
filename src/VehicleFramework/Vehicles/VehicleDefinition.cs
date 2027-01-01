@@ -41,23 +41,32 @@ public enum PowerSource : byte
 }
 
 /// <summary>
-/// A slot whose installed component is a tank (<see cref="VehicleDefinition.FuelSlots"/>): the component's id, the litres it holds of regular
-/// fuel (<see cref="Fuel"/>, which an engine may burn) or of transport fuel (<see cref="Cargo"/>), never both, and the switches it starts
+/// A slot whose installed component is a store of what engines work on (<see cref="VehicleDefinition.FuelSlots"/>): the component's id, what it
+/// holds, one kind only: litres of regular fuel (<see cref="Fuel"/>, which an engine may burn), of transport fuel (<see cref="Cargo"/>) or of
+/// <see cref="Water"/>, kilograms of <see cref="Carbon"/>, or a <see cref="Battery"/>'s kilowatt hours; and the switches it starts
 /// with (<see cref="ComponentDefinition.FuelUsed"/>, <see cref="ComponentDefinition.FuelGives"/>, <see cref="ComponentDefinition.FuelTakes"/>).
-/// Its fuel lies in the component's item (<see cref="FuelTanks"/>).
+/// What it holds lies in the component's item (<see cref="FuelTanks"/>).
 /// </summary>
 public sealed record FuelSlot(string Slot, string Component, float Fuel, float Cargo, FuelTap Default)
 {
+    public float Water { get; init; }
+    public float Carbon { get; init; }
+    public float Battery { get; init; }
     /// <summary>
-    /// The litres it holds, of whichever kind.
+    /// The most electricity a battery charges with (units; <see cref="ComponentDefinition.ChargeRate"/>).
     /// </summary>
-    public float Capacity => Fuel + Cargo;
+    public float ChargeRate { get; init; }
+    /// <summary>
+    /// What it holds when full, of whichever kind.
+    /// </summary>
+    public float Capacity => Fuel + Cargo + Water + Carbon + Battery;
 }
 
 /// <summary>
-/// A tank's three switches, set by the player per vehicle (<see cref="Vehicle.Taps"/>): <see cref="Use"/>, the engine burns its fuel (a regular
-/// tank's only); <see cref="Gives"/>, workers may take its fuel for other tanks; <see cref="Takes"/>, workers refuel it. With both of the last
-/// two it is refuelled only with spare fuel and never from another tank with both (<see cref="FuelTanks"/>).
+/// A tank's three switches, set by the player per vehicle (<see cref="Vehicle.Taps"/>): <see cref="Use"/>, the engine burns its fuel (not a
+/// transport tank's); <see cref="Gives"/>, workers may take its fuel for other tanks; <see cref="Takes"/>, workers refuel it. With both of the last
+/// two it is refuelled only with spare fuel and never from another tank with both (<see cref="FuelTanks"/>). Stores of water and carbon have the
+/// same three; a battery has none to set: the drive uses it and no worker can.
 /// </summary>
 public readonly record struct FuelTap(bool Use, bool Gives, bool Takes);
 
@@ -122,6 +131,31 @@ public sealed record VehiclePower
     /// The drive power each unit of electricity made takes from the engine (watts).
     /// </summary>
     public float UnitWatts { get; init; } = 1000;
+    /// <summary>
+    /// The boiler its engine has its steam from (null: none), <see cref="Source"/> staying <see cref="PowerSource.Engine"/>: it works on water and
+    /// carbon instead of fuel, once the boiler is hot (<see cref="VehicleBoiler"/>). The chassis' to say; a component adds its watts as ever.
+    /// </summary>
+    public SteamPlant? Steam { get; init; }
+    /// <summary>
+    /// Electric motors in place of an engine (null: none), <see cref="Source"/> staying <see cref="PowerSource.Engine"/>: they work on the
+    /// vehicle's batteries, start at once and use nothing at rest; what is used aboard comes out of the batteries too, motors on or off
+    /// (<see cref="VehicleElectrics"/>). The chassis' to say; a component adds its watts as ever. With neither this nor <see cref="Steam"/> its
+    /// engine burns fuel (<see cref="VehicleDefinition.Burn"/>).
+    /// </summary>
+    public ElectricDrive? Electric { get; init; }
+
+    /// <summary>
+    /// What is wrong with its steam or its electric drive, or null.
+    /// </summary>
+    internal string? Problem()
+    {
+        if (Steam is null && Electric is null) return null;
+        if (Steam is not null && Electric is not null) return "A drive is steam or electric, not both.";
+        if (Source != PowerSource.Engine) return "Only an engine is a steam engine or an electric drive.";
+        if (Electric is not null && Generates > 0) return "An electric drive has no generator: what is used aboard comes out of its batteries.";
+
+        return Steam?.Problem() ?? Electric?.Problem();
+    }
 
     /// <summary>
     /// An engine of <paramref name="watts"/>.
@@ -139,6 +173,69 @@ public sealed record VehiclePower
     public float WattsFor(float strength) => Source == PowerSource.Engine
         ? Watts
         : float.Lerp(ManualWatts.X, ManualWatts.Y, Math.Clamp(strength / 100, 0, 1)) * Efficiency;
+}
+
+/// <summary>
+/// A steam engine's boiler and what it uses (<see cref="VehiclePower.Steam"/>; how it heats and cools: <see cref="VehicleBoiler"/>). Its water
+/// and its carbon lie in stores that are components (<see cref="ComponentDefinition.Water"/>, <see cref="ComponentDefinition.Carbon"/>). Between
+/// its idle share and its full use it uses both by the power it gives, as an engine burns its fuel (<see cref="VehicleFuel"/>). The defaults
+/// are a good portable engine's; a real wagon's took twice the water.
+/// </summary>
+public sealed record SteamPlant
+{
+    /// <summary>
+    /// The temperatures (degrees C) it cools to, its engine works from, and its fire keeps it at.
+    /// </summary>
+    public const float Ambient = 20, Ready = 180, Working = 200;
+
+    /// <summary>
+    /// The litres of water and the kilograms of carbon it uses for a kilowatt hour at the wheels.
+    /// </summary>
+    public float Water { get; init; } = 6;
+    public float Carbon { get; init; } = 1.4f;
+    /// <summary>
+    /// The shares of their full use it uses standing under steam (0 to 1). A boiler that is not at its working temperature burns all the carbon
+    /// its fire takes, whatever the engine gives.
+    /// </summary>
+    public float WaterIdle { get; init; } = 0.02f;
+    public float CarbonIdle { get; init; } = 0.15f;
+    /// <summary>
+    /// The seconds of game time its fire takes from cold (<see cref="Ambient"/>) until the engine works (<see cref="Ready"/>).
+    /// </summary>
+    public float HeatSeconds { get; init; } = 220;
+    /// <summary>
+    /// The time constant it cools by with its fire out (seconds of game time; the default is 8 of the game's hours): after that long it has lost
+    /// 63% of what it was over <see cref="Ambient"/>.
+    /// </summary>
+    public float CoolSeconds { get; init; } = 873;
+    /// <summary>
+    /// The litres a second it draws from open water.
+    /// </summary>
+    public float DrawRate { get; init; } = 3;
+    /// <summary>
+    /// The exhaust beats a turn of its crank (heard and seen).
+    /// </summary>
+    public int Beats { get; init; } = 4;
+
+    internal string? Problem() => Positive(Water) && Positive(Carbon) && WaterIdle is >= 0 and <= 1 && CarbonIdle is >= 0 and <= 1
+            && Positive(HeatSeconds) && Positive(CoolSeconds) && Positive(DrawRate) && Beats >= 1
+        ? null
+        : "A steam plant needs a positive use of water and carbon, idle shares from 0 to 1, positive heating and cooling times, a positive draw rate and a beat.";
+
+    static bool Positive(float figure) => figure > 0 && float.IsFinite(figure);
+}
+
+/// <summary>
+/// An electric drive (<see cref="VehiclePower.Electric"/>). Its batteries are components (<see cref="ComponentDefinition.Battery"/>).
+/// </summary>
+public sealed record ElectricDrive
+{
+    /// <summary>
+    /// The share of the battery's energy that reaches the wheels, the screw or the rotors (over 0 and at most 1).
+    /// </summary>
+    public float Efficiency { get; init; } = 0.87f;
+
+    internal string? Problem() => Efficiency is > 0 and <= 1 ? null : "An electric drive's efficiency must be over 0 and at most 1.";
 }
 
 /// <summary>
@@ -192,7 +289,8 @@ public enum PartInput : byte
     /// </summary>
     Travel,
     /// <summary>
-    /// The engine's turning (crank turns, growing without end while it runs, at the speed the engine is heard at): a fan, a flywheel.
+    /// The engine's turning (crank turns, growing without end while it runs, at the speed the engine is heard at): a fan, a flywheel. One that turns only
+    /// with its wheels (<see cref="EngineSoundDefinition.Direct"/>) turns on and back with them, whether it runs or not, and all it drives by one crank.
     /// </summary>
     Engine,
     /// <summary>
@@ -300,6 +398,12 @@ public sealed record WheelDefinition(Vector3 Mount, float Radius)
     /// Whether the drive power reaches this wheel.
     /// </summary>
     public bool Driven { get; init; }
+    /// <summary>
+    /// The power of a motor of its own (watts; 0: none, a <see cref="Driven"/> wheel takes its <see cref="Share"/> of the vehicle's drive). It is
+    /// part of the vehicle's <see cref="VehiclePower.Watts"/>, not on top of it, and of what the vehicle has of that now the motor gives the same
+    /// share; the driven wheels without one share the rest.
+    /// </summary>
+    public float Watts { get; init; }
     /// <summary>
     /// The tyre's grip factor on top of the ground's (1: an ordinary tyre).
     /// </summary>
@@ -1031,13 +1135,19 @@ public sealed record EngineSoundDefinition(float IdleRpm, float MaxRpm)
     /// How far it is heard (units; full at the vehicle, falling linearly to silence there): a big engine carries farther.
     /// </summary>
     public float Reach { get; init; } = 1000;
+    /// <summary>
+    /// The turns of its crank or its shaft for one turn of its driven wheels or its rotor (0: an engine with gears, a clutch and an idle), for
+    /// one that turns only with them: a steam engine, a motor. It stands when they do, so its idle rpm may be 0.
+    /// </summary>
+    public float Direct { get; init; }
 
     /// <summary>
     /// What is wrong with it, or null.
     /// </summary>
-    internal string? Problem() => IdleRpm > 0 && MaxRpm > IdleRpm && Reach > 0 && Enum.IsDefined(Kind)
+    internal string? Problem() => (IdleRpm > 0 || IdleRpm == 0 && Direct > 0) && MaxRpm > IdleRpm && Reach > 0 && Enum.IsDefined(Kind)
+            && Direct >= 0 && float.IsFinite(Direct)
         ? null
-        : "An engine sound needs a positive idle rpm under its top rpm, a positive reach and a known kind.";
+        : "An engine sound needs a positive idle rpm (0 only for a direct one) under its top rpm, a positive reach and a known kind.";
 }
 
 /// <summary>
@@ -1086,6 +1196,11 @@ public sealed record ExhaustPipe(Vector3 Position, Vector3 Direction)
     /// across), a ship's funnel takes several.
     /// </summary>
     public float Scale { get; init; } = 1;
+    /// <summary>
+    /// Whether a steam engine's used steam leaves here, a puff a beat (<see cref="SteamPlant.Beats"/>) and wisps at rest; else the smoke of the
+    /// engine or of the boiler's fire.
+    /// </summary>
+    public bool Steam { get; init; }
 }
 
 /// <summary>
@@ -1223,16 +1338,39 @@ public sealed record ComponentDefinition(string Id)
     /// </summary>
     public float FuelCargo { get; init; }
     /// <summary>
+    /// The litres of water it holds, and the kilograms of carbon: a steam engine's stores (<see cref="SteamPlant"/>), added to the vehicle's
+    /// <see cref="VehicleDefinition.WaterCapacity"/> and <see cref="VehicleDefinition.CarbonCapacity"/>. Kept in its item as <see cref="Fuel"/>
+    /// is. A component is a store of one kind only, of these, fuel, fuel cargo and a <see cref="Battery"/>; a vehicle whose engine doesn't use
+    /// that kind carries it for others.
+    /// </summary>
+    public float Water { get; init; }
+    public float Carbon { get; init; }
+    /// <summary>
+    /// The kilowatt hours a battery holds: an electric drive's store (<see cref="ElectricDrive"/>), added to the vehicle's
+    /// <see cref="VehicleDefinition.BatteryCapacity"/>. Its charge is its item's, as a tank's fuel is, and weighs nothing. It has no switches.
+    /// </summary>
+    public float Battery { get; init; }
+    /// <summary>
+    /// The most electricity a battery charges with (units: 1 for an hour of 3600 s is 1 kWh; 0: it can't be charged on the vehicle). Only with
+    /// <see cref="Battery"/>.
+    /// </summary>
+    public float ChargeRate { get; init; }
+    /// <summary>
+    /// What it holds when full, of whichever kind: its item's charges (0: it is no store).
+    /// </summary>
+    internal float Holds => Fuel + FuelCargo + Water + Carbon + Battery;
+    /// <summary>
     /// Whether any number of workers may pour into and take from the fuel it adds (its <see cref="Fuel"/> or its <see cref="FuelCargo"/>)
     /// at once, and each twice as fast, else one at a time: makes that pool of the vehicle shared (<see cref="VehicleDefinition.FuelShared"/>,
-    /// <see cref="VehicleDefinition.FuelCargoShared"/>).
+    /// <see cref="VehicleDefinition.FuelCargoShared"/>). The same for its <see cref="Water"/> and its <see cref="Carbon"/>
+    /// (<see cref="VehicleDefinition.WaterShared"/>, <see cref="VehicleDefinition.CarbonShared"/>).
     /// </summary>
     public bool FuelShared { get; init; }
     /// <summary>
     /// The switches its tank starts with where it is installed (<see cref="FuelTap"/>, <see cref="Vehicle.Taps"/>; the player switches them):
-    /// whether the engine burns its fuel (on by default; a regular tank's only, off makes it a store that workers move fuel out of), whether
+    /// whether the engine burns its fuel (on by default; not a transport tank's, off makes it a store that workers move fuel out of), whether
     /// workers may take its fuel for other tanks (off by default; on for a tank meant to be drawn from, such as a transport tank), and whether
-    /// they refuel it (on by default). Only for a tank.
+    /// they refuel it (on by default). Only for a tank, or a store of water or carbon.
     /// </summary>
     public bool FuelUsed { get; init; } = true;
     public bool FuelGives { get; init; }
@@ -1326,6 +1464,10 @@ public sealed record ComponentDefinition(string Id)
         if (!(Fuel >= 0) || !float.IsFinite(Fuel) || !(FuelCargo >= 0) || !float.IsFinite(FuelCargo) || !(Burn >= 0) || !float.IsFinite(Burn))
             return "A component's fuel, fuel cargo and burn cannot be negative.";
         if (Fuel > 0 && FuelCargo > 0) return "A tank holds regular fuel or transport fuel, not both.";
+        if (new[] { Water, Carbon, Battery, ChargeRate }.Any(f => !(f >= 0) || !float.IsFinite(f)))
+            return "A component's water, carbon, battery and charge rate cannot be negative.";
+        if (new[] { Fuel + FuelCargo, Water, Carbon, Battery }.Count(f => f > 0) > 1) return "A component holds one kind of store: fuel, water, carbon or charge.";
+        if (ChargeRate > 0 && !(Battery > 0)) return "Only a battery has a charge rate.";
         if (Seats.Any(s => s.Driver)) return "A component's seat cannot be the driver's.";
         if (Weapon?.Problem() is { } weaponProblem) return weaponProblem;
         if (WeaponStationDefinition.Problem(Weapons, Seats, Slots) is { } stationProblem) return stationProblem;
@@ -1343,7 +1485,8 @@ public sealed record ComponentDefinition(string Id)
     {
         if (Slots.Any(s => string.IsNullOrWhiteSpace(s.Id) || s.Id.Contains('/')) || Slots.DistinctBy(s => s.Id).Count() != Slots.Count)
             return "Every slot of a component needs an id of its own, without a '/'.";
-        if (Slots.Any(s => s.Required || s.Stock is not null)) return "A component's slot is never required and has no stock component.";
+        if (Slots.Any(s => s.Required || s.OneOf is not null || s.Stock is not null))
+            return "A component's slot is never required, nor one of several that are, and has no stock component.";
 
         return Slots.Select(s => s.Problem()).FirstOrDefault(p => p is not null);
     }
@@ -1402,6 +1545,11 @@ public sealed record SlotDefinition(string Id)
     /// Whether the vehicle is inoperable without a component here (<see cref="VehicleDefinition.Operable"/>).
     /// </summary>
     public bool Required { get; init; }
+    /// <summary>
+    /// A name of the mod's that this slot shares with others of the vehicle's own of which at least one must be filled for it to work (null: none):
+    /// a motor at the front or at the rear axle.
+    /// </summary>
+    public string? OneOf { get; init; }
     /// <summary>
     /// The component a new vehicle has here (null: the slot starts empty).
     /// </summary>
@@ -1554,6 +1702,7 @@ public sealed record SlotDefinition(string Id)
             return $"A slot is 1 to {ComponentDefinition.MaxWidth} cells wide and 1 to {ComponentDefinition.MaxHeight} high.";
         if (Smaller.Any(s => s.Width < 1 || s.Height < 1 || s.Width > Width || s.Height > Height))
             return "A slot's smaller footprints are at least a cell and within its own size.";
+        if (OneOf is not null && (string.IsNullOrWhiteSpace(OneOf) || Required)) return "A slot that is one of several needs their name, and is not required itself.";
         if (!(Rotation.LengthSquared() > 0) || !float.IsFinite(Mount.LengthSquared())) return "A slot's mount needs a finite place and a turn.";
         if (Point is { } point && !float.IsFinite(point.LengthSquared()) || Box is { } box && !float.IsFinite(box.LengthSquared()))
             return "A slot's install point and its box need finite places on the picture.";
@@ -2367,13 +2516,13 @@ public sealed record VehicleDefinition(string Id)
     public float DesignLoad { get; init; }
     /// <summary>
     /// The mass it is laden with by design, what the springs, brakes, buoyancy and the top speed are set for: <see cref="Mass"/>,
-    /// <see cref="DesignLoad"/> and its tanks full (<see cref="FuelMass"/>).
+    /// <see cref="DesignLoad"/> and its tanks, water and carbon stores full (<see cref="FuelMass"/>).
     /// </summary>
     public float DesignMass => Mass + DesignLoad + FuelMass;
     /// <summary>
-    /// A litre of fuel's mass (kg).
+    /// A litre of fuel's mass and a litre of water's (kg).
     /// </summary>
-    public const float FuelDensity = 0.8f;
+    public const float FuelDensity = 0.8f, WaterDensity = 1;
     /// <summary>
     /// The litres of fuel its tanks hold: as the mod gives it, the chassis' own; as a vehicle has it (<see cref="WithInstalled"/>), with
     /// every installed component's <see cref="ComponentDefinition.Fuel"/>.
@@ -2388,17 +2537,47 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float Burn { get; init; }
     /// <summary>
-    /// The chassis' own multiplier on what its engine burns (1: as the engine's figure).
+    /// The chassis' own multiplier on what its engine burns (1: as the engine's figure), or uses of water, carbon or charge.
     /// </summary>
     public float FuelUse { get; init; } = 1;
     /// <summary>
-    /// Whether it needs fuel: an engine's that burns some. Without fuel its engine does not run (<see cref="Vehicle.Dry"/>).
+    /// Whether it needs fuel: an engine's that burns some (steam engines and electric drives burn none). Without fuel its engine does not run
+    /// (<see cref="Vehicle.Dry"/>).
     /// </summary>
-    public bool Fuelled => Burn > 0 && Power.Source == PowerSource.Engine;
+    public bool Fuelled => Burn > 0 && Power is { Source: PowerSource.Engine, Steam: null, Electric: null };
     /// <summary>
-    /// The mass of its tanks' fuel when they are full (kg).
+    /// How many kinds of store its engine works on (<see cref="Feed"/>): fuel, or water and carbon, or its batteries; none for one that burns
+    /// nothing or is driven by muscle.
     /// </summary>
-    public float FuelMass => FuelCapacity * FuelDensity;
+    internal int Feeds => Power.Source != PowerSource.Engine ? 0 : Power.Steam is not null ? 2 : Power.Electric is not null || Burn > 0 ? 1 : 0;
+    /// <summary>
+    /// What its engine uses of the <paramref name="index"/>th kind of store it works on (<see cref="Feeds"/>).
+    /// </summary>
+    internal EngineFeed Feed(int index)
+    {
+        float kilowatts = Power.Watts / 1000;
+        return Power switch
+        {
+            { Steam: { } steam } when index == 0 => new EngineFeed(FuelPool.Water, steam.Water * kilowatts * FuelUse, steam.WaterIdle),
+            { Steam: { } steam } => new EngineFeed(FuelPool.Carbon, steam.Carbon * kilowatts * FuelUse, steam.CarbonIdle),
+            { Electric: { } electric } => new EngineFeed(FuelPool.Battery, kilowatts / electric.Efficiency * FuelUse, 0),
+            _ => new EngineFeed(FuelPool.Tanks, Burn * FuelUse, VehicleFuel.IdleShare),
+        };
+    }
+    /// <summary>
+    /// The mass of what its stores hold for an engine when they are full: fuel, water, carbon (kg). A battery's charge weighs nothing.
+    /// </summary>
+    public float FuelMass => FuelCapacity * FuelDensity + WaterCapacity * WaterDensity + CarbonCapacity;
+    /// <summary>
+    /// The litres of water, the kilograms of carbon and the kilowatt hours its stores hold together, and the most electricity its batteries
+    /// charge with (units), as a vehicle has it (<see cref="WithInstalled"/>): every installed component's
+    /// (<see cref="ComponentDefinition.Water"/>, <see cref="ComponentDefinition.Carbon"/>, <see cref="ComponentDefinition.Battery"/>,
+    /// <see cref="ComponentDefinition.ChargeRate"/>). A chassis has no such store of its own: as the mod gives it they are 0.
+    /// </summary>
+    public float WaterCapacity { get; init; }
+    public float CarbonCapacity { get; init; }
+    public float BatteryCapacity { get; init; }
+    public float ChargeRate { get; init; }
     /// <summary>
     /// The litres of fuel it carries as cargo (transport tanks): as the mod gives it, the chassis' own; as a vehicle has it, with every
     /// installed component's <see cref="ComponentDefinition.FuelCargo"/>. Its engine never burns it, workers refuel it and draw from it as its
@@ -2413,9 +2592,15 @@ public sealed record VehicleDefinition(string Id)
     public bool FuelShared { get; init; }
     public bool FuelCargoShared { get; init; }
     /// <summary>
-    /// The slots whose installed component is a tank, with what it holds and the switches it starts with (as a vehicle has it,
-    /// <see cref="WithInstalled"/>; none as the mod gives it): the tanks the player sets the switches of (<see cref="Vehicle.Taps"/>). The
-    /// chassis' own tank is no slot's and has no item: refuelled, never drawn from, burnt last (<see cref="FuelTanks"/>).
+    /// The same for its water and its carbon (as a vehicle has it: where any component that adds to them is <see cref="ComponentDefinition.FuelShared"/>).
+    /// </summary>
+    public bool WaterShared { get; init; }
+    public bool CarbonShared { get; init; }
+    /// <summary>
+    /// The slots whose installed component is a store (a tank, one of water or carbon, a battery), with what it holds and the switches it starts
+    /// with (as a vehicle has it, <see cref="WithInstalled"/>; none as the mod gives it): the stores the player sets the switches of
+    /// (<see cref="Vehicle.Taps"/>). The chassis' own tank is no slot's and has no item: refuelled, never drawn from, burnt last
+    /// (<see cref="FuelTanks"/>).
     /// </summary>
     public IReadOnlyList<FuelSlot> FuelSlots { get; init; } = [];
     /// <summary>
@@ -2665,8 +2850,8 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public float Resistance { get; init; }
     /// <summary>
-    /// A ground vehicle's gearing (null: none, the drive as <see cref="Gearing"/>'s defaults without a cap): set by an installed
-    /// component's <see cref="ComponentDefinition.Gearing"/>.
+    /// A ground vehicle's gearing (null: none, the drive as <see cref="Gearing"/>'s defaults without a cap): the chassis' own, or an
+    /// installed component's <see cref="ComponentDefinition.Gearing"/> instead.
     /// </summary>
     public Gearing? Gearing { get; init; }
     /// <summary>
@@ -2682,11 +2867,12 @@ public sealed record VehicleDefinition(string Id)
     /// </summary>
     public IReadOnlyDictionary<string, ComponentDefinition> Installed { get; init; } = new Dictionary<string, ComponentDefinition>();
     /// <summary>
-    /// The required slots that are empty (<see cref="WithInstalled"/>).
+    /// The required slots that are empty, and every slot of those of which one must be filled where none is (<see cref="SlotDefinition.OneOf"/>;
+    /// <see cref="WithInstalled"/>).
     /// </summary>
     public IReadOnlyList<SlotDefinition> Missing { get; init; } = [];
     /// <summary>
-    /// Whether it works: no required slot is empty. One that does not is still a vehicle (its seats and its storage are used, it
+    /// Whether it works: nothing is <see cref="Missing"/>. One that does not is still a vehicle (its seats and its storage are used, it
     /// is struck and repaired), but it takes no drive: its engine does not start and it goes nowhere.
     /// </summary>
     public bool Operable => Missing.Count == 0;
@@ -2857,7 +3043,8 @@ public sealed record VehicleDefinition(string Id)
     /// <see cref="Kept"/>'s). First what the components are (each tuned by its fittings, <see cref="ComponentDefinition.Tune"/>, and
     /// as its slot has it, <see cref="SlotDefinition.Adapt"/> and <see cref="SlotDefinition.AdaptBeside"/>), the slots in their order: their weights
     /// added to the mass, their <see cref="ComponentDefinition.Watts"/> to the power, their <see cref="ComponentDefinition.Fuel"/> and
-    /// <see cref="ComponentDefinition.Burn"/> to the tanks and the burn, the most powerful one's engine sound, their
+    /// <see cref="ComponentDefinition.Burn"/> to the tanks and the burn, what they hold of water, carbon and charge to those stores, the most
+    /// powerful one's engine sound, their
     /// seats after the vehicle's own, their meshes at the mounts, the first inventory instead of the vehicle's and their ammo stores joined to its own. Then what
     /// they do, again in the slots' order: each component's <see cref="ComponentDefinition.Apply"/> and its slot's
     /// <see cref="SlotDefinition.Fit"/> and its fittings' <see cref="ComponentDefinition.Apply"/>, or an empty slot's
@@ -2881,7 +3068,7 @@ public sealed record VehicleDefinition(string Id)
         {
             if (!kept.TryGetValue(slot.Id, out var given))
             {
-                if (slot.Required) missing.Add(slot);
+                if (slot.Required || slot.OneOf is { } several && !bare.Slots.Any(s => s.OneOf == several && kept.ContainsKey(s.Id))) missing.Add(slot);
                 continue;
             }
 
@@ -2905,9 +3092,17 @@ public sealed record VehicleDefinition(string Id)
                 FuelCargoCapacity = d.FuelCargoCapacity + component.FuelCargo,
                 FuelShared = d.FuelShared || component.Fuel > 0 && component.FuelShared,
                 FuelCargoShared = d.FuelCargoShared || component.FuelCargo > 0 && component.FuelShared,
-                FuelSlots = component.Fuel > 0 || component.FuelCargo > 0
-                    ? [.. d.FuelSlots, new FuelSlot(slot.Id, component.Id, component.Fuel, component.FuelCargo,
-                        new FuelTap(component.Fuel > 0 && component.FuelUsed, component.FuelGives, component.FuelTakes))]
+                WaterCapacity = d.WaterCapacity + component.Water,
+                CarbonCapacity = d.CarbonCapacity + component.Carbon,
+                BatteryCapacity = d.BatteryCapacity + component.Battery,
+                ChargeRate = d.ChargeRate + component.ChargeRate,
+                WaterShared = d.WaterShared || component.Water > 0 && component.FuelShared,
+                CarbonShared = d.CarbonShared || component.Carbon > 0 && component.FuelShared,
+                FuelSlots = component.Holds > 0
+                    ? [.. d.FuelSlots, new FuelSlot(slot.Id, component.Id, component.Fuel, component.FuelCargo, FuelTanks.DefaultOf(component))
+                    {
+                        Water = component.Water, Carbon = component.Carbon, Battery = component.Battery, ChargeRate = component.ChargeRate,
+                    }]
                     : d.FuelSlots,
                 Burn = d.Burn + component.Burn,
                 Power = component.Watts > 0 && d.Power.Source == PowerSource.Engine
@@ -3144,6 +3339,12 @@ public sealed record VehicleDefinition(string Id)
                 + "and no negative damage.";
         if (Operable && (Power.Source == PowerSource.Engine ? !(Power.Watts > 0) : !(Power.Efficiency > 0))) return "The power must be positive.";
         if (!(Power.Generates >= 0) || !(Power.UnitWatts >= 0)) return "A generator's output and its cost cannot be negative.";
+        if (Power.Problem() is { } powerProblem) return powerProblem;
+        if (Burn > 0 && (Power.Steam is not null || Power.Electric is not null)) return "A steam engine and an electric drive burn no fuel.";
+        if (Wheels.Any(w => !(w.Watts >= 0) || !float.IsFinite(w.Watts))) return "A wheel's own power cannot be negative.";
+        if (Wheels.Any(w => w.Watts > 0 && !w.Driven)) return "A wheel with power of its own must be driven.";
+        if (Wheels.Sum(w => w.Watts) is > 0 and var motors && (Power.Source != PowerSource.Engine || motors > Power.Watts * 1.001f))
+            return "The wheels' own power is part of an engine's: together it can't be more.";
 
         return Medium switch
         {
@@ -3213,6 +3414,8 @@ public sealed record VehicleDefinition(string Id)
             || !float.IsFinite(Burn))
             return "The fuel capacity, the fuel cargo capacity and the burn cannot be negative.";
         if (!(FuelUse > 0) || !float.IsFinite(FuelUse)) return "The fuel use must be positive.";
+        if (!Held(WaterCapacity, s => s.Water) || !Held(CarbonCapacity, s => s.Carbon) || !Held(BatteryCapacity, s => s.Battery) || !Held(ChargeRate, s => s.ChargeRate))
+            return "Water, carbon and charge are held by components only: the chassis has no store of its own for them.";
         if (BuiltInTanks.Count > 0 && (BuiltInTanks.Any(t => string.IsNullOrWhiteSpace(t.Name) || !(t.Capacity > 0) || !float.IsFinite(t.Capacity)
                 || !float.IsFinite(t.Position.LengthSquared()))
             || !(MathF.Abs(BuiltInTanks.Sum(t => t.Capacity) - FuelTanks.Own(this, FuelPool.Tanks)) < 0.5f)))
@@ -3227,6 +3430,8 @@ public sealed record VehicleDefinition(string Id)
             return "An exhaust smoke needs positive sizes, an idle density from 0 to 1, a puff of 0 or more and a tint from 0 to 4.";
 
         return WeaponStationDefinition.Problem(Bare.Weapons, Bare.Seats, Bare.Slots);
+
+        bool Held(float capacity, Func<FuelSlot, float> of) => MathF.Abs(capacity - FuelSlots.Sum(of)) < 0.01f;
     }
 
     /// <summary>
@@ -3243,7 +3448,8 @@ public sealed record VehicleDefinition(string Id)
         if (Balance is null && Wheels.Count < 3) return "A ground vehicle needs at least three wheels.";
         if (Balance is not null && (Wheels.Count < 2 || Skid is not null)) return "A balanced vehicle needs at least two wheels and steers by them.";
         if (Balance?.Problem() is { } balanceProblem) return balanceProblem;
-        if (!Wheels.Any(w => w.Driven)) return "No wheel is driven.";
+        // One whose axles are driven by what lies in its slots has none driven without it.
+        if (Operable && !Wheels.Any(w => w.Driven)) return "No wheel is driven.";
         if (Wheels.Any(w => !(w.Radius > 0) || !(w.Travel > 0) || !(w.Frequency > 0) || !(w.Share > 0))) return "A wheel's radius, travel, frequency and share must be positive.";
         if (Drivetrain is { } drivetrain && (string.IsNullOrWhiteSpace(drivetrain.Mesh) || !(drivetrain.Radius > 0)))
             return "A drivetrain needs a mesh and a positive radius.";

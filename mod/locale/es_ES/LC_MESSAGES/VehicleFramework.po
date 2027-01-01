@@ -492,8 +492,8 @@ msgstr "Sistemas"
 msgid "- Engines, tires, armor and weapons are items, changed in the vehicle's window."
 msgstr "- Motores, neumáticos, blindaje y armas son objetos: cámbialos en la ventana del vehículo."
 
-msgid "- Engines burn fuel: refuel a vehicle with the game's Fuel items."
-msgstr "- Los motores gastan combustible: reposta los vehículos con el combustible del juego."
+msgid "- Combustion engines burn fuel: refuel a vehicle with the game's Fuel items."
+msgstr "- Los motores de combustión gastan combustible: reposta con el combustible del juego."
 
 msgid "- A running engine makes electricity for lamps, weapons and buildings on a deck."
 msgstr "- Un motor en marcha da electricidad a lámparas, armas y edificios de la cubierta."
@@ -908,3 +908,302 @@ msgstr "Vehículos del escuadrón: todos suben"
 
 msgid "Squad's vehicles: select all drivers"
 msgstr "Vehículos del escuadrón: seleccionar a todos los conductores"
+
+msgid "{1} can't move: it is out of water."
+msgstr "{1} no puede moverse: se ha quedado sin agua."
+
+msgid "{1} can't move: it is out of water in the tanks its engine uses."
+msgstr "{1} no puede moverse: no le queda agua en los depósitos que usa su motor."
+
+msgid "{1} can't move: it is out of carbon."
+msgstr "{1} no puede moverse: se ha quedado sin carbono."
+
+msgid "{1} can't move: it is out of carbon in the stores its engine uses."
+msgstr "{1} no puede moverse: no le queda carbono en los depósitos que usa su motor."
+
+msgid "{1} can't move: it has no battery."
+msgstr "{1} no puede moverse: no tiene batería."
+
+msgid "{1} can't move: its battery is empty."
+msgstr "{1} no puede moverse: tiene la batería vacía."
+
+msgid "{1} or {2}"
+msgstr "{1} o {2}"
+
+msgid "The convoy stopped: {1} is out of water."
+msgstr "El convoy se ha detenido: {1} se ha quedado sin agua."
+
+msgid "The flight stopped: {1} is out of water."
+msgstr "El vuelo se ha detenido: {1} se ha quedado sin agua."
+
+msgid "The convoy stopped: {1} is out of carbon."
+msgstr "El convoy se ha detenido: {1} se ha quedado sin carbono."
+
+msgid "The flight stopped: {1} is out of carbon."
+msgstr "El vuelo se ha detenido: {1} se ha quedado sin carbono."
+
+msgid "The convoy stopped: the battery of {1} is empty."
+msgstr "El convoy se ha detenido: la batería de {1} está vacía."
+
+msgid "The flight stopped: the battery of {1} is empty."
+msgstr "El vuelo se ha detenido: la batería de {1} está vacía."
+
+msgid "{1} gets up steam and sets off in {2}."
+msgstr "{1} está calentando la caldera y sale en {2}."
+
+msgid "{1} gets up steam: the convoy sets off in {2}."
+msgstr "{1} está calentando la caldera: el convoy sale en {2}."
+
+msgid "{1} gets up steam: ready in {2}."
+msgstr "{1} está calentando la caldera: listo en {2}."
+
+msgid "{1} has no battery to charge."
+msgstr "{1} no tiene ninguna batería que cargar."
+
+msgid "{1} can only be plugged in when it stands still."
+msgstr "{1} solo se puede enchufar cuando está detenido."
+
+msgid "{1} can't be charged from a town: this version of the game doesn't let it."
+msgstr "{1} no se puede cargar desde una ciudad: esta versión del juego no lo permite."
+
+msgid "{1} can only be plugged in where there is a generator: in a town, an outpost or on the deck of a vehicle."
+msgstr "{1} solo se puede enchufar donde haya un generador: en una ciudad, en un puesto avanzado o en la cubierta de un vehículo."
+
+msgid "{1} came unplugged: there is no electricity here any more."
+msgstr "{1} se ha desenchufado: aquí ya no hay electricidad."
+
+msgid "{1} is plugged in: unplug it first."
+msgstr "{1} está enchufado: desenchúfalo primero."
+
+msgid "The convoy stopped: {1} is plugged in."
+msgstr "El convoy se ha detenido: {1} está enchufado."
+
+msgid "The flight stopped: {1} is plugged in."
+msgstr "El vuelo se ha detenido: {1} está enchufado."
+msgid "Refilling boilers"
+msgstr "Rellenando calderas"
+
+msgid "Refilling water"
+msgstr "Rellenando agua"
+
+msgid "Refilling carbon"
+msgstr "Rellenando carbono"
+
+msgid "Drawing water"
+msgstr "Sacando agua"
+
+msgid "Taking carbon"
+msgstr "Sacando carbono"
+
+msgid "No water for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "No hay agua para {1}: ni encima, ni en su almacén, ni en un vehículo parado cerca."
+
+msgid "No carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "No hay carbono para {1}: ni encima, ni en su almacén, ni en un vehículo parado cerca."
+
+msgid "No water or carbon for {1}: none carried, in its storage or in a vehicle standing near."
+msgstr "No hay agua ni carbono para {1}: ni encima, ni en su almacén, ni en un vehículo parado cerca."
+
+msgid "Somebody is refilling {1} already."
+msgstr "Alguien ya está rellenando {1}."
+
+msgid "{1}'s stores that lack water or carbon do not take any."
+msgstr "Los depósitos de {1} a los que les falta agua o carbono no reciben nada."
+
+msgid "{1}'s stores that lack water or carbon take only what is spare, and other vehicles still need it."
+msgstr "Los depósitos de {1} a los que les falta agua o carbono solo reciben lo sobrante, y otros vehículos aún lo necesitan."
+
+msgid "Drawing water needs a driver."
+msgstr "Para tomar agua hace falta un conductor."
+
+msgid "Water can only be drawn when the vehicle stands still."
+msgstr "Solo se puede tomar agua con el vehículo detenido."
+
+msgid "The vehicle has no water tank."
+msgstr "El vehículo no tiene depósito de agua."
+
+msgid "The vehicle's water tanks are full."
+msgstr "Los depósitos de agua del vehículo están llenos."
+
+msgid "The vehicle's water tanks that lack water do not take any."
+msgstr "Los depósitos del vehículo a los que les falta agua no la reciben."
+
+msgid "There is no open water at least 0.3 m deep within 1 m of the vehicle."
+msgstr "No hay agua abierta de al menos 0,3 m de profundidad a menos de 1 m del vehículo."
+
+msgid "The water is more than 5 m below the vehicle."
+msgstr "El agua está a más de 5 m por debajo del vehículo."
+
+msgid "The water here is acid."
+msgstr "El agua de aquí es ácida."
+
+msgid "Water"
+msgstr "Agua"
+
+msgid "Carbon"
+msgstr "Carbono"
+
+msgid "Charge"
+msgstr "Carga"
+
+msgid "Water tank"
+msgstr "Depósito de agua"
+
+msgid "Carbon bunker"
+msgstr "Depósito de carbono"
+
+msgid "Battery"
+msgstr "Batería"
+
+msgid "Water tanks"
+msgstr "Depósitos de agua"
+
+msgid "Carbon bunkers"
+msgstr "Depósitos de carbono"
+
+msgid "{1} / {2} kg"
+msgstr "{1} / {2} kg"
+
+msgid "{1} / {2} kWh"
+msgstr "{1} / {2} kWh"
+
+msgid "{1} kWh"
+msgstr "{1} kWh"
+
+msgid "{1} kW"
+msgstr "{1} kW"
+
+msgid "{1} kg/h"
+msgstr "{1} kg/h"
+
+msgid "{1} kg/100 km"
+msgstr "{1} kg/100 km"
+
+msgid "{1} kWh/100 km"
+msgstr "{1} kWh/100 km"
+
+msgid "drive {1} kW, on board {2} kW"
+msgstr "motor {1} kW, a bordo {2} kW"
+
+msgid "runs out first"
+msgstr "se acaba primero"
+
+msgid "{1} more"
+msgstr "{1} más"
+
+msgid "Boiler"
+msgstr "Caldera"
+
+msgid "{1} °C"
+msgstr "{1} °C"
+
+msgid "Cold"
+msgstr "Fría"
+
+msgid "Heating up, {1} left"
+msgstr "Calentando, quedan {1}"
+
+msgid "Cooling"
+msgstr "Enfriándose"
+
+msgid "Keep steam up"
+msgstr "Mantener la presión"
+
+msgid "Stop keeping steam up"
+msgstr "Dejar de mantener la presión"
+
+msgid "{1} kg of carbon an in-game hour"
+msgstr "{1} kg de carbono por hora de juego"
+
+msgid "{1}: the fire stays lit with no driver. {2}: the boiler uses this store. {3}: workers may take from it for other stores. {4}: workers fill it, with {3} on only from what is spare."
+msgstr "{1}: el fuego sigue encendido sin conductor. {2}: la caldera usa este depósito. {3}: los trabajadores pueden sacar de él para otros depósitos. {4}: los trabajadores lo rellenan, con {3} solo con lo sobrante."
+
+msgid "{1}, charges with up to {2}"
+msgstr "{1}, carga con hasta {2}"
+
+msgid "Charging"
+msgstr "Carga"
+
+msgid "Plugged in"
+msgstr "Enchufado en"
+
+msgid "Full in"
+msgstr "Llena en"
+
+msgid "{1} in-game hours"
+msgstr "{1} horas de juego"
+
+msgid "It can be plugged in here: {1}."
+msgstr "Se puede enchufar aquí: {1}."
+
+msgid "Its batteries are full."
+msgstr "Las baterías están llenas."
+
+msgid "All it gets is used on board."
+msgstr "Todo lo que recibe se gasta a bordo."
+
+msgid "It gets nothing yet: {1} charges its own batteries first."
+msgstr "Aún no recibe nada: {1} carga antes sus propias baterías."
+
+msgid "It gets nothing: {1} has no electricity to spare."
+msgstr "No recibe nada: a {1} no le sobra electricidad."
+
+msgid "From its batteries"
+msgstr "De las baterías"
+
+msgid "By revs"
+msgstr "Por revoluciones"
+
+msgid "Steam: kept up. The fire stays lit with no driver."
+msgstr "Presión: se mantiene. El fuego sigue encendido sin conductor."
+
+msgid "Steam: not kept up. With no driver the fire goes out."
+msgstr "Presión: no se mantiene. Sin conductor, el fuego se apaga."
+
+msgid "Drawing water: on."
+msgstr "Toma de agua: en marcha."
+
+msgid "Drawing water: off."
+msgstr "Toma de agua: parada."
+
+msgid "Draw water"
+msgstr "Tomar agua"
+
+msgid "Stop drawing water"
+msgstr "Dejar de tomar agua"
+
+msgid "Plug: in."
+msgstr "Enchufe: conectado."
+
+msgid "Plug: out."
+msgstr "Enchufe: desconectado."
+
+msgid "Plug in"
+msgstr "Enchufar"
+
+msgid "Unplug"
+msgstr "Desenchufar"
+
+msgid "Refill water and carbon"
+msgstr "Rellenar agua y carbono"
+
+msgid "Gives what it holds when fitted"
+msgstr "Da su contenido al instalarse"
+
+msgid "Takes nothing when fitted"
+msgstr "No recibe nada al instalarse"
+
+msgid "Full charge"
+msgstr "Carga completa"
+
+msgid "{1} at best"
+msgstr "{1} como mínimo"
+
+msgid "- Steam vehicles run on the game's Water and Carbon items, and can draw water from a lake. Get in and wait until the boiler is hot."
+msgstr "- Los vehículos de vapor usan el agua y el carbono del juego y pueden tomar agua de un lago. Sube y espera a que se caliente la caldera."
+
+msgid "- Electric vehicles run on batteries: plug them in at a town or an outpost with electricity to spare. Plugged in, they don't move."
+msgstr "- Los vehículos eléctricos van con baterías: enchúfalos en una ciudad o un puesto avanzado donde sobre electricidad. Enchufados no se mueven."
+
+msgid "Charging vehicles"
+msgstr "Carga de vehículos"

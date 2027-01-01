@@ -7,8 +7,8 @@ namespace VehicleFramework.Vehicles;
 /// The spot a plan really heads for: the goal as it was given when the vehicle (its whole convoy) fits there on
 /// ground it can stand on, else the nearest spot round it where it does. A goal set on the map lands on a mountain top, in a rock or in
 /// a lake as often as not, and the plan then had nowhere to end. Nor does it end under another vehicle's body or on another's spot
-/// (<see cref="RoutePlanner.Ask.Taken"/>). A walker stands on any slope its map leaves open and needs room only from what stands there. Whether
-/// the spot can be reached is the plan's to find out.
+/// (<see cref="RoutePlanner.Ask.Taken"/>). A walker stands on any slope its map leaves open and needs room only from what stands there. A vehicle
+/// that draws water, sent to the water, goes where it can (<see cref="Shore"/>). Whether the spot can be reached is the plan's to find out.
 /// </summary>
 internal static class GoalFit
 {
@@ -37,7 +37,7 @@ internal static class GoalFit
             map.Read(x0, z0, side, costs, heights, types, sheer);
             // One that wades (a walker) stands in the water its map leaves open.
             var clear = Clearance(costs, heights, types, side, map.Feet is null ? climb : null, sheer, map.Depth > GroundMap.Deep, Blocked(blocks, x0, z0, side));
-            var led = map.Feet is null ? null : Led(costs, side, from is { } start ? (GroundMap.CellOf(start.X) - x0, GroundMap.CellOf(start.Z) - z0) : null);
+            var led = map.Feet is null ? null : Led([.. costs.Select(c => c != GroundMap.Closed)], side, 0, from is { } start ? (GroundMap.CellOf(start.X) - x0, GroundMap.CellOf(start.Z) - z0) : null);
 
             // The fitting cell nearest the middle.
             int best = -1;
@@ -63,6 +63,84 @@ internal static class GoalFit
     }
 
     /// <summary>
+    /// How near the spot its front stops at the water deep enough for a vehicle that draws lies (units): it reaches
+    /// <see cref="VehicleWater.Reach"/> past itself, and does not stop on the spot.
+    /// </summary>
+    const float DrawsWithin = 5;
+    /// <summary>
+    /// The places looked at along a cell's side for the spot: a steep bank has the depths for it within less than a cell.
+    /// </summary>
+    const int CellParts = 4;
+
+    /// <summary>
+    /// Where a vehicle that draws water, sent to the water (<paramref name="goal"/>: some within <paramref name="room"/> of it), goes on to from
+    /// <paramref name="start"/>, the end of its way there as any other's: the spot nearest the goal where its front has water to draw in reach and none
+    /// deeper than <see cref="GroundMap.Wade"/> under it, within <paramref name="half"/> its width. Only where it gets to, and back from: over ground with
+    /// its body's room off what stands there and off dry slopes steeper than it drives up, and through no deeper water. Null: the goal is not at the
+    /// water, or there is no such spot.
+    /// </summary>
+    public static Vector3? Shore(GroundMap map, Vector3 goal, Vector3 start, float room, float[] climb, IReadOnlyList<GroundPaths.Block> blocks, float half)
+    {
+        if (Deepest(map, goal.X, goal.Z, room) <= 0) return null;
+
+        float need = (half + GroundPaths.Margin) / GroundMap.Cell + 0.5f;
+        int offX = GroundMap.CellOf(start.X) - GroundMap.CellOf(goal.X), offZ = GroundMap.CellOf(start.Z) - GroundMap.CellOf(goal.Z);
+        // The first window that holds the start, and one farther.
+        foreach (int reach in Reaches.Where(r => r > Math.Max(Math.Abs(offX), Math.Abs(offZ))).Take(2))
+        {
+            int side = 2 * reach + 1, x0 = GroundMap.CellOf(goal.X) - reach, z0 = GroundMap.CellOf(goal.Z) - reach;
+            var costs = new byte[side * side];
+            var heights = new float[side * side];
+            var types = new byte[side * side];
+            var sheer = new bool[side * side];
+            map.Read(x0, z0, side, costs, heights, types, sheer);
+            for (int c = side + 1; c < side * (side - 1) - 1; c++)
+                if (types[c] != (byte)GroundType.Water && Steeper(heights, side, c, climb[types[c]])) costs[c] = GroundMap.Closed;
+
+            var clear = Clearance(costs, heights, types, side, null, sheer, true, Blocked(blocks, x0, z0, side));
+            bool[] open = [.. clear.Select((free, c) => free >= need && WorldWater.Height - heights[c] <= GroundMap.Wade)];
+            int Off(int c, int x, int z) => (c % side - x) * (c % side - x) + (c / side - z) * (c / side - z);
+            int first = Enumerable.Range(0, side * side).Where(c => open[c]).DefaultIfEmpty(-1).MinBy(c => Off(c, reach + offX, reach + offZ));
+            if (first < 0) continue;
+
+            var led = Led(open, side, null, (first % side, first / side));
+            foreach (int c in Enumerable.Range(0, side * side).Where(c => led[c] && types[c] == (byte)GroundType.Water).OrderBy(c => Off(c, reach, reach)))
+            {
+                for (int k = 0; k < CellParts * CellParts; k++)
+                {
+                    float x = (x0 + c % side + (k % CellParts + 0.5f) / CellParts) * GroundMap.Cell, z = (z0 + c / side + (k / CellParts + 0.5f) / CellParts) * GroundMap.Cell;
+                    if (Drinks(map, x, z, half) && Deepest(map, x, z, room) <= GroundMap.Deep) return new Vector3(x, map.Height(x, z), z);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a vehicle whose front stops at a point has water to draw in reach there, and none deeper than <see cref="GroundMap.Wade"/> under it,
+    /// within <paramref name="half"/> its width.
+    /// </summary>
+    internal static bool Drinks(GroundMap map, float x, float z, float half) =>
+        Deepest(map, x, z, DrawsWithin) >= VehicleWater.Sure && Deepest(map, x, z, half) <= GroundMap.Wade;
+
+    /// <summary>
+    /// The deepest water at a point and <paramref name="round"/> units round it (units; below 0: it is dry, by how much at least).
+    /// </summary>
+    static float Deepest(GroundMap map, float x, float z, float round)
+    {
+        const int Ways = 8;
+        float lowest = map.Height(x, z);
+        for (int k = 0; k < Ways; k++)
+        {
+            var (sin, cos) = MathF.SinCos(k * MathF.Tau / Ways);
+            lowest = MathF.Min(lowest, map.Height(x + cos * round, z + sin * round));
+        }
+
+        return WorldWater.Height - lowest;
+    }
+
+    /// <summary>
     /// Each cell's distance (cells) to the nearest ground a vehicle does not stand on: closed, costlier than <see cref="MostCost"/>,
     /// under water, or steeper than it drives up; the window's edge counts as such (what lies past it is not known). For a walker (no
     /// <paramref name="climb"/>) only what is closed, and not for its feet alone (<paramref name="sheer"/>).
@@ -79,14 +157,7 @@ internal static class GoalFit
                 bool edge = x == 0 || z == 0 || x == side - 1 || z == side - 1;
                 bool bad = edge || blocked is not null && blocked[c] || costs[c] == GroundMap.Closed && !sheer[c] || climb is not null && costs[c] / GroundMap.Unit > MostCost
                     || !wades && types[c] == (byte)GroundType.Water;
-                if (!bad && climb is not null)
-                {
-                    float fallX = (heights[c + 1] - heights[c - 1]) / (2 * GroundMap.Cell), fallZ = (heights[c + side] - heights[c - side]) / (2 * GroundMap.Cell);
-                    float limit = climb[types[c]];
-                    bad = fallX * fallX + fallZ * fallZ > limit * limit;
-                }
-
-                near[c] = bad ? 0 : Far;
+                near[c] = bad || climb is not null && Steeper(heights, side, c, climb[types[c]]) ? 0 : Far;
             }
         }
 
@@ -112,27 +183,37 @@ internal static class GoalFit
     }
 
     /// <summary>
-    /// The cells of a walker's window that open ground leads to from the window's edge or from where the walker stands (<paramref name="from"/>, a
-    /// column and a row): on a slope about as steep as its feet take, open ground lies in patches it can't get to.
+    /// Whether the ground falls more steeply at a cell of the window (not one on its edge) than <paramref name="limit"/> (rise over run).
     /// </summary>
-    static bool[] Led(byte[] costs, int side, (int X, int Z)? from)
+    static bool Steeper(float[] heights, int side, int c, float limit)
+    {
+        float fallX = (heights[c + 1] - heights[c - 1]) / (2 * GroundMap.Cell), fallZ = (heights[c + side] - heights[c - side]) / (2 * GroundMap.Cell);
+        return fallX * fallX + fallZ * fallZ > limit * limit;
+    }
+
+    /// <summary>
+    /// The <paramref name="open"/> cells of the window that open ones lead to from <paramref name="from"/> (a column and a row) and from those
+    /// <paramref name="rim"/> cells inside its edge (null: not from there). A walker's are those from both: on a slope about as steep as its feet
+    /// take, open ground lies in patches it can't get to.
+    /// </summary>
+    static bool[] Led(bool[] open, int side, int? rim, (int X, int Z)? from)
     {
         var led = new bool[side * side];
         var queue = new Queue<int>();
         void Reach(int x, int z)
         {
-            if (x < 0 || z < 0 || x >= side || z >= side || led[z * side + x] || costs[z * side + x] == GroundMap.Closed) return;
+            if (x < 0 || z < 0 || x >= side || z >= side || led[z * side + x] || !open[z * side + x]) return;
 
             led[z * side + x] = true;
             queue.Enqueue(z * side + x);
         }
 
-        for (int k = 0; k < side; k++)
+        for (int k = 0; rim is { } edge && k < side; k++)
         {
-            Reach(k, 0);
-            Reach(k, side - 1);
-            Reach(0, k);
-            Reach(side - 1, k);
+            Reach(k, edge);
+            Reach(k, side - 1 - edge);
+            Reach(edge, k);
+            Reach(side - 1 - edge, k);
         }
 
         if (from is { } start) Reach(start.X, start.Z);

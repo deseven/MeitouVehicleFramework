@@ -61,6 +61,10 @@ internal static class VehicleDeckRoutes
     /// </summary>
     const float BlockedWait = 30;
     /// <summary>
+    /// The seconds between two looks for a way on a deck while it, or one that may be in its way, waits for steam (<see cref="Later"/>).
+    /// </summary>
+    const float LaterSeconds = 2;
+    /// <summary>
     /// How far past the side of a ramp's opening a vehicle in front of it may stand (units) and turned off its way (radians, about 30 degrees) to
     /// count as at its approach point.
     /// </summary>
@@ -292,7 +296,7 @@ internal static class VehicleDeckRoutes
             return;
         }
 
-        if (Busy(system, v, c) || Ahead(system, v, trip)) return;
+        if (v.Awaits || Busy(system, v, c) || Ahead(system, v, trip)) return;
 
         // Facing away and off the lane: driven as usual along it first, from the approach point to the line-up point and back, so it comes
         // to face the ramp or to stand straight in front of it.
@@ -368,7 +372,7 @@ internal static class VehicleDeckRoutes
         if (route.Trip is not { Kind: DeckTripKind.Leave } trip || trip.Carrier != c.Id)
             route.Trip = trip = new DeckTrip { Carrier = c.Id, Kind = DeckTripKind.Leave, Ramp = -1 };
 
-        if (Busy(system, v, c)) return;
+        if (world.Tick < trip.Again || Busy(system, v, c)) return;
 
         var ways = Ways(world, system, v, c);
         bool fits = false, dry = false, climbs = false;
@@ -392,6 +396,12 @@ internal static class VehicleDeckRoutes
 
         if (usable.Count > 0 && Ahead(ways, v, c, here, forward, usable, 0) is { } ahead)
         {
+            if (v.Awaits)
+            {
+                Later(world, trip);
+                return;
+            }
+
             (trip.Ramp, trip.Turning) = (ahead.Ramp, true);
             DriveFirst(v, c, trip, ahead.Legs);
             return;
@@ -430,16 +440,18 @@ internal static class VehicleDeckRoutes
         if (best is not { } chosen)
         {
             string who = VehicleSystem.Who(world, v);
-            if (fits && dry && climbs && trip.Waited < BlockedWait && Stirring(system, v, c))
-            {
-                trip.Waited += world.TickSeconds;
-                return;
-            }
+            if (fits && dry && climbs && Blocked(world, system, v, c, trip)) return;
 
             Refuse(world, system, v, !fits ? Texts.Tr("{1} doesn't fit through any of {2}'s lowered ramps.", who, Name(c))
                 : !dry ? Texts.Tr("{1} can't use {2}'s ramp: it ends in deep water.", who, Name(c))
                 : !climbs ? Texts.Tr("{1} can't get off {2}'s deck: the ground past its ramp is too steep.", who, Name(c))
                 : Texts.Tr("{1} can't get off {2}'s deck: its way to a ramp is blocked.", who, Name(c)));
+            return;
+        }
+
+        if (v.Awaits)
+        {
+            Later(world, trip);
             return;
         }
 
@@ -500,7 +512,7 @@ internal static class VehicleDeckRoutes
         if (route.Trip is not { Kind: DeckTripKind.Move } trip || trip.Carrier != c.Id)
             route.Trip = trip = new DeckTrip { Carrier = c.Id, Kind = DeckTripKind.Move, Ramp = -1 };
 
-        if (Busy(system, v, c)) return;
+        if (world.Tick < trip.Again || Busy(system, v, c)) return;
 
         var ways = Ways(world, system, v, c);
         var here = Flat(Local(c, v.Position));
@@ -508,11 +520,7 @@ internal static class VehicleDeckRoutes
         if (ways.NearestOpen(here, v.Definition.Size.Z) is not int start
             || Spot(ways, ways.Spread([start]), v, c, Flat(Local(c, goal)), Vector2.Normalize(forward + new Vector2(0, 1e-6f))) is not { } spot)
         {
-            if (trip.Waited < BlockedWait && Stirring(system, v, c))
-            {
-                trip.Waited += world.TickSeconds;
-                return;
-            }
+            if (Blocked(world, system, v, c, trip)) return;
 
             Refuse(world, system, v, Texts.Tr("There is no room for {1} on {2}'s deck.", VehicleSystem.Who(world, v), Name(c)));
             return;
@@ -522,6 +530,12 @@ internal static class VehicleDeckRoutes
         if (Vector2.Distance(spot.Print.Centre, here) < DeckWays.Cell)
         {
             (route.Final, route.Trip) = (null, null);
+            return;
+        }
+
+        if (v.Awaits)
+        {
+            Later(world, trip);
             return;
         }
 
@@ -682,12 +696,13 @@ internal static class VehicleDeckRoutes
     }
 
     /// <summary>
-    /// Whether another vehicle on its way aboard over the same ramp stands before <paramref name="trip"/>'s in line.
+    /// Whether another vehicle on its way aboard over the same ramp stands before <paramref name="trip"/>'s in line; one that waits for steam
+    /// (<see cref="Vehicle.Awaits"/>) lets the others by.
     /// </summary>
     static bool Ahead(VehicleSystem system, Vehicle v, DeckTrip trip)
     {
         foreach (var o in system.All)
-            if (o != v && o.Route.Trip is { Kind: DeckTripKind.Board, Driving: false } t && t.Carrier == trip.Carrier && t.Ramp == trip.Ramp
+            if (o != v && !o.Awaits && o.Route.Trip is { Kind: DeckTripKind.Board, Driving: false } t && t.Carrier == trip.Carrier && t.Ramp == trip.Ramp
                 && (t.Queue < trip.Queue || t.Queue == trip.Queue && o.Id.Value < v.Id.Value)) return true;
 
         return false;
@@ -698,6 +713,25 @@ internal static class VehicleDeckRoutes
     /// </summary>
     static int Queued(VehicleSystem system, Vehicle v, Vehicle c, int ramp) =>
         system.All.Count(o => o != v && o.Route.Trip is { Kind: DeckTripKind.Board, Driving: false } t && t.Carrier == c.Id && t.Ramp == ramp);
+
+    /// <summary>
+    /// The way on a deck found for one that waits for steam (<see cref="Vehicle.Awaits"/>) is not driven yet: on its leg it would keep everybody
+    /// off the deck for minutes. It was looked for so that an order it can't carry out is refused at once; it is again now and then, and as it goes.
+    /// </summary>
+    static void Later(World world, DeckTrip trip) => trip.Again = world.Tick + (long)MathF.Ceiling(LaterSeconds / world.TickSeconds);
+
+    /// <summary>
+    /// Whether <paramref name="v"/>, which finds no way on <paramref name="c"/>'s deck, waits for one to open up: while another is about to drive
+    /// there, <see cref="BlockedWait"/> at most. The time it or one of those waits for steam (<see cref="Vehicle.Awaits"/>) doesn't count.
+    /// </summary>
+    static bool Blocked(World world, VehicleSystem system, Vehicle v, Vehicle c, DeckTrip trip)
+    {
+        if (trip.Waited >= BlockedWait || !Stirring(system, v, c)) return false;
+
+        if (v.Awaits || system.All.Any(o => o.Awaits && o.Route.Trip is { } t && t.Carrier == c.Id && t.Kind != DeckTripKind.Board)) Later(world, trip);
+        else trip.Waited += world.TickSeconds;
+        return true;
+    }
 
     /// <summary>
     /// Whether another vehicle is about to drive on <paramref name="c"/>'s deck or does (its way may open up).
@@ -1224,6 +1258,10 @@ internal sealed class DeckTrip
     /// The seconds it has waited blocked in for others to make way.
     /// </summary>
     public float Waited;
+    /// <summary>
+    /// The tick from which on it looks for its way on the deck again (<see cref="VehicleDeckRoutes.Later"/>; 0: any).
+    /// </summary>
+    public long Again;
     /// <summary>
     /// How many times no way was found to its approach point, each one brought nearer the ramp's foot (<see cref="VehicleDeckRoutes.Closer"/>).
     /// </summary>
