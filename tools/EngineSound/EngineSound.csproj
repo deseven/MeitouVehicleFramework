@@ -12,24 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../../src/VehicleFramework/Audio/Engine*.cs" Link="Synth/%(Filename)%(Extension)" />
-    <Compile Include="../../src/VehicleFramework/Vehicles/EngineKind.cs" Link="Synth/EngineKind.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/HornSynth.cs" Link="Synth/HornSynth.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/SoundParts.cs" Link="Synth/SoundParts.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/BreakSynth.cs" Link="Synth/BreakSynth.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/ExplosionSynth.cs" Link="Synth/ExplosionSynth.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/StepSynth.cs" Link="Synth/StepSynth.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/GunShotSynth.cs" Link="Synth/GunShotSynth.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/WhooshSynth.cs" Link="Synth/WhooshSynth.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/MechanismSynths.cs" Link="Synth/MechanismSynths.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/SpinGunSynth.cs" Link="Synth/SpinGunSynth.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/Voices.cs" Link="Synth/Voices.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/SoundFilters.cs" Link="Synth/SoundFilters.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/CrankPhase.cs" Link="Synth/CrankPhase.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/SteamVoice.cs" Link="Synth/SteamVoice.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/SteamParts.cs" Link="Synth/SteamParts.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/MotorVoice.cs" Link="Synth/MotorVoice.cs" />
-    <Compile Include="../../src/VehicleFramework/Audio/ChargeHum.cs" Link="Synth/ChargeHum.cs" />
+    <Compile Include="../../src/VehicleFramework/Display/Sound/Synthesis/*.cs" Exclude="../../src/VehicleFramework/Display/Sound/Synthesis/Samples.cs" Link="Synth/%(Filename)%(Extension)" />
+    <Compile Include="../../src/VehicleFramework/Definitions/Power/EngineKind.cs" Link="Synth/EngineKind.cs" />
   </ItemGroup>
 
 </Project>

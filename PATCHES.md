@@ -4,7 +4,7 @@ The framework patches the engine only where the engine has no mod API for what i
 
 ## Foliage collision
 
-**Code:** `src/VehicleFramework/Vehicles/FoliageCollision.cs`, with the shapes worked out in `TrunkShape.cs` and `RoughMesh.cs` and the owner's list of what stays open in `DriveThrough.cs`, installed from `VehicleFrameworkMod.Initialize`.
+**Code:** `src/VehicleFramework/Simulation/Foliage/FoliageCollision.cs`, with the shapes worked out in `TrunkShape.cs` and `RoughMesh.cs` and the owner's list of what stays open in `DriveThrough.cs`, installed from `VehicleFrameworkMod.Initialize`.
 
 **Why.** Many plants, stones and pieces of the map have no collision file. For a mod's bodies (`StaticTiles.IncludeFoliage`) the engine stands a thin post for each foliage object with a navmesh cutter, 0.3 of the cutter's width whatever it looks like, and nothing for the rest: vehicles drove through the sides of boulders and through whole ruins, and stopped dead at a cactus. No mod API changes what stands there.
 
@@ -18,7 +18,7 @@ The framework patches the engine only where the engine has no mod API for what i
 
 ## Foliage posts
 
-**Code:** `src/VehicleFramework/Vehicles/FoliagePosts.cs`, installed from `VehicleFrameworkMod.Initialize`.
+**Code:** `src/VehicleFramework/Simulation/Foliage/FoliagePosts.cs`, installed from `VehicleFrameworkMod.Initialize`.
 
 **Why.** The vehicles' scene holds the foliage (`StaticTiles.IncludeFoliage`). Most trees have no collision file and stand there as their trunk ("Foliage collision") or, without that patch, a thin post. What flies looks down for what stands under it and ahead of it, and either is too thin for those looks to find: a pilot needs to know where the posts are and how tall, before the scene's tile is built, and for zones nobody placed yet. The engine's foliage (`FoliageWorld`) is not reachable from a mod's context, and its obstacles (`FoliageObstacles`) are internal.
 
@@ -32,7 +32,7 @@ The framework patches the engine only where the engine has no mod API for what i
 
 ## Town power
 
-**Code:** `src/VehicleFramework/Vehicles/TownPower.cs`, installed from `VehicleFrameworkMod.Initialize`.
+**Code:** `src/VehicleFramework/Simulation/Power/TownPower.cs`, installed from `VehicleFrameworkMod.Initialize`.
 
 **Why.** An electric vehicle plugged in to a town or an outpost (`VehicleCharging`) gets what electricity the place has over. The engine shares a grid's electricity out among buildings alone: no mod API tells what a town of the game's has left, and none lets anything else take it, so that its generators work for it.
 
@@ -46,7 +46,7 @@ The framework patches the engine only where the engine has no mod API for what i
 
 ## Vehicle marker
 
-**Code:** `src/VehicleFramework/Display/VehicleMarker.cs` with the forms it adds in `Display/CourseArrow.cs` and `Display/StopSign.cs`, installed from `VehicleDisplay.Register`.
+**Code:** `src/VehicleFramework/Display/Markers/VehicleMarker.cs` with the forms it adds in `CourseArrow.cs` and `StopSign.cs`, installed from `VehicleDisplay.Register`.
 
 **Why.** A right button held on the ground steers a vehicle directly, a click sends it there by a planned way, and which of the two is under way showed nowhere, nor whether a steered vehicle turns to the point, backs or slides to it, nor how hard it is driven. The game's movement marker is where the player looks then, but it is made for people (1.25 m tall, lost beside a truck), and no mod API changes its form, size or colour.
 

@@ -7,10 +7,10 @@ How one system works, why, and what was tried and failed is not here but in the 
 | Path | What |
 |---|---|
 | `src/VehicleFramework/VehicleFrameworkMod.cs` | The entry point: registers the systems, jobs, patches, display and dev tools |
-| `src/VehicleFramework/Vehicles/` | The simulation: `VehicleSystem` owns the vehicles, `VehicleDefinition` is what mods build |
-| `src/VehicleFramework/Display/` | The host thread: drawing, effects, menus, the vehicle window, HUD, console, dev tools |
-| `src/VehicleFramework/Audio/` | Synthesized sounds |
-| `tests/VehicleFramework.Tests/` | Unit and simulation tests |
+| `src/VehicleFramework/Definitions/` | What a vehicle mod fills in, data only: `VehicleDefinition` and what it is made of, by subject |
+| `src/VehicleFramework/Simulation/` | The tick, by subject: `Core/` has `VehicleSystem`, which owns the vehicles, and `Vehicle` |
+| `src/VehicleFramework/Display/` | The host thread, by subject: drawing, effects, sound, menus, the vehicle window, HUD, dev tools |
+| `tests/VehicleFramework.Tests/` | Unit and simulation tests, in the sources' folders; `World/` has the test world and its vehicles |
 | `mod/` | Installed as is: manifest, translations (`locale/`), particle scripts, textures, toolbar pictures |
 | `art/` | The icons of the toolbar and the HUD and `render_toolbar.py`, which renders them into `mod/ui/toolbar/` (never edited by hand) |
 | `tools/` | `EngineSound` (renders the sounds to WAV files), `hullplot.py`, `flightplot.py`, `walkplot.py` (draw a trace) |
@@ -20,30 +20,31 @@ How one system works, why, and what was tried and failed is not here but in the 
 
 `build.sh`, `workshop.py`, `Directory.Build.props`, `global.json` and `.gitignore` are identical copies in the other Meitou mods: a change goes to all of them.
 
-Main types by area (in `Vehicles/` unless noted):
-- Physics: `VehiclePhysics` (the scene), `VehicleDynamics` (wheels), `VehicleBalance` (two wheels in line), `WalkerDynamics` with `WalkerStance` (legs) and `RunGait` (their run), `HullDynamics` with `HullPlane`, `HullShape` and `HullSea` (water), `FlightDynamics` (air).
-- Finding the way: `RoutePlanner`, `GroundPaths`, `GroundMap`; `SeaChart`, `WaterPaths`, `HelmZones`; `FlightPilot`, `FlightSurvey`, `FlightSpots`; `VehicleDriver` follows it and does direct control.
-- Groups and settings: `VehicleConvoys`, `VehicleColumns`, `FlightWedges`; `SpeedLimits`, `FlightHeights`, `CombatStance`.
-- Combat: `VehicleCombat` with `GroundTactics`, `AirTactics`, `MechFight`; `WeaponDefinition`, `WeaponAiming`, `VehicleWeapons`, `VehicleShells`.
-- Components, engine and what it runs on: `VehicleComponents`, `VehicleFitting`; `VehicleEngines`, `VehicleElectrics`, `VehicleFuel`, `FuelTanks`, `VehicleRefuels`; `VehicleBoiler`, `VehicleWater` (drawing it); `VehicleCharging` with `TownPower`.
-- Crew and cargo: `VehicleRiders`, `VehicleSeatJobs`, `VehicleDecks`, `VehicleRamps`, `VehicleDeckRoutes`, `VehicleCargo`, `VehicleInventories`, `VehicleAmmo`; `VehicleAnchors`.
-- Damage: `VehicleCrashes`, `VehicleCollisions`, `VehicleSieges`, `VehicleBlasts`, `VehicleRepairs`.
-- Rocks and trees: `FoliageCollision` with `TrunkShape`, `RoughMesh` and `DriveThrough` (what of them stops a vehicle), `FoliagePosts` (for pilots), `VehicleRoom` (a vehicle found inside one).
-- For mods' own code: `VehicleClaim` (a mod drives a vehicle), `SceneHit` (what a mod sees of the scene), `IVehicleListener` with `PendingDamage`.
-- State: `VehicleSave`, `VehicleSnapshot` (what the display gets), `VehicleOrders`, `PlayerMoves` and `VehicleCommands` (what comes in).
-- Interface, in `Display/`: `VehicleMenuRows`, `VehiclePicker`, `VehicleWindow` with `EnergyTab` (boiler, batteries), `VehicleToolbar`, `VehicleHud` with `SquadVehicles` (which vehicles it shows) and `SquadButtons`, `VehicleConsole`, `VehicleTools` with its window `VehicleToolsWindow`; `PlayerSettings` (the rows on the settings' Mods page); `EngineRevs` with `EngineCrank` (the one crank that the sound, the steam and the moving parts go by).
+A folder says what a file is about and on which side of the border between tick and display it stands. The namespaces don't follow it: mods compile against `VehicleFramework.Vehicles` (`Definitions/` and `Simulation/`), `.Display` and `.Audio` (`Display/Sound/`), so a file can move but its type keeps its namespace.
+
+Main types by folder:
+- `Simulation/Core`: `VehicleSystem` (a file an aspect: `.Step`, `.Saving`, `.Hash`...), `Vehicle`, `VehicleSave`; `Snapshots`: `VehicleSnapshot` (what the display gets); `Orders`: `VehicleOrders`, `PlayerMoves`, `SpeedLimits` and the commands that come in.
+- `ModApi`, for mods' own code: `VehicleClaim` (a mod drives a vehicle), `SceneHit` (what a mod sees of the scene), `IVehicleListener` with `PendingDamage`.
+- `Physics`: `VehiclePhysics` (the scene), `TopSpeeds`, `Tether`, `VehicleRoom` (a vehicle found inside a rock or a tree). `Foliage`: `FoliageCollision` with `TrunkShape`, `RoughMesh` and `DriveThrough` (what of rocks and trees stops a vehicle), `FoliagePosts` (for pilots).
+- What moves a vehicle: `Wheels` (`VehicleDynamics`, `VehicleBalance` for two wheels in line), `Walkers` (`WalkerDynamics` with `WalkerStance`, and `RunGait` for the run), `Hulls` (`HullDynamics` with `HullPlane`, `HullShape` and `HullSea`; `HelmZones`, `VehicleAnchors`), `Flight` (`FlightDynamics`, `FlightPilot`, `FlightSpots`, `FlightWedges`).
+- `Paths`: `RoutePlanner`, `GroundPaths`, `GroundMap`; `SeaChart`, `WaterPaths`. `Driving`: `VehicleDriver` follows a way, `DirectControl` and `TacticalDriver` go straight at a point. `Convoys`: `VehicleConvoys`, `VehicleColumns`.
+- `Combat`: `VehicleCombat` with `GroundTactics`, `AirTactics`, `MechFight`. `Weapons`: `VehicleWeapons`, `WeaponAiming`, `VehicleShells`, `VehicleAmmo`.
+- `Fitting`: `VehicleComponents`, `VehicleFitting`, `VehicleInventories`, `VehicleReach`. `Power`: `VehicleEngines`, `VehicleElectrics`, `VehicleFuel`, `FuelTanks`, `VehicleRefuels`; `VehicleBoiler`, `VehicleWater` (drawing it); `VehicleCharging` with `TownPower`.
+- `Crew`: `VehicleRiders`, `VehicleBoarding` (the walks to seats), `VehicleThrows`, `VehicleSeatJobs`, `VehicleWorkers` (who works at one on foot). `Decks`: `VehicleDecks` (passengers), `VehicleDeckRoutes` (driving on and off), `VehicleRamps`, `VehicleCargo`. `Damage`: `VehicleCrashes`, `VehicleCollisions`, `VehicleSieges`, `VehicleBlasts`, `VehicleRepairs`.
+- `Tracing`: `RouteTrace`, `CombatTrace`.
+- `Display`: `Drawing/VehicleDrawing` draws the vehicles and runs `Effects`; `Drawing/EngineRevs` with `EngineCrank` (the one crank that the sound, the steam and the moving parts go by); `Window/VehicleWindow` with a type per tab; `Menus`: `VehicleMenuRows`, `VehiclePicker`; `Hud`: `VehicleToolbar`, `VehicleHud` with `SquadButtons`, `SquadVehicles` (which vehicles it shows); `DevTools`: `VehicleConsole`, `VehicleTools` with its window; `Handover`: what the display hands the simulation and the engine; `PlayerSettings` (the rows on the settings' Mods page).
 
 ## Invariants
 **Simulation and display**
 - The simulation is deterministic: nothing that decides behaviour reads the wall clock, unseeded randomness, the display or the audio. The one exception is the drawn waves (below).
-- New simulation state goes into the save (`VehicleSave`) and the state hash (`VehicleSystem` is `IStateHashed`). Older saves still load, and a vehicle that doesn't use a feature keeps its behaviour and its hash. What a mod has changed about a saved vehicle since is never converted: a component it can't have any more gives way to the slot's stock one, and a vehicle whose own slots or built-in tanks are others comes back as a stock one (user; `VehicleSystem.Renewed`).
+- New simulation state goes into the save (`VehicleSave`) and the state hash (`VehicleSystem` is `IStateHashed`), or into the lists of `VehicleStateTests`, which fails for a vehicle's that is forgotten. Older saves still load, and a vehicle that doesn't use a feature keeps its behaviour and its hash. What a mod has changed about a saved vehicle since is never converted: a component it can't have any more gives way to the slot's stock one, and a vehicle whose own slots or built-in tanks are others comes back as a stock one (user; `VehicleSystem.Renewed`).
 - A vehicle keeps its id over a load and no other ever gets it: mods save what they know of it by that id.
 - Display and audio run on the host thread and only read snapshots; they send orders and commands back. Why something is refused is worked out in the tick and read from the snapshot, never by a second copy of the rule.
 - A sound is played through the `SoundGroup` whose volume the player sets, never through the mod's streams.
 - What the display moves over time goes by the frame's game seconds: none while the game is paused.
 - Vehicles have a physics scene of their own, in game time (the ragdolls' runs in real time). Its ground and building tiles are built a few a tick: never make a vehicle wait for more of them and don't raise that budget. What lies far ahead comes from the terrain and survey data. What mods look at (`VehicleSystem.SceneReady`) is built from a small budget of its own.
 - The list of vehicles changes only through `VehicleSystem`: one spawned or removed while they are stepped, or by a listener, comes or goes right after, in the same tick.
-- A rule a path search obeys must also hold where its plan is pulled straight (`RoutePlanner.Pull`), or the shortcut breaks it.
+- A rule a path search obeys must also hold where its plan is pulled straight (`PathPull`), or the shortcut breaks it.
 
 **Units and geometry**
 - 10 units to a metre. A vehicle's space: x across, y up, z forward, origin at the middle of its body box.
@@ -75,7 +76,7 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 - Vehicles sent by one order go together, and stop as a whole when any of them can't go on (user).
 - A move order is not acted on at once: the vehicle goes on with what it was doing until the button shows to be a click (then a planned move) or held (then direct control, with nothing planned). A stop, a refusal and the combat AI's letting go don't wait (user). `PlayerMoves` alone tells the two apart; everything after it is told which it is.
 - What the game gives a collision keeps it. Of the rest everything stops a vehicle but what is listed in `DriveThrough` (user), and of a plant only its trunk (user). The shapes are rough on purpose: few triangles matter more than a good fit (user). A vehicle found inside a rock or a tree after a load is moved beside it (user).
-- Direct control has no hidden rules: straight at the point, no path, no stuck handling and no protection, on land, on water and in flight alike. How far the point is from the body is how hard the vehicle is driven (`VehicleDriver.Power`), and nothing slows it for a turn, an edge, steep ground or the point itself: planning ahead is the player's, falls and crashes included. A planned route goes round such ground, and an ordered driver slows for it (user).
+- Direct control has no hidden rules: straight at the point, no path, no stuck handling and no protection, on land, on water and in flight alike. How far the point is from the body is how hard the vehicle is driven (`DirectControl.Power`), and nothing slows it for a turn, an edge, steep ground or the point itself: planning ahead is the player's, falls and crashes included. A planned route goes round such ground, and an ordered driver slows for it (user).
 - Direct control is for placing a vehicle by hand: let go, the vehicle stops with all it has and never goes on to the last point (user).
 - A point close behind a vehicle is backed to, and one close beside a hull with thrusters is slid to (`HelmZones`, user).
 - A vehicle that lacks a required component, has too little power or is out of what it runs on is refused orders with the reason. Its seats, storage, damage and repair work as ever.
@@ -116,7 +117,7 @@ Keep them general, and add a new one rather than a special case for one mod. `US
 - Weapons (`IVehicleWeapon`, `IWeaponTargeting`), blast effects (`AddBlastEffect`), fuels, water and carbon (`AddFuel`, `AddSupply`), part motions (`VehiclePart.Motion`), track units (`WheelDefinition.Track`), fits by name (`VehicleDefinition.Templates`).
 - Sounds: `EngineTone`, or a mod's own voice (`IEngineVoice`, `IRotorVoice`, `IOneShot`), always run behind `GuardedStream`.
 - Components (`AddComponent`): the engine gives a data phase only to a mod's own entry type, so each mod makes its records itself with `VehicleComponents.AddRecords`.
-- `Tether` (a line that pulls a body) and `Display/Rope` (a line drawn) know nothing of anchors, their first user: a crane or a tow line should use the same.
+- `Tether` (a line that pulls a body) and `Rope` (a line drawn) know nothing of anchors, their first user: a crane or a tow line should use the same.
 
 ## Mod and engine quirks
 - Content ids and resource names share one namespace with the game and every mod. The framework's own start with `vehicle_`.
@@ -131,7 +132,7 @@ Keep them general, and add a new one rather than a special case for one mod. `US
 - `./build.sh test` needs no game or save, only the engine's assemblies. `Simulation/` steps a real `VehicleSystem` on flat ground. Two worlds compared bit for bit must have built the same tiles.
 - Test what would hurt if it broke silently (a rule, an invariant, the save format), as properties and not as copies of formulas. A change to such behaviour comes with its test.
 - The tests don't run `VehicleFrameworkMod.Initialize`: after touching what it registers, load the mod once, in the game or with the engine's `meitou-tools mod-check`, and look for `not loaded` in the output. Drawing, sound output and real terrain are not covered either.
-- In the game, the console's `vehicles` lists every vehicle's state and `vehicle ...` gives orders and prints the planners' maps; the dev tools (`vehicle-spawn` and others, and the window `vehicle-tools` opens) are on unless the player's setting or `vehicle-debug off` switched them off, which is kept over a restart. `vehicle` alone lists its commands; what they print is explained in the doc comments of `VehicleConsole`, not in the console, whose help stays a few words a command.
+- In the game, the console's `vehicles` lists every vehicle's state and `vehicle ...` gives orders and prints the planners' maps; the dev tools (`vehicle-spawn` and others, and the window `vehicle-tools` opens) are on unless the player's setting or `vehicle-debug off` switched them off, which is kept over a restart. `vehicle` alone lists its commands; what they print is explained in the doc comments of `VehicleListing` and `ReportCommands`, not in the console, whose help stays a few words a command.
 - `VEHICLE_ROUTE_TRACE=<file>` logs plans, drivers, hulls, flights and walkers (`RouteTrace`). Draw it with the plot tools in `tools/` and look at the pictures before reasoning from numbers.
 - `VEHICLE_COMBAT_TRACE=<file>` logs the combat AI (`CombatTrace`), `MEITOU_VF_CASUALTIES_REPORT=1` shows a casualty counter, and `HULL_TRACE_DIR=<folder>` has the tests of the hull's model write their runs, for `hullplot.py --model`.
 

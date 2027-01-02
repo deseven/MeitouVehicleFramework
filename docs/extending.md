@@ -62,7 +62,7 @@ static void SpawnTestDrive(ModContext context, Vector3 at) => context.Enqueue(ne
 | `StopVehicle`, `RecoverVehicle` | End its move order, stand it up again. |
 | `FlightSteerOrder` | Fly an aircraft by hand: send it every frame while the player steers. |
 
-All of them are in `VehicleCommands.cs`. A move order is the engine's own, given to the driver: one is planned and driven a moment later, one sent every tick for half a second is direct control for as long as it is sent, and then the vehicle stops.
+All of them are in `Simulation/Orders/`. A move order is the engine's own, given to the driver: one is planned and driven a moment later, one sent every tick for half a second is direct control for as long as it is sent, and then the vehicle stops.
 
 ## Reading state
 - **On the display side** a world snapshot has `Vehicles`, a `VehicleSnapshot` each: place, speed, health, what it runs on, riders, slots, weapons and settings. A character's snapshot has `Riding`, the vehicle it is in.

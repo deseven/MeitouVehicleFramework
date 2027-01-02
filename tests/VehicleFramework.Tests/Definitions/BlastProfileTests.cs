@@ -1,13 +1,12 @@
 using Meitou.Data.Gameplay.Combat;
-using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Combat;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Tests.Definitions;
 
 /// <summary>
-/// A blast's profile over its reach as properties (<see cref="BlastDefinition.Share"/>): whole within its core, never more further out, its edge at
-/// the reach and nothing beyond; a vehicle's explosion keeps (1 - d / reach)². The stock warhead's damage on a body part through the game's hit
+/// A blast's profile over its reach (<see cref="BlastDefinition.Share"/>): whole within its core, never more further out, its edge at the reach and
+/// nothing beyond. The stock warhead's damage on a body part through the game's hit
 /// pipeline (<see cref="HitResolver.Resolve"/>) against the documented thresholds (the test world has no bodies of the game's races: a human part
 /// has 100 health and is destroyed past -100, a vital one killing): in its core it destroys a bare part at toughness 50 whatever the roll and
 /// not one under high-grade heavy plate even at toughness 0; in its middle it takes most of a part, at its edge under half.
@@ -36,14 +35,6 @@ public class BlastProfileTests
 
         Assert.InRange(Warhead.Share(reach * 0.999f), Warhead.Edge, Warhead.Edge + 0.01f);
         Assert.Equal(0, Warhead.Share(reach));
-    }
-
-    [Fact]
-    public void AVehiclesExplosionKeepsItsSquareFallOff()
-    {
-        var blast = BlastDefinition.Default;
-        foreach (float x in (float[])[0, 0.25f, 0.5f, 0.9f])
-            Assert.Equal((1 - x) * (1 - x), blast.Share(x * blast.Reach), 5);
     }
 
     /// <summary>

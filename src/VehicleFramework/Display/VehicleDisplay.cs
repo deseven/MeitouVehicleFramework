@@ -67,6 +67,7 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
     internal WaveSampler Waves { get; } = new(mod, waves);
     readonly VehicleNav _nav = new(mod);
     readonly RouteMap _routeMap = new(mod);
+    TestKeys Keys => field ??= new(() => Selected);
     /// <summary>
     /// The frames counted, and the vehicle whose panel the host last asked for and in which frame: the host asks for the selected object's panel
     /// every frame, so a vehicle asked for in this frame or the last is the selected one.
@@ -95,75 +96,7 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
         mod.AddPlacementRule(new PlacementRule { Refuse = Refuse });
         VehicleConsole.Register(mod, Info);
         VehicleMarker.Install(mod);
-        mod.AddKeyAction("test-break", "Break vehicle (test, Shift; +Ctrl: in 5 s)", context => Test(context, destroy: false), Meitou.Game.Host.Input.Key.Z);
-        mod.AddKeyAction("test-destroy", "Destroy vehicle (test, Shift; +Ctrl: in 5 s)", context => Test(context, destroy: true), Meitou.Game.Host.Input.Key.X);
-    }
-
-    /// <summary>
-    /// The test keys (Z and X by default), which act only with Shift held so that nobody presses them by accident: the selected
-    /// vehicle, else each vehicle a selected character rides or stands on the deck of, is broken (damaged down to
-    /// <see cref="VehicleDefinition.BrokenAt"/>; nothing for one broken already) or destroyed; with Ctrl held too, 5 s of game time
-    /// later. Nothing while <see cref="VehicleDebug"/> is off.
-    /// </summary>
-    void Test(Meitou.Game.Host.Input.ModKeyContext context, bool destroy)
-    {
-        if (!VehicleDebug.On || !context.Shift) return;
-
-        foreach (var v in context.Snapshot.Vehicles)
-        {
-            bool picked = Selected is { } id ? v.Id == id : context.Selected.Any(c => v.Riders.Contains(c) || v.Aboard.Contains(c));
-            if (!picked || v.Destroyed) continue;
-
-            if (context.Ctrl) _fuses[v.Id] = (FuseSeconds, destroy);
-            else if (Hit(v, destroy, context.Tick) is { } hit) context.Enqueue(hit);
-        }
-    }
-
-    /// <summary>
-    /// The damage that breaks or destroys <paramref name="v"/>; null for none to deal; for <paramref name="tick"/>.
-    /// </summary>
-    internal static DamageVehicle? Hit(VehicleSnapshot v, bool destroy, long tick)
-    {
-        float health = v.Definition.Health, damage = destroy ? health : (v.Health - (1 - v.Definition.BrokenAt)) * health + BreakMargin * health;
-        return v.Destroyed || !destroy && v.Broken || damage <= 0 ? null : new DamageVehicle(v.Id, damage) { Tick = tick };
-    }
-
-    /// <summary>
-    /// The vehicles a test key lit with Ctrl and Shift: the game seconds each has left and what happens then.
-    /// </summary>
-    const float FuseSeconds = 5;
-
-    /// <summary>
-    /// The health, as a share of the vehicle's full health, a test break leaves above the breaking line.
-    /// </summary>
-    const float BreakMargin = 0.01f;
-
-    readonly Dictionary<VehicleId, (float Left, bool Destroy)> _fuses = [];
-    int _fusesWorld;
-
-    void Fuses(ModFrame frame)
-    {
-        // Ids start over in another world: a fuse lit in the last one goes out.
-        if (_fusesWorld != frame.WorldNumber)
-        {
-            _fuses.Clear();
-            _fusesWorld = frame.WorldNumber;
-        }
-
-        if (frame.Paused) return;
-
-        foreach (var (id, (left, destroy)) in _fuses.ToArray())
-        {
-            float now = left - (float)(frame.Seconds * frame.Speed);
-            if (now > 0)
-            {
-                _fuses[id] = (now, destroy);
-                continue;
-            }
-
-            _fuses.Remove(id);
-            if (frame.Snapshot.Vehicles.FirstOrDefault(v => v.Id == id) is { } v && Hit(v, destroy, mod.Tick) is { } hit) mod.Enqueue(hit);
-        }
+        Keys.Register(mod);
     }
 
     void Frame(ModFrame frame)
@@ -174,12 +107,13 @@ sealed class VehicleDisplay(ModContext mod, PlayerSettings settings, IReadOnlyLi
         _frames++;
         Waves.Update(frame);
         HeldRiders.Update(mod, frame);
+        // In this order: the exhaust and the engine sounds go by the revs, the shots' flashes by the muzzles as drawn.
         _revs.Update(frame);
         Drawing.Draw(frame);
         Engines.Update(frame);
         Rotors.Update(frame);
         Horns.Update(frame);
-        if (_fuses.Count > 0) Fuses(frame);
+        Keys.Update(frame, mod);
         Blasts.Update(frame);
         Shots.Update(frame);
         Spins.Update(frame);

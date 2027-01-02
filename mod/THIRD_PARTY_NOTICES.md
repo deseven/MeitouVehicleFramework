@@ -2,7 +2,7 @@
 
 ## enginesound
 
-`Audio/EngineSynth.cs` and `Audio/EnginePipes.cs` port the engine sound generator of DasEtwas' enginesound
+`EngineSynth.cs` and `EnginePipes.cs` (`src/VehicleFramework/Display/Sound/Synthesis/`) port the engine sound generator of DasEtwas' enginesound
 (`src/gen.rs`) and its default preset's parameters.
 
 ```

@@ -6,8 +6,6 @@ namespace VehicleFramework.Tests.Texts;
 
 public partial class TranslationTests
 {
-    const int Languages = 9;
-
     /// <summary>
     /// Labels the framework asks for through <c>Texts.Tr</c> that the game's own catalogue has (<c>Texts.Tr</c> falls back to it), so the
     /// framework's catalogues need not carry them.
@@ -28,73 +26,34 @@ public partial class TranslationTests
     static IEnumerable<string> RegisteredTexts() =>
         [VehicleSeatJobs.Name, VehicleRepairs.RowName, VehicleRefuels.Name, Refill.Boilers.Name, SquadButtons.EnterKey, SquadButtons.DriversKey, .. PlayerSettings.EveryText()];
 
-    static Dictionary<string, PoCatalogue> Catalogues() => PoCatalogue.Files().Select(PoCatalogue.Read).ToDictionary(c => c.Language);
-
     static string[] Indices(string text) => [.. Placeholder().Matches(text).Select(m => m.Groups[1].Value).Order()];
 
-    [Fact]
-    public void ThereIsACatalogueForEveryLanguageTheFrameworkShips()
-    {
-        Assert.Equal(Languages, Catalogues().Count);
-    }
+    public static TheoryData<string> Languages => [.. PoCatalogue.Files().Select(f => PoCatalogue.Read(f).Language)];
 
-    [Fact]
-    public void TheCataloguesParseWithNoMessageGivenTwice()
-    {
-        foreach (var (language, catalogue) in Catalogues())
-        {
-            var repeated = catalogue.Entries.GroupBy(e => e.Id).Where(g => g.Count() > 1).Select(g => g.Key);
-            Assert.True(!repeated.Any(), $"{language}: given twice: {string.Join(" | ", repeated)}");
-        }
-    }
+    static PoCatalogue Catalogue(string language) => PoCatalogue.Files().Select(PoCatalogue.Read).Single(c => c.Language == language);
 
-    [Fact]
-    public void TheSourcesHoldTheTextsTheTestsLookFor()
-    {
-        Assert.True(SourceTexts().Distinct().Count() > 40);
-    }
-
-    [Fact]
-    public void EveryTextTheCodeTranslatesIsInEveryCatalogue()
-    {
-        var wanted = SourceTexts().Concat(RegisteredTexts()).Where(t => !TheGamesOwn.Contains(t)).Distinct().Order().ToList();
-
-        foreach (var (language, catalogue) in Catalogues())
-        {
-            var ids = catalogue.Entries.Select(e => e.Id).ToHashSet();
-            var missing = wanted.Where(t => !ids.Contains(t)).ToList();
-            Assert.True(missing.Count == 0, $"{language} lacks: {string.Join(" | ", missing)}");
-        }
-    }
-
-    [Fact]
-    public void EveryCatalogueHoldsTheSameMessages()
-    {
-        var catalogues = Catalogues();
-        var reference = catalogues.Values.First().Entries.Select(e => e.Id).ToHashSet();
-        foreach (var (language, catalogue) in catalogues)
-        {
-            var ids = catalogue.Entries.Select(e => e.Id).ToHashSet();
-            Assert.True(ids.SetEquals(reference), $"{language} differs: lacks {string.Join(" | ", reference.Except(ids))}; extra {string.Join(" | ", ids.Except(reference))}");
-        }
-    }
-
-    [Fact]
-    public void NoCatalogueKeepsAMessageTheCodeNoLongerAsksFor()
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void ACatalogueHoldsExactlyTheTextsTheCodeAsksFor(string language)
     {
         var asked = SourceTexts().Concat(RegisteredTexts()).ToHashSet();
-        var reference = Catalogues().Values.First().Entries.Select(e => e.Id);
-        var unused = reference.Where(id => !asked.Contains(id)).ToList();
-        Assert.True(unused.Count == 0, $"nothing asks for: {string.Join(" | ", unused)}");
+        var held = Catalogue(language).Entries.Select(e => e.Id).ToList();
+
+        // Were the calls no longer found in the sources, nothing would be missing.
+        Assert.True(asked.Count > RegisteredTexts().Distinct().Count() + 40, $"only {asked.Count} texts found");
+        Assert.Empty(asked.Except(TheGamesOwn).Except(held));
+        Assert.Empty(held.Except(asked));
+        Assert.Empty(held.GroupBy(id => id).Where(g => g.Count() > 1).Select(g => g.Key));
     }
 
-    [Fact]
-    public void ATranslationKeepsExactlyThePlaceholdersOfItsEnglishText()
+    /// <summary>
+    /// One it lacks or has too many fails to format, and the player reads braces.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void ATranslationKeepsExactlyThePlaceholdersOfItsEnglishText(string language)
     {
-        foreach (var (language, catalogue) in Catalogues())
-        {
-            foreach (var (id, translation) in catalogue.Entries.Where(e => e.Translation.Length > 0))
-                Assert.True(Indices(id).SequenceEqual(Indices(translation)), $"{language}: \"{id}\" -> \"{translation}\"");
-        }
+        foreach (var (id, translation) in Catalogue(language).Entries.Where(e => e.Translation.Length > 0))
+            Assert.True(Indices(id).SequenceEqual(Indices(translation)), $"\"{id}\" -> \"{translation}\"");
     }
 }

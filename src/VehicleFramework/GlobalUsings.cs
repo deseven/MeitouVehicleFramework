@@ -15,4 +15,3 @@ global using Player = Meitou.Simulation.Player;
 global using Population = Meitou.Simulation.Population;
 global using Production = Meitou.Simulation.Production;
 global using Ragdolls = Meitou.Simulation.Ragdolls;
-global using Saving = Meitou.Simulation.Saving;

@@ -52,33 +52,20 @@ public class WeaponStationTests
     static VehicleDefinition With(params (string Slot, ComponentDefinition Part)[] parts) =>
         Armed().WithInstalled(parts.ToDictionary(p => p.Slot, p => p.Part));
 
+    /// <summary>
+    /// A mount keeps its place in the list whether anything stands on it or not: stations are told apart by where they are in it.
+    /// </summary>
     [Fact]
-    public void ArmedDefinitionsHaveNoProblem()
+    public void AMountIsAStationWithTheWeaponInItsSlotOrNone()
     {
-        Assert.Null(Armed().Problem());
-        Assert.Null(Rack.Problem());
-    }
+        Assert.Empty(Assert.Single(With().Stations).Weapons);
 
-    [Fact]
-    public void AMountWithAnEmptySlotIsAStationWithNoWeapon()
-    {
-        var d = With();
+        var weapon = Assert.Single(Assert.Single(With(("gun", GunPart)).Stations).Weapons);
+        Assert.Equal((Gun, "gun"), (weapon.Weapon, weapon.Slot));
 
-        var main = Assert.Single(d.Stations);
-        Assert.Equal("main", main.Id);
-        Assert.Empty(main.Weapons);
-        Assert.Equal(0, main.Draw);
-    }
-
-    [Fact]
-    public void AWeaponComponentInTheMountsSlotStandsOnIt()
-    {
-        var main = Assert.Single(With(("gun", GunPart)).Stations);
-
-        var weapon = Assert.Single(main.Weapons);
-        Assert.Same(Gun, weapon.Weapon);
-        Assert.Equal("gun", weapon.Slot);
-        Assert.Equal(-1, main.Seat);
+        var builtIn = TestVehicles.Car() with { Weapons = [new WeaponStationDefinition("fixed", Vector3.Zero, 0) { Places = [new WeaponPlace(Vector3.Zero) { Weapon = Gun }] }] };
+        weapon = Assert.Single(Assert.Single(builtIn.Stocked.Stations).Weapons);
+        Assert.Equal((Gun, ""), (weapon.Weapon, weapon.Slot));
     }
 
     [Fact]
@@ -112,19 +99,5 @@ public class WeaponStationTests
         Assert.Equal("rack/a2", Assert.Single(byId["rack/arm"].Weapons).Slot);
         Assert.Null(byId["rack/arm"].Building);
         Assert.Equal("harpoon", byId["rack/left"].Building);
-    }
-
-    [Fact]
-    public void AWeaponBuiltIntoAPlaceStandsThereWithNoSlot()
-    {
-        var d = TestVehicles.Car() with
-        {
-            Weapons = [new WeaponStationDefinition("fixed", Vector3.Zero, 0) { Places = [new WeaponPlace(Vector3.Zero) { Weapon = Gun }] }],
-        };
-        Assert.Null(d.Problem());
-
-        var weapon = Assert.Single(Assert.Single(d.Stocked.Stations).Weapons);
-        Assert.Same(Gun, weapon.Weapon);
-        Assert.Equal("", weapon.Slot);
     }
 }

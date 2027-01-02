@@ -1,7 +1,7 @@
 # Using VehicleFramework
 A guide for mod authors: the smallest mod that adds one simple car, then what else a vehicle can have and where to read about it. For a complete mod with vehicles of every kind, see [MadBeep](https://github.com/deseven/MeitouMadBeep).
 
-The pages in `docs/` show how to do a thing. The exact meaning, unit and default of every field is in the doc comments of the public types, most of them in `src/VehicleFramework/Vehicles/`.
+The pages in `docs/` show how to do a thing. The exact meaning, unit and default of every field is in the doc comments of the public types, most of them in `src/VehicleFramework/Definitions/`.
 
 ## What you need
 - A working build setup for Meitou code mods: the [.NET 11 SDK](https://dotnet.microsoft.com/download) and a built checkout of [MeitouClient](https://github.com/VlcekM/MeitouClient). Its `docs/modding.md` describes code mods in general.

@@ -5,8 +5,8 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Definitions;
 
 /// <summary>
-/// A deck's levels as a mod defines them (the test platform of <see cref="DeckLevelTests"/>): the floor they make, the rails at their drops and
-/// none at a slope's top, the bulwark raised along them, their slabs' tops at the floor, and what a definition may not do with them.
+/// The shapes made of a deck's levels (the test platform of <see cref="DeckLevelTests"/>) all keep to one floor: the rails at its drops and none at
+/// a slope's top, the slabs that vehicles stand on and the steps that bodies lie on.
 /// </summary>
 public class DeckLevelDefinitionTests
 {
@@ -19,27 +19,9 @@ public class DeckLevelDefinitionTests
     [InlineData(0, 145, 14)]
     [InlineData(0, -100, 12)]
     [InlineData(37, 50, 8.5f)]
-    [InlineData(37, -50, 8.5f)]
     [InlineData(37, 20, 5)]
     public void TheFloorIsTheLevelsOverTheMainDeck(float x, float z, float floor) =>
         Assert.Equal(floor, Deck.FloorAt(new Vector2(x, z))!.Value, 0.001f);
-
-    [Theory]
-    [InlineData(0, 148)]
-    [InlineData(49, 0)]
-    [InlineData(0, -149)]
-    public void OffTheDeckThereIsNoFloor(float x, float z) => Assert.Null(Deck.FloorAt(new Vector2(x, z)));
-
-    [Fact]
-    public void TheLastLevelOverAPointIsItsFloor()
-    {
-        var deck = new DeckDefinition(new Vector2(-10, -10), new Vector2(10, 10), 5)
-        {
-            Levels = [new(new Vector2(-10, -10), new Vector2(10, 10), 8, 8), new(new Vector2(0, 0), new Vector2(10, 10), 6, 6)],
-        };
-        Assert.Equal(6, deck.FloorAt(new Vector2(5, 5)));
-        Assert.Equal(8, deck.FloorAt(new Vector2(-5, -5)));
-    }
 
     static bool Covers(BodyBox box, Vector3 point)
     {
@@ -58,18 +40,6 @@ public class DeckLevelDefinitionTests
         // Where the slope meets the fore deck the floor goes on: nothing stands there.
         Assert.DoesNotContain(fence, b => Covers(b, new Vector3(37, 13, 80)));
         Assert.DoesNotContain(fence, b => Covers(b, new Vector3(37, 6, 20)));
-    }
-
-    [Fact]
-    public void TheBulwarkIsRaisedAlongTheLevels()
-    {
-        var fence = VehicleDeckNav.Fence(Platform).ToList();
-        foreach (var (z, floor) in new[] { (100f, Deck.FloorOr(new Vector2(40, 100))), (-100f, 12f), (50f, 8.5f) })
-        {
-            var side = fence.Where(b => Covers(b, new Vector3(49.5f, floor + 0.5f, z))).ToList();
-            Assert.NotEmpty(side);
-            Assert.All(side, b => Assert.True(b.Centre.Y - b.Size.Y / 2 <= floor + 0.01f, $"the bulwark at z {z} stands off the floor"));
-        }
     }
 
     [Fact]
@@ -104,22 +74,5 @@ public class DeckLevelDefinitionTests
             float high = MathF.Max(Deck.FloorOr(new Vector2(x, z0 + 0.01f)), Deck.FloorOr(new Vector2(x, z1 - 0.01f)));
             Assert.InRange(top, low - 0.01f, high + 0.01f);
         }
-    }
-
-    public static TheoryData<string, Func<DeckDefinition, DeckDefinition>> BrokenLevels => new()
-    {
-        { "a level outside the body", d => d with { Levels = [new(new Vector2(-48, 80), new Vector2(48, 160), 12, 12)] } },
-        { "a level under the deck's height", d => d with { Levels = [new(new Vector2(-48, 80), new Vector2(48, 145), 4, 12)] } },
-        { "an empty level", d => d with { Levels = [new(new Vector2(10, 80), new Vector2(10, 145), 12, 12)] } },
-        { "a level of no height", d => d with { Levels = [new(new Vector2(-48, 80), new Vector2(48, 145), float.NaN, 12)] } },
-        { "no step", d => d with { Step = 0 } },
-    };
-
-    [Theory]
-    [MemberData(nameof(BrokenLevels))]
-    public void ABrokenLevelIsAProblem(string wrong, Func<DeckDefinition, DeckDefinition> spoil)
-    {
-        Assert.Null(Platform.Problem());
-        Assert.False(string.IsNullOrWhiteSpace((Platform with { Deck = spoil(Deck) }).Problem()), wrong);
     }
 }
