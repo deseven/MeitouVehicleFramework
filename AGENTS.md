@@ -16,7 +16,7 @@ How one system works, why, and what was tried and failed is not here but in the 
 | `tools/` | `EngineSound` (renders the sounds to WAV files), `hullplot.py`, `flightplot.py`, `walkplot.py` (draw a trace) |
 | `USING_FRAMEWORK.md`, `docs/*.md` | The guide for mod authors: the quick start, and one page a topic |
 | `PATCHES.md`, `ROADMAP.md` | Every Harmony patch; what is done and planned |
-| `workshop.py`, `workshop/` | Publishing to the Steam Workshop and this mod's page there |
+| `workshop.py`, `workshop/` | Publishing to the Steam Workshop and this mod's page there; the logo is `preview.svg`, `preview.png` is rendered from it (never edited by hand) |
 
 `build.sh`, `workshop.py`, `Directory.Build.props`, `global.json` and `.gitignore` are identical copies in the other Meitou mods: a change goes to all of them.
 
