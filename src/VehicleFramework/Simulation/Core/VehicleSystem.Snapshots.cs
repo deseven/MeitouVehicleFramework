@@ -124,6 +124,7 @@ public sealed partial class VehicleSystem
             AmmoFill = VehicleAmmo.Fill(v),
             Stores = VehicleStores.Of(v, Fuels, _components),
             Load = v.Load,
+            Coupling = Couplings.View(v),
             Fuel = v.Fuel,
             FuelCargo = v.FuelCargo,
             FuelUnused = FuelTanks.Of(v).Where(t => t.Pool == FuelPool.Tanks && !t.Tap.Use).Sum(t => FuelTanks.Litres(v, t)),
@@ -170,7 +171,8 @@ public sealed partial class VehicleSystem
         for (int w = 0; w < wheels.Length; w++)
         {
             var state = v.Wheels[w];
-            wheels[w] = new WheelView(state.Steer, state.Spin, v.Definition.Wheels[w].Travel - state.Compression)
+            var wheel = v.Definition.Wheels[w];
+            wheels[w] = new WheelView(state.Steer, state.Spin, wheel.Travel - state.Compression - (v.Towed ? wheel.Folds : 0))
             {
                 Grounded = state.Grounded,
                 Spinning = state.Spinning,

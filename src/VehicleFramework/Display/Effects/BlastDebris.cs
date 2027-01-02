@@ -140,7 +140,7 @@ sealed class BlastDebris(ModContext mod)
             var wheel = v.Definition.Wheels[w];
             if (wheel.Mesh is not { } mesh) continue;
 
-            var (centre, turn) = VehiclePieces.WheelPose(wheel, v.Wheels[w]);
+            var (centre, turn) = VehiclePieces.WheelPose(v.Definition, wheel, v.Wheels[w]);
             wreck.Pieces.Add(Thrown(v, rng, new Piece
             {
                 Mesh = mesh,

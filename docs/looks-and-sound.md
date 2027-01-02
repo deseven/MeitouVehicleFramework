@@ -27,7 +27,7 @@ static VehicleDefinition Dressed(VehicleDefinition buggy) => buggy with
 ```
 
 ## Moving parts
-A `VehiclePart` with a `Motion` moves with one input: `Steer`, `Throttle`, `Brake`, `Ramp`, `Travel` (the way driven), `Engine`, `Screw` or `Rudder`.
+A `VehiclePart` with a `Motion` moves with one input: `Steer`, `Throttle`, `Brake`, `Ramp`, `Travel` (the way driven), `Engine`, `Screw` or `Rudder`. A trailer's drawbar and jack have [inputs of their own](trailers.md#the-fields).
 
 | Field of `PartMotion` | What it does |
 |---|---|

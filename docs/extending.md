@@ -19,7 +19,7 @@ sealed class RentalOffice : IVehicleListener
 static void Register(VehicleFrameworkMod vehicles) => vehicles.AddListener(new RentalOffice());
 ```
 
-`IVehicleListener` has `Spawned`, `Removed`, `Boarded`, `Left`, `Damaging`, `Damaged`, `Broke`, `Repaired` and `Destroyed`; implement the ones you need. Loading a save raises none of them.
+`IVehicleListener` has `Spawned`, `Removed`, `Boarded`, `Left`, `Damaging`, `Damaged`, `Broke`, `Repaired` and `Destroyed`, and for [trailers](trailers.md#for-your-own-code) `Coupled` and `Uncoupled`; implement the ones you need. Loading a save raises none of them.
 
 `Damaging` comes before the damage and may change how much of it the vehicle takes: armour, a shield, a weak spot. It tells what does it, who, and where it strikes in the vehicle's own space, if anywhere (a fire burns all of it).
 
@@ -56,6 +56,7 @@ static void SpawnTestDrive(ModContext context, Vector3 at) => context.Enqueue(ne
 | `RepairVehicleOrder`, `RefuelVehicleOrder`, `RefillVehicleOrder` | Send characters to work on it: to fill its fuel tanks, or its water and carbon. |
 | `InstallComponent`, `RemoveComponent`, `RefitVehicle` | Change its parts, one or all. |
 | `RampOrder`, `AnchorOrder`, `VehicleLightsOrder` | Work its gear. |
+| `CoupleVehicle`, `UncoupleVehicle` | Attach a [trailer](trailers.md#for-your-own-code) to it, detach one. |
 | `KeepSteam`, `DrawWater`, `PlugVehicle` | Keep its boiler's fire lit, draw water, plug it in. |
 | `SetSpeedLimit`, `SetFlightHeight`, `SetCombatStance`, `FlightModeOrder`, `SetWeaponSwitch`, `SetFuelTap` | The player's settings of a vehicle. |
 | `DamageVehicle`, `ShoveVehicle`, `PlaceVehicle` | An explosion's damage, a blow, a teleport. |

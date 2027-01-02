@@ -20,6 +20,34 @@ public readonly record struct RampView(float Lowered, bool Down, float Fit)
 }
 
 /// <summary>
+/// What a vehicle that can tow or be towed is coupled to (<see cref="VehicleDefinition.Hitch"/>, <see cref="VehicleDefinition.Drawbar"/>).
+/// </summary>
+/// <param name="TowedBy">The one that tows it (<see cref="VehicleId.None"/>: none).</param>
+/// <param name="Tows">The one it tows (none: none).</param>
+/// <param name="Head">The one that pulls the whole train: itself when nothing tows it.</param>
+public sealed record CouplingView(VehicleId TowedBy, VehicleId Tows, VehicleId Head)
+{
+    /// <summary>
+    /// The one <see cref="CoupleVehicle"/> would attach to it now: near enough, both standing (none: none).
+    /// </summary>
+    public VehicleId Offer { get; init; } = VehicleId.None;
+    /// <summary>
+    /// Whether the train's lamps are on by night: somebody drives its head, whose own are not switched off (<see cref="VehicleSnapshot.LightsLit"/>).
+    /// </summary>
+    public bool Lit { get; init; }
+    /// <summary>
+    /// Why it can't be detached from the one that tows it now (the player's text; null: it can, or nothing tows it).
+    /// </summary>
+    public string? Refusal { get; init; }
+    /// <summary>
+    /// Where its drawbar points, and how far that is raised from where it is modelled (radians; <see cref="PartInput.DrawbarTurn"/>,
+    /// <see cref="PartInput.DrawbarTilt"/>).
+    /// </summary>
+    public float Turn { get; init; }
+    public float Tilt { get; init; }
+}
+
+/// <summary>
 /// Where one of a hull's anchors is (<see cref="VehicleAnchors"/>).
 /// </summary>
 public enum AnchorPhase : byte

@@ -11,7 +11,7 @@ namespace VehicleFramework.Vehicles;
 /// <list type="bullet">
 /// <item>It stands (parked, broken, a wreck, one waiting): it slows to stop <see cref="StopGap"/> short of it, steers round it by a lateral
 /// shift of its aim where its ground map is open and no other body is there (<see cref="MostShift"/> at most), and asks its way round it
-/// again (a rejoin with the bodies as blocks) after waiting <see cref="ReplanSeconds"/>.</item>
+/// again (a rejoin with the bodies as blocks) after waiting <see cref="ReplanSeconds"/>, a few times about one spot (<see cref="StuckWatch.Round"/>).</item>
 /// <item>It goes the same way ahead: it keeps behind at that one's speed, closing up <see cref="FollowGap"/>; a slow one
 /// (<see cref="OvertakeShare"/> of its own speed) it overtakes as it steers round a standing one. Side by side, the higher id drops back; one
 /// coming in from the side ahead of it is let in.</item>
@@ -26,7 +26,9 @@ namespace VehicleFramework.Vehicles;
 /// (<see cref="VehicleColumns.Exiting"/>: that way is swept clear of every body already). Two members of one ground column on its trail
 /// don't mind each other: the column's gaps and order keep them apart (<see cref="VehicleColumns.Together"/>). A trailing follower only
 /// slows and shifts, it never asks a way of its own off the trail. A walker steps over what its body clears. One backing or turning in
-/// points only stops short of a body it would back into (<see cref="Guard"/>). Serial phase, after the convoys' caps.
+/// points only stops short of a body it would back into (<see cref="Guard"/>). A towed vehicle is a body of its own, which the others always let
+/// by, since it goes where it is pulled; the one that tows it doesn't mind it, and passes others with all of its train. Serial phase, after the
+/// convoys' caps.
 /// </summary>
 internal static class GroundAvoidance
 {
@@ -149,24 +151,22 @@ internal static class GroundAvoidance
 
             if (Manoeuvres(v))
             {
-                Guard(v, own, sweeps, columns);
+                Guard(v, sweeps, columns);
                 continue;
             }
 
             var intent = Intent(v, state.Shift);
             float cap = float.MaxValue, wanted = 0, soonest = float.MaxValue;
-            bool blocked = false, yielding = false, met = false;
+            bool blocked = false, parked = true, yielding = false, met = false;
             int close = int.MaxValue;
             foreach (var other in sweeps)
             {
-                if (other == own || Over(v, other.V) || columns.Together(v, other.V)) continue;
-                if (intent.Meets(other) is not { } k) continue;
+                if (!Minds(v, other.V, columns) || intent.Meets(other) is not { } k) continue;
 
                 var (c, shift, stands, gives) = React(v, intent, other, k, sweeps, maps(v), dt);
                 cap = MathF.Min(cap, c);
                 if (shift != 0 && k < soonest) (wanted, soonest) = (state.Shift + shift, k);
-                blocked |= stands && c < Least;
-                if (stands && c < Least) close = Math.Min(close, k);
+                if (stands && c < Least) (blocked, parked, close) = (true, parked && other.V.Head.Route is { Goal: null, Final: null }, Math.Min(close, k));
                 yielding |= gives;
                 met = true;
             }
@@ -176,7 +176,7 @@ internal static class GroundAvoidance
             {
                 var plain = Intent(v, 0);
                 foreach (var other in sweeps)
-                    if (other != own && !Over(v, other.V) && !columns.Together(v, other.V) && plain.Meets(other) is not null)
+                    if (Minds(v, other.V, columns) && plain.Meets(other) is not null)
                     {
                         wanted = state.Wanted;
                         break;
@@ -188,7 +188,7 @@ internal static class GroundAvoidance
             if (state.Creeps > 0) (cap, state.Creeps) = (MathF.Max(cap, Creep), state.Creeps - dt);
             if (cap < v.SpeedCap) (v.SpeedCap, v.SoftCap) = (cap, false);
             state.Cap = cap;
-            Wait(v, own, sweeps, state, blocked, yielding, close <= CloseSamples, dt);
+            Wait(v, own, sweeps, state, blocked, parked, yielding, close <= CloseSamples, dt);
         }
     }
 
@@ -204,6 +204,13 @@ internal static class GroundAvoidance
     }
 
     /// <summary>
+    /// Whether <paramref name="v"/> keeps clear of <paramref name="other"/>: not of what it tows or walks over, nor of its column on the trail. A towed one
+    /// on the move it lets by even where it walks over the others: that one can't keep off its feet.
+    /// </summary>
+    static bool Minds(Vehicle v, Vehicle other, VehicleColumns columns) =>
+        other.Head != v && (!Over(v, other) || other.Towed && other.GroundSpeed >= FootprintSweep.Still) && !columns.Together(v, other.Head);
+
+    /// <summary>
     /// How the others see <paramref name="v"/>: along its path at the speed it goes (one waiting for a body or a column: where it stands), else
     /// along its velocity.
     /// </summary>
@@ -214,7 +221,7 @@ internal static class GroundAvoidance
         bool along = Driven(v) && !Manoeuvres(v);
         float speed = along ? (waiting ? MathF.Abs(v.Speed) : MathF.Max(MathF.Abs(v.Speed), MathF.Min(Least, v.SpeedCap))) : 0;
         // One on its way out of a cluster acts on nothing: the others give way to it.
-        s.Priority = along && columns.Exiting(v);
+        s.Priority = (along || v.Towed) && columns.Exiting(v.Head);
         if (along) s.Along(speed, v.Avoid.Shift);
         else s.Straight();
         return s;
@@ -234,9 +241,9 @@ internal static class GroundAvoidance
     /// <summary>
     /// A vehicle backing or turning in points keeps no way of its own and is gone round by the others, but it still stops short of a body its
     /// footprint would meet the way it moves (backwards unless it goes ahead), swept at <see cref="Least"/> at least: backing out blind, it
-    /// backed into its mates.
+    /// backed into its mates. Backing to its goal with one standing behind it, it comes round ahead instead.
     /// </summary>
-    static void Guard(Vehicle v, FootprintSweep own, List<FootprintSweep> sweeps, VehicleColumns columns)
+    static void Guard(Vehicle v, List<FootprintSweep> sweeps, VehicleColumns columns)
     {
         var s = FootprintSweep.Of(v);
         var ahead = FootprintSweep.Heading(v);
@@ -246,12 +253,18 @@ internal static class GroundAvoidance
         for (int k = 0; k <= FootprintSweep.Samples; k++) s.Place(k, at + ahead * (going * s.Speed * k * FootprintSweep.Step), ahead);
 
         float cap = float.MaxValue;
+        bool held = false;
         foreach (var other in sweeps)
         {
-            if (other == own || Over(v, other.V) || columns.Together(v, other.V)) continue;
-            if (s.Meets(other) is { } k) cap = MathF.Min(cap, StopCap(v, s, k));
+            if (!Minds(v, other.V, columns) || s.Meets(other) is not { } k) continue;
+
+            float stop = StopCap(v, s, k);
+            cap = MathF.Min(cap, stop);
+            held |= other.Stands && stop < FootprintSweep.Still;
         }
 
+        // As far as it gets that way: the leg is spent (VehicleDriver.Backing). It waited there for good.
+        if (held && v.Route.Backing && v.GroundSpeed < FootprintSweep.Still) v.Route.Backed = float.MaxValue;
         v.Avoid.Cap = cap;
         if (cap < v.SpeedCap) (v.SpeedCap, v.SoftCap) = (cap, false);
     }
@@ -267,7 +280,8 @@ internal static class GroundAvoidance
     /// </summary>
     static (float Cap, float Shift, bool Stands, bool Gives) React(Vehicle v, FootprintSweep own, FootprintSweep other, int k, List<FootprintSweep> all, GroundMap? map, float dt)
     {
-        var o = other.V;
+        var o = other.V.Head;
+        bool pulled = other.V.Towed;
         // Braking helps for what it would meet ahead of its nose and for a moving one that then goes by; a body standing beside it, it steers
         // clear of.
         float stop = own.Faces(other, k) || !other.Stands && own.LetsBy(other) ? StopCap(v, own, k) : float.MaxValue;
@@ -285,10 +299,10 @@ internal static class GroundAvoidance
         if (dot > SameWay)
         {
             float mine = Vector2.Dot(other.At[0] - own.At[0], wa), theirs = Vector2.Dot(own.At[0] - other.At[0], wb);
-            bool behind = mine - theirs > AheadBy || MathF.Abs(mine - theirs) <= AheadBy && v.Id.Value > o.Id.Value;
+            bool behind = pulled || mine - theirs > AheadBy || MathF.Abs(mine - theirs) <= AheadBy && v.Id.Value > o.Id.Value;
             if (!behind) return (float.MaxValue, 0, false, false);
 
-            float along = MathF.Max(0, Vector2.Dot(new Vector2(o.Velocity.X, o.Velocity.Z), wa));
+            float along = MathF.Max(0, Vector2.Dot(new Vector2(other.V.Velocity.X, other.V.Velocity.Z), wa));
             float follow = along + MathF.Max(0, gap - FollowGap) * CloseRate;
             // Beside it and coming in slantwise, it is let in: the gap shrinks to the side, where keeping its speed does nothing.
             if (own.Beside(other)) follow = MathF.Min(follow, stop);
@@ -314,12 +328,12 @@ internal static class GroundAvoidance
             if (side != 0) return (float.MaxValue, side, false, false);
 
             // No room to its side: the one that goes second stops for the other.
-            return !First(v, o) ? (stop, 0, false, true) : (float.MaxValue, 0, false, false);
+            return pulled || !First(v, o) ? (stop, 0, false, true) : (float.MaxValue, 0, false, false);
         }
 
         if (pair == 0)
         {
-            pair = Fighting(v, o) ? (First(v, o) ? o.Id.Value : v.Id.Value) : own.CrossesFirst(other) ? o.Id.Value : v.Id.Value;
+            pair = pulled ? v.Id.Value : Fighting(v, o) ? (First(v, o) ? o.Id.Value : v.Id.Value) : own.CrossesFirst(other) ? o.Id.Value : v.Id.Value;
             Remember(v, o, pair, 0);
         }
 
@@ -340,12 +354,13 @@ internal static class GroundAvoidance
     static bool First(Vehicle v, Vehicle o) => Fighting(v, o) ? VehicleCombat.Outranks(v, o) : v.Id.Value < o.Id.Value;
 
     /// <summary>
-    /// The speed from which <paramref name="v"/> stops <see cref="StopGap"/> short of where its sweep meets at sample <paramref name="k"/>.
+    /// The speed from which <paramref name="v"/> stops <see cref="StopGap"/> short of where its sweep meets at sample <paramref name="k"/>; one that
+    /// tows, which can't back off, where it can still turn away.
     /// </summary>
     static float StopCap(Vehicle v, FootprintSweep own, int k)
     {
-        float braking = v.Definition.Braking * BrakeShare;
-        float room = own.Speed * (k - 1) * FootprintSweep.Step - StopGap;
+        float braking = v.Definition.Braking * BrakeShare, gap = v.Towing is null ? StopGap : MathF.Max(StopGap, TrainShape.Circle(v));
+        float room = own.Speed * (k - 1) * FootprintSweep.Step - gap;
         return MathF.Sqrt(2 * braking * MathF.Max(0, room));
     }
 
@@ -397,7 +412,7 @@ internal static class GroundAvoidance
                     }
 
             foreach (var other in all)
-                if (other.V != own.V && FootprintSweep.Gap(at, own.Ahead[j], own.HalfX, own.HalfZ, other.At[j], other.Ahead[j], other.HalfX, other.HalfZ) < Clearance / 2)
+                if (other.V.Head != own.V && FootprintSweep.Gap(at, own.Ahead[j], own.HalfX, own.HalfZ, other.At[j], other.Ahead[j], other.HalfX, other.HalfZ) < Clearance / 2)
                     return false;
         }
 
@@ -415,12 +430,13 @@ internal static class GroundAvoidance
     }
 
     /// <summary>
-    /// The shift eased toward the one wanted (kept a moment after the last want, so passing a body it does not swing back into it).
+    /// The shift eased toward the one wanted (kept a moment after the last want, so passing a body it does not swing back into it, and until all it
+    /// tows is past it too).
     /// </summary>
     static void Steer(Vehicle v, State state, float wanted, float dt)
     {
         wanted = Math.Clamp(wanted, -MostShift, MostShift);
-        if (wanted != 0) (state.Wanted, state.Hold) = (wanted, Keep);
+        if (wanted != 0) (state.Wanted, state.Hold) = (wanted, Keep + TrainShape.Behind(v) / MathF.Max(MathF.Abs(v.Speed), Least));
         else if ((state.Hold -= dt) <= 0) state.Wanted = 0;
 
         state.Shift += Math.Clamp(state.Wanted - state.Shift, -ShiftRate * dt, ShiftRate * dt);
@@ -430,9 +446,9 @@ internal static class GroundAvoidance
 
     /// <summary>
     /// The time it waits counted; past its limit (behind a body, or giving way) its way round is asked for (a rejoin: the bodies standing,
-    /// and those moving near it, are closed ground for the search).
+    /// and those moving near it, are closed ground for the search), behind a body only so often (<see cref="StuckWatch.Round"/>).
     /// </summary>
-    static void Wait(Vehicle v, FootprintSweep own, List<FootprintSweep> all, State state, bool blocked, bool yielding, bool close, float dt)
+    static void Wait(Vehicle v, FootprintSweep own, List<FootprintSweep> all, State state, bool blocked, bool parked, bool yielding, bool close, float dt)
     {
         state.Cooldown = MathF.Max(0, state.Cooldown - dt);
         bool standing = MathF.Abs(v.Speed) < Least / 2;
@@ -443,8 +459,11 @@ internal static class GroundAvoidance
         var route = v.Route;
         // The combat AI picks its way again at its next look: no rejoin, no backing off of the avoidance's own.
         if (route.Tactic is not null || route.PlanFor != route.Goal || route.Trailing || route.Chase is not null || route.Request != 0) return;
+        if (blocked && !StuckWatch.Round(v, route, parked)) return;
 
-        // Nose to a body with room behind: it backs off first (and asks its way round at the end of that), as from being stuck.
+        // Nose to a body with room behind: it backs off first (and asks its way round at the end of that), as from being stuck. One that tows can't, nor
+        // would it get away from a push.
+        close &= v.Towing is null;
         bool back = close && Behind(own, all, StuckWatch.Escaped(v.Definition));
         if (RouteTrace.On) RouteTrace.Write($"avoid-replan {v.Definition.Id}#{v.Id.Value} at={Flat(v.Position)} waited={state.Waited:0.0} yielded={state.Yielded:0.0} back={back}");
         if (back) StuckWatch.Escape(v, route, 1);

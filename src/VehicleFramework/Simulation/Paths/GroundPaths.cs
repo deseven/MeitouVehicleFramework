@@ -10,7 +10,7 @@ namespace VehicleFramework.Vehicles;
 /// ground no worse can skip are dropped. A target no way leads to gets the way to the cell reached nearest it. A walker keeps no room beside ground
 /// closed for its slope alone: its map says of each cell what its feet stand on there (<see cref="GroundMap.CellAt"/>). Safe on any thread.
 /// </summary>
-internal static class GroundPaths
+internal static partial class GroundPaths
 {
     /// <summary>
     /// How far from the vehicle a search's target may lie (units).
@@ -98,6 +98,15 @@ internal static class GroundPaths
         /// The steepest the ground may lean across the way it is crossed (rise over run, <see cref="Stability.Across"/>; null: any).
         /// </summary>
         public float? Tilt { get; init; }
+        /// <summary>
+        /// Whether it gets round every bend of the way in one go, none tighter than its turning circle: one with something in tow can't back out of
+        /// one (<see cref="Round"/>). Another turns so only as it sets off, and a bend too tight for it in several points.
+        /// </summary>
+        public bool InOneGo { get; init; }
+        /// <summary>
+        /// Whether, where no such way leads on, one with any bends will do.
+        /// </summary>
+        public bool OrAny { get; init; }
     }
 
     /// <summary>
@@ -128,6 +137,11 @@ internal static class GroundPaths
         public readonly float[] Cost = new float[Side * Side], Near = new float[Side * Side], Run = new float[Side * Side], Dear = new float[Side * Side];
         public readonly int[] From = new int[Side * Side];
         public readonly PriorityQueue<int, float> Queue = new();
+        /// <summary>
+        /// <see cref="Run"/> and <see cref="From"/> of the cells by the way each is reached heading (<see cref="Round"/>; made when first needed).
+        /// </summary>
+        public float[]? RoundRun;
+        public int[]? RoundFrom;
         public int X, Z;
         public float Need;
     }
@@ -202,6 +216,12 @@ internal static class GroundPaths
 
     public static Found Find(GroundMap map, Ask ask)
     {
+        var found = Look(map, ask);
+        return found.Points.Count > 0 || found.Reached || !ask.InOneGo || !ask.OrAny ? found : Look(map, ask with { InOneGo = false });
+    }
+
+    static Found Look(GroundMap map, Ask ask)
+    {
         var s = s_scratch ??= new Scratch();
         var from = Flat(ask.From);
         var way = Flat(ask.Target) - from;
@@ -217,8 +237,8 @@ internal static class GroundPaths
         // A start on closed ground (a slope past what the map takes, a spot closed for it) has no step a search takes: it gets off first
         // (Escape), and so does a start too near closed ground whose search finds nothing worth driving.
         var off = float.IsPositiveInfinity(s.Cost[start]) ? Escape(s, start) : null;
-        var (cells, reached, worth) = Way(s, ask, off?[^1] ?? start);
-        if (!worth && off is null && s.Near[start] < s.Need && (off = Escape(s, start)) is not null) (cells, reached, worth) = Way(s, ask, off[^1]);
+        var (cells, reached, worth) = Way(s, ask, off, start);
+        if (!worth && off is null && s.Near[start] < s.Need && (off = Escape(s, start)) is not null) (cells, reached, worth) = Way(s, ask, off, start);
 
         bool final = ask.Final && reached;
         if (!worth || cells.Count < 2 && off is null) return Found.None with { Reached = reached, Whole = whole };
@@ -229,28 +249,38 @@ internal static class GroundPaths
         // leg to it is open (a goal with room behind a wall is not).
         if (end is not null && cells[^1] != target && !Clear(s, Point(s, cells[^1]), Flat(ask.Target), MathF.Max(s.Cost[cells[^1]], s.Cost[target])))
             end = null;
-        if (off is null) return Smooth(map, s, cells, ask.From, end, final) with { Reached = reached, Whole = whole };
+        if (off is null) return Smooth(map, s, ask, cells, ask.From, ask.Forward, end, final) with { Reached = reached, Whole = whole };
 
         var (points, costs) = Leave(map, s, off, ask.From);
-        var on = Smooth(map, s, cells, points[^1], end, final);
+        var on = Smooth(map, s, ask, cells, points[^1], Left(ask, off), end, final);
         return new Found([.. points, .. on.Points.Skip(1)], final, [.. costs, .. on.Costs.Skip(1)]) { Reached = reached, Whole = whole };
     }
 
     /// <summary>
-    /// The search from <paramref name="start"/> to the ask's target, or to its other point when the target is out of reach and that one is
-    /// worth more.
+    /// The search from <paramref name="start"/>, or from the end of the way <paramref name="off"/> closed ground there, to the ask's target, or to its
+    /// other point when the target is out of reach and that one is worth more.
     /// </summary>
-    static (List<int> Cells, bool Reached, bool Worth) Way(Scratch s, Ask ask, int start)
+    static (List<int> Cells, bool Reached, bool Worth) Way(Scratch s, Ask ask, List<int>? off, int start)
     {
-        var (cells, reached, worth) = Search(s, start, CellAt(s, Flat(ask.Target)));
+        start = off?[^1] ?? start;
+        (List<int> Cells, bool Reached, bool Worth) To(Vector3 target) =>
+            ask.InOneGo ? Round(s, start, CellAt(s, Flat(target)), Left(ask, off), ask.Turn) : Search(s, start, CellAt(s, Flat(target)));
+
+        var (cells, reached, worth) = To(ask.Target);
         if (!reached && ask.Other is { } other)
         {
-            var (otherCells, _, otherWorth) = Search(s, start, CellAt(s, Flat(other)));
+            var (otherCells, _, otherWorth) = To(other);
             if (otherWorth || !worth) (cells, worth) = (otherCells, otherWorth);
         }
 
         return (cells, reached, worth);
     }
+
+    /// <summary>
+    /// Where the vehicle heads at the end of its way <paramref name="off"/> closed ground (null: where it starts).
+    /// </summary>
+    static Vector2 Left(Ask ask, List<int>? off) =>
+        off is { Count: > 1 } ? Vector2.Normalize(new Vector2(off[^1] % Side - off[^2] % Side, off[^1] / Side - off[^2] / Side)) : ask.Forward;
 
     #region The window
 
@@ -270,7 +300,7 @@ internal static class GroundPaths
         Array.Fill(s.Dear, 1f);
         foreach (var block in ask.Blocks) Close(s, block);
         for (int c = 0; c < s.Cost.Length; c++) s.Cost[c] *= s.Dear[c];
-        if (ask.Turn > 0) Turning(s, Flat(ask.From), ask.Forward, ask.Turn);
+        if (ask.Turn > 0 && !ask.InOneGo) Turning(s, Flat(ask.From), ask.Forward, ask.Turn);
         Distances(s);
 
         float comfort = Comfort / GroundMap.Cell;
@@ -441,42 +471,52 @@ internal static class GroundPaths
     }
 
     /// <summary>
-    /// One cell's neighbours offered to the search: an open one far enough from the closed ones, or, from a cell too near them (the vehicle
-    /// stands by a wall), one no nearer them; a diagonal only between two sides that are not closed.
+    /// One cell's neighbours offered to the search.
     /// </summary>
     static void Expand(Scratch s, int cell, int toward)
     {
-        int cx = cell % Side, cz = cell / Side;
-        bool tight = s.Near[cell] < s.Need;
         for (int dz = -1; dz <= 1; dz++)
         {
             for (int dx = -1; dx <= 1; dx++)
             {
-                int x = cx + dx, z = cz + dz;
-                if ((dx | dz) == 0 || x < 0 || z < 0 || x >= Side || z >= Side) continue;
+                float step = (dx | dz) == 0 ? float.PositiveInfinity : Step(s, cell, dx, dz);
+                if (float.IsPositiveInfinity(step)) continue;
 
-                int next = z * Side + x;
-                float cost = s.Cost[next];
-                if (float.IsPositiveInfinity(cost)) continue;
-                if (s.Near[next] < s.Need)
-                {
-                    if (!tight || s.Near[next] < s.Near[cell]) continue;
-
-                    cost *= EscapeCost;
-                }
-
-                if (dx != 0 && dz != 0 && (float.IsPositiveInfinity(s.Cost[cz * Side + x]) || float.IsPositiveInfinity(s.Cost[z * Side + cx]))) continue;
-
-                if (s.Climb is not null && (cost *= Climb(s, cx, cz, dx, dz)) == float.PositiveInfinity) continue;
-                if (s.Tilt < float.MaxValue && Across(s, next, dx, dz) > s.Tilt) continue;
-
-                float run = s.Run[cell] + cost * (dx != 0 && dz != 0 ? DiagonalStep : 1);
+                int next = cell + dz * Side + dx;
+                float run = s.Run[cell] + step;
                 if (!(run < s.Run[next])) continue;
 
                 (s.Run[next], s.From[next]) = (run, cell);
                 s.Queue.Enqueue(next, run + Heuristic(next, toward));
             }
         }
+    }
+
+    /// <summary>
+    /// What the step from <paramref name="cell"/> to its neighbour by (<paramref name="dx"/>, <paramref name="dz"/>) costs (infinite: it is not taken): to an
+    /// open one far enough from the closed ones, or, from a cell too near them (the vehicle stands by a wall), one no nearer them; a diagonal only
+    /// between two sides that are not closed.
+    /// </summary>
+    static float Step(Scratch s, int cell, int dx, int dz)
+    {
+        int cx = cell % Side, cz = cell / Side, x = cx + dx, z = cz + dz;
+        if (x < 0 || z < 0 || x >= Side || z >= Side) return float.PositiveInfinity;
+
+        int next = z * Side + x;
+        float cost = s.Cost[next];
+        if (float.IsPositiveInfinity(cost)) return cost;
+        if (s.Near[next] < s.Need)
+        {
+            if (!(s.Near[cell] < s.Need) || s.Near[next] < s.Near[cell]) return float.PositiveInfinity;
+
+            cost *= EscapeCost;
+        }
+
+        if (dx != 0 && dz != 0 && (float.IsPositiveInfinity(s.Cost[cz * Side + x]) || float.IsPositiveInfinity(s.Cost[z * Side + cx]))) return float.PositiveInfinity;
+        if (s.Climb is not null && (cost *= Climb(s, cx, cz, dx, dz)) == float.PositiveInfinity) return cost;
+        if (s.Tilt < float.MaxValue && Across(s, next, dx, dz) > s.Tilt) return float.PositiveInfinity;
+
+        return cost * (dx != 0 && dz != 0 ? DiagonalStep : 1);
     }
 
     /// <summary>
@@ -620,8 +660,10 @@ internal static class GroundPaths
     /// skips; then <paramref name="end"/> itself when given. Each with the worst ground cost on the way to it (the map's: slope and water, not
     /// the search's own room and turning penalties, which only steer the way; the driver slows by this one).
     /// </summary>
-    static Found Smooth(GroundMap map, Scratch s, List<int> cells, Vector3 start, Vector3? end, bool final)
+    static Found Smooth(GroundMap map, Scratch s, Ask ask, List<int> cells, Vector3 start, Vector2 forward, Vector3? end, bool final)
     {
+        if (ask.InOneGo) return Eased(map, s, cells, start, forward, ask.Turn, end, final);
+
         var points = new List<Vector3> { start };
         var costs = new List<float> { 1 };
         int at = 0;

@@ -35,19 +35,19 @@ public class VehicleStateTests
         "DriveWork", "Watts", "Attainable", "LimitShare", "Slowed", "SpeedCap", "SoftCap", "Tip", "EngineDriver", "EngineOffAsked", "EngineRuns", "Awaits", "Boiler.Draws", "Boiler.Shore",
         "ElectricAsked", "ElectricLoad", "EngineLoad", "DeckMakes", "DeckFlow", "DeckDead", "LampsDead", "Fed", "FedLoad", "Plug.Asked", "Plug.Got", "Plug.OwnBatteries", "HelmRoom",
         "Wheels.Steer", "Wheels.SpinRate", "Wheels.Grounded", "Wheels.Spinning", "Wheels.Ground", "Wheels.Forces", "Aground", "Under", "Touching", "TouchingVehicle", "Room", "RoomChecked",
-        "Carrier", "Cages", "Floor", "DeckClosed", "StowedAt", "StowedGeneration", "Limbs",
+        "Carrier", "Towing", "Cages", "Floor", "DeckClosed", "StowedAt", "StowedGeneration", "Limbs",
         "Stations.Unpowered", "Stations.Worked", "Stations.Operator", "Stations.Aim", "Stations.Bears", "Stations.Range", "Stations.Ready",
         "Stations.Weapons.Range", "Stations.Weapons.Tolerance", "Stations.Weapons.MinRange", "Stations.Weapons.Elevation", "Stations.Weapons.Bears", "Stations.Weapons.Unready",
         // Set and used up within a step of a walker.
         "Walk.Asked", "Walk.KickUp", "Walk.KickSurge", "Walk.KickSpin", "Walk.Own", "Walk.StrikeAsk", "Walk.Stance", "Walk.Aims",
         // The sea is the drawn water's, and a hull eases onto it anew.
         "SeaShare", "Immersion", "Added", "WaterWas", "WavesCovered", "SeaSettle", "SeaRough", "RoughTicks", "SeaEased", "SeaSteady", "SeaAir",
-        // Lasts a moment: a blow, a fall, a blast, a fire, keeping clear of others. A ramp on its way is there at once.
-        "Crash", "Tilt", "ThrownUntil", "BurnUntil", "BlastsLeft", "NextBlast", "Kept", "KeptAt", "Avoid", "EvadeTurn", "EvadeSide", "EvadeHold", "Unalerted", "Stations.Alerted", "Stations.AlertedBy",
+        // Lasts a moment: a blow, a fall, a blast, a fire, keeping clear of others. A ramp on its way is there at once, and so is one on its way to a hitch.
+        "Coupling.Move", "Coupling.Astray", "Coupling.Joints", "Crash", "Tilt", "ThrownUntil", "BurnUntil", "BlastsLeft", "NextBlast", "Kept", "KeptAt", "Avoid", "EvadeTurn", "EvadeSide", "EvadeHold", "Unalerted", "Stations.Alerted", "Stations.AlertedBy",
         "Ramps.Lowered", "Ramps.Fit", "Ramps.Fitted", "Ramps.Plate", "Ramps.Gate",
         // Shown, heard or traced only.
         "Feeds.Burn", "Feeds.Rate", "Feeds.RateSum", "Feeds.Trip", "RateSeconds", "TripWay", "TripSeconds", "BatteryFlow", "Plug.Shown", "Boiler.Fire", "Boiler.Told", "Wheels.Spin", "Rudder",
-        "BowThrust", "SternThrust", "BrokeTick", "BlastTick", "WreckedTick", "BlastPoint", "BlastFloor", "Blown", "HornTick", "StruckTick", "Stations.Weapons.FiredTick", "Walk.Drained",
+        "BowThrust", "SternThrust", "DrawbarTilt", "BrokeTick", "BlastTick", "WreckedTick", "BlastPoint", "BlastFloor", "Blown", "HornTick", "StruckTick", "Stations.Weapons.FiredTick", "Walk.Drained",
     ];
 
     /// <summary>
@@ -179,7 +179,7 @@ public class VehicleStateTests
     };
 
     static readonly IReadOnlyDictionary<string, VehicleDefinition> Definitions =
-        TestVehicles.All.Values.Concat([Laden, Steamer, Twin, Ship]).ToDictionary(d => d.Id);
+        TestTrailers.All.Values.Concat([Laden, Steamer, Twin, Ship]).ToDictionary(d => d.Id);
 
     /// <summary>
     /// Vehicles that have between them every kind of state, with what is saved or hashed only while it lasts going on.
@@ -201,6 +201,7 @@ public class VehicleStateTests
         yield return Scene(Twin, (_, v) => v.EngineOn = true);
         yield return Scene(TestVehicles.BikeDefinition);
         yield return Scene(Ship);
+        yield return Towed();
         yield return Scene(TestVehicles.HeliDefinition, (_, v) => v.Flight!.DirectLeft = 1);
         yield return Scene(TestVehicles.WalkerDefinition, (_, v) =>
         {
@@ -208,6 +209,14 @@ public class VehicleStateTests
             (walk.Rise, walk.Striking, walk.Run) = (1, 0, new RunState(walk.Legs.Length) { Foothold = Vector3.One });
             for (int i = 0; i < walk.Legs.Length; i++) walk.Legs[i].Upper.Orientation = walk.Legs[i].Lower.Orientation = Quaternion.Identity;
         });
+
+        static (SimWorld, Vehicle) Towed()
+        {
+            var sim = new SimWorld(definitions: Definitions);
+            var (_, towed, _) = TestTrailers.Train(sim, TestTrailers.Lorry, TestTrailers.Wagon);
+            towed[0].DrawbarTurn = 0.5f;
+            return (sim, towed[0]);
+        }
 
         static (SimWorld, Vehicle) Scene(VehicleDefinition d, Action<SimWorld, Vehicle>? set = null)
         {
@@ -229,8 +238,8 @@ public class VehicleStateTests
         const BindingFlags All = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         foreach (var field in holder.GetType().GetFields(All))
         {
-            // What never changes (an id, its body), and the state that stands for no ramp, which nothing moves.
-            if (holder is not ValueType && field.IsInitOnly && (field.FieldType.IsValueType || field.FieldType == typeof(string)) || field.Name == "_noRamp") continue;
+            // What never changes (an id, its body, the vehicle it is coupled to), and the state that stands for no ramp, which nothing moves.
+            if (holder is not ValueType && field.IsInitOnly && (field.FieldType.IsValueType || field.FieldType == typeof(string) || field.FieldType == typeof(Vehicle)) || field.Name == "_noRamp") continue;
 
             // A property's field is named <Property>k__BackingField.
             string name = path + field.Name.Trim('<').Split('>')[0];
@@ -254,7 +263,7 @@ public class VehicleStateTests
 
         if (was is Array { Length: > 0 } array) return Of(name, type.GetElementType()!, false, () => array.GetValue(0), x => array.SetValue(x, 0));
 
-        bool state = plain.IsValueType || plain.IsClass && plain.Assembly == typeof(Vehicle).Assembly && plain != typeof(VehicleDefinition);
+        bool state = plain.IsValueType || plain.IsClass && plain.Assembly == typeof(Vehicle).Assembly && plain != typeof(VehicleDefinition) && plain != typeof(Vehicle);
         if (!state) return [new Probe(name, () => { }, () => { })];
         if (was is null) return [new Probe(name, plain.IsValueType ? () => set(Activator.CreateInstance(plain)) : () => { }, () => set(null))];
 

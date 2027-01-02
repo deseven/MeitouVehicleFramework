@@ -17,10 +17,15 @@ public enum PowerSource : byte
     /// <see cref="VehiclePower.Efficiency"/>.
     /// </summary>
     Manual,
+
+    /// <summary>
+    /// It has none: a trailer. Such a vehicle has no driver's seat and goes only where another one tows it (<see cref="VehicleDefinition.Drawbar"/>).
+    /// </summary>
+    None,
 }
 
 /// <summary>
-/// A vehicle's drive power: an engine's watts, or the driver's by strength.
+/// A vehicle's drive power: an engine's watts, or the driver's by strength, or none.
 /// </summary>
 public sealed record VehiclePower
 {
@@ -86,11 +91,19 @@ public sealed record VehiclePower
     public static VehiclePower Manual(float efficiency = 0.9f) => new() { Source = PowerSource.Manual, Efficiency = efficiency };
 
     /// <summary>
+    /// No drive: a trailer's.
+    /// </summary>
+    public static VehiclePower None { get; } = new() { Source = PowerSource.None, Watts = 0 };
+
+    /// <summary>
     /// The watts at the wheels for a driver of <paramref name="strength"/> (0..100; read only for <see cref="PowerSource.Manual"/>).
     /// </summary>
-    public float WattsFor(float strength) => Source == PowerSource.Engine
-        ? Watts
-        : float.Lerp(ManualWatts.X, ManualWatts.Y, Math.Clamp(strength / 100, 0, 1)) * Efficiency;
+    public float WattsFor(float strength) => Source switch
+    {
+        PowerSource.Engine => Watts,
+        PowerSource.Manual => float.Lerp(ManualWatts.X, ManualWatts.Y, Math.Clamp(strength / 100, 0, 1)) * Efficiency,
+        _ => 0,
+    };
 }
 
 /// <summary>

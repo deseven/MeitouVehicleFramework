@@ -50,10 +50,10 @@ internal sealed class VehicleExits
     /// <summary>
     /// Whether the driver of <paramref name="v"/> has a task now: told to go, going to its goal or standing for it (its turn in a column, the others, held
     /// up), taking its way off there (<see cref="Vehicle.Stops"/>), a mod having it (<see cref="VehicleClaim"/>), or the combat AI fighting it
-    /// (<see cref="VehicleCombat.Holds"/>).
+    /// (<see cref="VehicleCombat.Holds"/>). One that is towed goes where the train's driver takes it.
     /// </summary>
-    static bool Tasked(Vehicle v) =>
-        v.Route.Goal is not null || v.Route.Final is not null || v.Stops || v.PlayerMove is not null || v.Claim is not null || VehicleCombat.Holds(v);
+    static bool Tasked(Vehicle v) => v.Head is var head
+        && (head.Route.Goal is not null || head.Route.Final is not null || head.Stops || head.PlayerMove is not null || head.Claim is not null || VehicleCombat.Holds(head));
 
     /// <summary>
     /// Marks the tick if the driver of <paramref name="v"/> has a task (<see cref="Vehicle.CommittedTick"/>): every tick, before the riders are
@@ -157,7 +157,7 @@ internal sealed class VehicleExits
             if (v is not null && !MayLeave(world, v, seat, ordered: true))
             {
                 bool lapsed = h is { Order: not null, Drives: false } && world.Tick - h.Since >= OrderSeconds / world.TickSeconds
-                    && !_held.Exists(o => o.Vehicle == h.Vehicle && o.Drives);
+                    && !_held.Exists(o => o.Vehicle == v.Head.Id && o.Drives);
                 if (lapsed) _held.RemoveAt(k);
                 else k++;
                 continue;

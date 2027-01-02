@@ -68,6 +68,20 @@ public enum PartInput : byte
     /// at (<see cref="VehicleSnapshot.Rudder"/>), an outboard motor's or a long-tail's swing too.
     /// </summary>
     Rudder,
+    /// <summary>
+    /// Where the vehicle's drawbar points (radians, a turn about the vehicle's up: positive toward +x): at the hitch it is coupled to, or as it was left.
+    /// A drawbar that steers turns its front axle, and all that turns with that, by it; any other's is always 0.
+    /// </summary>
+    DrawbarTurn,
+    /// <summary>
+    /// How far the vehicle's drawbar is raised from where it is modelled (radians, positive: its eye is higher; the axis is then -x): up or down to the
+    /// hitch it is coupled to, 0 while it is not. A drawbar that turns too is raised first (<see cref="PartMotion.Then"/>).
+    /// </summary>
+    DrawbarTilt,
+    /// <summary>
+    /// Whether another vehicle tows this one (0 or 1; <see cref="PartMotion.Rate"/> gives it its time): a jack folded up, a prop let down.
+    /// </summary>
+    Coupled,
 }
 
 /// <summary>

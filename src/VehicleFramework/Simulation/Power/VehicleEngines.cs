@@ -7,8 +7,8 @@ namespace VehicleFramework.Vehicles;
 /// tick: a turret whose gunner leaves too needs nothing more, and the lamps go out with the driver. With nobody driving nothing touches it,
 /// whoever else gets out: it does not start, and one left on for a turret or a building, or by a driver thrown out, killed or carried off,
 /// runs on. A start takes <see cref="StartSeconds"/> (an air vehicle's <see cref="AirStartSeconds"/>, before its rotor's own run-up), and the
-/// vehicle does not drive until it is over. Broken, inoperable (<see cref="VehicleDefinition.Operable"/>) or out of fuel
-/// (<see cref="Vehicle.Dry"/>) it is off, and an air vehicle's never stops off the ground. A vehicle that is not driven by an engine runs
+/// vehicle does not drive until it is over. Broken, inoperable (<see cref="VehicleDefinition.Operable"/>), out of fuel
+/// (<see cref="Vehicle.Dry"/>) or towed it is off, and an air vehicle's never stops off the ground. A vehicle that is not driven by an engine runs
 /// whenever it is crewed. Saved with the vehicle.
 /// <para>An electric drive is on whenever somebody drives, at once: it uses nothing at rest, so nothing switches it off. A steam engine's fire
 /// (<see cref="Vehicle.EngineOn"/>) is lit while it has a driver, at rest too, since heating up takes minutes. Without one it goes out, however
@@ -66,7 +66,7 @@ internal static class VehicleEngines
     public static bool Step(World world, Vehicle v, bool night)
     {
         var d = v.Definition;
-        bool works = !v.Broken && d.Operable && !v.Dry, offAsked = v.EngineOffAsked;
+        bool works = !v.Broken && d.Operable && !v.Dry && !v.Towed, offAsked = v.EngineOffAsked;
         v.EngineOffAsked = false;
         var driver = works ? v.Driver : CharacterId.None;
         // The driver a loaded vehicle had is not a new one: its engine stays as it was saved.

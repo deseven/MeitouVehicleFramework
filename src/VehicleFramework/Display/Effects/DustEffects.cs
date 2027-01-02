@@ -102,7 +102,7 @@ sealed class DustEffects(ModContext mod)
 
             _kicks[(v.Id.Value, w)] = clock + KickEvery;
             var wheel = definition.Wheels[w];
-            var foot = v.World(wheel.Mount - new Vector3(0, view.Drop + wheel.Radius, 0));
+            var foot = v.World(definition.MountOf(wheel, view.Steer) - new Vector3(0, view.Drop + wheel.Radius, 0));
             if (frame.Shows(foot) && mod.GroundEffect(foot) is { } dust) mod.PlayEffect(dust, EffectAnchor.At(foot).Lit(), KickSeconds);
         }
     }

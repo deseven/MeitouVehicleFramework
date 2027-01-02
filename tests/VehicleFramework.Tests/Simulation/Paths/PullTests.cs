@@ -61,6 +61,30 @@ public class PullTests
         Assert.Equal(3, Left(Wall, SyntheticWorld.AnyClimb));
     }
 
+    /// <summary>
+    /// Ways that swing round to the left from +x. One that gets round every bend in one go sets off as it heads and skips a bend only where the one left has
+    /// room for its circle, and never for a single sharp corner.
+    /// </summary>
+    [Fact]
+    public void ABendIsNotCutTighterThanTheVehicleGetsRound()
+    {
+        Vector2[] gentle = [default, new(200, 0), new(400, 100), new(500, 300)], sharp = [default, new(200, 0), new(300, 100), new(300, 300)];
+
+        Assert.Equal([gentle[0], gentle[3]], Pulled(gentle, 200, false));
+        Assert.Equal([gentle[0], gentle[2], gentle[3]], Pulled(gentle, 200, true));
+        Assert.Equal(gentle, Pulled(gentle, 350, true));
+        Assert.Equal([sharp[0], sharp[3]], Pulled(sharp, 100, false));
+        Assert.Equal(sharp, Pulled(sharp, 100, true));
+
+        static IEnumerable<Vector2> Pulled(Vector2[] way, float circle, bool inOneGo)
+        {
+            List<Vector3> points = [.. way.Select(p => new Vector3(p.X, Land, p.Y))];
+            var ask = new RoutePlanner.Ask(points[0], Vector2.UnitX, points[^1], 10, SyntheticWorld.AnyClimb, null, []) { Circle = circle, InOneGo = inOneGo };
+            PathPull.Pull(new GroundMap(SyntheticWorld.Terrain((_, _) => Land), null), ask, points, [1, 1, 1, 1]);
+            return points.Select(TopView.Flat);
+        }
+    }
+
     [Fact]
     public void AParkedVehicleTheWayGoesRoundIsNotCutThrough()
     {

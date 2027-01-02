@@ -17,8 +17,8 @@ namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
 /// Outposts with generators, lamps and batteries, whose electricity the game's own <see cref="ProductionSystem"/> shares out. The framework's patch
-/// isn't there in a test (.NET may compile the patched method again, which loses it), so after each grid's turn this does what it does: runs the
-/// prefix and the method it is on.
+/// isn't there in a test (.NET may compile the patched method again, which loses it), so this does what it does: its postfix after each grid's turn,
+/// and its prefix, for the next one, right after that.
 /// </summary>
 sealed class TestTown : ITickSystem
 {
@@ -108,8 +108,8 @@ sealed class TestTown : ITickSystem
 
         foreach (object grid in (IList)typeof(ProductionSystem).GetField("_dueGrids", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Production)!)
         {
-            TownPower.BeforeLoads(world, grid);
-            _engine.Loads.Invoke(Production, [world, grid]);
+            TownPower.AfterTurn(world, grid);
+            TownPower.BeforeTurn(world, grid);
         }
     }
 }

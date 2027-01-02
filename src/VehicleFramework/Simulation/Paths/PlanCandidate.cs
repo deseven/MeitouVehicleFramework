@@ -231,7 +231,9 @@ internal sealed class PlanCandidate
             // Within a near search's reach: the last leg, to the goal itself. When it finds no way there, one more far stage goes round.
             if (left <= GroundPaths.Reach && !lastTried && target == _ask.Goal)
             {
-                var last = GroundPaths.Find(_fine, _ask.Near(from, Heading(_points, _ask.Forward), _ask.Goal));
+                int keep = _ask.InOneGo ? Approach() : _points.Count;
+                var last = Last(keep);
+                if (!last.Final && (last.Whole || !_wait) && keep < _points.Count) (keep, last) = (_points.Count, Last(_points.Count));
                 if (!last.Whole && _wait && waits++ < MaxWaits)
                 {
                     Sleep();
@@ -239,7 +241,13 @@ internal sealed class PlanCandidate
                 }
 
                 bool near = left <= NearGoal && _points.Count > 1;
-                if (last.Final) Add(_points, _costs, last.Points, last.Costs);
+                if (last.Final)
+                {
+                    _points.RemoveRange(keep, _points.Count - keep);
+                    _costs.RemoveRange(keep, _costs.Count - keep);
+                    Add(_points, _costs, last.Points, last.Costs);
+                }
+
                 if (last.Final || near && (!walker || _closely)) return null;
 
                 if (near) _nearest ??= ([.. _points], [.. _costs]);
@@ -302,6 +310,29 @@ internal sealed class PlanCandidate
 
         why = "too long a way";
         return null;
+    }
+
+    /// <summary>
+    /// The near search to the goal itself from the last of the first <paramref name="keep"/> points driven.
+    /// </summary>
+    GroundPaths.Found Last(int keep) => GroundPaths.Find(_fine, _ask.Near(_points[keep - 1], Heading(_points[..keep], _ask.Forward), _ask.Goal));
+
+    /// <summary>
+    /// From how far off the goal one that gets round every bend in one go is led to it (turning circles, and at most the share of a near search's reach):
+    /// a stage ends anywhere beside the goal and heading anywhere, and from there it came to it only by a loop past it.
+    /// </summary>
+    const float ApproachCircles = 5, ApproachMost = 0.7f;
+
+    /// <summary>
+    /// How many of the points driven lie before that.
+    /// </summary>
+    int Approach()
+    {
+        float from = MathF.Min(ApproachCircles * _ask.Circle, ApproachMost * GroundPaths.Reach);
+        int keep = _points.Count;
+        while (keep > 1 && Vector2.Distance(Flat(_points[keep - 1]), Flat(_ask.Goal)) < from) keep--;
+
+        return keep;
     }
 
     /// <summary>

@@ -63,7 +63,7 @@ internal sealed class VehicleColumns
     /// The least tip of the members of the ground column <paramref name="v"/> is in (<see cref="Stability"/>; null: it is in none): the whole
     /// column takes its bends and tilted ground as its least stable member can, so the pace is one all of them hold.
     /// </summary>
-    public float? Tip(Vehicle v) => Of(v) is { Water: false, Scatter: false } column ? column.Members.Min(m => Stability.Tip(m.Definition)) : null;
+    public float? Tip(Vehicle v) => Of(v) is { Water: false, Scatter: false } column ? column.Members.Min(Stability.Tip) : null;
 
     /// <summary>
     /// The cap of <paramref name="v"/> as a member of a column (null: it is in none, or it is the leader of one that is there).

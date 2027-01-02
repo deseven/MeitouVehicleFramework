@@ -398,13 +398,15 @@ sealed class VehicleToolsWindow(VehicleFrameworkMod framework, Func<WorldSnapsho
         int weapons = d.Stations.Sum(s => s.Weapons.Count);
         yield return string.Create(CultureInfo.InvariantCulture, $"Mass: {d.Mass:0} kg");
         yield return "Power: " + (d.Power.Source == PowerSource.Manual ? "by hand" : d.Power.Watts > 0 ? VehicleTexts.Power(d.Power.Watts) : "none");
-        if (!walked && d.Operable) yield return "Top speed: " + bind.SpeedText(d.TopSpeed);
+        if (d.Power.Source != PowerSource.None && !walked && d.Operable) yield return "Top speed: " + bind.SpeedText(d.TopSpeed);
         yield return string.Create(CultureInfo.InvariantCulture, $"Seats: {d.Seats.Count}");
         if (d.FuelCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Fuel: {d.FuelCapacity:0} l");
         if (d.WaterCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Water: {d.WaterCapacity:0} l");
         if (d.CarbonCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Carbon: {d.CarbonCapacity:0} kg");
         if (d.BatteryCapacity > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Batteries: {d.BatteryCapacity:0.#} kWh");
         if (weapons > 0) yield return string.Create(CultureInfo.InvariantCulture, $"Weapons: {weapons}");
+        if (d.Hitch is { } hitch) yield return "Hitch: " + CommandWords.Of(hitch.Size);
+        if (d.Drawbar is { } drawbar) yield return "Drawbar: " + CommandWords.Of(drawbar.Size);
         if (d.Missing.Count > 0) yield return "Can't move without: " + string.Join(", ", VehicleSystem.Lacks(d));
     }
 

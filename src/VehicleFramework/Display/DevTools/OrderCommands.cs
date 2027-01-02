@@ -35,6 +35,10 @@ static class OrderCommands
         new("stop", "<vehicle>", "end its move order", w => w.Count == 2 && w.Id is { } v ? w.Issue(new StopVehicle(v) { Tick = w.Tick }, "stop issued") : null),
         new("ramp", "<vehicle> up|down [ramp id|all]", "", w => w.Count is 3 or 4 && w.Id is { } v && w[2] is "up" or "down"
             ? w.Issue(new RampOrder(v, w[2] == "down") { Ramp = RampIndex(w), Tick = w.Tick }, "ramp " + w[2] + " issued") : null),
+        new("attach", "<vehicle> [other]", "tow the nearest, or that one",
+            w => w.Count is 2 or 3 && w.Id is { } v && (w.Count == 2 ? VehicleId.None : CommandWords.IdOf(w[2])) is { } towed
+                ? w.Issue(new CoupleVehicle(v) { Towed = towed, Tick = w.Tick }, "attach issued") : null),
+        new("detach", "<vehicle>", "from the one that tows it", w => w.Count == 2 && w.Id is { } v ? w.Issue(new UncoupleVehicle(v) { Tick = w.Tick }, "detach issued") : null),
         Switch("anchor", "drop", "weigh", "", (v, drop, tick) => new AnchorOrder(v, drop) { Tick = tick }),
         Switch("lights", "auto", "off", "", (v, auto, tick) => new VehicleLightsOrder(v, !auto) { Tick = tick }),
         Switch("steam", "on", "off", "keep steam up", (v, on, tick) => new KeepSteam(v, on) { Tick = tick }),

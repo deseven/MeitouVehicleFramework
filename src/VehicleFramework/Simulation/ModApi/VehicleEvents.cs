@@ -76,6 +76,16 @@ public interface IVehicleListener
     /// A vehicle was destroyed: a wreck from now on.
     /// </summary>
     void Destroyed(World world, VehicleSystem vehicles, VehicleId vehicle) { }
+    /// <summary>
+    /// Vehicle <paramref name="towed"/> was attached to the hitch of <paramref name="towing"/> (<see cref="CoupleVehicle"/>; not as a save is read). It is
+    /// on its way over there, which takes it a second or so.
+    /// </summary>
+    void Coupled(World world, VehicleSystem vehicles, VehicleId towing, VehicleId towed) { }
+    /// <summary>
+    /// Vehicle <paramref name="towed"/> came off the hitch of <paramref name="towing"/>: it was detached, one of the two is being destroyed or removed, or they
+    /// don't fit each other any more.
+    /// </summary>
+    void Uncoupled(World world, VehicleSystem vehicles, VehicleId towing, VehicleId towed) { }
 }
 
 /// <summary>
@@ -133,6 +143,10 @@ internal sealed class VehicleListeners(VehicleSystem system, IReadOnlyList<IVehi
     public void Repaired(World world, VehicleId vehicle) => Tell(world, vehicle, static (l, w, s, v) => l.Repaired(w, s, v));
 
     public void Destroyed(World world, VehicleId vehicle) => Tell(world, vehicle, static (l, w, s, v) => l.Destroyed(w, s, v));
+
+    public void Coupled(World world, VehicleId towing, VehicleId towed) => Tell(world, (towing, towed), static (l, w, s, a) => l.Coupled(w, s, a.towing, a.towed));
+
+    public void Uncoupled(World world, VehicleId towing, VehicleId towed) => Tell(world, (towing, towed), static (l, w, s, a) => l.Uncoupled(w, s, a.towing, a.towed));
 
     /// <summary>
     /// Whether a listener is being told something now.

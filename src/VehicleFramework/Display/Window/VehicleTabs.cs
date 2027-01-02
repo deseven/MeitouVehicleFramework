@@ -40,7 +40,7 @@ sealed class VehicleTabs
     VehicleTab _last;
 
     /// <summary>
-    /// The tabs a vehicle has: Overview and Drive always, the others with something to show on them.
+    /// The tabs a vehicle has: Overview always, Drive unless it has no drive at all (a trailer), the others with something to show on them.
     /// </summary>
     internal static IReadOnlyList<VehicleTab> Of(VehicleSnapshot v) => [.. s_all.Where(tab => Has(v, tab))];
 
@@ -48,7 +48,8 @@ sealed class VehicleTabs
     {
         VehicleTab.Weapons => WeaponsTab.Rows(v).Count > 0,
         VehicleTab.Inventory => v.Stores.Length > 0,
-        VehicleTab.Fuel => v.Definition.Fuelled || v.Definition.FuelCargoCapacity > 0 || EnergyTab.Has(v),
+        VehicleTab.Fuel => v.Definition.Fuelled || FuelTab.Carried(v.Definition).Length > 0 || EnergyTab.Has(v),
+        VehicleTab.Drive => v.Definition.Power.Source != PowerSource.None,
         VehicleTab.Electricity => ElectricityTab.Rows(v).Any(),
         VehicleTab.Parts => v.Slots.Any(s => s.Slot.Host is null),
         _ => true,

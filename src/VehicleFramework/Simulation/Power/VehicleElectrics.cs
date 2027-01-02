@@ -16,6 +16,10 @@ namespace VehicleFramework.Vehicles;
 /// without do not shine, a building without is as one the game gives no power. Found again every tick from what is saved: no
 /// state of its own. With <see cref="VehicleCheat.FreePower"/> every consumer has what it asks for and nothing is taken for it: the engine
 /// makes none, the deck's batteries only charge, from the deck's generators.
+/// <para>A train is one system: the engine of the one that pulls it and the generators and batteries on all its decks supply all of it, in the same
+/// order of consumers, each kind from the first vehicle to the last. All that is worked out at the turn of the one that pulls; the towed ones only
+/// have what they ask for and get (<see cref="Vehicle.ElectricLoad"/>) shown as theirs. But the batteries of an electric drive are no more shared
+/// than fuel is: one that is towed lives on its own while they hold charge (<see cref="Next"/>).</para>
 /// <para>An electric drive (<see cref="VehiclePower.Electric"/>) has no generator: as long as its own batteries hold charge they give all that the
 /// deck's generators don't, drive on or off, before the deck's batteries do, and the drive has its power all the same
 /// (<see cref="VehicleFuel"/> takes it out of them).</para>
@@ -50,6 +54,23 @@ internal static class VehicleElectrics
             : null;
 
     /// <summary>
+    /// The vehicle after <paramref name="m"/> of those on <paramref name="v"/>'s electricity, which begin with itself (null: that was the last).
+    /// </summary>
+    static Vehicle? Next(Vehicle v, Vehicle m)
+    {
+        if (v.Towed) return null;
+
+        var next = m.Towing;
+        while (next is not null && OnBattery(next)) next = next.Towing;
+        return next;
+    }
+
+    /// <summary>
+    /// The one on whose electricity <paramref name="v"/> is.
+    /// </summary>
+    static Vehicle Source(Vehicle v) => v.Towed && !OnBattery(v) ? v.Head : v;
+
+    /// <summary>
     /// What the generators on <paramref name="v"/>'s deck make now together (units), as the game's power step left each.
     /// </summary>
     static float DeckMakes(World world, Vehicle v)
@@ -80,21 +101,37 @@ internal static class VehicleElectrics
     static float Gives(Production.Machine battery) => battery.PowerOn && battery.Charge > 0 ? battery.Health * battery.Rated : 0;
 
     /// <summary>
-    /// The deck's batteries for one tick, as the game's power step has those of a grid: with <paramref name="drawn"/> taken from them
+    /// What the generators on all decks of those on <paramref name="v"/>'s electricity make, and what the batteries there give (<see cref="DeckStores"/>).
+    /// </summary>
+    static (float Makes, float Stores) Decks(World world, Vehicle v, float lasting = 0)
+    {
+        float makes = 0, stores = 0;
+        for (Vehicle? m = v; m is not null; m = Next(v, m)) (makes, stores) = (makes + DeckMakes(world, m), stores + DeckStores(world, m, lasting));
+        return (makes, stores);
+    }
+
+    /// <summary>
+    /// The decks' batteries for one tick, as the game's power step has those of a grid: with <paramref name="drawn"/> taken from them
     /// (of the <paramref name="gives"/> they give together) each loses its share; else those switched on and not full share
     /// <paramref name="surplus"/>, each up to its rate. Returns what they took of the surplus.
     /// </summary>
     static float Store(World world, Vehicle v, float drawn, float gives, float surplus)
     {
         int left = 0;
-        foreach (string id in v.Cargo)
-            if (Machine(world, v, id) is { Data.IsBattery: true }) left++;
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
+            foreach (string id in m.Cargo)
+                if (Machine(world, m, id) is { Data.IsBattery: true }) left++;
+        if (left == 0) return 0;
 
         float charged = 0;
-        foreach (string id in v.Cargo)
-        {
-            if (Machine(world, v, id) is not { Data.IsBattery: true } battery) continue;
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
+            foreach (string id in m.Cargo)
+                if (Machine(world, m, id) is { Data.IsBattery: true } battery) One(battery);
 
+        return charged;
+
+        void One(Production.Machine battery)
+        {
             float rate = battery.Rated, flow = 0;
             battery.Demand = Gives(battery);
             if (drawn > 0) flow = gives > 0 ? -drawn * battery.Demand / gives : 0;
@@ -110,23 +147,34 @@ internal static class VehicleElectrics
             if (rate > 0) battery.Charge = Math.Clamp(battery.Charge + flow / rate * world.TickSeconds, 0, battery.Store);
             (battery.OnGrid, battery.GridCharging, battery.GridDraining) = (true, flow > 0, flow < 0);
         }
-
-        return charged;
     }
 
     /// <summary>
-    /// What the game's generators on <paramref name="v"/>'s deck have of load, as its own power step leaves one on a grid: each its
+    /// What the game's generators on the decks have of load, as its own power step leaves one on a grid: each its
     /// share of <paramref name="used"/> (of the <paramref name="made"/> they make together), by which it burns its fuel.
     /// </summary>
     static void Load(World world, Vehicle v, float used, float made)
     {
-        foreach (string id in v.Cargo)
-        {
-            if (Machine(world, v, id) is not { Data.IsGenerator: true } generator) continue;
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
+            foreach (string id in m.Cargo)
+            {
+                if (Machine(world, m, id) is not { Data.IsGenerator: true } generator) continue;
 
-            generator.Demand = generator.OutputNow;
-            generator.Usage = made > 0 && generator.Rated > 0 ? MathF.Min(1, generator.OutputNow / generator.Rated * used / made) : 0;
-        }
+                generator.Demand = generator.OutputNow;
+                generator.Usage = made > 0 && generator.Rated > 0 ? MathF.Min(1, generator.OutputNow / generator.Rated * used / made) : 0;
+            }
+    }
+
+    /// <summary>
+    /// The vehicles plugged in on the decks of those on <paramref name="v"/>'s electricity.
+    /// </summary>
+    static IReadOnlyList<Vehicle> Fed(Vehicle v)
+    {
+        if (v.Towed || v.Towing is null) return v.Fed;
+
+        List<Vehicle> fed = [];
+        for (Vehicle? m = v; m is not null; m = Next(v, m)) fed.AddRange(m.Fed);
+        return fed;
     }
 
     /// <summary>
@@ -134,26 +182,40 @@ internal static class VehicleElectrics
     /// the deck's generators and batteries give. A battery about to run out counts as empty, so that the engine has started by then. None of an
     /// engine that makes no electricity.
     /// </summary>
-    public static float Wanted(World world, Vehicle v, bool night) =>
-        Free(v) || EngineMakes(v, runs: true) <= 0 ? 0
-            : MathF.Max(0, Asks(world, v, night) - DeckMakes(world, v) - DeckStores(world, v, 2 * VehicleEngines.StartFor(v.Definition)));
+    public static float Wanted(World world, Vehicle v, bool night)
+    {
+        if (Free(v) || EngineMakes(v, runs: true) <= 0) return 0;
+
+        var (makes, stores) = Decks(world, v, 2 * VehicleEngines.StartFor(v.Definition));
+        return MathF.Max(0, Asks(world, v, night) - makes - stores);
+    }
 
     /// <summary>
-    /// Whether anything of <paramref name="v"/>'s makes electricity, running or not: its engine, or a generator built on its deck. Asked of the
-    /// machines and not of its cargo, which a loaded vehicle has only from its first step on.
+    /// Whether anything makes the electricity <paramref name="v"/> is on, running or not: the engine that pulls it, or a generator built on a deck.
+    /// Asked of the machines and not of its cargo, which a loaded vehicle has only from its first step on.
     /// </summary>
-    public static bool HasGenerator(World world, Vehicle v) =>
-        !v.Destroyed && (EngineMakes(v, runs: true) > 0 || world.Machines.All.Any(m => m.Data.IsGenerator && Machine(world, v, m.Site) == m));
+    public static bool HasGenerator(World world, Vehicle v)
+    {
+        var source = Source(v);
+        for (Vehicle? m = source; m is not null; m = Next(source, m))
+            if (!m.Destroyed && (!m.Towed && EngineMakes(m, runs: true) > 0 || world.Machines.All.Any(g => g.Data.IsGenerator && Machine(world, m, g.Site) == g))) return true;
+
+        return false;
+    }
 
     /// <summary>
-    /// What <paramref name="v"/>'s lamps, manned turrets and the buildings on its deck ask for now (units). The lamps shine only while somebody
-    /// drives: nobody leaves the engine on for them (decided by the user).
+    /// What the lamps, the manned turrets and the buildings on the decks of those on <paramref name="v"/>'s electricity ask for now (units). The
+    /// lamps shine only while somebody drives: nobody leaves the engine on for them (decided by the user).
     /// </summary>
     static float Asks(World world, Vehicle v, bool night)
     {
-        float asked = LampsAsk(v, night);
-        for (int i = 0; i < v.Stations.Length; i++) asked += VehicleWeapons.Asks(v, i);
-        foreach (string id in v.Cargo) asked += Carried(world, v, id)?.Draw ?? 0;
+        float asked = 0;
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
+        {
+            asked += LampsAsk(m, night);
+            for (int i = 0; i < m.Stations.Length; i++) asked += VehicleWeapons.Asks(m, i);
+            foreach (string id in m.Cargo) asked += Carried(world, m, id)?.Draw ?? 0;
+        }
 
         return asked;
     }
@@ -164,13 +226,14 @@ internal static class VehicleElectrics
     /// </summary>
     public static bool Charges(World world, Vehicle v, bool night)
     {
-        float takes = VehicleCharging.Ask(v.Fed);
-        foreach (string id in v.Cargo)
-            if (Machine(world, v, id) is { Data.IsBattery: true, PowerOn: true } battery && battery.Charge < battery.Store) takes += MathF.Max(0, battery.Rated);
+        float takes = VehicleCharging.Ask(Fed(v));
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
+            foreach (string id in m.Cargo)
+                if (Machine(world, m, id) is { Data.IsBattery: true, PowerOn: true } battery && battery.Charge < battery.Store) takes += MathF.Max(0, battery.Rated);
 
         if (takes <= 0 || Free(v)) return false;
 
-        float spare = DeckMakes(world, v) - Asks(world, v, night);
+        float spare = Decks(world, v).Makes - Asks(world, v, night);
         return takes > spare && spare + EngineMakes(v, runs: true) > 0;
     }
 
@@ -189,40 +252,50 @@ internal static class VehicleElectrics
 
     /// <summary>
     /// One tick, after the engine's (<paramref name="runs"/>: <see cref="VehicleEngines.Step"/>): who gets power, what is made and
-    /// what that leaves of the drive's power.
+    /// what that leaves of the drive's power. Nothing for one on another's electricity: that is done at the other's turn.
     /// </summary>
     public static void Step(World world, Vehicle v, bool runs, bool night)
     {
+        if (Source(v) != v) return;
+
         bool free = Free(v), battery = !free && OnBattery(v);
-        float deck = DeckMakes(world, v), stores = DeckStores(world, v), engine = free ? 0 : EngineMakes(v, runs);
-        float capacity = deck + engine + stores, left = capacity;
-        bool Given(float draw) => free || battery || Take(ref left, draw);
-        float asked = LampsAsk(v, night);
-        v.LampsDead = !Given(asked);
-        for (int i = 0; i < v.Stations.Length; i++)
+        var (deck, stores) = Decks(world, v);
+        float engine = free ? 0 : EngineMakes(v, runs), capacity = deck + engine + stores, left = capacity, asked = 0;
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
         {
-            float draw = VehicleWeapons.Asks(v, i);
-            v.Stations[i].Unpowered = !Given(draw);
-            asked += draw;
+            (m.ElectricAsked, m.ElectricLoad, m.EngineLoad, m.DeckFlow, m.FedLoad, m.DeckDead) = (0, 0, 0, 0, 0, 0);
+            m.DeckMakes = DeckMakes(world, m) + DeckStores(world, m);
         }
 
-        v.DeckDead = 0;
-        foreach (string id in v.Cargo)
+        bool Given(Vehicle m, float draw)
         {
-            if (Carried(world, v, id) is not var (machine, draw)) continue;
-
-            bool given = Given(draw);
+            bool given = free || battery || Take(ref left, draw);
             asked += draw;
-            if (!given) v.DeckDead++;
-            Supply(machine, draw, given);
+            m.ElectricAsked += draw;
+            if (given && !free) m.ElectricLoad += draw;
+            return given;
         }
+
+        for (Vehicle? m = v; m is not null; m = Next(v, m)) m.LampsDead = !Given(m, LampsAsk(m, night));
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
+            for (int i = 0; i < m.Stations.Length; i++) m.Stations[i].Unpowered = !Given(m, VehicleWeapons.Asks(m, i));
+
+        for (Vehicle? m = v; m is not null; m = Next(v, m))
+            foreach (string id in m.Cargo)
+            {
+                if (Carried(world, m, id) is not var (machine, draw)) continue;
+
+                bool given = Given(m, draw);
+                if (!given) m.DeckDead++;
+                Supply(machine, draw, given);
+            }
 
         float used = battery ? asked : capacity - left, fromDeck = MathF.Min(used, deck);
         float fromEngine = battery ? used - fromDeck : MathF.Min(used - fromDeck, engine);
         float drawn = used - fromDeck - fromEngine;
         float charged = Store(world, v, drawn, stores, deck + engine - fromDeck - fromEngine);
         // What the vehicles plugged in there take comes last: of the deck's generators first, as all of it.
-        float fed = v.FedLoad = VehicleCharging.Give(v.Fed, deck + engine - fromDeck - fromEngine - charged, charged);
+        float fed = v.FedLoad = VehicleCharging.Give(Fed(v), deck + engine - fromDeck - fromEngine - charged, charged);
         float spare = MathF.Min(charged + fed, deck - fromDeck);
         Load(world, v, fromDeck + spare, deck);
         (v.ElectricAsked, v.ElectricLoad, v.EngineLoad, v.DeckMakes) = (asked, used, fromEngine + charged + fed - spare, deck + stores);
@@ -237,11 +310,18 @@ internal static class VehicleElectrics
     public static bool[] Unpowered(World world, Vehicle v, bool night)
     {
         var without = new bool[v.Stations.Length];
-        if (Free(v) || OnBattery(v)) return without;
+        var source = Source(v);
+        if (Free(source) || OnBattery(source)) return without;
 
-        float left = DeckMakes(world, v) + DeckStores(world, v) + EngineMakes(v, VehicleEngines.Runs(world, v));
-        Take(ref left, LampsAsk(v, night));
-        for (int i = 0; i < without.Length; i++) without[i] = VehicleWeapons.Sitter(world, v, i).Acts && !Take(ref left, VehicleWeapons.Draw(v, i));
+        var (deck, stores) = Decks(world, source);
+        float left = deck + stores + EngineMakes(source, VehicleEngines.Runs(world, source));
+        for (Vehicle? m = source; m is not null; m = Next(source, m)) Take(ref left, LampsAsk(m, night));
+        for (Vehicle? m = source; m is not null; m = Next(source, m))
+            for (int i = 0; i < m.Stations.Length; i++)
+            {
+                bool dead = VehicleWeapons.Sitter(world, m, i).Acts && !Take(ref left, VehicleWeapons.Draw(m, i));
+                if (m == v) without[i] = dead;
+            }
 
         return without;
     }
@@ -264,7 +344,12 @@ internal static class VehicleElectrics
     /// <summary>
     /// What its lamps ask for now (units; 0: they are not to shine).
     /// </summary>
-    static float LampsAsk(Vehicle v, bool night) => night && !v.LightsOff && !v.Broken && !v.Driver.IsNone ? LampDraw(v.Definition) : 0;
+    static float LampsAsk(Vehicle v, bool night) => night && !v.Broken && LampsOn(v) ? LampDraw(v.Definition) : 0;
+
+    /// <summary>
+    /// Whether <paramref name="v"/>'s lamps are on by night: somebody drives it, or what tows it, and neither is switched off.
+    /// </summary>
+    public static bool LampsOn(Vehicle v) => !v.LightsOff && v.Head is { LightsOff: false, Driver.IsNone: false };
 
     /// <summary>
     /// Takes <paramref name="draw"/> of what is <paramref name="left"/> if there is as much; whether there was.

@@ -52,6 +52,33 @@ public class FarPathTests
         Assert.Equal(first.Points, second.Points);
     }
 
+    /// <summary>
+    /// Round the ends of three walls, in the second case out of the closed end of a lane too narrow to turn in first: but for the bend in there none is
+    /// tighter than the one that has to get round each in one go can, nor is one where the plan was put together from two near searches.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APlanInOneGoHasATighterBendOnlyWhereThereIsNoOtherWay(bool lane)
+    {
+        const float circle = 90;
+        bool InLane(float x, float z) => lane && (x is > -400 and < 60 && MathF.Abs(z) is > 50 and < 80 || x is >= 30 and < 60 && MathF.Abs(z) < 80);
+        string tight = "";
+        for (float first = 900; first < 1150; first += 30)
+        {
+            bool InWall(float x, float z, float at, bool left) => x > at && x < at + 50 && (left ? z > -100 : z < 100);
+            var terrain = SyntheticWorld.Terrain((x, z) => InLane(x, z) || InWall(x, z, first, true) || InWall(x, z, first + 250, false) || InWall(x, z, first + 500, true) ? WallTop : Land);
+            var ask = new RoutePlanner.Ask(At(-40, 0), Vector2.UnitX, At(2600, 200), 10, SyntheticWorld.AnyClimb, null, []) { Circle = circle, InOneGo = true };
+            var plan = RoutePlanner.Find(new TripPaths.Map(terrain, null, null), new CoarsePaths.Map(terrain), new GroundMap(terrain, null), ask, () => false, wait: false);
+
+            Assert.True(plan.Reached, plan.Why);
+            Assert.True(SyntheticWorld.Flat(plan.Points[^1], ask.Goal) < 1);
+            if (SyntheticWorld.TooTight([.. plan.Points.SkipWhile(p => lane && p.X > -400)], 0.8f * circle) is { } at) tight += $" {first}: {at}";
+        }
+
+        Assert.Equal("", tight);
+    }
+
     [Fact]
     public void TheTripSearchDoesNotCrossAClosedPatchOnTheOnlyWay()
     {

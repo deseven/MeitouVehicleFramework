@@ -72,14 +72,14 @@ internal static class ColumnParking
     /// <summary>
     /// The first free spot for <paramref name="v"/> round the stopped <paramref name="leader"/>: beside it, then in the rows behind it, across
     /// as <see cref="Beside"/> and <see cref="Behind"/> say, each <see cref="ParkSide"/> from its neighbour and <see cref="ParkRow"/> from
-    /// the row before, not taken and with open ground under the body; null when none of <see cref="ParkRows"/> rows has one.
+    /// the row before, not taken and with open ground under the body and what it tows; null when none of <see cref="ParkRows"/> rows has one.
     /// </summary>
     static Vector3? Spot(VehicleColumn column, Vehicle leader, Vehicle v, GroundMap? map, List<Vector2> taken)
     {
         var forward = Flat(leader.Forward);
         forward = forward.LengthSquared() > NoDirection ? Vector2.Normalize(forward) : Vector2.UnitY;
         var right = new Vector2(forward.Y, -forward.X);
-        float widest = column.Members.Max(m => 2 * m.Definition.HalfWidth), longest = column.Members.Max(m => m.Definition.Size.Z);
+        float widest = column.Members.Max(m => 2 * TrainShape.HalfWidth(m)), longest = column.Members.Max(TrainShape.Length), behind = TrainShape.Behind(v);
         float across = widest + ParkSide, back = longest + ParkRow;
         for (int row = 0; row < ParkRows; row++)
         {
@@ -87,7 +87,7 @@ internal static class ColumnParking
             {
                 var at = Flat(leader.Position) + right * (side * across) - forward * (row * back);
                 if (taken.Any(t => Vector2.Distance(t, at) < across * TakenShare)) continue;
-                if (!Fits(map, at, forward, right, v.Definition.Size)) continue;
+                if (!Fits(map, at - forward * (behind / 2), forward, right, v.Definition.Size with { Z = v.Definition.Size.Z + behind })) continue;
 
                 return new Vector3(at.X, leader.Position.Y, at.Y);
             }

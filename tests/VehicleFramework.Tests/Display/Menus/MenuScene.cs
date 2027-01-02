@@ -8,8 +8,8 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Tests.Display;
 
 /// <summary>
-/// A snapshot made by hand for the menu's and the pickers' tests: one vehicle and the characters round it, what of them is selected, and what
-/// the menu's rows did when they were chosen.
+/// A snapshot made by hand for the menu's and the pickers' tests: one vehicle, the characters and other vehicles round it, what of them is selected, and
+/// what the menu's rows did when they were chosen.
 /// </summary>
 sealed class MenuScene : IMenuWindows
 {
@@ -21,13 +21,16 @@ sealed class MenuScene : IMenuWindows
     public const long Tick = 500;
 
     readonly List<CharacterSnapshot> _characters = [];
+    readonly List<VehicleSnapshot> _others = [];
     VehicleSnapshot _vehicle;
 
-    public MenuScene(VehicleDefinition definition)
+    public MenuScene(VehicleDefinition definition) => _vehicle = Empty(Vehicle, definition);
+
+    static VehicleSnapshot Empty(VehicleId id, VehicleDefinition definition)
     {
         var riders = new CharacterId[definition.Seats.Count];
         Array.Fill(riders, CharacterId.None);
-        _vehicle = new VehicleSnapshot(Vehicle, definition, Vector3.Zero, Quaternion.Identity, [], riders);
+        return new VehicleSnapshot(id, definition, Vector3.Zero, Quaternion.Identity, [], riders);
     }
 
     public CharacterId[] Selected { get; set; } = [];
@@ -63,6 +66,16 @@ sealed class MenuScene : IMenuWindows
 
     public void Change(Func<VehicleSnapshot, VehicleSnapshot> change) => _vehicle = change(_vehicle);
 
+    /// <summary>
+    /// Another vehicle named <paramref name="name"/> beside it, coupled as <paramref name="coupling"/> says.
+    /// </summary>
+    public VehicleId Park(string name, CouplingView? coupling = null)
+    {
+        var id = new VehicleId(Vehicle.Value + 1 + _others.Count);
+        _others.Add(Empty(id, TestVehicles.Car() with { Name = name }) with { Coupling = coupling });
+        return id;
+    }
+
     public void Kill(CharacterId id) => Set(_characters.Single(c => c.Id == id), nameof(CharacterSnapshot.Body), new BodyStatus(0, 0, 0, Unconscious: false, Dead: true));
 
     public void Remove(CharacterId id) => _characters.RemoveAll(c => c.Id == id);
@@ -74,7 +87,7 @@ sealed class MenuScene : IMenuWindows
     /// </summary>
     static void Set(CharacterSnapshot c, string property, object? value) => typeof(CharacterSnapshot).GetProperty(property)!.SetValue(c, value);
 
-    public WorldSnapshot Shown => new(Tick, [.. _characters]) { Extras = [new VehicleViews([_vehicle])] };
+    public WorldSnapshot Shown => new(Tick, [.. _characters]) { Extras = [new VehicleViews([_vehicle, .. _others])] };
 
     public PickerView View => new(Shown, Selected, Shift, Tick);
 

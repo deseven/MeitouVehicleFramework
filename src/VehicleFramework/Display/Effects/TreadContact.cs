@@ -10,7 +10,7 @@ namespace VehicleFramework.Display;
 /// <param name="Wheel">The vehicle's wheel it is, or that carries the belt.</param>
 /// <param name="Rear">The rear half of a long belt.</param>
 /// <param name="At">The contact's middle (world).</param>
-/// <param name="Along">The body's forward direction seen from above (shorter on a slope, as the sole then is).</param>
+/// <param name="Along">The forward direction of the body, or of its axle that a drawbar turns, seen from above (shorter on a slope, as the sole then is).</param>
 /// <param name="Run">How long a stretch of belt lies there (units); 0: a wheel or a track unit.</param>
 /// <param name="Width">The tread's or the belt's width (units).</param>
 /// <param name="Stands">Whether it stands on something; what that takes of it is the engine's to say.</param>
@@ -29,11 +29,11 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
     internal static void Of(VehicleSnapshot v, List<TreadContact> into)
     {
         var wheels = v.Definition.Wheels;
-        var forward = Vector3.Transform(Vector3.UnitZ, v.Rotation);
-        var along = new Vector2(forward.X, forward.Z);
         for (int w = 0; w < v.Wheels.Length; w++)
         {
             var wheel = wheels[w];
+            var forward = Vector3.Transform(Vector3.UnitZ, v.Rotation * VehiclePieces.AxleTurn(v.Definition, wheel, v.Wheels[w].Steer));
+            var along = new Vector2(forward.X, forward.Z);
             if (wheel.Track is { Long: true } track) Belt(v, w, track, along, into);
             else if ((wheel.Mesh is not null || wheel.Track is not null) && !UnderBelt(v.Definition, w))
                 into.Add(new TreadContact(w, false, v.World(Foot(v, w)), along, 0, wheel.TreadWidth, v.Wheels[w].Grounded));
@@ -79,8 +79,8 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
         }
 
         var carrier = v.Definition.Wheels[w];
-        var at = v.World(new Vector3(carrier.Mount.X, height / count, (middle + end) / 2));
-        return new TreadContact(w, end < middle, at, along, MathF.Abs(end - middle), carrier.TreadWidth, stands);
+        var mount = new Vector3(carrier.Mount.X, height / count, (middle + end) / 2);
+        return new TreadContact(w, end < middle, v.World(v.Definition.MountOf(carrier with { Mount = mount }, v.Wheels[w].Steer)), along, MathF.Abs(end - middle), carrier.TreadWidth, stands);
     }
 
     /// <summary>
@@ -96,7 +96,7 @@ readonly record struct TreadContact(int Wheel, bool Rear, Vector3 At, Vector2 Al
     /// The lowest point of a wheel (body space).
     /// </summary>
     static Vector3 Foot(VehicleSnapshot v, int w) =>
-        v.Definition.Wheels[w].Mount - new Vector3(0, v.Wheels[w].Drop + v.Definition.Wheels[w].Radius, 0);
+        v.Definition.MountOf(v.Definition.Wheels[w], v.Wheels[w].Steer) - new Vector3(0, v.Wheels[w].Drop + v.Definition.Wheels[w].Radius, 0);
 
     /// <summary>
     /// The furrow from where the contact was to where it is, under a vehicle of <paramref name="mass"/> (kg, its load included). It points the

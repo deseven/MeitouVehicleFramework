@@ -75,11 +75,7 @@ internal sealed class VehicleCollisions(PopulationData? data)
     {
         var local = BodySpace.Local(v, at);
         var half = v.Definition.Size / 2;
-        if (local.Y > half.Y || local.Y + CharacterHeight < -half.Y - Below) return null;
-
-        var nearest = new Vector2(Math.Clamp(local.X, -half.X, half.X), Math.Clamp(local.Z, -half.Z, half.Z));
-        var away = new Vector2(local.X, local.Z) - nearest;
-        if (away.LengthSquared() > radius * radius) return null;
+        if (Overlap(half, local, radius) is not { } away) return null;
 
         // Inside the box: out through the nearer side.
         if (away.LengthSquared() < 1e-6f)
@@ -89,6 +85,26 @@ internal sealed class VehicleCollisions(PopulationData? data)
         normal.Y = 0;
         return normal.LengthSquared() > 1e-8f ? Vector3.Normalize(normal) : null;
     }
+
+    /// <summary>
+    /// From the nearest point of a body box of half size <paramref name="half"/> to the middle of a character's footprint circle at
+    /// <paramref name="local"/> of its space, seen from above, when they overlap and the character's height range the box's; null otherwise.
+    /// </summary>
+    static Vector2? Overlap(Vector3 half, Vector3 local, float radius)
+    {
+        if (local.Y > half.Y || local.Y + CharacterHeight < -half.Y - Below) return null;
+
+        var nearest = new Vector2(Math.Clamp(local.X, -half.X, half.X), Math.Clamp(local.Z, -half.Z, half.Z));
+        var away = new Vector2(local.X, local.Z) - nearest;
+        return away.LengthSquared() > radius * radius ? null : away;
+    }
+
+    /// <summary>
+    /// Whether the body of <paramref name="d"/>, standing as <paramref name="stand"/>, would overlap a character of footprint <paramref name="radius"/> at
+    /// <paramref name="at"/>.
+    /// </summary>
+    internal static bool Meets(VehicleDefinition d, in Stand stand, Vector3 at, float radius) =>
+        Overlap(d.Size / 2, Vector3.Transform(at - stand.Position, Quaternion.Conjugate(stand.Rotation)), radius) is not null;
 
     /// <summary>
     /// The body meets the character in <paramref name="slot"/> along <paramref name="normal"/>: nothing unless the body drives into it, a
@@ -156,12 +172,12 @@ internal sealed class VehicleCollisions(PopulationData? data)
             impacts.KnockOutSeconds);
 
     /// <summary>
-    /// The vehicle's driver is taken for the hit character's attacker (<see cref="Combat.CombatSystem.ModBlow"/>); a vehicle without one blames
-    /// nobody.
+    /// The driver of the vehicle, or of the one that tows it, is taken for the hit character's attacker (<see cref="Combat.CombatSystem.ModBlow"/>); a
+    /// vehicle without one blames nobody.
     /// </summary>
     internal static void Blame(World world, Vehicle v, int slot, bool death)
     {
-        if (v.Driver.IsNone || !world.Characters.TryResolveNext(v.Driver, out int driver)) return;
+        if (v.Head.Driver is not { IsNone: false } who || !world.Characters.TryResolveNext(who, out int driver)) return;
 
         world.SystemOf<Combat.CombatSystem>()?.ModBlow(world, driver, slot, death);
     }

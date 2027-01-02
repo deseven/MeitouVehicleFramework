@@ -20,6 +20,7 @@ public class VehicleTabsTests
         Assert.Equal([VehicleTab.Overview, VehicleTab.Drive, VehicleTab.Electricity, VehicleTab.Parts],
             VehicleTabs.Of(WindowScene.Snapshot(TestVehicles.PoweredDefinition.Stocked)));
         Assert.Equal([VehicleTab.Overview, VehicleTab.Drive], VehicleTabs.Of(WindowScene.Snapshot(TestVehicles.BoatDefinition)));
+        Assert.Equal([VehicleTab.Overview], VehicleTabs.Of(WindowScene.Snapshot(TestTrailers.TrailerDefinition)));
     }
 
     [Fact]
@@ -51,6 +52,37 @@ public class VehicleTabsTests
         Assert.All(FuelTab.Burns(v), row => Assert.Equal("-", row.Value));
         Assert.Equal(["8.0 l/100 km", "625 km"], FuelTab.Burns(v with { FuelPer100Km = 8 }).Select(row => row.Value));
         Assert.Equal(["3.0 l/h", "17 h"], FuelTab.Burns(v with { FuelPer100Km = 8, FuelRate = 3 }).Select(row => row.Value));
+    }
+
+    /// <summary>
+    /// Water and carbon no boiler of its own uses are for others, as a transport tank's fuel is: workers may take them and fill them, and the engine has no say.
+    /// </summary>
+    [Fact]
+    public void WhatAVehicleCarriesForOthersIsOnItsFuelTabWithoutAUse()
+    {
+        static ComponentDefinition Cargo(int i) => TestDrives.WaterTank with { Id = "cargo" + i, Kind = "cargo", Water = 0, FuelCargo = 50 };
+        static VehicleSnapshot Of(VehicleDefinition chassis, params ComponentDefinition[] stores)
+        {
+            var d = (chassis with { Slots = [.. chassis.Slots, .. stores.Select((s, i) => Carrying.Holding("store" + i, s))] }).Stocked;
+            return WindowScene.Snapshot(d) with { Tanks = [.. d.FuelSlots.Select((s, i) => new TankView(i, FuelTanks.PoolOf(s), s.Capacity, 5, s.Default))] };
+        }
+
+        var trailer = Of(TestTrailers.TrailerDefinition, TestDrives.WaterTank, TestDrives.Bunker);
+        Assert.Equal([VehicleTab.Overview, VehicleTab.Fuel, VehicleTab.Parts], VehicleTabs.Of(trailer));
+        Assert.Equal([("Transport tanks", ""), ("store0", $"5 / {TestDrives.Water} l"), ("store1", $"5 / {TestDrives.Carbon} kg")], FuelTab.Of(trailer).Rows);
+
+        // Several of a kind have their sum first.
+        var full = Of(TestTrailers.TrailerDefinition, Cargo(0), TestDrives.WaterTank, TestDrives.WaterTank, TestDrives.Bunker);
+        Assert.Equal(["Transport tanks", "store0", "Water", "store1", "store2", "store3"], FuelTab.Of(full).Rows.Select(r => r.Name));
+
+        foreach (var v in new[] { full, trailer, Of(FuelTests.FuelCarDefinition, TestDrives.Bunker, Cargo(0)), Of(TestDrives.ElectricCar, TestDrives.WaterTank) })
+        {
+            var page = EnergyTab.Has(v) ? EnergyTab.Of(v) : FuelTab.Of(v);
+            var carried = page.Switches.Values.Where(s => s.Slot.StartsWith("store", StringComparison.Ordinal)).ToList();
+            Assert.Equal(v.Definition.FuelSlots.Count(s => s.Slot.StartsWith("store", StringComparison.Ordinal)), carried.Count);
+            Assert.All(carried, s => Assert.False(s.Use));
+            StaysInItsPageAndApart(WindowScene.Draw(v, VehicleTab.Fuel).Bindings, VehicleWindowLayout.FiguresPage);
+        }
     }
 
     [Fact]

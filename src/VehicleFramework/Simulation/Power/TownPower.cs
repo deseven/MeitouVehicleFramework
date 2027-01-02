@@ -8,19 +8,18 @@ namespace VehicleFramework.Vehicles;
 /// <summary>
 /// The electricity a town or an outpost has over for the vehicles plugged in there (<see cref="VehicleCharging"/>; PATCHES.md "Town power"). About
 /// once a second the engine shares out what the generators of a grid make: first among its lamps, turrets and machines, then among its batteries.
-/// What that leaves is the vehicles' until the next time, so nothing of the town's goes without for them, not even for a second. A prefix on the
-/// engine's very next step, in which it works out the generators' load, adds what they take to the grid's demand: the generators burn fuel for it
-/// and the town's panel shows it. A level town with no machine of its own is never shared out: what it makes and what it asks for are looked at
-/// here instead, as the engine's panel has them, and its generators burn nothing. With any fault no town gives anything, and plugging in to one
-/// is refused (<see cref="Engine"/>).
+/// What that leaves is the vehicles' until the next time, so nothing of the town's goes without for them, not even for a second. A patch on that turn
+/// adds what they take to the grid's demand and has the engine work out the generators' load by it: they burn fuel for it and the town's panel shows
+/// it. A level town with no machine of its own is never shared out: what it makes and what it asks for are looked at here instead, as the engine's
+/// panel has them, and its generators burn nothing. With any fault no town gives anything, and plugging in to one is refused (<see cref="Engine"/>).
 /// </summary>
 internal sealed class TownPower
 {
     /// <summary>
     /// The engine's grid, internal there, and the private members used of it and of the system that shares them out.
     /// </summary>
-    const string GridType = "Meitou.Simulation.Production.PowerGrid", TownField = "Town", PowerField = "Power";
-    const string LoadsMethod = "SetGridLoads", UnsharedMethod = "UnframedPower", SharedField = "_framedTowns";
+    const string GridType = "Meitou.Simulation.Production.PowerGrid", TownField = "Town", PowerField = "Power", GrantsField = "Grants", AnewMethod = "Invalidate";
+    const string TurnMethod = "Share", LoadsMethod = "SetGridLoads", UnsharedMethod = "UnframedPower", SharedField = "_framedTowns";
 
     /// <summary>
     /// The ticks between two looks at a town that is never shared out: the longest the engine leaves one it shares out (its <c>PowerRoundTicks</c>).
@@ -34,8 +33,13 @@ internal sealed class TownPower
     /// <summary>
     /// What is reached in the engine.
     /// </summary>
-    internal sealed record Reached(MethodInfo Loads, MethodInfo Unshared, FieldInfo Shared, FieldInfo Town, FieldInfo Power)
+    internal sealed record Reached(MethodInfo Turn, MethodInfo Loads, MethodInfo Unshared, FieldInfo Shared, FieldInfo Town, FieldInfo Power, FieldInfo Grants, MethodInfo Anew)
     {
+        /// <summary>
+        /// Has <paramref name="grid"/> shared out anew at its next turn: the engine keeps what the last one gave while nothing of its own changes.
+        /// </summary>
+        public void Renew(object grid) => Anew.Invoke(Grants.GetValue(grid), null);
+
         /// <summary>
         /// Whether the engine shares <paramref name="grid"/> out: it has a machine. With none left anywhere its power step stands still, and the list
         /// stays as it was.
@@ -52,11 +56,12 @@ internal sealed class TownPower
 
     /// <summary>
     /// A grid with vehicles plugged in: those of this tick in their order, what they ask for together, what it had over the last time (negative: it
-    /// had no turn yet), what its own batteries took then and the tick of that.
+    /// had no turn yet), what its own batteries took then and the tick of that; and the engine's own grid.
     /// </summary>
     sealed class Grid
     {
         public readonly List<Vehicle> Plugged = [];
+        public object? Shared;
         public float Asked, Over = -1, Batteries;
         public long At;
     }
@@ -146,6 +151,8 @@ internal sealed class TownPower
         {
             if (grid.Plugged.Count == 0)
             {
+                // Its generators would go on working for them.
+                if (grid.Shared is { } shared) Engine?.Renew(shared);
                 _grids.Remove(number);
                 continue;
             }
@@ -177,8 +184,9 @@ internal sealed class TownPower
         try
         {
             var engine = Reach();
-            mod.Harmony.Patch(engine.Loads, new HarmonyMethod(typeof(TownPower), nameof(BeforeLoads)));
-            if (Harmony.GetPatchInfo(engine.Loads)?.Prefixes.Any(p => p.owner == mod.Id) != true) throw new MissingMethodException("the patch was not applied");
+            mod.Harmony.Patch(engine.Turn, new HarmonyMethod(typeof(TownPower), nameof(BeforeTurn)), new HarmonyMethod(typeof(TownPower), nameof(AfterTurn)));
+            if (Harmony.GetPatchInfo(engine.Turn) is not { } patches || !patches.Prefixes.Any(p => p.owner == mod.Id) || !patches.Postfixes.Any(p => p.owner == mod.Id))
+                throw new MissingMethodException("the patch was not applied");
 
             _patched = engine;
             return true;
@@ -195,36 +203,56 @@ internal sealed class TownPower
     /// </summary>
     internal static Reached Reach()
     {
-        const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        const BindingFlags Own = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         var system = typeof(Production.ProductionSystem);
         var grid = system.Assembly.GetType(GridType) ?? throw new TypeLoadException(GridType);
-        // By name too: the prefix takes its arguments by the method's own names for them.
-        MethodInfo Method(string name, Type returns, params (Type Type, string Name)[] takes) =>
-            system.GetMethod(name, Any, [.. takes.Select(t => t.Type)]) is { } m && m.ReturnType == returns && m.GetParameters().Select(p => p.Name).SequenceEqual(takes.Select(t => t.Name))
-                ? m : throw new MissingMethodException(system.Name, name);
-        FieldInfo Field(Type of, string name, Type type) => of.GetField(name, Any) is { } f && f.FieldType == type ? f : throw new MissingFieldException(of.Name, name);
+        // By name too: a patch takes its arguments by the method's own names for them.
+        MethodInfo Method(Type of, BindingFlags flags, string name, Type returns, params (Type Type, string Name)[] takes) =>
+            of.GetMethod(name, flags, [.. takes.Select(t => t.Type)]) is { } m && m.ReturnType == returns && m.GetParameters().Select(p => p.Name).SequenceEqual(takes.Select(t => t.Name))
+                ? m : throw new MissingMethodException(of.Name, name);
+        FieldInfo Field(Type of, string name, Type? type = null) =>
+            of.GetField(name, Own) is { } f && (type is null || f.FieldType == type) ? f : throw new MissingFieldException(of.Name, name);
 
-        return new Reached(Method(LoadsMethod, typeof(void), (typeof(World), "world"), (grid, "grid")),
-            Method(UnsharedMethod, typeof(Production.TownPower), (typeof(World), "world"), (typeof(int), "site")),
-            Field(system, SharedField, typeof(List<int>)), Field(grid, TownField, typeof(int)), Field(grid, PowerField, typeof(Production.TownPower)));
+        var grants = Field(grid, GrantsField);
+        return new Reached(Method(system, Own, TurnMethod, typeof(void), (typeof(World), "world"), (grid, "grid")),
+            Method(system, BindingFlags.NonPublic | BindingFlags.Static, LoadsMethod, typeof(void), (grid, "grid")),
+            Method(system, Own, UnsharedMethod, typeof(Production.TownPower), (typeof(World), "world"), (typeof(int), "site")),
+            Field(system, SharedField, typeof(List<int>)), Field(grid, TownField, typeof(int)), Field(grid, PowerField, typeof(Production.TownPower)),
+            grants, Method(grants.FieldType, Own, AnewMethod, typeof(void)));
     }
 
     /// <summary>
-    /// The prefix: everybody on <paramref name="grid"/> has what this turn gives them. What is over is its vehicles', and what they take of it, as
-    /// they last asked, goes into its demand. On a worker with several grids at once.
+    /// The prefix on a grid's turn: one with vehicles is shared out anew, so that the totals <see cref="AfterTurn"/> finds are the grid's own. On a
+    /// worker with several grids at once, as that is.
     /// </summary>
-    internal static void BeforeLoads(World world, object grid)
+    internal static void BeforeTurn(World world, object grid) => Plugged(world, grid, static (_, grid, engine, _) => engine.Renew(grid));
+
+    /// <summary>
+    /// The postfix: everybody on <paramref name="grid"/> has what this turn gives them. What is over is its vehicles', and what they take of it, as
+    /// they last asked, goes into its demand.
+    /// </summary>
+    internal static void AfterTurn(World world, object grid) => Plugged(world, grid, static (world, grid, engine, asking) =>
     {
-        if (world.SystemOf<VehicleSystem>()?.Towns is not { Engine: { } engine } towns) return;
+        if (Interlocked.Exchange(ref _ran, 1) == 0) _mod?.Log("the town power patch runs.");
+        var power = (Production.TownPower)engine.Power.GetValue(grid)!;
+        asking.Shared = grid;
+        Look(world.Tick, asking, power);
+        if (MathF.Min(asking.Over, asking.Asked) is not (> 0 and var taken)) return;
+
+        engine.Power.SetValue(grid, power with { Demand = power.Demand + taken });
+        engine.Loads.Invoke(null, [grid]);
+    });
+
+    /// <summary>
+    /// Does <paramref name="what"/> where vehicles are plugged in to <paramref name="grid"/>; nothing ever again after a fault in it.
+    /// </summary>
+    static void Plugged(World world, object grid, Action<World, object, Reached, Grid> what)
+    {
+        if (world.SystemOf<VehicleSystem>()?.Towns is not { Engine: { } engine } towns || towns._grids.Count == 0) return;
 
         try
         {
-            if (!towns._grids.TryGetValue((int)engine.Town.GetValue(grid)!, out var asking)) return;
-
-            if (Interlocked.Exchange(ref _ran, 1) == 0) _mod?.Log("the town power patch runs.");
-            var power = (Production.TownPower)engine.Power.GetValue(grid)!;
-            Look(world.Tick, asking, power);
-            if (MathF.Min(asking.Over, asking.Asked) is > 0 and var taken) engine.Power.SetValue(grid, power with { Demand = power.Demand + taken });
+            if (towns._grids.TryGetValue((int)engine.Town.GetValue(grid)!, out var asking)) what(world, grid, engine, asking);
         }
         catch (Exception e)
         {

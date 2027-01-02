@@ -7,12 +7,13 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// What of the scene a vehicle's looks meet: the statics, without the trees for one that goes through them (<paramref name="through"/>; null: it meets them
-/// all), and the bodies of the other vehicles.
+/// all), and the bodies of the other vehicles, without those of <paramref name="but"/> (their ids' values; null: all of them).
 /// </summary>
-internal readonly struct SceneFilter(CollidableProperty<VehicleTag> tags, int own, SceneTrees? through)
+internal readonly struct SceneFilter(CollidableProperty<VehicleTag> tags, int own, SceneTrees? through, IReadOnlySet<int>? but = null)
 {
-    public bool Meets(CollidableReference one) =>
-        one.Mobility == CollidableMobility.Static ? through?.Has(one.StaticHandle) != true : tags[one.BodyHandle].Owner != own;
+    public bool Meets(CollidableReference one) => one.Mobility == CollidableMobility.Static
+        ? through?.Has(one.StaticHandle) != true
+        : tags[one.BodyHandle].Owner is var owner && owner != own && but?.Contains(owner) != true;
 
     /// <summary>
     /// Every child of a static; a body's but those that touch no statics (a skirt).
@@ -120,6 +121,29 @@ internal struct RoomSweep : ISweepHitHandler
     public void OnHitAtZeroT(ref float maximumT, CollidableReference collidable)
     {
         T = 0;
+        maximumT = 0;
+    }
+}
+
+/// <summary>
+/// Whether a box is in anything that stands on the ground (<see cref="VehiclePhysics.Blocked"/>): something built or grown, or a vehicle's solid body.
+/// </summary>
+internal struct BlockSweep : ISweepHitHandler
+{
+    public SceneFilter Filter;
+    public SceneTiles Tiles;
+    public bool Hit;
+
+    public readonly bool AllowTest(CollidableReference collidable) =>
+        (collidable.Mobility != CollidableMobility.Static || Tiles.IsBuilding(collidable.StaticHandle)) && Filter.Meets(collidable);
+
+    public readonly bool AllowTest(CollidableReference collidable, int childIndex) => Filter.Solid(collidable, childIndex);
+
+    public void OnHit(ref float maximumT, float t, in Vector3 hitLocation, in Vector3 hitNormal, CollidableReference collidable) => OnHitAtZeroT(ref maximumT, collidable);
+
+    public void OnHitAtZeroT(ref float maximumT, CollidableReference collidable)
+    {
+        Hit = true;
         maximumT = 0;
     }
 }

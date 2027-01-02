@@ -45,6 +45,8 @@ public sealed partial class VehicleSystem
             if (Factory is not null && !v.Destroyed) spilled.AddRange(VehicleAmmo.Load(saved.Ammo, v.AmmoStore, Factory, IsAmmo));
             if (spilled.Count > 0) v.Spilled = spilled;
         }
+
+        Couplings.Restore(save.Vehicles.Select(s => (s.Vehicle.Id, s.Vehicle.TowedBy)));
     }
 
     /// <summary>
@@ -96,6 +98,8 @@ public sealed partial class VehicleSystem
                 SpeedLimit = v.SpeedLimit,
                 CombatStance = v.CombatStance,
                 CruiseHeight = HeightSet(v) ? v.CruiseHeight : null,
+                TowedBy = v.Coupling?.Ahead.Id.Value ?? 0,
+                DrawbarTurn = v.DrawbarTurn != 0 ? v.DrawbarTurn : null,
                 SeatJobs = v.JobsWaiting ?? (_world is { } w ? VehicleSeatJobs.Holders(w, v) : null),
                 Cargo = v.Cargo.Count > 0 ? [.. v.Cargo] : null,
                 Wheels = [.. v.Wheels.Select(wheel => wheel.Compression)],
@@ -304,6 +308,7 @@ public sealed partial class VehicleSystem
                 if (float.IsFinite(wheels[w])) v.Wheels[w].Compression = wheels[w];
 
         v.StillTicks = Math.Max(0, saved.Still);
+        if (saved.DrawbarTurn is { } turn && float.IsFinite(turn)) VehicleCouplings.Point(v, turn, 0);
         if (v.Definition.Walker is { } walker && saved.Walk is { } walk) v.Walk = WalkerSave.Read(walk, walker);
         if (v.Definition.Medium == VehicleMedium.Water)
         {

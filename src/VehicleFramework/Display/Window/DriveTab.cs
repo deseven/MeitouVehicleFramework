@@ -23,7 +23,7 @@ static class DriveTab
         bool walks = d.DriverSeat >= 0 && d.Seats[d.DriverSeat].Walks;
         return new(
         [
-            (Texts.Tr("Power"), d.Power.Source != PowerSource.Engine ? d.Seats.Any(s => s.Walks) ? VehicleTexts.Power(v.Watts) : Texts.Tr("Pedalled")
+            (Texts.Tr("Power"), d.Power.Source == PowerSource.Manual ? d.Seats.Any(s => s.Walks) ? VehicleTexts.Power(v.Watts) : Texts.Tr("Pedalled")
                 : d.Power.Watts > 0 ? VehicleTexts.Power(d.Power.Watts) : Texts.Tr("N/A")),
             (Texts.Tr("Top speed (ideal)"), walks ? "-" : d.Operable ? bind.SpeedText(d.TopSpeed) : Texts.Tr("N/A")),
             .. !walks && d.Operable && TopSpeeds.Limits(d) is { } limits ? Limited(d, limits, bind) : [],

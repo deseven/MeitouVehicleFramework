@@ -152,7 +152,7 @@ public sealed partial record VehicleDefinition(string Id)
     /// </summary>
     public DrivetrainDefinition? Drivetrain { get; init; }
     /// <summary>
-    /// The seats, in the order they are taken; exactly one is the driver's.
+    /// The seats, in the order they are taken; exactly one is the driver's, none without a drive (<see cref="PowerSource.None"/>).
     /// </summary>
     public IReadOnlyList<SeatDefinition> Seats { get; init; } = [];
     /// <summary>
@@ -459,6 +459,12 @@ public sealed partial record VehicleDefinition(string Id)
     /// The deck characters stand and walk on (null: none; they only ride in seats).
     /// </summary>
     public DeckDefinition? Deck { get; init; }
+    /// <summary>
+    /// Where it tows another vehicle (null: it tows none), and the arm it is towed by (null: nothing tows it). One with both can stand in the middle
+    /// of a train.
+    /// </summary>
+    public HitchDefinition? Hitch { get; init; }
+    public DrawbarDefinition? Drawbar { get; init; }
 
     /// <summary>
     /// The name of seat <paramref name="seat"/> in the player's language: its own, else "Seat" and its number from 1.
@@ -483,7 +489,7 @@ public sealed partial record VehicleDefinition(string Id)
     /// Whether whoever has <paramref name="seat"/> drives: the driver's seat, and with a driver who walks every other walking seat too
     /// (any of a team leads it where it is told).
     /// </summary>
-    public bool Drives(int seat) => seat == DriverSeat || seat >= 0 && seat < Seats.Count && Seats[seat].Walks && Seats[DriverSeat].Walks;
+    public bool Drives(int seat) => seat >= 0 && DriverSeat is >= 0 and var driver && (seat == driver || seat < Seats.Count && Seats[seat].Walks && Seats[driver].Walks);
 
     /// <summary>
     /// The index of the driver's seat (-1: none).
@@ -518,5 +524,17 @@ public sealed partial record VehicleDefinition(string Id)
 
             return most;
         }
+    }
+
+    /// <summary>
+    /// Where the mount of <paramref name="wheel"/> is with its steering turned by <paramref name="steer"/> (radians): an axle that a drawbar steers
+    /// (<see cref="DrawbarDefinition.Steers"/>) turns as a whole about the drawbar's pivot, every other wheel turns where it stands.
+    /// </summary>
+    internal Vector3 MountOf(WheelDefinition wheel, float steer)
+    {
+        if (steer == 0 || !wheel.Steers || Drawbar is not { Steers: true, Pivot: var pivot }) return wheel.Mount;
+
+        var from = new Vector3(pivot.X, 0, pivot.Z);
+        return from + Vector3.Transform(wheel.Mount - from, Quaternion.CreateFromAxisAngle(Vector3.UnitY, steer));
     }
 }

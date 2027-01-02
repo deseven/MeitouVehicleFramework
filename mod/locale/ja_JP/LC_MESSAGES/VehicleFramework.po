@@ -708,6 +708,9 @@ msgstr "{1}：エンジンがこのタンクの燃料を燃やす。{2}：作業
 msgid "{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel."
 msgstr "{1}：作業者が他のタンク用に燃料を抜き取れる。{2}：作業者が給油する（{1}がオンなら余った燃料だけ）。"
 
+msgid "{1}: workers may take from it for other stores. {2}: workers fill it, with {1} on only from what is spare."
+msgstr "{1}：作業者が他の貯蔵庫用に抜き取れる。{2}：作業者が補給する（{1}がオンなら余った分だけ）。"
+
 msgid "Not used by the engine when fitted"
 msgstr "取り付けてもエンジンは使わない"
 
@@ -1207,3 +1210,69 @@ msgstr "- 電気の乗り物はバッテリーで動きます。電力が余っ�
 
 msgid "Charging vehicles"
 msgstr "車両の充電"
+
+msgid "Attach {1}"
+msgstr "{1}を連結する"
+
+msgid "Detach {1}"
+msgstr "{1}を切り離す"
+
+msgid "Detach from {1}"
+msgstr "{1}から切り離す"
+
+msgid "Hitch"
+msgstr "連結器"
+
+msgid "Light (light trailers)"
+msgstr "軽量（軽量トレーラー）"
+
+msgid "Medium (light and medium trailers)"
+msgstr "中型（軽量・中型トレーラー）"
+
+msgid "Heavy (any trailer)"
+msgstr "大型（すべてのトレーラー）"
+
+msgid "Tows"
+msgstr "牽引中"
+
+msgid "Drawbar"
+msgstr "牽引バー"
+
+msgid "Light (any hitch)"
+msgstr "軽量（すべての連結器）"
+
+msgid "Medium (medium or heavy hitch)"
+msgstr "中型（中型・大型の連結器）"
+
+msgid "Heavy (heavy hitch)"
+msgstr "大型（大型の連結器）"
+
+msgid "Towed by"
+msgstr "牽引元"
+
+msgid "Shared with"
+msgstr "共有先"
+
+msgid "{1} is attached to {2}: detach it first."
+msgstr "{1}は{2}に連結されている。先に切り離せ。"
+
+msgid "There is nothing near {1} to attach to it."
+msgstr "{1}の近くに連結できるものがない。"
+
+msgid "{1} can't be attached to {2} here: the ground is too uneven."
+msgstr "ここでは{1}を{2}に連結できない：地面の起伏が大きすぎる。"
+
+msgid "{1} can't be attached to {2}: something is in the way."
+msgstr "{1}を{2}に連結できない：間に物がある。"
+
+msgid "{1} can't be attached to {2}: somebody is in the way."
+msgstr "{1}を{2}に連結できない：間に人がいる。"
+
+msgid "{1} can't be detached while it is moving."
+msgstr "{1}は動いている間は切り離せない。"
+
+msgid "{1} can't drive onto or off a deck with {2} attached."
+msgstr "{1}は{2}を連結したままでは甲板に乗り降りできません。"
+
+msgid "{1} got stuck and stopped: nobody backs up by themselves with {2} attached."
+msgstr "{1}は立ち往生して停止した：{2}を連結している間は、誰も自分からは後退しない。"

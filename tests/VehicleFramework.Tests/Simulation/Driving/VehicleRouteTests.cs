@@ -15,7 +15,7 @@ public class VehicleRouteTests
     /// What a new order leaves as it is, each for the reason <see cref="VehicleRoute.Set"/> gives.
     /// </summary>
     static readonly string[] Kept = [nameof(VehicleRoute.SinceAsk), nameof(VehicleRoute.SinceOrder), nameof(VehicleRoute.Failure), nameof(VehicleRoute.SwingLeft),
-        nameof(VehicleRoute.EscapeLeft), nameof(VehicleRoute.NearTarget), nameof(VehicleRoute.Aim), nameof(VehicleRoute.TraceClock)];
+        nameof(VehicleRoute.EscapeLeft), nameof(VehicleRoute.DetourAt), nameof(VehicleRoute.NearTarget), nameof(VehicleRoute.Aim), nameof(VehicleRoute.TraceClock)];
 
     [Fact]
     public void NothingOfAnOrderIsLeftForTheNext()

@@ -78,6 +78,24 @@ internal static class Cornering
     }
 
     /// <summary>
+    /// The steering and the speed for a turn of a vehicle that tows, given those (<paramref name="steer"/>, <paramref name="speed"/>) it would have alone:
+    /// it turns no tighter than its drawbars follow (<see cref="TrainShape.Circle"/>). So a skid-steered one drives on round that circle where it would
+    /// stand and turn on the spot.
+    /// </summary>
+    internal static (float Steer, float Speed) Towing(Vehicle v, float steer, float speed)
+    {
+        float most = TrainShape.Lock(v);
+        if (v.Definition.Turning is { } skid)
+        {
+            float circle = TrainShape.Circle(v);
+            most = MathF.Min(1, MathF.Abs(v.Speed) / (circle * skid.TurnRate));
+            speed = MathF.Max(speed, MathF.Min(VehicleDriver.TurningSpeed, MathF.Sqrt(Grip(v) * VehiclePhysics.Gravity * circle)));
+        }
+
+        return (Math.Clamp(steer, -most, most), speed);
+    }
+
+    /// <summary>
     /// The front-to-back distance of the wheels (the body's length when they share an axle).
     /// </summary>
     internal static float Wheelbase(VehicleDefinition definition)
@@ -90,10 +108,12 @@ internal static class Cornering
 
     /// <summary>
     /// The radius of the vehicle's tightest turn (units), for a search whose goal is too far to back up to (0: near enough, or it backs now:
-    /// the search lets it turn freely).
+    /// the search lets it turn freely). Any goal is for one that tows.
     /// </summary>
     internal static float TurnRadius(Vehicle v, Vector3 goal)
     {
+        if (v.Towing is not null) return TrainShape.Circle(v);
+
         var d = v.Definition;
         return v.Route.Backing || v.Speed < -StuckWatch.StuckSpeed || Vector2.Distance(Flat(v.Position), Flat(goal)) < VehicleDriver.BackLengths * d.Size.Z ? 0 : VehicleDriver.TurningCircle(d);
     }

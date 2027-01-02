@@ -202,7 +202,7 @@ internal static class GroundColumn
         int last = column.Trail.Count - 1;
         if (map is null || last < 2) return;
 
-        float half = column.Members.Max(m => m.Definition.HalfWidth) + ShortcutRoom;
+        float half = column.Members.Max(TrainShape.HalfWidth) + ShortcutRoom;
         for (int j = Math.Max(0, last - ShortcutReach); j < last - 1; j++)
         {
             float straight = Vector2.Distance(column.Trail[j], column.Trail[last]);
@@ -256,7 +256,7 @@ internal static class GroundColumn
         var route = v.Route;
         var trail = column.Trail;
         var at = Flat(v.Position);
-        float lengths = (v.Definition.Size.Z + ahead.Definition.Size.Z) / 2;
+        float lengths = (v.Definition.Size.Z + ahead.Definition.Size.Z) / 2 + TrainShape.Behind(ahead);
         float wanted = RestGap + DriverHabits.Headway(v) * MathF.Max(0, v.GroundSpeed);
 
         // Waiting its turn, on its way out, or out before the leader left a trail: no trail and no search of its own (its way out is
@@ -311,13 +311,13 @@ internal static class GroundColumn
     }
 
     /// <summary>
-    /// Whether <paramref name="point"/> lies under another vehicle than <paramref name="v"/> (within its footprint's radius and
+    /// Whether <paramref name="point"/> lies under another vehicle than <paramref name="v"/> and those it tows (within its footprint's radius and
     /// <paramref name="v"/>'s half width): no point to plan to.
     /// </summary>
     static bool Under(Vector2 point, Vehicle v, IReadOnlyList<Vehicle> all)
     {
         foreach (var other in all)
-            if (other != v && other.Carrier is null && Vector2.Distance(point, Flat(other.Position)) < other.Definition.Radius + v.Definition.HalfWidth) return true;
+            if (other.Head != v && other.Carrier is null && Vector2.Distance(point, Flat(other.Position)) < other.Definition.Radius + v.Definition.HalfWidth) return true;
 
         return false;
     }
@@ -335,7 +335,7 @@ internal static class GroundColumn
         var sides = new Vector2[count];
         var room = new float[count];
         var sign = new float[count];
-        float half = v.Definition.HalfWidth;
+        float half = TrainShape.HalfWidth(v);
         for (int j = 0; j < count; j++)
         {
             int k = from + j;

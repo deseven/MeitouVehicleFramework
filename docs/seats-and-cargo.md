@@ -24,7 +24,7 @@ static VehicleDefinition Truck(VehicleDefinition chassis) => chassis with
 | Field | What it does |
 |---|---|
 | `Position` | Where the rider's **feet** go, in the vehicle's space. |
-| `Driver` | The seat that drives. Exactly one seat has it. |
+| `Driver` | The seat that drives. Exactly one seat has it, none on a [trailer](trailers.md). |
 | `Clip`, `MovingClip` | The animation held while seated, and another one while the vehicle moves. |
 | `Yaw`, `Pitch` | Turns and tilts the rider: a gunner facing back, a rider leaning back. |
 | `Secured` | Held in by a cabin or belts (the default), or an open seat. |

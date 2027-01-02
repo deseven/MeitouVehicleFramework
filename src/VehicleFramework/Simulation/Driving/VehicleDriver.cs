@@ -9,7 +9,8 @@ namespace VehicleFramework.Vehicles;
 /// <see cref="TipGuard"/>) and to stop at the goal (<see cref="Pedals"/>), and is there once any part of the body touches the goal or, for
 /// a path that ends short of it, its last point (<see cref="Arrival"/>). A goal close behind is backed up to; one farther behind is reached
 /// by a loop at full lock (<see cref="TurningRound"/>; a skid-steered vehicle stands and turns on the spot instead). A vehicle pushing
-/// without getting anywhere backs off (<see cref="StuckWatch"/>). A straight leg along a deck's lane (<see cref="VehicleRoute.Forced"/>) is
+/// without getting anywhere backs off (<see cref="StuckWatch"/>). With something in tow it never backs up (user): it turns in loops its
+/// drawbars follow (<see cref="TrainShape"/>), and stuck it gives up. A straight leg along a deck's lane (<see cref="VehicleRoute.Forced"/>) is
 /// driven the way it is given at a crawl, and ends once the body's middle reaches its end. Under direct control <see cref="DirectControl"/>
 /// drives instead, in a fight <see cref="TacticalDriver"/>, and a hull sent alone to a point close abeam or astern <see cref="HullHelm"/>.
 /// </summary>
@@ -196,6 +197,12 @@ internal static class VehicleDriver
         else if (MathF.Abs(angle) < HullCourse.TurnFrom) route.TurnSide = 0;
         float corner = hull ? HullCourse.TurnSpeed(v, angle) : Cornering.CornerSpeed(v, turn);
         if (definition.Turning is { } skid) (steer, corner) = (Cornering.SkidSteer(skid, angle), Cornering.SkidSpeed(definition, skid, angle));
+        if (v.Towing is not null)
+        {
+            (steer, corner) = Cornering.Towing(v, steer, corner);
+            if (TurningRound.RunsOn(v, route, angle, map)) steer = 0;
+        }
+
         float? shore = Arrival.ToShore(v, route, map, 1);
         float ending = shore ?? (hull ? HullCourse.Ending(v, route, left) : left), stop = Pedals.StopSpeed(v, ending, 1);
         // Slowly down to the water: a steep bank leaves its brakes less than the ground before it, and it slid on into the deep.
@@ -274,12 +281,13 @@ internal static class VehicleDriver
     /// has backed <see cref="BackLengths"/> body lengths (<see cref="VehicleRoute.Backed"/>): then it turns round, and backs again only after
     /// it has faced its way. A path's end that moves on ahead of it (a hull's way back to its column's route) is near for ever: without the
     /// limit it went the whole way stern first. A hull that beaches never does: it lands bow first (its ramp there), turning round on the water.
+    /// Nor does one that tows.
     /// </summary>
     internal static bool Backing(Vehicle v, VehicleRoute route, float angle, float left, float dt)
     {
         if (route.Forced != 0) return route.Backing = route.Forced < 0;
         // A hull sent alone backs only in its astern zone (HelmZones, HullHelm.Manoeuvre): a goal it navigates to it turns round to.
-        if (v.Definition.Hull is { Beaches: true } || route.Helm == Helm.Navigate) return route.Backing = false;
+        if (v.Definition.Hull is { Beaches: true } || route.Helm == Helm.Navigate || v.Towing is not null) return route.Backing = false;
 
         float off = MathF.Abs(angle), near = BackLengths * v.Definition.Size.Z;
         if (off <= ForwardAngle) route.Backed = 0;

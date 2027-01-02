@@ -174,24 +174,16 @@ internal static class Arrival
     /// Whether the driver is done short of the goal (engine choice): within <see cref="ArriveSlack"/> of it, with the goal
     /// more than <see cref="SlackAngle"/> off the nose or no nearer for <see cref="SlackSeconds"/>; an order that started within it, within
     /// <see cref="ShortSlack"/> and <see cref="ShortSeconds"/>; a place among several within <see cref="GroupSlack"/>, a placed goal
-    /// (<see cref="VehicleRoute.Placed"/>) within the short slack. A walker never went past: it turns on the spot and goes its way however that
-    /// winds, and only what is left of it counts as nearer (it stopped 50 m short where its way bent off). Not on the way to a deck's lane (its
-    /// lead-in point must be met), nor for a hull that beaches (it lands on the shore), nor while steering.
+    /// (<see cref="VehicleRoute.Placed"/>) within the short slack. A walker and one that tows go their way however that winds, and only what is left of it
+    /// counts as nearer (they stopped up to 50 m short where it bent off): a walker never went past, since it turns on the spot, and one that tows only on
+    /// its way's last stretch, since it comes round to the goal in one go. Not on the way to a deck's lane (its lead-in point must be met), nor for a hull
+    /// that beaches (it lands on the shore), nor while steering.
     /// </summary>
     static bool Near(Vehicle v, VehicleRoute route, Vector3 goal, float dt)
     {
         if (route.Final is not null || route.Steering || v.Definition.Hull is { Beaches: true }) return false;
 
-        float distance = Vector2.Distance(Flat(v.Position), Flat(goal));
-        float slack = route.CameIn ? ArriveSlack : ShortSlack, seconds = route.CameIn ? SlackSeconds : ShortSeconds;
-        // A place among several is not done as far off as one vehicle's goal (the common slack ended them 50 m off, the group's spots
-        // all round), and a spot handed out exactly (a column's park spot) is driven to as a short move's.
-        if (route.Group) slack = MathF.Min(slack, GroupSlack);
-        if (route.Placed) slack = ShortSlack;
-
-        // A hull's arc is wider than a short move's slack: it circled a spot beside it that it could not turn onto.
-        if (v.Definition.Medium == VehicleMedium.Water) slack = MathF.Max(slack, HullSlack * v.Definition.Size.Z);
-
+        float distance = Vector2.Distance(Flat(v.Position), Flat(goal)), slack = Slack(v, route), seconds = route.CameIn ? SlackSeconds : ShortSeconds;
         if (distance > ArriveSlack) route.CameIn = true;
         if (distance > slack)
         {
@@ -199,17 +191,39 @@ internal static class Arrival
             return false;
         }
 
-        bool walks = v.Walk is not null;
-        float left = walks ? PathPursuit.Remaining(v, goal) : distance;
+        bool walks = v.Walk is not null, tows = v.Towing is not null;
+        float left = walks || tows ? PathPursuit.Remaining(v, goal) : distance;
         if (left < route.Nearest - SlackGain) (route.Nearest, route.NoCloser) = (left, 0);
-        // Held back by another vehicle (GroundAvoidance) it is not done: it waits.
-        else if (v.Avoid.Cap == float.MaxValue && !(walks && Pivots(v, route))) route.NoCloser += dt;
+        // Held back by another vehicle (GroundAvoidance) or by its column, which closes up, it is not done: it waits.
+        else if (v.Avoid.Cap == float.MaxValue && !(v.SoftCap && v.SpeedCap * seconds < SlackGain) && !(walks && Pivots(v, route))) route.NoCloser += dt;
 
-        if (walks) return route.NoCloser > seconds;
+        if (walks || tows && route.Next < route.Path.Count - 1) return route.NoCloser > seconds;
 
         var (angle, _) = PathPursuit.Pursuit(v, Flat(v.Position), Flat(goal));
         return MathF.Abs(angle) > SlackAngle && PathPursuit.Remaining(v, goal) <= distance * RoundShare || route.NoCloser > seconds;
     }
+
+    /// <summary>
+    /// How near its goal <paramref name="v"/> is done where it gets no nearer (units).
+    /// </summary>
+    static float Slack(Vehicle v, VehicleRoute route)
+    {
+        float slack = route.CameIn ? ArriveSlack : ShortSlack;
+        // A place among several is not done as far off as one vehicle's goal (the common slack ended them 50 m off, the group's spots
+        // all round), and a spot handed out exactly (a column's park spot) is driven to as a short move's.
+        if (route.Group) slack = MathF.Min(slack, GroupSlack);
+        if (route.Placed) slack = ShortSlack;
+
+        // A hull's arc is wider than a short move's slack: it circled a spot beside it that it could not turn onto.
+        return v.Definition.Medium == VehicleMedium.Water ? MathF.Max(slack, HullSlack * v.Definition.Size.Z) : slack;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="v"/>, kept from its goal by another vehicle, is near enough to it to be done: as where it gets no nearer, a place among
+    /// several however near it started. Not on its way to a deck.
+    /// </summary>
+    internal static bool Close(Vehicle v, VehicleRoute route, Vector3 goal) =>
+        route.Final is null && Vector2.Distance(Flat(v.Position), Flat(goal)) <= (route is { Group: true, Placed: false } ? GroupSlack : Slack(v, route));
 
     /// <summary>
     /// Whether a walker turns on the spot to the next point of its path (<see cref="Cornering.SkidPivot"/>).

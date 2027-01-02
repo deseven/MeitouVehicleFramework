@@ -16,6 +16,7 @@ The framework has no vehicles of its own: it is the base that vehicle mods are b
 - **Weapons**: the game's turrets and a mod's own guns, worked by a gunner or the driver, with ammunition from the vehicle's ammo store and switches to disarm them or hold their fire
 - **Combat AI**: crews without orders defend themselves; your orders always come first
 - **Carriers**: decks and ramps for people, other vehicles and buildings, usable on the way
+- **Trailers**: vehicles with a hitch tow them, several in a row too, with passengers, cargo and turrets aboard
 - **Parts that are in-game items**: engines, tyres, armour, seats and turrets, changed by drag and drop
 - **Fuel**: engines burn the game's own Fuel item, and characters refuel vehicles by order or as a job, also from other vehicles
 - **Steam**: water and carbon instead of fuel, and a boiler that takes a few minutes to heat up. Water can be drawn from lakes and rivers

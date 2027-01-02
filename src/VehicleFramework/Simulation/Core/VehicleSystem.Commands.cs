@@ -67,6 +67,12 @@ public sealed partial class VehicleSystem
             case DrawWater draw when Find(draw.Vehicle) is { } v:
                 VehicleWater.Order(world, v, draw.On);
                 break;
+            case CoupleVehicle couple when Find(couple.Vehicle) is { } v:
+                Couplings.Couple(world, v, couple.Towed);
+                break;
+            case UncoupleVehicle uncouple when Find(uncouple.Towed) is { } v:
+                Couplings.Order(world, v);
+                break;
             case FlightModeOrder mode when Find(mode.Vehicle) is { Flight: { } flight } v:
                 // Taken from a mod it lands where it is, as from the combat AI.
                 bool claimed = v.Claim is not null;
@@ -146,6 +152,7 @@ public sealed partial class VehicleSystem
                 Stow(v, stow.Record, stow.Count);
                 break;
             case PlaceVehicle place when Find(place.Vehicle) is { } v:
+                Couplings.Uncouple(world, v);
                 Place(v, place);
                 break;
             case ShoveVehicle shove when Find(shove.Vehicle) is { } v:

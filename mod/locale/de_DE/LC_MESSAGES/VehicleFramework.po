@@ -708,6 +708,9 @@ msgstr "{1}: sein Motor verbrennt diesen Tank. {2}: Arbeiter dürfen seinen Trei
 msgid "{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel."
 msgstr "{1}: Arbeiter dürfen seinen Treibstoff für andere Tanks entnehmen. {2}: Arbeiter betanken ihn, mit {1} nur mit übrigem Treibstoff."
 
+msgid "{1}: workers may take from it for other stores. {2}: workers fill it, with {1} on only from what is spare."
+msgstr "{1}: Arbeiter dürfen daraus für andere Vorräte entnehmen. {2}: Arbeiter füllen ihn auf, mit {1} nur mit Übrigem."
+
 msgid "Not used by the engine when fitted"
 msgstr "Eingebaut nicht vom Motor genutzt"
 
@@ -1207,3 +1210,69 @@ msgstr "- Elektrofahrzeuge fahren mit Batterien: Schließ sie in einer Stadt ode
 
 msgid "Charging vehicles"
 msgstr "Fahrzeuge aufladen"
+
+msgid "Attach {1}"
+msgstr "{1} ankuppeln"
+
+msgid "Detach {1}"
+msgstr "{1} abkuppeln"
+
+msgid "Detach from {1}"
+msgstr "Von {1} abkuppeln"
+
+msgid "Hitch"
+msgstr "Anhängerkupplung"
+
+msgid "Light (light trailers)"
+msgstr "Leicht (leichte Anhänger)"
+
+msgid "Medium (light and medium trailers)"
+msgstr "Mittel (leichte und mittlere Anhänger)"
+
+msgid "Heavy (any trailer)"
+msgstr "Schwer (alle Anhänger)"
+
+msgid "Tows"
+msgstr "Zieht"
+
+msgid "Drawbar"
+msgstr "Deichsel"
+
+msgid "Light (any hitch)"
+msgstr "Leicht (jede Anhängerkupplung)"
+
+msgid "Medium (medium or heavy hitch)"
+msgstr "Mittel (ab mittlerer Anhängerkupplung)"
+
+msgid "Heavy (heavy hitch)"
+msgstr "Schwer (schwere Anhängerkupplung)"
+
+msgid "Towed by"
+msgstr "Gezogen von"
+
+msgid "Shared with"
+msgstr "Gemeinsam mit"
+
+msgid "{1} is attached to {2}: detach it first."
+msgstr "{1} ist an {2} angekuppelt: Kupple es zuerst ab."
+
+msgid "There is nothing near {1} to attach to it."
+msgstr "In der Nähe von {1} ist nichts zum Ankuppeln."
+
+msgid "{1} can't be attached to {2} here: the ground is too uneven."
+msgstr "{1} kann hier nicht an {2} angekuppelt werden: der Boden ist zu uneben."
+
+msgid "{1} can't be attached to {2}: something is in the way."
+msgstr "{1} kann nicht an {2} angekuppelt werden: etwas ist im Weg."
+
+msgid "{1} can't be attached to {2}: somebody is in the way."
+msgstr "{1} kann nicht an {2} angekuppelt werden: jemand ist im Weg."
+
+msgid "{1} can't be detached while it is moving."
+msgstr "{1} kann nicht abgekuppelt werden, während es fährt."
+
+msgid "{1} can't drive onto or off a deck with {2} attached."
+msgstr "{1} kann nicht auf ein Deck oder von einem Deck fahren, solange {2} angekuppelt ist."
+
+msgid "{1} got stuck and stopped: nobody backs up by themselves with {2} attached."
+msgstr "{1} steckt fest und hat angehalten: Solange {2} angekuppelt ist, fährt niemand von selbst rückwärts."

@@ -137,6 +137,7 @@ public sealed partial class VehicleSystem : ITickSystem, IStateHashed, IDisposab
         Repairs = new VehicleRepairs(this);
         Refuels = new VehicleRefuels(this, Refill.Fuel);
         Refills = new VehicleRefuels(this, Refill.Boilers);
+        Couplings = new VehicleCouplings(this);
         SeatJobs = new VehicleSeatJobs(this);
         Throws = new VehicleThrows(this, _crashes);
         _spots = new VehicleSpots(this);
@@ -195,6 +196,7 @@ public sealed partial class VehicleSystem : ITickSystem, IStateHashed, IDisposab
     internal VehicleRepairs Repairs { get; }
     internal VehicleRefuels Refuels { get; }
     internal VehicleRefuels Refills { get; }
+    internal VehicleCouplings Couplings { get; }
     internal TownPower Towns { get; } = new();
 
     /// <summary>
@@ -287,9 +289,9 @@ public sealed partial class VehicleSystem : ITickSystem, IStateHashed, IDisposab
         while (!Busy && _changes.TryDequeue(out var change)) change();
     }
 
-    void Put(World world, VehicleId id, VehicleDefinition d, Vector3 origin, float yaw)
+    void Put(World world, VehicleId id, VehicleDefinition d, Vector3 at, float yaw)
     {
-        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
+        var (origin, rotation) = VehicleSpots.Put(world, d, at, yaw);
         _physics ??= new VehiclePhysics();
         var v = new Vehicle(id, d, _physics.AddBody(d, origin, rotation, id.Value)) { Position = origin, Rotation = rotation, Cheats = _cheats };
         VehicleFitting.Stock(this, v, world.Tick);
@@ -334,6 +336,7 @@ public sealed partial class VehicleSystem : ITickSystem, IStateHashed, IDisposab
     {
         if (Find(id) is not { } v) return;
 
+        Couplings.Leave(world, v);
         Listeners.Removed(world, id);
         VehicleWeapons.Forget(world, v);
         for (int s = 0; s < v.Riders.Length; s++)

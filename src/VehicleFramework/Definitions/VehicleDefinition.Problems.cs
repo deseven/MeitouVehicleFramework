@@ -71,7 +71,8 @@ public sealed partial record VehicleDefinition
     {
         var bare = Bare;
         if (Medium != bare.Medium) return "A component may not change the medium.";
-        if (Seats.Count(s => s.Driver) != 1) return "Exactly one seat must be the driver's.";
+        if (Power.Source == PowerSource.None ? Seats.Any(s => s.Driver) : Seats.Count(s => s.Driver) != 1)
+            return Power.Source == PowerSource.None ? "A vehicle without a drive has no driver's seat." : "Exactly one seat must be the driver's.";
         if (Seats.Count != bare.Seats.Count + bare.Slots.Sum(s => Installed.TryGetValue(s.Id, out var c) ? c.Seats.Count : 0))
             return "A component may add only its own seats.";
         if (!(Mass > 0) || !(Size.X > 0 && Size.Y > 0 && Size.Z > 0)) return "The mass and the size must be positive.";
@@ -93,7 +94,8 @@ public sealed partial record VehicleDefinition
               && Crashes.VerticalShare >= 0))
             return "A crash definition needs a positive least jolt and break speed, a full rider jolt above the rider's least, "
                 + "and no negative damage.";
-        if (Operable && (Power.Source == PowerSource.Engine ? !(Power.Watts > 0) : !(Power.Efficiency > 0))) return "The power must be positive.";
+        if (Operable && Power.Source switch { PowerSource.Engine => !(Power.Watts > 0), PowerSource.Manual => !(Power.Efficiency > 0), _ => false })
+            return "The power must be positive.";
         if (!(Power.Generates >= 0) || !(Power.UnitWatts >= 0)) return "A generator's output and its cost cannot be negative.";
         if (Power.Problem() is { } powerProblem) return powerProblem;
         if (Burn > 0 && (Power.Steam is not null || Power.Electric is not null)) return "A steam engine and an electric drive burn no fuel.";
@@ -102,6 +104,8 @@ public sealed partial record VehicleDefinition
         if (Wheels.Sum(w => w.Watts) is > 0 and var motors && (Power.Source != PowerSource.Engine || motors > Power.Watts * 1.001f))
             return "The wheels' own power is part of an engine's: together it can't be more.";
 
+        if (CouplingProblem() is { } couplingProblem) return couplingProblem;
+
         return Medium switch
         {
             VehicleMedium.Water => WaterProblem(),
@@ -109,6 +113,25 @@ public sealed partial record VehicleDefinition
             // Without a required component it may stand on no wheels at all.
             _ => !Operable && Wheels.Count == 0 ? null : GroundProblem(),
         };
+    }
+
+    /// <summary>
+    /// What is wrong with its hitch, its drawbar and the wheels that fold with it, or null.
+    /// </summary>
+    string? CouplingProblem()
+    {
+        if (Wheels.Any(w => !(w.Folds >= 0) || !float.IsFinite(w.Folds))) return "How far a wheel folds up cannot be negative.";
+        if (Wheels.Any(w => w.Folds > 0) && Drawbar is null) return "Only a vehicle with a drawbar folds wheels up.";
+        if (Power.Source == PowerSource.None && (Medium != VehicleMedium.Ground || Walker is not null || Balance is not null))
+            return "Only a ground vehicle that stands on its wheels does without a drive.";
+        if (Hitch is null && Drawbar is null) return null;
+        if (Medium != VehicleMedium.Ground || Walker is not null || Balance is not null) return "Only a ground vehicle that stands on its wheels has a hitch or a drawbar.";
+        if (Hitch is { } hitch && (!float.IsFinite(hitch.Position.LengthSquared()) || !(hitch.Position.Z < CentreOfMass.Z))) return "A hitch must lie behind the centre of mass.";
+        if (Drawbar is not { } drawbar) return null;
+        if (!(drawbar.Pivot.Z > CentreOfMass.Z)) return "A drawbar's pivot must lie ahead of the centre of mass.";
+        if (Operable && drawbar.Steers && (!Wheels.Any(w => w.Steers) || Wheels.All(w => w.Steers))) return "A drawbar that steers needs wheels that steer and others that don't.";
+
+        return drawbar.Problem();
     }
 
     /// <summary>
@@ -185,6 +208,8 @@ public sealed partial record VehicleDefinition
                 && s.Tint.X is >= 0 and <= 4 && s.Tint.Y is >= 0 and <= 4 && s.Tint.Z is >= 0 and <= 4))
             return "An exhaust smoke needs positive sizes, an idle density from 0 to 1, a puff of 0 or more and a tint from 0 to 4.";
 
+        if (DriverSeat < 0 && Stations.Any(s => s.Definition.Operator.IsDriver)) return "A weapon station on a vehicle without a driver's seat needs a gunner's seat to work it.";
+
         return WeaponStationDefinition.Problem(Bare.Weapons, Bare.Seats, Bare.Slots);
 
         bool Held(float capacity, Func<FuelSlot, float> of) => MathF.Abs(capacity - FuelSlots.Sum(of)) < 0.01f;
@@ -205,7 +230,8 @@ public sealed partial record VehicleDefinition
         if (Balance is not null && (Wheels.Count < 2 || Skid is not null)) return "A balanced vehicle needs at least two wheels and steers by them.";
         if (Balance?.Problem() is { } balanceProblem) return balanceProblem;
         // One whose axles are driven by what lies in its slots has none driven without it.
-        if (Operable && !Wheels.Any(w => w.Driven)) return "No wheel is driven.";
+        if (Power.Source == PowerSource.None ? Wheels.Any(w => w.Driven) : Operable && !Wheels.Any(w => w.Driven))
+            return Power.Source == PowerSource.None ? "A vehicle without a drive drives no wheel." : "No wheel is driven.";
         if (Wheels.Any(w => !(w.Radius > 0) || !(w.Travel > 0) || !(w.Frequency > 0) || !(w.Share > 0))) return "A wheel's radius, travel, frequency and share must be positive.";
         if (Drivetrain is { } drivetrain && (string.IsNullOrWhiteSpace(drivetrain.Mesh) || !(drivetrain.Radius > 0)))
             return "A drivetrain needs a mesh and a positive radius.";

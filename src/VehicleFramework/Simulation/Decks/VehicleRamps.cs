@@ -56,6 +56,17 @@ internal static class VehicleRamps
     }
 
     /// <summary>
+    /// Whether <paramref name="train"/> may drive: every ramp of all its vehicles is up.
+    /// </summary>
+    public static bool Up(Train train)
+    {
+        foreach (var v in train)
+            if (!Up(v)) return false;
+
+        return true;
+    }
+
+    /// <summary>
     /// Whether any of <paramref name="ramps"/> is fully down and staying down (the deck is open).
     /// </summary>
     public static bool AnyOpen(IReadOnlyList<RampState> ramps)
@@ -140,7 +151,7 @@ internal static class VehicleRamps
                 return;
             }
 
-            v.Route.Set(null);
+            v.Head.Route.Set(null);
             foreach (int i in chosen) (ramps[i].Down, ramps[i].Fitted) = (true, false);
             return;
         }
@@ -174,8 +185,8 @@ internal static class VehicleRamps
     /// </summary>
     public static void Fall(World world, Vehicle v)
     {
-        // Not in the air: there they fall once the vehicle is down (Move).
-        if (v.Ramps.Length == 0 || v.Airborne || HullSea.TooRough(v) || !VehicleAnchors.RampFalls(world, v, VehicleSystem.Grounded)) return;
+        // Not in the air, nor of one in tow, which rolls on: there they fall once the vehicle is down, or off the hitch (Move).
+        if (v.Ramps.Length == 0 || v.Airborne || v.Towed || HullSea.TooRough(v) || !VehicleAnchors.RampFalls(world, v, VehicleSystem.Grounded)) return;
 
         foreach (var r in v.Ramps)
         {
@@ -192,7 +203,7 @@ internal static class VehicleRamps
     {
         if (v.Ramps.Length == 0) return;
 
-        if (v.Broken && v.Flight is { Airborne: false }) Fall(world, v);
+        if (v.Broken && (v.Flight is not null || v.Definition.Drawbar is not null)) Fall(world, v);
 
         for (int i = 0; i < v.Ramps.Length && i < v.Definition.Ramps.Count; i++)
         {

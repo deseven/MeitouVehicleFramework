@@ -144,9 +144,11 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public bool LightsOff { get; init; }
     /// <summary>
-    /// Its lights may shine: it has some, they are on auto, its driver sits in it and it is not broken (the night is the renderer's rule).
+    /// Its lights may shine: it has some, they are on auto, somebody drives it, or what tows it with the lights on there, and it is not broken (the
+    /// night is the renderer's rule).
     /// </summary>
-    public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && HasDriver && !LampsDead;
+    public bool LightsLit => Definition.Lights.Count > 0 && !LightsOff && !Broken && !LampsDead
+        && (Coupling is { TowedBy.IsNone: false } train ? train.Lit : HasDriver);
     /// <summary>
     /// Whether somebody drives it from a seat that does (<see cref="VehicleDefinition.Drives"/>: its driver's, or any of a walking team's; not one
     /// who is <see cref="Passive"/> there).
@@ -286,9 +288,14 @@ public sealed record VehicleSnapshot(VehicleId Id, VehicleDefinition Definition,
     /// </summary>
     public StoreView[] Stores { get; init; } = [];
     /// <summary>
-    /// What it carries on top of its definition's mass, in kilograms.
+    /// What it carries on top of its definition's mass, and what it weighs with that, in kilograms.
     /// </summary>
     public float Load { get; init; }
+    public float Mass => Definition.Mass + Load;
+    /// <summary>
+    /// What it is coupled to (null: it has neither a hitch nor a drawbar).
+    /// </summary>
+    public CouplingView? Coupling { get; init; }
     /// <summary>
     /// The litres of fuel in the tanks its engine burns (<see cref="Vehicle.Fuel"/>), what its engine burns now (litres an hour, <see cref="VehicleFuel"/>),
     /// whether it needs fuel and has none in them, and whether workers would refuel it now as it stands, either kind of tank

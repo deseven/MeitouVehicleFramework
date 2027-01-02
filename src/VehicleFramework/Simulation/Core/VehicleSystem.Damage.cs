@@ -84,6 +84,7 @@ public sealed partial class VehicleSystem
     void Destroy(World world, Vehicle v)
     {
         v.Destroyed = true;
+        Couplings.Leave(world, v);
         v.BurnUntil = world.Tick + (long)(BurnSeconds / world.TickSeconds);
         _salvage.Scatter(world, v);
         (v.Inventories, v.AmmoStore) = ([], null);

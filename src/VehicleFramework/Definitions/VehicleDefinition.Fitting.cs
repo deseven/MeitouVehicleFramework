@@ -62,10 +62,16 @@ public sealed partial record VehicleDefinition
     }
 
     /// <summary>
-    /// The components fitted to the one in <paramref name="host"/> of <paramref name="kept"/>, in its slots' order.
+    /// What of <paramref name="kept"/> is fitted to <paramref name="hosting"/>, the component in <paramref name="host"/>: each with its slot's id in the vehicle and
+    /// as that slot has it (<see cref="SlotDefinition.Adapt"/>), in the slots' order.
     /// </summary>
-    static List<ComponentDefinition> FittedTo(SlotDefinition host, ComponentDefinition hosting, IReadOnlyDictionary<string, ComponentDefinition> kept) =>
-        [.. hosting.Slots.Select(s => kept.GetValueOrDefault(SlotDefinition.FittedId(host.Id, s.Id))).OfType<ComponentDefinition>()];
+    static List<(string Slot, ComponentDefinition Component)> FittedTo(SlotDefinition host, ComponentDefinition hosting, IReadOnlyDictionary<string, ComponentDefinition> kept)
+    {
+        var fitted = new List<(string, ComponentDefinition)>();
+        foreach (var own in hosting.Slots)
+            if (kept.TryGetValue(SlotDefinition.FittedId(host.Id, own.Id), out var given)) fitted.Add((SlotDefinition.FittedId(host.Id, own.Id), own.Adapt?.Invoke(given) ?? given));
+        return fitted;
+    }
 
     /// <summary>
     /// The definition with each slot's stock component: a new vehicle's.
@@ -116,10 +122,9 @@ public sealed partial record VehicleDefinition
     /// <paramref name="installed"/> (by slot id; a slot not named, or named with what it does not take: empty; what is kept is
     /// <see cref="Kept"/>'s). First what the components are (each tuned by its fittings, <see cref="ComponentDefinition.Tune"/>, and
     /// as its slot has it, <see cref="SlotDefinition.Adapt"/> and <see cref="SlotDefinition.AdaptBeside"/>), the slots in their order: their weights
-    /// added to the mass, their <see cref="ComponentDefinition.Watts"/> to the power, their <see cref="ComponentDefinition.Fuel"/> and
-    /// <see cref="ComponentDefinition.Burn"/> to the tanks and the burn, what they hold of water, carbon and charge to those stores, the most
-    /// powerful one's engine sound, their
-    /// seats after the vehicle's own, their meshes at the mounts, the first inventory instead of the vehicle's and their ammo stores joined to its own. Then what
+    /// added to the mass, their <see cref="ComponentDefinition.Watts"/> to the power, their <see cref="ComponentDefinition.Burn"/> to the burn, what
+    /// they and their fittings hold of fuel, water, carbon and charge to its stores, the most powerful one's engine sound, their seats after the
+    /// vehicle's own, their meshes at the mounts, the first inventory instead of the vehicle's and their ammo stores joined to its own. Then what
     /// they do, again in the slots' order: each component's <see cref="ComponentDefinition.Apply"/> and its slot's
     /// <see cref="SlotDefinition.Fit"/> and its fittings' <see cref="ComponentDefinition.Apply"/>, or an empty slot's
     /// <see cref="SlotDefinition.Empty"/>. Last the top speed
@@ -157,6 +162,8 @@ public sealed partial record VehicleDefinition
             drawn.AddRange(parts);
             debris.AddRange(slot.Draws ? parts : own);
             d = Added(d, slot, component, parts, heard, grid ? d.Inventory : component.Inventory ?? bare.Inventory);
+            d = Holding(d, slot.Id, component);
+            foreach (var (place, fitted) in FittedTo(slot, given, kept)) d = Holding(d, place, fitted);
             grid |= component.Inventory is not null;
             ammo = AmmoStoreDefinition.Join(ammo, component.AmmoRoom);
         }
@@ -171,7 +178,7 @@ public sealed partial record VehicleDefinition
 
             if (component.Apply is { } apply) d = apply(d);
             if (slot.Fit is { } fit) d = fit(d, component);
-            foreach (var fitting in FittedTo(slot, kept[slot.Id], kept))
+            foreach (var (_, fitting) in FittedTo(slot, kept[slot.Id], kept))
                 if (fitting.Apply is { } applyFitting) d = applyFitting(d);
         }
 
@@ -184,7 +191,7 @@ public sealed partial record VehicleDefinition
     }
 
     /// <summary>
-    /// <paramref name="d"/> with what <paramref name="component"/> in <paramref name="slot"/> brings by itself: its seats, <paramref name="parts"/> and weight, what it holds, burns
+    /// <paramref name="d"/> with what <paramref name="component"/> in <paramref name="slot"/> brings by itself: its seats, <paramref name="parts"/> and weight, what it burns
     /// and makes, and its sound when it is the one <paramref name="heard"/>; its storage is <paramref name="inventory"/> then.
     /// </summary>
     static VehicleDefinition Added(VehicleDefinition d, SlotDefinition slot, ComponentDefinition component, VehiclePart[] parts, bool heard, InventoryDefinition? inventory)
@@ -195,22 +202,6 @@ public sealed partial record VehicleDefinition
             Parts = [.. d.Parts, .. parts],
             Inventory = inventory,
             Mass = d.Mass + component.Weight,
-            FuelCapacity = d.FuelCapacity + component.Fuel,
-            FuelCargoCapacity = d.FuelCargoCapacity + component.FuelCargo,
-            FuelShared = d.FuelShared || component.Fuel > 0 && component.FuelShared,
-            FuelCargoShared = d.FuelCargoShared || component.FuelCargo > 0 && component.FuelShared,
-            WaterCapacity = d.WaterCapacity + component.Water,
-            CarbonCapacity = d.CarbonCapacity + component.Carbon,
-            BatteryCapacity = d.BatteryCapacity + component.Battery,
-            ChargeRate = d.ChargeRate + component.ChargeRate,
-            WaterShared = d.WaterShared || component.Water > 0 && component.FuelShared,
-            CarbonShared = d.CarbonShared || component.Carbon > 0 && component.FuelShared,
-            FuelSlots = component.Holds > 0
-                ? [.. d.FuelSlots, new FuelSlot(slot.Id, component.Id, component.Fuel, component.FuelCargo, FuelTanks.DefaultOf(component))
-                {
-                    Water = component.Water, Carbon = component.Carbon, Battery = component.Battery, ChargeRate = component.ChargeRate,
-                }]
-                : d.FuelSlots,
             Burn = d.Burn + component.Burn,
             Power = component.Watts > 0 && d.Power.Source == PowerSource.Engine
                 ? d.Power with { Watts = d.Power.Watts + component.Watts, Generates = d.Power.Generates + component.Generates }
@@ -220,6 +211,31 @@ public sealed partial record VehicleDefinition
             Armoured = d.Armoured || component.Armour,
         };
     }
+
+    /// <summary>
+    /// <paramref name="d"/> with what <paramref name="store"/> in the slot <paramref name="slot"/> (the vehicle's or a component's own) holds of fuel, water, carbon
+    /// or charge.
+    /// </summary>
+    static VehicleDefinition Holding(VehicleDefinition d, string slot, ComponentDefinition store) => !(store.Holds > 0) ? d : d with
+    {
+        FuelCapacity = d.FuelCapacity + store.Fuel,
+        FuelCargoCapacity = d.FuelCargoCapacity + store.FuelCargo,
+        FuelShared = d.FuelShared || store.Fuel > 0 && store.FuelShared,
+        FuelCargoShared = d.FuelCargoShared || store.FuelCargo > 0 && store.FuelShared,
+        WaterCapacity = d.WaterCapacity + store.Water,
+        CarbonCapacity = d.CarbonCapacity + store.Carbon,
+        BatteryCapacity = d.BatteryCapacity + store.Battery,
+        ChargeRate = d.ChargeRate + store.ChargeRate,
+        WaterShared = d.WaterShared || store.Water > 0 && store.FuelShared,
+        CarbonShared = d.CarbonShared || store.Carbon > 0 && store.FuelShared,
+        FuelSlots =
+        [
+            .. d.FuelSlots, new FuelSlot(slot, store.Id, store.Fuel, store.FuelCargo, FuelTanks.DefaultOf(store))
+            {
+                Water = store.Water, Carbon = store.Carbon, Battery = store.Battery, ChargeRate = store.ChargeRate,
+            },
+        ],
+    };
 
     /// <summary>
     /// <paramref name="station"/> (in the vehicle's space) as the vehicle has it: its id after <paramref name="host"/> (the slot of the
@@ -252,7 +268,7 @@ public sealed partial record VehicleDefinition
     {
         if (given.Slots.Count == 0) return given;
 
-        var fitted = FittedTo(slot, given, kept);
+        var fitted = FittedTo(slot, given, kept).ConvertAll(f => f.Component);
         return given.Tune is { } tune ? tune(given, fitted) : given with { Weight = given.Weight + fitted.Sum(f => f.Weight) };
     }
 

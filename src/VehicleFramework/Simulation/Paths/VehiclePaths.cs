@@ -90,16 +90,23 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     public GroundMap Map => MapFor(GroundMap.Reach.Least);
 
     /// <summary>
-    /// The ground's costs for what <paramref name="v"/> gets over; in a convoy, what all its members do.
+    /// The ground's costs for what <paramref name="v"/> and those it tows get over; in a convoy, what all its members do.
     /// </summary>
     public GroundMap MapFor(Vehicle v, IReadOnlyList<Vehicle> vehicles)
     {
-        var reach = GroundMap.Reach.Of(v.Definition);
+        var reach = ReachOf(v);
         if (v.Convoy != 0)
             foreach (var other in vehicles)
-                if (other != v && other.Convoy == v.Convoy && other.Definition.Medium == VehicleMedium.Ground) reach = reach.With(GroundMap.Reach.Of(other.Definition));
+                if (other != v && other.Convoy == v.Convoy && other.Definition.Medium == VehicleMedium.Ground) reach = reach.With(ReachOf(other));
 
         return MapFor(reach);
+    }
+
+    static GroundMap.Reach ReachOf(Vehicle v)
+    {
+        var reach = GroundMap.Reach.Of(v.Definition);
+        for (var towed = v.Towing; towed is not null; towed = towed.Towing) reach = reach.With(GroundMap.Reach.Of(towed.Definition));
+        return reach;
     }
 
     GroundMap MapFor(GroundMap.Reach reach)
@@ -115,9 +122,10 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     FullTerrain Terrain => _terrain ??= new FullTerrain(walkability, heightmap);
 
     /// <summary>
-    /// What each rejoin search in flight was asked with: the path it joins and the index of that path's first point past where it joins.
+    /// What each rejoin search in flight was asked with: the path it joins, the index of that path's first point past where it joins, and whether ground was
+    /// closed for it by a vehicle on the move (<see cref="Passing"/>).
     /// </summary>
-    readonly Dictionary<long, (IReadOnlyList<Vector3> Path, int From)> _rejoins = [];
+    readonly Dictionary<long, (IReadOnlyList<Vector3> Path, int From, bool Passing)> _rejoins = [];
 
     /// <summary>
     /// How far off its path a vehicle may be before it searches its way back onto it (units, at least half its length, and seconds of its
@@ -220,17 +228,19 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         (_coarseMap, CoarsePaths.Latest, CoarsePaths.LatestFine) = (coarse, coarse, fine);
         // A convoy's way is its widest member's, and where it ends there is room for all of them; one of several sent each to a spot of
         // its own needs room for itself only, off the others' spots (each of them sized for all, several ended on one spot).
-        float halfWidth = v.Definition.HalfWidth, area = 0;
+        float halfWidth = TrainShape.HalfWidth(v), circle = TrainShape.Circle(v), area = 0;
         // It goes into the shallows to draw water only when all of its convoy do: they stand beside it.
-        bool draws = true;
+        bool draws = true, towing = v.Towing is not null;
         var taken = new List<GroundPaths.Block>();
         foreach (var other in vehicles)
         {
             if (other != v && (v.Convoy == 0 || other.Convoy != v.Convoy)) continue;
 
             draws &= VehicleWater.Draws(other.Definition);
-            halfWidth = MathF.Max(halfWidth, other.Definition.HalfWidth);
-            area += (other.Definition.Size.X + FootprintPad) * (other.Definition.Size.Z + FootprintPad);
+            halfWidth = MathF.Max(halfWidth, TrainShape.HalfWidth(other));
+            // One that tows can't back out of a bend too tight for it, as any other member can.
+            if (other.Towing is not null) (towing, circle) = (true, MathF.Max(circle, TrainShape.Circle(other)));
+            area += (other.Definition.Size.X + FootprintPad) * (TrainShape.Length(other) + FootprintPad);
             if (other != v && other.Definition.Medium == VehicleMedium.Ground && other.Route.Goal is { } spot && spot != goal)
                 taken.Add(new GroundPaths.Block(Flat(spot), other.Definition.Radius));
         }
@@ -246,11 +256,12 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
             TopSpeed = v.Definition.TopSpeed,
             Length = v.Definition.Size.Z,
             Room = room,
-            Circle = VehicleDriver.TurningCircle(v.Definition),
+            Circle = circle,
+            InOneGo = towing,
             Taken = taken,
             Placed = route.Placed,
             Water = draws && route is { Placed: false, Final: null } ? goal : null,
-            Tilt = Stability.Across(MathF.Min(v.Tip, Stability.Tip(v.Definition))),
+            Tilt = Stability.Across(MathF.Min(v.Tip, Stability.Tip(v))),
             Limit = SearchLimit(),
         };
 
@@ -330,7 +341,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
         if (!route.Rejoin && Off(route.Path, next, at) <= off) return;
 
         // The point to join at, and the first of the path's points past it.
-        float reach = Math.Clamp(RejoinTurns * VehicleDriver.TurningCircle(d), RejoinAhead, GroundPaths.Reach);
+        float reach = Math.Clamp(RejoinTurns * TrainShape.Circle(v), RejoinAhead, GroundPaths.Reach);
         var from = at;
         int join = next;
         var target = route.Path[^1];
@@ -350,8 +361,8 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         bool last = join >= route.Path.Count;
         // With no way its whole column can take, its own is better than an order that ends here.
-        float tip = route.RejoinFails == 0 ? Stability.Ways(v) : Stability.Tip(v.Definition);
-        _rejoins[Search(v, target, last, Cornering.TurnRadius(v, goal), tip, vehicles, tick)] = (route.Path, join);
+        float tip = route.RejoinFails == 0 ? Stability.Ways(v) : Stability.Tip(v);
+        _rejoins[Search(v, target, last, Cornering.TurnRadius(v, goal), tip, vehicles, tick)] = (route.Path, join, Passing(v, vehicles));
     }
 
     /// <summary>
@@ -371,7 +382,8 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
     /// <summary>
     /// A rejoin search's answer: its way, then the path from where it joins; one that did not get there is tried again, and
-    /// <see cref="MaxRejoinFails"/> in a row end the order. False when <paramref name="id"/> is no rejoin search.
+    /// <see cref="MaxRejoinFails"/> in a row end the order, once nobody drives by any more that closed the ground for the last. False when
+    /// <paramref name="id"/> is no rejoin search.
     /// </summary>
     bool TakeRejoin(IReadOnlyList<Vehicle> vehicles, long id, GroundPaths.Found found)
     {
@@ -392,7 +404,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
                 (route.Next, route.Rejoin, route.RejoinFails, route.Best) = (0, false, 0, float.MaxValue);
                 RouteTrace.Write($"rejoin {v.Definition.Id}#{v.Id.Value} at {v.Position}: {found.Points.Count} points, then the path from its point {asked.From}");
             }
-            else if (++route.RejoinFails >= MaxRejoinFails)
+            else if (++route.RejoinFails >= MaxRejoinFails && !asked.Passing)
             {
                 Console.Error.WriteLine($"vehicles  {v.Definition.Id} {v.Id.Value}: no way back onto its path from {v.Position}; it stops");
                 RouteTrace.GiveUp(v, "no way back onto its path");
@@ -422,7 +434,7 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
     /// <summary>
     /// The ground closed for <paramref name="v"/>'s search: the spots it got stuck at (those past their tick dropped), and the bodies of the
-    /// vehicles standing still (waiting ones too) and those moving near it, but one it stands on or that carries it.
+    /// vehicles standing still (waiting ones too) and those moving near it, but one it stands on or that carries it, and those it tows.
     /// </summary>
     static List<GroundPaths.Block> Blocks(Vehicle v, IReadOnlyList<Vehicle> vehicles, long tick)
     {
@@ -432,14 +444,28 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
 
         foreach (var other in vehicles)
         {
-            if (other == v || other.Carrier is not null || other.Id.Value == v.Under) continue;
-            if (other.GroundSpeed >= ParkedSpeed && Vector2.Distance(Flat(other.Position), Flat(v.Position)) > MovingReach) continue;
+            if (!InTheWay(v, other) || other.GroundSpeed >= ParkedSpeed && !Near(v, other)) continue;
 
             foreach (var at in BodyDiscs(other)) blocks.Add(new GroundPaths.Block(at, other.Definition.Size.X / 2 + GroundMap.Cell / 2));
         }
 
         VehicleCombat.Announced(v, vehicles, blocks);
         return blocks;
+    }
+
+    static bool InTheWay(Vehicle v, Vehicle other) => other.Head != v && other.Carrier is null && other.Id.Value != v.Under;
+
+    static bool Near(Vehicle v, Vehicle other) => Vector2.Distance(Flat(other.Position), Flat(v.Position)) <= MovingReach;
+
+    /// <summary>
+    /// Whether a vehicle on the move closes ground for <paramref name="v"/>'s search (<see cref="Blocks"/>): it will be gone.
+    /// </summary>
+    static bool Passing(Vehicle v, IReadOnlyList<Vehicle> vehicles)
+    {
+        foreach (var other in vehicles)
+            if (InTheWay(v, other) && other.GroundSpeed >= ParkedSpeed && Near(v, other)) return true;
+
+        return false;
     }
 
     static void Fail(Vehicle v, RouteFailure why)
@@ -457,11 +483,13 @@ internal sealed class VehiclePaths(IWalkability walkability, Ragdolls.IRagdollEn
     long Search(Vehicle v, Vector3 target, bool final, float turn, float tip, IReadOnlyList<Vehicle> vehicles, long tick)
     {
         var route = v.Route;
-        var ask = new GroundPaths.Ask(v.Position, Heading(Flat(v.Forward)), target, final, null, v.Definition.HalfWidth, turn, Blocks(v, vehicles, tick))
+        var ask = new GroundPaths.Ask(v.Position, Heading(Flat(v.Forward)), target, final, null, TrainShape.HalfWidth(v), turn, Blocks(v, vehicles, tick))
         {
             Climb = ClimbLimits.Of(v, vehicles),
             Roads = roads,
             Tilt = Stability.Across(tip),
+            InOneGo = v.Towing is not null,
+            OrAny = true,
         };
         var map = MapFor(v, vehicles);
         long id = --_ids;

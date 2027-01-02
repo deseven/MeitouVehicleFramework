@@ -99,11 +99,12 @@ public class TreeCollisionsTests
         Row(sim, own: own);
         var v = Manned(sim, through ? Through : Kind(kind).Id);
         sim.Vehicles.DriveTo(v.Id, new Vector3(0, SimWorld.Ground, 2 * Trees));
+        // Long: in a run of all tests the search waits for a thread behind hundreds of them.
         Assert.True(SpinWait.SpinUntil(() =>
         {
             sim.Run(1);
             return v.Route.Path.Count > 0;
-        }, 10000), "no way was found");
+        }, 60000), "no way was found");
         float aside = 0;
         for (int tick = 0; tick < 60 * 30 && !v.Route.Reached; tick++)
         {

@@ -170,7 +170,7 @@ internal static class VehicleConvoys
         var way = Flat(target) - middle;
         var ahead = way.LengthSquared() > 1 ? Vector2.Normalize(way) : Vector2.UnitY;
         var right = new Vector2(ahead.Y, -ahead.X);
-        float side = moved.Max(v => 2 * v.Definition.HalfWidth) + SideGap, row = moved.Max(v => v.Definition.Size.Z) + RowGap;
+        float side = moved.Max(v => 2 * TrainShape.HalfWidth(v)) + SideGap, row = moved.Max(TrainShape.Length) + RowGap;
         int columns = (int)MathF.Ceiling(MathF.Sqrt(moved.Count));
 
         var byFront = moved.OrderByDescending(v => Vector2.Dot(Flat(v.Position), ahead)).ThenBy(v => v.Id.Value).ToList();
@@ -185,7 +185,7 @@ internal static class VehicleConvoys
             {
                 var at = Flat(target) + right * (side * (c - (count - 1) / 2f)) - ahead * (row * r);
                 // The last row tried takes its places whatever stands there: every vehicle gets one.
-                bool occupied = r < moved.Count && system.All.Any(o => !moved.Contains(o) && o.Carrier is null && !o.Aloft
+                bool occupied = r < moved.Count && system.All.Any(o => !moved.Contains(o.Head) && o.Carrier is null && !o.Aloft
                     && Vector2.Distance(Flat(o.Position), at) < o.Definition.Radius + reach);
                 if (!occupied) spots.Add(at);
             }
@@ -287,7 +287,7 @@ internal static class VehicleConvoys
         foreach (var v in vehicles)
         {
             (v.SpeedCap, v.SoftCap) = (float.MaxValue, false);
-            v.Tip = columns.Tip(v) ?? Stability.Tip(v.Definition);
+            v.Tip = columns.Tip(v) ?? Stability.Tip(v);
             if (v.Route.Goal is null || DriverOf(world, v) is not { } cold) continue;
 
             // The combat AI keeps to no speed mode nor convoy (VehicleCombat), its steer nor its near search's leg: only to those who walk with it.
@@ -360,7 +360,7 @@ internal static class VehicleConvoys
         float left = PathPursuit.Remaining(v), ahead = group.Left - left - LeadSlack;
         // Nor one on the hindmost's way just ahead of it: that one keeps behind it (FollowCap), and held for it, both crept at the
         // lead creep and a converging group stood 35-55 m short of its places.
-        bool before = group.Hind is { } hind && hind != v && Gap(hind, v) is not null;
+        bool before = group.Hind is { } hind && hind != v && OnWay(hind, v);
         return ahead <= 0 || left <= ParkReach || before ? group.Top : MathF.Min(group.Top, MathF.Max(LeadCreep, group.HindSpeed - ahead * FallBack));
     }
 
@@ -419,7 +419,7 @@ internal static class VehicleConvoys
     /// <summary>
     /// The fastest <paramref name="v"/> may go to stay behind the nearest vehicle of its convoy on its way, one still going: that one's speed
     /// along the way plus <see cref="CloseRate"/> of the gap past <see cref="FollowGap"/>; none without one. Two on each other's way (meeting or
-    /// crossing): the one ahead in their column goes first, else the one with the lower id.
+    /// crossing), themselves or with what they tow: the one ahead in their column goes first, else the one with the lower id.
     /// </summary>
     static float FollowCap(Vehicle v, IReadOnlyList<Vehicle> vehicles, VehicleColumns columns)
     {
@@ -428,11 +428,12 @@ internal static class VehicleConvoys
 
         foreach (var other in vehicles)
         {
-            if (other == v || other.Convoy != v.Convoy || other.Carrier is not null) continue;
-            if (columns.Of(v) is { } column && columns.Of(other) == column) continue;   // the column spaces them along its trail
-            if (other.Route.Goal is null && other.GroundSpeed < ParkedSpeed) continue;
+            var head = other.Head;
+            if (head == v || head.Convoy != v.Convoy || other.Carrier is not null) continue;
+            if (columns.Of(v) is { } column && columns.Of(head) == column) continue;   // the column spaces them along its trail
+            if (head.Route.Goal is null && other.GroundSpeed < ParkedSpeed) continue;
             if (Gap(v, other) is not { } gap) continue;
-            if (Gap(other, v) is not null && First(v, other, columns)) continue;
+            if (OnWay(head, v) && First(v, head, columns)) continue;
 
             float along = MathF.Max(0, Vector3.Dot(Velocity(other), Way(v)));
             cap = MathF.Min(cap, along + MathF.Max(0, gap - FollowGap) * CloseRate);
@@ -454,6 +455,17 @@ internal static class VehicleConvoys
     }
 
     /// <summary>
+    /// Whether <paramref name="other"/>, or anything it tows, is on the way of <paramref name="v"/> (<see cref="Gap"/>).
+    /// </summary>
+    static bool OnWay(Vehicle v, Vehicle other)
+    {
+        foreach (var one in other.Train)
+            if (Gap(v, one) is not null) return true;
+
+        return false;
+    }
+
+    /// <summary>
     /// The gap between <paramref name="v"/>'s body and <paramref name="other"/> when that one is on its way (ahead the way it goes, within
     /// <see cref="LookSeconds"/> of its speed past its length, beside its middle line within both half widths and <see cref="WayMargin"/>); null
     /// otherwise.
@@ -461,14 +473,20 @@ internal static class VehicleConvoys
     static float? Gap(Vehicle v, Vehicle other)
     {
         var local = Vector3.Transform(other.Position - v.Position, Quaternion.Conjugate(v.Rotation));
-        float way = v.Speed >= 0 ? 1 : -1, reach = other.Definition.Radius;
+        float way = Sign(v), reach = other.Definition.Radius;
         float gap = local.Z * way - v.Definition.Size.Z / 2 - reach;
         if (local.Z * way <= 0 || gap > MathF.Abs(v.Speed) * LookSeconds + v.Definition.Size.Z) return null;
 
         return MathF.Abs(local.X) <= v.Definition.HalfWidth + reach + WayMargin ? MathF.Max(0, gap) : null;
     }
 
-    static Vector3 Way(Vehicle v) => v.Speed >= 0 ? v.Forward : -v.Forward;
+    static Vector3 Way(Vehicle v) => v.Forward * Sign(v);
+
+    /// <summary>
+    /// Which way <paramref name="v"/> goes: back (-1) once it really does, else ahead (1). The speed of one that stands is noise round 0, and by its sign
+    /// alone it looked behind it half of the time.
+    /// </summary>
+    static float Sign(Vehicle v) => v.Speed > -ParkedSpeed ? 1 : -1;
 
     static Vector3 Velocity(Vehicle v) => v.Forward * v.Speed;
 

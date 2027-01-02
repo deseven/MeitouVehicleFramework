@@ -25,13 +25,14 @@ public static class TopSpeeds
     /// <summary>
     /// The top speed of <paramref name="d"/> as it is fitted (units per second). Worked out for an engine's: a hull's and an
     /// airship's always (their physics is that balance), a wheeled vehicle's and a rotor craft's when the definition gives its
-    /// <see cref="VehicleDefinition.Resistance"/>. Any other's is the definition's own (muscle power, a chassis without the figure).
+    /// <see cref="VehicleDefinition.Resistance"/>. Any other's is the definition's own (muscle power, a chassis without the figure), and 0
+    /// for one without a drive.
     /// A ground vehicle's is no more than its gearing's (<see cref="Gearing.TopSpeed"/>), and none when its pull does not take its
     /// <see cref="VehicleDefinition.LeastClimb"/>. One under <see cref="Least"/> is 0.
     /// </summary>
     public static float Of(VehicleDefinition d)
     {
-        if (d.Power.Source != PowerSource.Engine) return d.TopSpeed;
+        if (d.Power.Source != PowerSource.Engine) return d.Power.Source == PowerSource.None ? 0 : d.TopSpeed;
 
         float speed = Engine(d);
         return speed >= Least ? speed : 0;
@@ -138,6 +139,19 @@ public static class TopSpeeds
             default:
                 return d.TopSpeed;
         }
+    }
+
+    /// <summary>
+    /// The same for <paramref name="v"/> as it is now, with those it tows: its power meets their rolling and what resists their way too.
+    /// </summary>
+    internal static float Attainable(Vehicle v)
+    {
+        var d = v.Definition;
+        if (v.Towing is null || d.Power.Source != PowerSource.Engine || !(d.TopSpeed > 0 && d.Resistance > 0)) return Attainable(d, v.Mass, v.Watts);
+
+        float mass = 0, rolling = 0, along = 0;
+        foreach (var one in new Train(v)) (mass, rolling, along) = (mass + one.Mass, rolling + Rolling(one.Definition) * one.Mass, along + Along(one.Definition));
+        return MathF.Min(Ground(rolling / mass, along, v.Watts, mass), Cap(d) ?? float.PositiveInfinity);
     }
 
     /// <summary>

@@ -149,7 +149,7 @@ internal static class SpeedAhead
     /// <summary>
     /// The angle between two legs of a path (radians; 0 for one without length).
     /// </summary>
-    static float Bend(Vector2 a, Vector2 b)
+    internal static float Bend(Vector2 a, Vector2 b)
     {
         float lengths = a.Length() * b.Length();
         return lengths < 1e-3f ? 0 : MathF.Acos(Math.Clamp(Vector2.Dot(a, b) / lengths, -1, 1));

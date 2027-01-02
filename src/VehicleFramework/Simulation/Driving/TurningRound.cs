@@ -5,6 +5,7 @@ namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// Turning round toward a way that lies behind: in one loop where there is the room, else in several points (a backing leg, a swing, between them).
+/// One that tows only ever does in a loop.
 /// </summary>
 internal static class TurningRound
 {
@@ -34,7 +35,7 @@ internal static class TurningRound
     internal static bool Swings(Vehicle v, VehicleRoute route, float angle, float left, GroundMap? map)
     {
         if (route.Swing > 0) return true;
-        if (route.Forced != 0 || route.Backing || map is null || v.Definition.Hull is { Beaches: true } || v.Definition.Turning is not null) return false;
+        if (route.Forced != 0 || route.Backing || map is null || v.Definition.Hull is { Beaches: true } || v.Definition.Turning is not null || v.Towing is not null) return false;
         if (MathF.Abs(angle) <= MathF.PI / 2 || left < VehicleDriver.BackLengths * v.Definition.Size.Z) return false;
         bool within = WithinLoop(v, Flat(route.Path[route.Next]), MathF.Sign(angle));
         if (!within && (MathF.Abs(angle) <= VehicleDriver.BackAngle || LoopRoom(v, map, MathF.Sign(angle)))) return false;
@@ -42,6 +43,18 @@ internal static class TurningRound
         route.SwingLeft = MathF.Max(LeastSwing, SwingShare * v.Definition.Size.Z);
         route.Swing = SwingSeconds + route.SwingLeft / (SwingSpeed / 2);
         return true;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="v"/>, which tows, drives straight on before it turns toward its aim, <paramref name="angle"/> off its nose: its path's next
+    /// point lies behind it inside the loop at full lock, which would go round that for good; from farther on the loop leads to it.
+    /// </summary>
+    internal static bool RunsOn(Vehicle v, VehicleRoute route, float angle, GroundMap? map)
+    {
+        if (MathF.Abs(angle) <= MathF.PI / 2 || !WithinLoop(v, Flat(route.Path[route.Next]), MathF.Sign(angle))) return false;
+
+        var at = Flat(v.Position);
+        return map is null || PathPursuit.Clear(map, at, at + Nose(v) * (v.Definition.Size.Z / 2 + TrainShape.Circle(v)), TrainShape.HalfWidth(v));
     }
 
     /// <summary>
@@ -69,7 +82,7 @@ internal static class TurningRound
     /// </summary>
     static bool WithinLoop(Vehicle v, Vector2 point, float side)
     {
-        float radius = VehicleDriver.TurningCircle(v.Definition);
+        float radius = TrainShape.Circle(v);
         var forward = Nose(v);
         return Vector2.Distance(point, Flat(v.Position) + new Vector2(forward.Y, -forward.X) * (side * radius)) < radius;
     }

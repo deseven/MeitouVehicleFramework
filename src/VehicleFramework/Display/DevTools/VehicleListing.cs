@@ -23,10 +23,10 @@ static class VehicleListing
         string goal = v.Goal is { } g ? string.Create(CultureInfo.InvariantCulture, $"{g.X:0},{g.Z:0}") : "none";
         if (v.Column is not null) goal += " column " + v.Column;
         if (v.SpeedCap < 1e6f) goal += string.Create(CultureInfo.InvariantCulture, $" cap {v.SpeedCap:0}");
-        string riders = string.Join(' ', v.Riders.Select((r, s) => r.IsNone ? "-" : $"c:{r.Slot}.{r.Generation}{(s < v.Passive.Length && v.Passive[s] ? "~" : "")}"));
+        string riders = v.Riders.Length == 0 ? "none" : string.Join(' ', v.Riders.Select((r, s) => r.IsNone ? "-" : $"c:{r.Slot}.{r.Generation}{(s < v.Passive.Length && v.Passive[s] ? "~" : "")}"));
         int grounded = v.Wheels.Count(w => w.Grounded);
         int spinning = v.Wheels.Count(w => w.Spinning);
-        string ramp = Ramps(v) + Anchors(v) + Set(v);
+        string ramp = Ramps(v) + Anchors(v) + Coupled(v) + Set(v);
         string health = string.Create(CultureInfo.InvariantCulture, $" health {v.Health:0.00}{(v.Destroyed ? " destroyed" : v.Broken ? " broken" : "")}{(v.Down ? " down" : "")}{(v.Recoverable ? " recoverable" : "")}");
         if (v.Stranded) health += " stranded";
         if (v.Definition.EngineSound is not null) health += " engine " + (!v.EngineOn ? "off" : v.EngineAge < VehicleEngines.StartFor(v.Definition) ? "starting" : "on");
@@ -118,6 +118,19 @@ static class VehicleListing
     /// </summary>
     static string Anchors(VehicleSnapshot v) => v.Anchors.Count == 0 ? ""
         : " anchors " + string.Join(' ', v.Anchors.Select(a => string.Create(CultureInfo.InvariantCulture, $"{a.Phase.ToString().ToLowerInvariant()}:{a.Chain / UnitsPerMetre:0.0}m/{a.Tension:0.00}")));
+
+    /// <summary>
+    /// What a vehicle that can tow or be towed is coupled to in the listing, " offered 7 tows 5 towed-by 3 head 1 drawbar 0.12/-0.03": the one <c>vehicle
+    /// attach</c> would take now, the others and the one that pulls them all by their numbers, and where its drawbar points and how far it is raised (radians).
+    /// </summary>
+    static string Coupled(VehicleSnapshot v)
+    {
+        if (v.Coupling is not { } coupling) return "";
+
+        static string Other(string word, VehicleId id) => id.IsNone ? "" : $" {word} {id.Value}";
+        return Other("offered", coupling.Offer) + Other("tows", coupling.Tows) + Other("towed-by", coupling.TowedBy) + (coupling.TowedBy.IsNone ? "" : Other("head", coupling.Head))
+            + (v.Definition.Drawbar is null ? "" : string.Create(CultureInfo.InvariantCulture, $" drawbar {coupling.Turn:0.00}/{coupling.Tilt:0.00}"));
+    }
 
     /// <summary>
     /// Its ammo store, "ammo 2 items 1100 rounds in 8x8" (null: none).

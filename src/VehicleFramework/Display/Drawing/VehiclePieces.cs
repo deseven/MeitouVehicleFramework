@@ -37,6 +37,12 @@ sealed class VehiclePieces(EngineRevs revs)
     /// </summary>
     const float MinRodLength = 1e-3f, OppositeZ = -0.9999f;
 
+    /// <summary>
+    /// How long a wheel takes to fold up or down (<see cref="WheelDefinition.Folds"/>; seconds): as long as a part that moves with
+    /// <see cref="PartInput.Coupled"/> at a rate of 1, such as its leg.
+    /// </summary>
+    const float FoldSeconds = 1;
+
     readonly PartMotions _motions = new(revs);
     readonly RotorTurns _rotors = new();
 
@@ -54,6 +60,11 @@ sealed class VehiclePieces(EngineRevs revs)
     /// How far each track unit's belt has run (units) and its wheel's roll when it was last drawn, by vehicle and wheel.
     /// </summary>
     readonly Dictionary<(int Vehicle, int Wheel), (double Travel, float Spin)> _belts = [];
+
+    /// <summary>
+    /// How far each wheel that folds was last drawn folded (0 to 1), by vehicle and wheel.
+    /// </summary>
+    readonly Dictionary<(int Vehicle, int Wheel), float> _folded = [];
 
     /// <summary>
     /// A track unit's pieces in its wheel's space, reused.
@@ -111,14 +122,20 @@ sealed class VehiclePieces(EngineRevs revs)
         float axleY = drivetrain?.Height ?? -definition.Size.Y / 2;
         for (int w = 0; w < definition.Wheels.Count; w++)
         {
+            var wheel = definition.Wheels[w];
             var view = before is null || before.Wheels.Length <= w ? now.Wheels[w] : Mix(before.Wheels[w], now.Wheels[w], alpha);
-            var (centre, turn) = WheelPose(definition.Wheels[w], view);
-            if (definition.Wheels[w].Track is { } track) Track(now, before, alpha, w, track, view, position, rotation);
-            else if (definition.Wheels[w].Mesh is { } mesh)
-                _pieces.Add(new VehiclePiece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)) { Stretch = definition.Wheels[w].MeshScale });
+            if (wheel.Folds > 0) view = view with { Drop = view.Drop + wheel.Folds * Unfolded((now.Id.Value, w), PartMotions.Towed(now, before, alpha), seconds) };
+            var (centre, turn) = WheelPose(definition, wheel, view);
+            if (wheel.Track is { } track) Track(now, before, alpha, w, track, view, position, rotation);
+            else if (wheel.Mesh is { } mesh)
+                _pieces.Add(new VehiclePiece(mesh, 1, rotation * turn, position + Vector3.Transform(centre, rotation)) { Stretch = wheel.MeshScale });
             // No axle to a wheel that is not drawn as one: it stands for something else (a long belt's road wheel, those who pull a cart).
-            bool drawn = definition.Wheels[w] is { Mesh: not null } or { Track.Long: false };
-            if (drivetrain is not null && drawn) Rod(drivetrain, new Vector3(0, axleY, centre.Z), centre, position, rotation);
+            bool drawn = wheel is { Mesh: not null } or { Track.Long: false };
+            if (drivetrain is not null && drawn)
+            {
+                var half = Vector3.Transform(new Vector3(wheel.Mount.X, 0, 0), AxleTurn(definition, wheel, view.Steer));
+                Rod(drivetrain, (centre - half) with { Y = axleY }, centre, position, rotation);
+            }
         }
 
         for (int k = bare; k < _pieces.Count && now.Destroyed; k++) _pieces[k] = new VehiclePiece(_pieces[k].Mesh, Gone, rotation, position);
@@ -181,6 +198,17 @@ sealed class VehiclePieces(EngineRevs revs)
     }
 
     /// <summary>
+    /// The share of its fold that wheel <paramref name="key"/> is drawn lower than the simulation has it (negative: higher): there it is up as soon as the
+    /// vehicle is <paramref name="towed"/> and down as soon as it isn't.
+    /// </summary>
+    float Unfolded((int Vehicle, int Wheel) key, float towed, float seconds)
+    {
+        float folded = PartMotions.Toward(_folded.GetValueOrDefault(key, towed), towed, seconds / FoldSeconds);
+        _folded[key] = folded;
+        return towed - folded;
+    }
+
+    /// <summary>
     /// A track unit in its wheel's place: its frame steered and dropped as the wheel but not rolled, its belt and its wheels run on by
     /// what the wheel rolled since the last frame (the roll is an angle within a turn: its steps are summed here). A long belt
     /// (<see cref="TrackDefinition.Long"/>) is drawn from its wheel's mount in the body's space, each of its riding wheels on its own wheel's hub.
@@ -210,13 +238,14 @@ sealed class VehiclePieces(EngineRevs revs)
                 _centres.Add(round.Centre + new Vector2(ridden.Z, ridden.Y - drop));
             }
 
-            var mount = position + Vector3.Transform(wheel.Mount, rotation);
+            var mount = position + Vector3.Transform(now.Definition.MountOf(wheel, view.Steer), rotation);
+            var axle = rotation * AxleTurn(now.Definition, wheel, view.Steer);
             TrackBelt.Pieces(track, travel, false, _unit, _centres);
-            foreach (var (mesh, own, at) in _unit) _pieces.Add(new VehiclePiece(mesh, 1, rotation * own, mount + Vector3.Transform(at, rotation)));
+            foreach (var (mesh, own, at) in _unit) _pieces.Add(new VehiclePiece(mesh, 1, axle * own, mount + Vector3.Transform(at, axle)));
             return;
         }
 
-        var (centre, turn) = WheelPose(wheel, view with { Spin = 0 });
+        var (centre, turn) = WheelPose(now.Definition, wheel, view with { Spin = 0 });
         var hub = position + Vector3.Transform(centre, rotation);
         var facing = rotation * turn;
         // A wheel's mesh size scales its whole unit: the belt is laid out as modelled and drawn at the wheel's scale (y and z alike, so
@@ -249,15 +278,23 @@ sealed class VehiclePieces(EngineRevs revs)
     }
 
     /// <summary>
-    /// A wheel's centre and turn in the vehicle's space: dropped by its suspension, steered, rolled (a mirrored one turned to face out).
+    /// A wheel's centre and turn in the space of its vehicle, one of <paramref name="d"/>: dropped by its suspension, steered (with its whole axle where a
+    /// drawbar steers that), rolled (a mirrored one turned to face out).
     /// </summary>
-    internal static (Vector3 Centre, Quaternion Turn) WheelPose(WheelDefinition wheel, WheelView view)
+    internal static (Vector3 Centre, Quaternion Turn) WheelPose(VehicleDefinition d, WheelDefinition wheel, WheelView view)
     {
         var steer = Quaternion.CreateFromAxisAngle(Vector3.UnitY, view.Steer);
         var roll = Quaternion.CreateFromAxisAngle(Vector3.UnitX, view.Spin);
         var turn = wheel.Mirrored ? steer * HalfTurn * Quaternion.Conjugate(roll) : steer * roll;
-        return (wheel.Mount - new Vector3(0, view.Drop, 0), turn);
+        return (d.MountOf(wheel, view.Steer) - new Vector3(0, view.Drop, 0), turn);
     }
+
+    /// <summary>
+    /// The turn of the axle <paramref name="wheel"/> is on, which is the body's but where a drawbar steers it as a whole
+    /// (<see cref="VehicleDefinition.MountOf"/>).
+    /// </summary>
+    internal static Quaternion AxleTurn(VehicleDefinition d, WheelDefinition wheel, float steer) =>
+        d.Drawbar is { Steers: true } && wheel.Steers ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, steer) : Quaternion.Identity;
 
     static WheelView Mix(WheelView a, WheelView b, float alpha) =>
         new(float.Lerp(a.Steer, b.Steer, alpha), Interp.LerpAngle(a.Spin, b.Spin, alpha), float.Lerp(a.Drop, b.Drop, alpha));
@@ -267,5 +304,6 @@ sealed class VehiclePieces(EngineRevs revs)
         _motions.Forget(present);
         _rotors.Forget(present);
         _belts.KeepOnly(present, static k => k.Vehicle);
+        _folded.KeepOnly(present, static k => k.Vehicle);
     }
 }

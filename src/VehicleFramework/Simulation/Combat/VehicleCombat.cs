@@ -10,7 +10,8 @@ namespace VehicleFramework.Vehicles;
 /// the plan as the AI's steer (<see cref="VehicleRoute.Tactic"/>), watching for getting stuck (<see cref="GroundFeel"/>; an air vehicle's height
 /// goes to its pilot, <see cref="FlightTactic"/>). While it has the vehicle its riders stay aboard (<see cref="Holds"/>). Only a vehicle with
 /// somebody at its controls, working, fuelled and able to move; the player's own driving order and a mod's claim (<see cref="VehicleClaim"/>)
-/// win (<see cref="Yields"/>), and so does the vehicle's stance (<see cref="CombatStance"/>). Stock behaviour of a vehicle never in a fight is
+/// win (<see cref="Yields"/>), and so does the vehicle's stance (<see cref="CombatStance"/>). One that tows or is towed it leaves alone (user): its
+/// ways know nothing of what hangs behind, so while that stands its riders fight as round any parked vehicle. Stock behaviour of a vehicle never in a fight is
 /// untouched. Here is who has the vehicle and when it fights; how its plan is driven, its mates' ways and its crew are in files of their own.
 /// </summary>
 internal sealed partial class VehicleCombat(VehicleSystem vehicles)
@@ -46,10 +47,10 @@ internal sealed partial class VehicleCombat(VehicleSystem vehicles)
         v.Claim is null && (v.Route.Tactic is not null || v.Combat is { } state && (state.Homing || state.Seeking && v.Route.Chase is not null));
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s stance keeps its riders in their seats in a fight, moving or not: told to keep out of it, nobody gets out
-    /// to fight but by the player's order.
+    /// Whether <paramref name="v"/>'s stance, or that of the one that tows it, keeps its riders in their seats in a fight, moving or not: told to keep
+    /// out of it, nobody gets out to fight but by the player's order.
     /// </summary>
-    public static bool Kept(Vehicle v) => v.CombatStance != CombatStance.Auto;
+    public static bool Kept(Vehicle v) => v.Head.CombatStance != CombatStance.Auto;
 
     /// <summary>
     /// The player gave <paramref name="v"/>'s driver a move or stop order.
@@ -172,10 +173,14 @@ internal sealed partial class VehicleCombat(VehicleSystem vehicles)
 
     /// <summary>
     /// The group <paramref name="v"/> fights with (0: none): the one it took into the fight, else its convoy's (the vehicles one order sent),
-    /// else the one it last fought with since the player's last order: a fight that died down and flared up again found it alone.
+    /// else the one it last fought with since the player's last order: a fight that died down and flared up again found it alone. A towed one's is that
+    /// of the one that pulls it.
     /// </summary>
-    static int GroupOf(Vehicle v) =>
-        v.Combat is { Engaged: true } state ? state.Group : v.Convoy > 0 ? v.Convoy : v.Combat?.Group ?? 0;
+    static int GroupOf(Vehicle v)
+    {
+        v = v.Head;
+        return v.Combat is { Engaged: true } state ? state.Group : v.Convoy > 0 ? v.Convoy : v.Combat?.Group ?? 0;
+    }
 
     /// <summary>
     /// Whether two vehicles fight together: one order's convoy, or the group one of them took into its fight.
@@ -385,12 +390,12 @@ internal sealed partial class VehicleCombat(VehicleSystem vehicles)
     }
 
     /// <summary>
-    /// Whether <paramref name="v"/>'s fights are watched: a vehicle the AI fights (<see cref="CombatChoice.Fights"/>), usable, on no carrier,
-    /// with somebody aboard; an air vehicle only while it flies (not parked, taking off or falling: on the ground its riders fight as ever).
+    /// Whether <paramref name="v"/>'s fights are watched: a vehicle the AI fights (<see cref="CombatChoice.Fights"/>), usable, on no carrier and in no
+    /// train, with somebody aboard; an air vehicle only while it flies (not parked, taking off or falling: on the ground its riders fight as ever).
     /// </summary>
     static bool Watched(Vehicle v)
     {
-        if (!CombatChoice.Fights(v) || v.Destroyed || v.Carrier is not null || !VehicleRiders.Usable(v)) return false;
+        if (!CombatChoice.Fights(v) || v.Destroyed || v.Carrier is not null || v.InTrain || !VehicleRiders.Usable(v)) return false;
         if (v.Flight is { Phase: not (FlightPhase.Climb or FlightPhase.Cruise or FlightPhase.Hover or FlightPhase.Descend) }) return false;
 
         foreach (var rider in v.Riders)

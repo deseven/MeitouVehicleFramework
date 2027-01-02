@@ -69,6 +69,41 @@ public class PartMotionTests
         Assert.Equal((0.25f, 0.75f, 0f), (PartMotions.RampInput(v, 0), PartMotions.RampInput(v, 1), PartMotions.RampInput(v, 2)));
     }
 
+    static VehicleSnapshot Coupled(float turn = 0, float tilt = 0, bool towed = false) =>
+        new(new VehicleId(2), Simulation.TestTrailers.WagonDefinition, Vector3.Zero, Quaternion.Identity, [], [Meitou.Simulation.CharacterId.None])
+        {
+            Coupling = new CouplingView(towed ? new VehicleId(1) : VehicleId.None, VehicleId.None, new VehicleId(towed ? 1 : 2)) { Turn = turn, Tilt = tilt },
+        };
+
+    /// <summary>
+    /// Over the back, the short way is through half a turn.
+    /// </summary>
+    [Fact]
+    public void ADrawbarTurnsTheShortWayFromTickToTick()
+    {
+        var motions = new PartMotions(new EngineRevs());
+        float Between(PartInput input, VehicleSnapshot before, VehicleSnapshot now) => motions.Value(now, before, 0.5f, 0.1f, new PartMotion(input), (2, 0, 0));
+
+        Assert.Equal(0.3f, Between(PartInput.DrawbarTurn, Coupled(turn: 0.2f), Coupled(turn: 0.4f)), Tolerance);
+        Assert.Equal(MathF.PI, MathF.Abs(Between(PartInput.DrawbarTurn, Coupled(turn: 3), Coupled(turn: -3))), Tolerance);
+        Assert.Equal(-0.1f, Between(PartInput.DrawbarTilt, Coupled(tilt: 0.1f), Coupled(tilt: -0.3f)), Tolerance);
+    }
+
+    [Fact]
+    public void WhatFollowsTheCouplingTakesItsTimeButNotAsItIsFirstSeen()
+    {
+        var motions = new PartMotions(new EngineRevs());
+        float Jack(int vehicle, VehicleSnapshot now, VehicleSnapshot? before, float seconds) =>
+            motions.Value(now, before, 1, seconds, new PartMotion(PartInput.Coupled) { Rate = 2 }, (vehicle, 0, 0));
+
+        // One loaded in tow; one that stood and is coupled.
+        Assert.Equal(1, Jack(1, Coupled(towed: true), null, 0.1f));
+        Assert.Equal(0, Jack(2, Coupled(), null, 0.1f));
+        Assert.Equal(0.2f, Jack(2, Coupled(towed: true), Coupled(), 0.1f), Tolerance);
+        Assert.Equal(1, Jack(2, Coupled(towed: true), Coupled(towed: true), 1));
+        Assert.Equal(0.8f, Jack(2, Coupled(), Coupled(towed: true), 0.1f), Tolerance);
+    }
+
     /// <summary>
     /// Going ahead, the water thrown off the blade's trailing edge turns the nose the other way.
     /// </summary>

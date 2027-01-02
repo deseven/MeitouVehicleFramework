@@ -86,6 +86,8 @@ public sealed partial class VehicleSystem
         v.Claim?.Hash(ref hasher);
         VehicleCombat.Hash(ref hasher, v);
         VehicleWeapons.Hash(ref hasher, v);
+        if (v.Coupling is { } coupling) hasher.Add(coupling.Ahead.Id.Value);
+        if (v.DrawbarTurn != 0) hasher.Add(v.DrawbarTurn);
         if (v.Definition.Balance is not null) hasher.Add(v.Down);
         if (v.Definition.Medium == VehicleMedium.Water)
         {

@@ -53,7 +53,7 @@ internal static class ColumnSetOff
     {
         var way = Head(column, byFront, target);
         column.Forming = true;
-        column.FormArc = MathF.Min(byFront.Sum(v => v.Definition.Size.Z) + (byFront.Count - 1) * GroundColumn.RestGap, way.Length() * GroundColumn.FormShare);
+        column.FormArc = MathF.Min(byFront.Sum(TrainShape.Length) + (byFront.Count - 1) * GroundColumn.RestGap, way.Length() * GroundColumn.FormShare);
 
         var first = Next(columns, column, system.All, system.GroundMap);
         if (first is null)
@@ -118,8 +118,8 @@ internal static class ColumnSetOff
     {
         var sent = ordered.Where(v => v.Definition.Medium == VehicleMedium.Ground && v.Definition.Walker is null && places.TryGetValue(v, out var place)
             && v.Route.Goal == place && v.Route.Final is null && v.Route.Forced == 0 && !v.Route.Steering && v.GroundSpeed < StandSpeed).ToList();
-        var bodies = sent.ToDictionary(v => v, v => { var discs = new List<ColumnExits.Disc>(); ColumnExits.Discs(ColumnExits.Body.Of(v), discs); return discs; });
-        var members = sent.Where(v => sent.Any(o => o != v && ColumnExits.Gap(ColumnExits.Body.Of(v), bodies[o]) < ClusterGap)).ToList();
+        var bodies = sent.ToDictionary(v => v, v => { var discs = new List<ColumnExits.Disc>(); ColumnExits.Discs(v.Train, discs); return discs; });
+        var members = sent.Where(v => sent.Any(o => o != v && ColumnExits.Gap(v.Train, bodies[o]) < ClusterGap)).ToList();
         // One sent alone from among parked ones sets off on a way out too: squeezing out on its own way, it pushed against them.
         if (sent.Count == 1 && Parked(sent[0], system.All).Any()) members = sent;
         if (members.Count == 0 || members.Count < 2 && sent.Count > 1) return;
@@ -145,19 +145,19 @@ internal static class ColumnSetOff
     }
 
     /// <summary>
-    /// The standing ground vehicles <paramref name="v"/> stands among (within <see cref="ClusterGap"/>), none it rides on or that rides.
+    /// The standing ground vehicles <paramref name="v"/> and those it tows stand among (within <see cref="ClusterGap"/>), none it rides on or that
+    /// rides.
     /// </summary>
     static IEnumerable<Vehicle> Parked(Vehicle v, IReadOnlyList<Vehicle> all)
     {
-        var body = ColumnExits.Body.Of(v);
         foreach (var other in all)
         {
-            if (other == v || other.Carrier is not null || v.Carrier is not null || other.Aloft || other.Definition.Medium != VehicleMedium.Ground
+            if (other.Head == v || other.Carrier is not null || v.Carrier is not null || other.Aloft || other.Definition.Medium != VehicleMedium.Ground
                 || other.GroundSpeed >= StandSpeed || other.Id.Value == v.Under) continue;
 
             var discs = new List<ColumnExits.Disc>();
             ColumnExits.Discs(ColumnExits.Body.Of(other), discs);
-            if (ColumnExits.Gap(body, discs) < ClusterGap) yield return other;
+            if (ColumnExits.Gap(v.Train, discs) < ClusterGap) yield return other;
         }
     }
 
@@ -297,13 +297,13 @@ internal static class ColumnSetOff
         if (waiting.Count == 0) return null;
 
         var waitingDiscs = new List<ColumnExits.Disc>();
-        foreach (var w in waiting) ColumnExits.Discs(ColumnExits.Body.Of(w), waitingDiscs);
+        foreach (var w in waiting) ColumnExits.Discs(w.Train, waitingDiscs);
         foreach (var m in column.Members)
         {
             var d = column.Departures[m];
             // Out at a short way's end or with none, it still drives through the others on its own way: the next one's way out, found past
             // its body, had them meet.
-            if (d.Released && ColumnExits.Gap(ColumnExits.Body.Of(m), waitingDiscs) < ClusterGap) return null;
+            if (d.Released && ColumnExits.Gap(m.Train, waitingDiscs) < ClusterGap) return null;
         }
 
         Func<Vector2, bool>? open = map is null ? null : p =>
@@ -318,22 +318,24 @@ internal static class ColumnSetOff
             var blocks = new List<ColumnExits.Disc>();
             foreach (var other in all)
             {
-                if (other == v || other.Carrier is not null || gone?.Contains(other) == true) continue;
+                if (other.Head == v || other.Carrier is not null || gone?.Contains(other.Head) == true) continue;
                 if (Vector2.Distance(Flat(other.Position), Flat(v.Position)) > ExitReach) continue;
 
                 ColumnExits.Discs(ColumnExits.Body.Of(other), blocks);
                 if ((columns.Of(other) ?? column).Departures.TryGetValue(other, out var d) && d is { Released: true, Out: false, Exit: { } exit })
-                    ColumnExits.Sweep([.. exit.Select(Flat)], ReferenceEquals(other.Route.Path, exit) ? other.Route.Next : 0, other.Definition.Size.Z,
-                        2 * other.Definition.HalfWidth, blocks);
+                    // What it tows still comes after it over the way it has behind it.
+                    ColumnExits.Sweep([.. exit.Select(Flat)], ReferenceEquals(other.Route.Path, exit) && other.Towing is null ? other.Route.Next : 0,
+                        other.Definition.Size.Z, 2 * TrainShape.HalfWidth(other), blocks);
             }
 
             // Past the front of those still waiting; the last to go, or one alone, past the parked ones it stands among.
-            var cluster = waiting.Count > 1 ? waiting.Where(w => w != v) : Parked(v, all);
+            var cluster = waiting.Count > 1 ? all.Where(o => o.Head != v && waiting.Contains(o.Head)) : Parked(v, all);
             float front = cluster.Select(w => Vector2.Dot(Flat(w.Position), column.Way) + w.Definition.Radius).DefaultIfEmpty(float.MinValue).Max();
-            var body = ColumnExits.Body.Of(v);
-            var found = ColumnExits.Find(body, VehicleDriver.TurningCircle(v.Definition), column.Way, front, blocks, open, out int bodies, out int ground);
+            var body = ColumnExits.Body.Of(v) with { Width = 2 * TrainShape.HalfWidth(v) };
+            float circle = TrainShape.Circle(v);
+            var found = ColumnExits.Find(body, circle, column.Way, front, blocks, open, out int bodies, out int ground, backs: v.Towing is null);
             if (RouteTrace.On)
-                RouteTrace.Write($"column-exit {v.Definition.Id}#{v.Id.Value} turning {VehicleDriver.TurningCircle(v.Definition):0}: {(found is null ? "none" : $"{found.Length:0} back {found.Back:0}")} (ways met a body {bodies}, bad ground {ground})");
+                RouteTrace.Write($"column-exit {v.Definition.Id}#{v.Id.Value} turning {circle:0}: {(found is null ? "none" : $"{found.Length:0} back {found.Back:0}")} (ways met a body {bodies}, bad ground {ground})");
             if (found is null) continue;
 
             float ahead = Vector2.Dot(body.At, column.Way);

@@ -95,7 +95,7 @@ public sealed record SetVehicleCombat(VehicleId Vehicle, string Setting) : SimCo
 /// <summary>
 /// Puts a vehicle at <see cref="Position"/> (its origin) turned by <see cref="Rotation"/>, moving at <see cref="Velocity"/> (still by default; a
 /// mod's teleport; the agent's tip test): its body is set there as it is, without a look at the ground, and the physics takes it from
-/// there.
+/// there. One that is towed comes off its hitch for it; those it tows go with it.
 /// </summary>
 public sealed record PlaceVehicle(VehicleId Vehicle, Vector3 Position, Quaternion Rotation) : SimCommand
 {

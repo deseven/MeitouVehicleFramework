@@ -29,8 +29,9 @@ interface IMenuWindows
 /// The rows of a vehicle's right-click menu for the selected characters, in this order. One character's place in it: Put in when it carries
 /// somebody, Change seat when it sits in the vehicle, else Board; each opens the seat picker (<see cref="SeatPicker"/>), but a vehicle's only seat is
 /// taken directly while it is free (with Shift held, as a job). Several characters only have Board, and take the free seats in their order (with
-/// Shift held, each has one as a job; a vehicle's only seat goes to the first of them). Then Exit vehicle for those in it, its anchors' and ramps'
-/// for its driver, drawing water and keeping steam up, or its plug, its lights and flight mode, its flying height and combat stance for its driver,
+/// Shift held, each has one as a job; a vehicle's only seat goes to the first of them). A vehicle without seats has none of these. Then Exit vehicle for
+/// those in it, its anchors' and ramps' for its driver, Attach for the vehicle that stands at its hitch, Detach for the one it tows and for the one that
+/// tows it, drawing water and keeping steam up, or its plug, its lights and flight mode, its flying height and combat stance for its driver,
 /// Repair while it is damaged (with Shift held: the Engineer job), Refuel while it stands and its tanks or transport tank take fuel (with Shift held:
 /// the Refuelling job), Refill water and carbon in the same way (the Refilling boilers job), Recover while it lies
 /// flipped, Inventory (its only one, else the inventory picker, <see cref="StorePicker"/>) and Vehicle info. While the toolbar has the vehicle
@@ -50,10 +51,12 @@ static class VehicleMenuRows
         if (characters.Count == 0) return [];
 
         var rows = new List<UiMenuVerb>();
-        if (!vehicle.Destroyed && (characters.Count == 1 ? Seat(vehicle, characters[0], ask) : BoardAll(vehicle, characters, ask)) is { } seat) rows.Add(seat);
+        if (vehicle is { Destroyed: false, Riders.Length: > 0 }
+            && (characters.Count == 1 ? Seat(vehicle, characters[0], ask) : BoardAll(vehicle, characters, ask)) is { } seat) rows.Add(seat);
         Exit(rows, vehicle, characters, ask);
         Anchor(rows, vehicle, ask);
         Ramps(rows, vehicle, ask);
+        Couplings(rows, vehicle, ask);
         Supply(rows, vehicle, ask);
         Switches(rows, vehicle, ask);
         Work(rows, vehicle, ask);
@@ -142,14 +145,14 @@ static class VehicleMenuRows
     }
 
     /// <summary>
-    /// Lower ramp / Raise ramp: offered when a selected character drives the vehicle and it has a ramp, one for each of its ramps (a named ramp's
-    /// as Lower: and Raise: its name); lowering is unavailable with the reason while the simulation would refuse it, raising is told by it. The
-    /// toolbar moves all of a vehicle's ramps together, so several keep their rows beside it.
+    /// Lower ramp / Raise ramp: offered when a selected character drives the vehicle, or to anybody where it has no driver's seat and is no wreck, one for
+    /// each of its ramps (a named ramp's as Lower: and Raise: its name); lowering is unavailable with the reason while the simulation would refuse it,
+    /// raising is told by it. The toolbar moves all of a vehicle's ramps together, so several keep their rows beside it.
     /// </summary>
     static void Ramps(List<UiMenuVerb> rows, VehicleSnapshot vehicle, MenuAsk ask)
     {
         int count = vehicle.Definition.Ramps.Count;
-        if (count == 0 || ask.OnToolbar && count == 1 || !Drives(vehicle, ask.Selected)) return;
+        if (count == 0 || ask.OnToolbar && count == 1 || (vehicle.Definition.DriverSeat < 0 ? vehicle.Destroyed : !Drives(vehicle, ask.Selected))) return;
 
         for (int i = 0; i < count; i++)
         {
@@ -163,6 +166,29 @@ static class VehicleMenuRows
                 : lower ? Texts.Tr("Lower: {1}", name) : Texts.Tr("Raise: {1}", name);
             rows.Add(Refusable(label, lower ? vehicle.RampRefusal : null, Give));
         }
+    }
+
+    /// <summary>
+    /// Attach the one the simulation offers its hitch (<see cref="CouplingView.Offer"/>), Detach the one it tows and Detach from the one that tows it, each by
+    /// its name and for anybody.
+    /// </summary>
+    static void Couplings(List<UiMenuVerb> rows, VehicleSnapshot vehicle, MenuAsk ask)
+    {
+        if (vehicle.Coupling is not { } coupling) return;
+
+        if (Other(coupling.Offer) is { } offered)
+        {
+            rows.Add(new(Texts.Tr("Attach {1}", Name(offered)),
+                () => ask.Enqueue(new CoupleVehicle(vehicle.Id) { Towed = offered.Id, Tick = ask.Tick })));
+        }
+
+        if (Other(coupling.Tows) is { } towed) Detach(Texts.Tr("Detach {1}", Name(towed)), towed);
+        if (Other(coupling.TowedBy) is { } ahead) Detach(Texts.Tr("Detach from {1}", Name(ahead)), vehicle);
+
+        VehicleSnapshot? Other(VehicleId id) => id.IsNone ? null : ask.Shown.Vehicles.FirstOrDefault(v => v.Id == id);
+        static string Name(VehicleSnapshot v) => v.Definition.Text(v.Definition.Name);
+        void Detach(string caption, VehicleSnapshot v) =>
+            rows.Add(Refusable(caption, v.Coupling?.Refusal, () => ask.Enqueue(new UncoupleVehicle(v.Id) { Tick = ask.Tick })));
     }
 
     /// <summary>

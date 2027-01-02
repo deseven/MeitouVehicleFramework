@@ -30,11 +30,11 @@ static class Carrying
         [VehicleFrameworkMod.GameFuel] = VehicleFrameworkMod.GameFuelLitres, [Drum] = DrumLitres, [Drop] = DropLitres,
     };
 
-    static readonly ComponentDefinition CargoRack = TestVehicles.Rack with { Id = "test-cargo-rack", FuelCargo = Cargo },
-        GivingTank = WaterTank with { Id = "test-giving-tank", Water = Given, FuelGives = true, FuelTakes = false },
+    static readonly ComponentDefinition CargoRack = TestVehicles.Rack with { Id = "test-cargo-rack", FuelCargo = Cargo };
+    public static readonly ComponentDefinition GivingTank = WaterTank with { Id = "test-giving-tank", Water = Given, FuelGives = true, FuelTakes = false },
         GivingBunker = Bunker with { Id = "test-giving-bunker", Carbon = Given, FuelGives = true, FuelTakes = false };
 
-    static SlotDefinition Holding(string id, ComponentDefinition stock) => new(id) { Name = id, Kind = stock.Kind, Width = 2, Height = 2, Stock = stock };
+    public static SlotDefinition Holding(string id, ComponentDefinition stock) => new(id) { Name = id, Kind = stock.Kind, Width = 2, Height = 2, Stock = stock };
 
     static VehicleDefinition Stocked(VehicleDefinition of, string id, Func<SlotDefinition, ComponentDefinition?> stock) =>
         of with { Id = id, Name = id, Slots = [.. of.Slots.Select(s => s with { Stock = stock(s) ?? s.Stock })] };

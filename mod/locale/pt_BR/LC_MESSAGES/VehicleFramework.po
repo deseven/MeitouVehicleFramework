@@ -708,6 +708,9 @@ msgstr "{1}: o motor queima este tanque. {2}: os trabalhadores podem tirar seu c
 msgid "{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel."
 msgstr "{1}: os trabalhadores podem tirar seu combustível para outros tanques. {2}: os trabalhadores o abastecem, com {1} só com combustível de sobra."
 
+msgid "{1}: workers may take from it for other stores. {2}: workers fill it, with {1} on only from what is spare."
+msgstr "{1}: os trabalhadores podem tirar dele para outros depósitos. {2}: os trabalhadores o abastecem, com {1} só com o que sobra."
+
 msgid "Not used by the engine when fitted"
 msgstr "Instalado, o motor não o usa"
 
@@ -1207,3 +1210,69 @@ msgstr "- Veículos elétricos usam baterias: conecte-os à energia em uma cidad
 
 msgid "Charging vehicles"
 msgstr "Recarga de veículos"
+
+msgid "Attach {1}"
+msgstr "Engatar {1}"
+
+msgid "Detach {1}"
+msgstr "Desengatar {1}"
+
+msgid "Detach from {1}"
+msgstr "Desengatar de {1}"
+
+msgid "Hitch"
+msgstr "Engate"
+
+msgid "Light (light trailers)"
+msgstr "Leve (reboques leves)"
+
+msgid "Medium (light and medium trailers)"
+msgstr "Médio (reboques leves e médios)"
+
+msgid "Heavy (any trailer)"
+msgstr "Pesado (qualquer reboque)"
+
+msgid "Tows"
+msgstr "Reboca"
+
+msgid "Drawbar"
+msgstr "Barra de reboque"
+
+msgid "Light (any hitch)"
+msgstr "Leve (qualquer engate)"
+
+msgid "Medium (medium or heavy hitch)"
+msgstr "Média (engate médio ou pesado)"
+
+msgid "Heavy (heavy hitch)"
+msgstr "Pesada (engate pesado)"
+
+msgid "Towed by"
+msgstr "Rebocado por"
+
+msgid "Shared with"
+msgstr "Compartilhada com"
+
+msgid "{1} is attached to {2}: detach it first."
+msgstr "{1} está engatado em {2}: desengate-o primeiro."
+
+msgid "There is nothing near {1} to attach to it."
+msgstr "Não há nada perto de {1} para engatar."
+
+msgid "{1} can't be attached to {2} here: the ground is too uneven."
+msgstr "{1} não pode ser engatado em {2} aqui: o terreno é irregular demais."
+
+msgid "{1} can't be attached to {2}: something is in the way."
+msgstr "{1} não pode ser engatado em {2}: há algo no caminho."
+
+msgid "{1} can't be attached to {2}: somebody is in the way."
+msgstr "{1} não pode ser engatado em {2}: há alguém no caminho."
+
+msgid "{1} can't be detached while it is moving."
+msgstr "{1} não pode ser desengatado enquanto está em movimento."
+
+msgid "{1} can't drive onto or off a deck with {2} attached."
+msgstr "{1} não pode subir em um convés nem sair dele com {2} engatado."
+
+msgid "{1} got stuck and stopped: nobody backs up by themselves with {2} attached."
+msgstr "{1} ficou preso e parou: com {2} engatado, ninguém dá ré por conta própria."

@@ -23,6 +23,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 - Convoys that set off, drive and park without getting in each other's way
 - The player's settings of each vehicle, with a toolbar and a HUD, and of the framework as a whole
 - Bigger carriers: several ramps, decks of several levels
+- Trailers, and whole trains of them
 - Ships on real waves, moved by their screws, rudders and thrusters
 - Mods can build features of their own: drive a vehicle, see what stands around it, have a say before it takes damage
 
@@ -37,6 +38,7 @@ Where the framework is and where it is going. The phases are an order of work, n
 
 ## Later, not planned yet
 - More kinds of vehicles: amphibious, fixed-wing, submarines. Each needs clean transitions between media or a physics model of its own.
+- Winches and cranes: pulling and lifting with a rope
 - More kinds of fire for guns, such as bursts
 - Poses of a mod's own for those who walk with a vehicle (hands on a cart's bar): needs support from the engine.
 - Particle effects of a mod's own for exhaust and wakes (explosions already take a mod's own).

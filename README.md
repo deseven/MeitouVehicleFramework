@@ -30,6 +30,12 @@ Originally developed for [the MadBeep mod](https://github.com/deseven/MeitouMadB
 - Storage that weighs the vehicle down
 - Decks and ramps: characters, other vehicles and buildings carried on a vehicle, and usable on the way
 
+### Trailers
+- Vehicles with a hitch tow trailers, and a trailer with a hitch of its own tows the next one. Hitches come in three sizes: the vehicle's window says which trailers go behind it.
+- Stop with the hitch within two metres of the trailer's drawbar and choose Attach in the vehicle's menu: the trailer moves over by itself, if nothing is in the way. Detach is in the menus of both.
+- Trailers can have seats, storage, turrets and decks like any other vehicle. They get electricity from the vehicle that pulls them, while fuel, water, carbon, ammunition and cargo stay each vehicle's own.
+- A trailer makes its vehicle slower, above all uphill, and needs room in bends. Under orders a driver never backs up with one or takes it onto a deck, and in a fight the crew shoots but doesn't drive by itself. Backing up works under direct control.
+
 ### Parts
 - Vehicles are built from parts that are real items: engines, tyres, armour, seats, turrets and whatever else a mod adds, changed by drag and drop in the vehicle's window
 - What a vehicle can do follows from its parts: their weight, their power, and whether anything it needs is missing
@@ -72,7 +78,7 @@ Everything about a vehicle is in one window, opened with Vehicle info in its men
 
 | Tab | What is there |
 |---|---|
-| Overview | Condition, speed, mass, seats, and what keeps the vehicle from moving |
+| Overview | Condition, speed, mass, seats, what it tows, and what keeps the vehicle from moving |
 | Weapons | Every weapon with its status, ammunition and switches |
 | Inventory | The storage and the ammo store, to open from any distance (items are moved within 10 m) |
 | Fuel | Every tank with its switches, the consumption and how far the fuel lasts, or how long while it stands |

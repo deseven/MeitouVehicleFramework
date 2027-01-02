@@ -3,7 +3,8 @@ using VehicleFramework.Vehicles;
 namespace VehicleFramework.Display;
 
 /// <summary>
-/// The vehicle window's Fuel tab for a vehicle that burns fuel or carries it (<see cref="EnergyTab"/> is that of one that runs on something else).
+/// The vehicle window's Fuel tab for a vehicle that burns fuel or carries a store for others (<see cref="EnergyTab"/> is that of one that runs on
+/// something else).
 /// </summary>
 static class FuelTab
 {
@@ -20,15 +21,25 @@ static class FuelTab
     const int FuelRows = 12;
 
     /// <summary>
-    /// A vehicle's fuel, for one that needs it or carries fuel cargo. First its totals of the tanks its engine uses: what is in them of what
-    /// they hold, what its engine burns and how far or how long that lasts (<see cref="Burns"/>). Then
+    /// The kinds of store a vehicle of <paramref name="d"/> has only for others: transport tanks, and water and carbon where no boiler uses them.
+    /// </summary>
+    internal static FuelPool[] Carried(VehicleDefinition d) =>
+    [
+        .. FuelTanks.Pools.Where(pool => FuelTanks.Capacity(d, pool) > 0
+            && pool switch { FuelPool.Cargo => true, FuelPool.Water or FuelPool.Carbon => d.Power.Steam is null, _ => false }),
+    ];
+
+    /// <summary>
+    /// A vehicle's fuel, for one that needs it, and what it carries for others (<see cref="Carried"/>). First its totals of the tanks its engine uses:
+    /// what is in them of what they hold, what its engine burns and how far or how long that lasts (<see cref="Burns"/>). Then
     /// a row per tank, each with what it holds: its fuel slots' in slot order with their switches, the chassis' own (none; each of its named
     /// built-in tanks with its switches), and under a heading of
-    /// their own its transport tanks the same way. Rows past <paramref name="most"/> are counted in the last one, and a note says what the switches do.
+    /// their own those for others the same way. Rows past <paramref name="most"/> are counted in the last one, and a note says what the switches do.
     /// </summary>
     internal static Figures Of(VehicleSnapshot v, int most = FuelRows)
     {
         var d = v.Definition;
+        var carried = Carried(d);
         var headings = new HashSet<int>();
         List<(string Name, string Value)> rows = d.Fuelled
             ? [
@@ -41,9 +52,9 @@ static class FuelTab
         var switches = new Dictionary<int, (string Slot, FuelTap Tap, bool Use)>();
         var tanks = new List<(string Name, string Value, int Slot)>();
         int transport = -1;
-        void Kind(bool cargo)
+        void Kind(FuelPool pool)
         {
-            var kind = v.Tanks.Where(t => t.Pool == (cargo ? FuelPool.Cargo : FuelPool.Tanks)).ToList();
+            var kind = v.Tanks.Where(t => t.Pool == pool).ToList();
             foreach (var t in kind.Where(t => t.Slot >= 0))
             {
                 var slot = d.FuelSlots[t.Slot];
@@ -57,19 +68,25 @@ static class FuelTab
                 tanks.Add((Texts.Tr("Built-in tanks"), VehicleTexts.Amount(own.Pool, own.Litres, own.Capacity), -1));
         }
 
-        if (d.Fuelled && (d.FuelSlots.Any(s => s.Fuel > 0) || d.BuiltInTanks.Count > 0)) Kind(cargo: false);
-        if (d.FuelCargoCapacity > 0)
+        if (d.Fuelled && (d.FuelSlots.Any(s => s.Fuel > 0) || d.BuiltInTanks.Count > 0)) Kind(FuelPool.Tanks);
+        if (carried.Length > 0)
         {
             transport = tanks.Count;
             tanks.Add((Texts.Tr("Transport tanks"), "", -1));
+        }
+
+        foreach (var pool in carried)
+        {
             int first = tanks.Count;
-            Kind(cargo: true);
+            Kind(pool);
             // One tank's row says it all; several, or the chassis' own alone, get their total first.
-            if (tanks.Count != first + 1 || tanks[^1].Slot < 0)
-            {
-                if (tanks.Count == first + 1) tanks.RemoveAt(first);
-                tanks.Insert(first, (Texts.Tr("Fuel"), Texts.Tr("{1} / {2} l, not for its engine", VehicleTexts.Whole(v.FuelCargo), VehicleTexts.Whole(d.FuelCargoCapacity)), -1));
-            }
+            if (tanks.Count == first + 1 && tanks[^1].Slot >= 0) continue;
+
+            if (tanks.Count == first + 1) tanks.RemoveAt(first);
+            float held = v.Tanks.Where(t => t.Pool == pool).Sum(t => t.Litres), holds = FuelTanks.Capacity(d, pool);
+            tanks.Insert(first, (VehicleTexts.Store(pool), pool == FuelPool.Cargo && d.Power.Source == PowerSource.Engine
+                ? Texts.Tr("{1} / {2} l, not for its engine", VehicleTexts.Whole(held), VehicleTexts.Whole(holds))
+                : VehicleTexts.Amount(pool, held, holds), -1));
         }
 
         int room = most - rows.Count;
@@ -84,7 +101,7 @@ static class FuelTab
             var (name, value, slot) = tanks[i];
             if (i == transport) headings.Add(rows.Count);
             if (TankSlots.Key(d, slot) is { } key && v.Tanks.FirstOrDefault(t => t.Slot == slot) is var tank)
-                switches[rows.Count] = (key, tank.Tap, !tank.Transport);
+                switches[rows.Count] = (key, tank.Tap, !carried.Contains(tank.Pool));
             rows.Add((name, value));
         }
 
@@ -95,7 +112,9 @@ static class FuelTab
             Note = switches.Count == 0 || rows.Count >= most ? null
                 : switches.Values.Any(s => s.Use)
                 ? Texts.Tr("{1}: its engine burns this tank. {2}: workers may take its fuel for other tanks. {3}: workers refuel it, with {2} on only from spare fuel.", use, gives, takes)
-                : Texts.Tr("{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel.", gives, takes),
+                : carried is [FuelPool.Cargo]
+                ? Texts.Tr("{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel.", gives, takes)
+                : Texts.Tr("{1}: workers may take from it for other stores. {2}: workers fill it, with {1} on only from what is spare.", gives, takes),
         };
     }
 

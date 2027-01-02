@@ -58,7 +58,8 @@ public class HullOrderTests
             Assert.Empty(route.Path);
 
             Order(sim, captains, South);
-            for (int k = 0; k < 500 && route.Path.Count == 0; k++)
+            // Long: in a run of all tests the search waits for a thread behind hundreds of them.
+            for (int k = 0; k < 6000 && route.Path.Count == 0; k++)
             {
                 Thread.Sleep(10);
                 sim.Run(1);

@@ -41,19 +41,19 @@ internal static class ClimbLimits
     public const float RiskCost = 8;
 
     /// <summary>
-    /// The limits of <paramref name="v"/> as it is loaded now (rise over run), by <see cref="GroundType"/>; in a convoy, the least of its
-    /// members' (<paramref name="vehicles"/>: all of them), so the way its leader plans is one they all drive.
+    /// The limits of <paramref name="v"/> as it is loaded now, with what it tows (rise over run), by <see cref="GroundType"/>; in a convoy, the
+    /// least of its members' (<paramref name="vehicles"/>: all of them), so the way its leader plans is one they all drive.
     /// </summary>
     public static float[] Of(Vehicle v, IReadOnlyList<Vehicle> vehicles)
     {
-        var limits = Of(v.Definition, v.Mass);
+        var limits = Of(v);
         if (v.Convoy == 0) return limits;
 
         foreach (var other in vehicles)
         {
             if (other == v || other.Convoy != v.Convoy || other.Definition.Medium != VehicleMedium.Ground) continue;
 
-            var theirs = Of(other.Definition, other.Mass);
+            var theirs = Of(other);
             for (int type = 0; type < limits.Length; type++) limits[type] = MathF.Min(limits[type], theirs[type]);
         }
 
@@ -61,23 +61,41 @@ internal static class ClimbLimits
     }
 
     /// <summary>
-    /// The limits of <paramref name="d"/> weighing <paramref name="mass"/> (rise over run), by <see cref="GroundType"/>: the less of what
-    /// its tyres hold (<see cref="Holds"/>) and what its power pushes that mass up at <see cref="ClimbSpeed"/>.
+    /// The limits of <paramref name="v"/> as it is loaded now, with what it tows.
     /// </summary>
-    public static float[] Of(VehicleDefinition d, float mass)
+    public static float[] Of(Vehicle v) => Of(v.Definition, v.Mass, v.Towing);
+
+    /// <summary>
+    /// The limits of <paramref name="d"/> weighing <paramref name="mass"/>, with <paramref name="towed"/> and those behind it in tow (rise over run),
+    /// by <see cref="GroundType"/>: the less of what its tyres hold (<see cref="Holds"/>) and what its power pushes all of that up at
+    /// <see cref="ClimbSpeed"/>.
+    /// </summary>
+    public static float[] Of(VehicleDefinition d, float mass, Vehicle? towed = null)
     {
         if (d.Walker is not null) return WalkerFooting.Of(d).Limits();
 
         var response = d.Ground ?? GroundResponse.Default;
-        float push = Push(d, mass);
+        float all = mass;
+        for (var v = towed; v is not null; v = v.Towing) all += v.Mass;
+        float push = Push(d, all), pulled = all / mass;
         var limits = new float[GroundResponse.Count];
         for (int type = 0; type < limits.Length; type++)
         {
             var ground = response[(GroundType)type];
-            float grade = Least;
-            while (grade + GradeStep <= Most && Holds(d, ground, grade + GradeStep)) grade += GradeStep;
+            float rolling = ground.Rolling;
+            // Each of them rolls on its own tyres.
+            if (towed is not null)
+            {
+                rolling *= mass;
+                for (var v = towed; v is not null; v = v.Towing) rolling += v.Mass * (v.Definition.Ground ?? GroundResponse.Default)[(GroundType)type].Rolling;
+                rolling /= all;
+            }
 
-            limits[type] = MathF.Max(Least, MathF.Min(grade, push - ground.Rolling) * Share);
+            float grade = Least;
+            while (grade + GradeStep <= Most && Holds(d, ground.Grip, grade + GradeStep, rolling, pulled, towed?.Definition, towed is null ? 0 : towed.Mass / mass))
+                grade += GradeStep;
+
+            limits[type] = MathF.Max(Least, MathF.Min(grade, push - rolling) * Share);
         }
 
         return limits;
@@ -122,15 +140,16 @@ internal static class ClimbLimits
     }
 
     /// <summary>
-    /// Whether the driven wheels of <paramref name="d"/> hold it nose up on <paramref name="grade"/>: each wheel's load from the body as a
-    /// rigid beam on its wheels (shares of the weight across the slope, none below zero), the centre of mass that high above the tyres'
-    /// contact.
+    /// Whether the driven wheels of <paramref name="d"/>, by the ground's <paramref name="grip"/>, hold it nose up on <paramref name="grade"/>, and with it
+    /// what it tows (<paramref name="pulled"/>: the weight of all of them over its own, <paramref name="rolling"/>: the share of it that their rolling
+    /// costs; <paramref name="towed"/>: the first of them, weighing <paramref name="weight"/> times as much as it): each wheel's load from the body as a
+    /// rigid beam on its wheels (shares of the weight across the slope, none below zero), the centre of mass that high above the tyres' contact, and the
+    /// hitch pulled back and pressed down by what hangs on it.
     /// </summary>
-    static bool Holds(VehicleDefinition d, GroundGrip ground, float grade)
+    static bool Holds(VehicleDefinition d, float grip, float grade, float rolling, float pulled, VehicleDefinition? towed, float weight)
     {
         var centre = d.CentreOfMass;
-        float height = centre.Y - d.Wheels.Min(w => w.Mount.Y - w.Radius - w.Travel * w.Rest);
-        float count = d.Wheels.Count, sum = 0, squares = 0;
+        float floor = Floor(d), count = d.Wheels.Count, sum = 0, squares = 0;
         foreach (var wheel in d.Wheels)
         {
             float along = wheel.Mount.Z - centre.Z;
@@ -138,18 +157,46 @@ internal static class ClimbLimits
             squares += along * along;
         }
 
-        // Loads even + tilt x (the wheel's place along the body): they add up to the weight and balance the grade's pull at the centre's height.
+        float pressed = 1, moment = -grade * (centre.Y - floor);
+        if (towed is not null)
+        {
+            var hitch = d.Hitch!.Position;
+            float pull = (pulled - 1) * (grade + rolling), down = Hung(towed, weight, grade, pull, hitch.Y - floor);
+            pressed += down;
+            moment += down * (hitch.Z - centre.Z) - pull * (hitch.Y - floor);
+        }
+
+        // Loads even + tilt x (the wheel's place along the body): they add up to what presses on them and balance its moment.
         float spread = count * squares - sum * sum;
-        float tilt = spread > 1e-3f ? (-grade * height * count - sum) / spread : 0;
-        float even = (1 - tilt * sum) / count;
+        float tilt = spread > 1e-3f ? (moment * count - pressed * sum) / spread : 0;
+        float even = (pressed - tilt * sum) / count;
         float push = 0, loads = 0;
         foreach (var wheel in d.Wheels)
         {
             float load = MathF.Max(0, even + tilt * (wheel.Mount.Z - centre.Z));
             loads += load;
-            if (wheel.Driven) push += ground.Grip * wheel.Grip * load;
+            if (wheel.Driven) push += grip * wheel.Grip * load;
         }
 
-        return loads > 0 && push / loads >= grade + ground.Rolling;
+        return loads > 0 && push / loads * pressed >= (grade + rolling) * pulled;
     }
+
+    /// <summary>
+    /// What <paramref name="towed"/>, weighing <paramref name="weight"/>, presses on a hitch <paramref name="height"/> over the ground with on
+    /// <paramref name="grade"/>, pulled there by <paramref name="pull"/>: one that stands on its own wheels nothing, one that hangs its nose on it what
+    /// balances it about its axle.
+    /// </summary>
+    static float Hung(VehicleDefinition towed, float weight, float grade, float pull, float height)
+    {
+        if (towed.Drawbar!.Steers) return 0;
+
+        float axle = TrainShape.Axle(towed);
+        var centre = towed.CentreOfMass;
+        return (weight * (centre.Z - axle - grade * (centre.Y - Floor(towed))) + pull * height) / (towed.Drawbar.Eye.Z - axle);
+    }
+
+    /// <summary>
+    /// The height in the space of <paramref name="d"/> of what its wheels stand on.
+    /// </summary>
+    static float Floor(VehicleDefinition d) => d.Wheels.Where(w => w.Folds == 0).Select(w => w.Mount.Y - w.Radius - w.Travel * w.Rest).DefaultIfEmpty(-d.Size.Y / 2).Min();
 }

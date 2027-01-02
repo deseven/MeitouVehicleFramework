@@ -53,13 +53,20 @@ internal static class VehicleDeckRoutes
     /// <summary>
     /// A move order's goal for <paramref name="v"/>: where it leads aboard, off or about a deck, kept as the order's
     /// (<see cref="VehicleRoute.Final"/>) and its first stage planned; else simply driven to, on the way it has until the new one is found. Under
-    /// direct control (<paramref name="steer"/>) it is driven to straight, over ramps and decks too, and nothing is planned.
+    /// direct control (<paramref name="steer"/>) it is driven to straight, over ramps and decks too, and nothing is planned. One that tows is refused
+    /// the stages: turning about on a deck takes backing (user).
     /// </summary>
     public static void Start(World world, VehicleSystem system, Vehicle v, Vector3 goal, bool steer = false)
     {
         var route = v.Route;
         if (!steer && Staged(system, v, goal))
         {
+            if (v.Towing is { Definition: var towed })
+            {
+                Refuse(world, system, v, Texts.Tr("{1} can't drive onto or off a deck with {2} attached.", VehicleSystem.Who(world, v), towed.Text(towed.Name)));
+                return;
+            }
+
             route.Set(null);
             route.Final = goal;
             Plan(world, system, v);

@@ -119,7 +119,7 @@ To get one while testing, use the dev console's `give "<component id>"`.
 What a part does everywhere goes into the component's `Apply`; what it does on this chassis goes into the slot's `Fit` and `Adapt`.
 
 ## Slots of a component
-A component's `Slots` become the vehicle's while it is installed, with the id `<slot>/<its slot>`. What is fitted there gives the vehicle its `Apply` only. To let upgrades change the engine itself, give the engine a `Tune`:
+A component's `Slots` become the vehicle's while it is installed, with the id `<slot>/<its slot>`. What is fitted there gives the vehicle its `Apply`, and its store if it is a tank, a bunker or a battery, nothing else. To let upgrades change the engine itself, give the engine a `Tune`:
 
 ```csharp
 static readonly ComponentDefinition Turbo = new("mycars-turbo")

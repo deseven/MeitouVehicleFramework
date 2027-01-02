@@ -182,6 +182,7 @@ internal static class VehicleFitting
         Unseat(world, v, FirstChanged(v.Definition, next));
         bool worked = v.Definition.Operable && !v.Definition.Powerless;
         Refit(physics, v, next);
+        system.Couplings.Refitted(world, v);
         VehicleInventories.Refit(world, v);
         VehicleAmmo.Refit(world, v);
         if (worked && (!next.Operable || next.Powerless)) VehicleSystem.Stopped(v);
@@ -234,6 +235,7 @@ internal static class VehicleFitting
         // stood (left to drop from its legs' height, it crashed onto the ground).
         bool walked = v.Definition.Walker is not null, walks = next.Walker is not null, stands = v.Walk is { Fallen: false, Toppling: false };
         v.Redefine(next);
+        CouplingJoints.Drop(physics, v);
         physics.Reshape(v.Body, next, v.Position);
         if (next.Balance is null) v.Down = false;
         if (walked != walks)
@@ -324,11 +326,13 @@ internal static class VehicleFitting
     {
         if (v.Wheels.Length == 0 || v.Destroyed || v.Down) return;
 
-        float depth = v.Definition.Wheels.Select((wheel, i) =>
+        // Not by one that folds up: a trailer's jack may be folded, or its nose lie on the ground.
+        float depth = Enumerable.Range(0, v.Wheels.Length).Where(i => v.Definition.Wheels[i].Folds == 0).Select(i =>
         {
+            var wheel = v.Definition.Wheels[i];
             float pressed = v.Wheels[i].Compression > 0 ? v.Wheels[i].Compression : wheel.Rest * wheel.Travel;
             return deep(v.Position + Vector3.Transform(wheel.Mount - Vector3.UnitY * (wheel.Travel - pressed + wheel.Radius), v.Rotation));
-        }).Average();
+        }).DefaultIfEmpty().Average();
         if (depth <= VehicleDecks.Sunk) return;
 
         Raise(physics, v, depth);

@@ -99,6 +99,37 @@ public class TreadContactTests
         }
     }
 
+    /// <summary>
+    /// Those of an axle its drawbar has turned too, and a belt's from its first wheel to its last.
+    /// </summary>
+    [Fact]
+    public void AWheelsTrailLiesUnderItAsItIsDrawn()
+    {
+        const float turn = 0.6f;
+        var wagon = Simulation.TestTrailers.WagonDefinition;
+        VehicleSnapshot Turned(WheelDefinition[] wheels)
+        {
+            var v = Standing(wheels, yaw: 0.9f);
+            return v with { Definition = wagon with { Wheels = wheels }, Wheels = [.. v.Wheels.Select((view, w) => view with { Steer = wheels[w].Steers ? turn : 0 })] };
+        }
+
+        Vector2 Drawn(VehicleSnapshot v, int w) => Flat(v.World(VehiclePieces.WheelPose(v.Definition, v.Definition.Wheels[w], v.Wheels[w]).Centre));
+
+        var v = Turned([.. wagon.Wheels.Select(w => w with { Mesh = "wheel" })]);
+        var contacts = Contacts(v);
+        Assert.Equal(4, contacts.Count);
+        Assert.All(contacts, c => Assert.True(Vector2.Distance(Drawn(v, c.Wheel), Flat(c.At)) < Tolerance, $"wheel {c.Wheel}'s trail at {Flat(c.At)}, the wheel at {Drawn(v, c.Wheel)}"));
+
+        v = Turned([.. Belted(null, 22, 10).Select(w => w with { Mount = w.Mount with { X = BeltX }, Steers = true })]);
+        contacts = Contacts(v);
+        Assert.Equal(2, contacts.Count);
+        foreach (var (half, w) in new[] { (contacts.Single(c => !c.Rear), 0), (contacts.Single(c => c.Rear), 1) })
+        {
+            var end = Flat(half.At) + (w == 0 ? 1 : -1) * half.Run / 2 * half.Along;
+            Assert.True(Vector2.Distance(Drawn(v, w), end) < Tolerance, $"the belt ends at {end}, its wheel stands at {Drawn(v, w)}");
+        }
+    }
+
     [Fact]
     public void AFootsPrintLiesUnderItsSoleAsItIsDrawn()
     {

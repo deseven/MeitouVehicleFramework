@@ -36,6 +36,8 @@ public sealed partial class VehicleSystem
         string who = Who(world, v);
         world.Post((why, convoy) switch
         {
+            (RouteFailure.Stuck, false) when v.Towing is { Definition: var towed } =>
+                Texts.Tr("{1} got stuck and stopped: nobody backs up by themselves with {2} attached.", who, towed.Text(towed.Name)),
             (RouteFailure.Stuck, false) => Texts.Tr("{1} got stuck and stopped.", who),
             (RouteFailure.Stuck, true) => Texts.Tr("The convoy stopped: {1} got stuck.", who),
             (RouteFailure.Aground, false) => Texts.Tr("{1} ran aground and stopped.", who),
@@ -146,7 +148,7 @@ public sealed partial class VehicleSystem
             : v.Driver.IsNone ? Texts.Tr("The convoy stopped: {1} lost its driver.", name)
             : v.Lacking is { } lacking ? StoppedText(v, lacking, flight: false)
             : VehicleAnchors.Holding(v) ? Texts.Tr("The convoy stopped: {1} lies at anchor.", name)
-            : v.Plug is not null ? Texts.Tr("The convoy stopped: {1} is plugged in.", name)
+            : v.PluggedIn is { Definition: var plugged } ? Texts.Tr("The convoy stopped: {1} is plugged in.", plugged.Text(plugged.Name))
             : Texts.Tr("The convoy stopped: {1} can't go on.", Who(world, v));
     }
 

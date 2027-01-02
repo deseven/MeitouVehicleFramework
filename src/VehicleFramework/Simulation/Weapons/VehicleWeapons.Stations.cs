@@ -92,13 +92,14 @@ internal sealed partial class VehicleWeapons
     }
 
     /// <summary>
-    /// The player's attack order to whoever drives <paramref name="v"/>: every one of its operators is ordered onto <paramref name="target"/>
-    /// (none: their orders are taken back). Whether any of them has an armed weapon to follow it with (serial phases).
+    /// The player's attack order to whoever drives <paramref name="v"/>: every one of its operators, and of those on what it tows, is ordered onto
+    /// <paramref name="target"/> (none: their orders are taken back). Whether any of them has an armed weapon to follow it with (serial phases).
     /// </summary>
     public static bool Order(World world, Vehicle v, CharacterId target)
     {
         bool any = false;
-        for (int seat = 0; seat < v.Riders.Length; seat++) any |= Order(world, v, seat, target);
+        for (var m = v; m is not null; m = m.Towing)
+            for (int seat = 0; seat < m.Riders.Length; seat++) any |= Order(world, m, seat, target);
 
         return any;
     }

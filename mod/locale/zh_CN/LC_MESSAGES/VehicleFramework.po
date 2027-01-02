@@ -708,6 +708,9 @@ msgstr "{1}：发动机燃烧这个油箱的燃料。{2}：工人可以取出它
 msgid "{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel."
 msgstr "{1}：工人可以取出它的燃料给其他油箱。{2}：工人为它加油（{1}开启时只用多余的燃料）。"
 
+msgid "{1}: workers may take from it for other stores. {2}: workers fill it, with {1} on only from what is spare."
+msgstr "{1}：工人可以从中取出给其他储备。{2}：工人为它补给（{1}开启时只用多余的）。"
+
 msgid "Not used by the engine when fitted"
 msgstr "安装后发动机不使用"
 
@@ -1207,3 +1210,69 @@ msgstr "- 电动载具靠电池行驶：在有余电的城镇或前哨接上电�
 
 msgid "Charging vehicles"
 msgstr "为载具充电"
+
+msgid "Attach {1}"
+msgstr "挂接{1}"
+
+msgid "Detach {1}"
+msgstr "脱开{1}"
+
+msgid "Detach from {1}"
+msgstr "与{1}脱开"
+
+msgid "Hitch"
+msgstr "牵引钩"
+
+msgid "Light (light trailers)"
+msgstr "轻型（轻型拖车）"
+
+msgid "Medium (light and medium trailers)"
+msgstr "中型（轻型和中型拖车）"
+
+msgid "Heavy (any trailer)"
+msgstr "重型（所有拖车）"
+
+msgid "Tows"
+msgstr "正在牵引"
+
+msgid "Drawbar"
+msgstr "牵引杆"
+
+msgid "Light (any hitch)"
+msgstr "轻型（所有牵引钩）"
+
+msgid "Medium (medium or heavy hitch)"
+msgstr "中型（中型或重型牵引钩）"
+
+msgid "Heavy (heavy hitch)"
+msgstr "重型（重型牵引钩）"
+
+msgid "Towed by"
+msgstr "牵引方"
+
+msgid "Shared with"
+msgstr "共享对象"
+
+msgid "{1} is attached to {2}: detach it first."
+msgstr "{1}已挂接到{2}：请先脱开。"
+
+msgid "There is nothing near {1} to attach to it."
+msgstr "{1}附近没有可挂接的载具。"
+
+msgid "{1} can't be attached to {2} here: the ground is too uneven."
+msgstr "{1}无法在此挂接到{2}：地面太不平整。"
+
+msgid "{1} can't be attached to {2}: something is in the way."
+msgstr "{1}无法挂接到{2}：有东西挡在中间。"
+
+msgid "{1} can't be attached to {2}: somebody is in the way."
+msgstr "{1}无法挂接到{2}：有人挡在中间。"
+
+msgid "{1} can't be detached while it is moving."
+msgstr "{1}移动时无法脱开。"
+
+msgid "{1} can't drive onto or off a deck with {2} attached."
+msgstr "{1}挂接着{2}时无法开上或开下甲板。"
+
+msgid "{1} got stuck and stopped: nobody backs up by themselves with {2} attached."
+msgstr "{1}被卡住并停下了：挂接着{2}时，没有人会自行倒车。"

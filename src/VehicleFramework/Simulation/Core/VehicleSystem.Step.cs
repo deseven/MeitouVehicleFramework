@@ -72,7 +72,13 @@ public sealed partial class VehicleSystem
 
         Lead(world, Paths(world));
         int budget = TileBudget;
+        // All of a train before any of it is driven: whoever pulls it makes the electricity for what the others have aboard.
+        foreach (var v in _vehicles)
+            if (v.InTrain) Man(world, v);
         foreach (var v in _vehicles) Prepare(world, v, ref budget);
+        Couplings.Step(world);
+        foreach (var v in _vehicles)
+            if (v is { Towing: not null, Towed: false }) HoldOrFree(world, v);
         StepBodies(world);
         FollowUp(world);
     }
@@ -91,7 +97,7 @@ public sealed partial class VehicleSystem
         foreach (var v in _vehicles) v.Claim?.Step();
 
         // The combat AI reads the tip too: last tick's, or none after a load, made a loaded world's first plans differ.
-        foreach (var v in _vehicles) v.Tip = Columns.Tip(v) ?? Stability.Tip(v.Definition);
+        foreach (var v in _vehicles) v.Tip = Columns.Tip(v) ?? Stability.Tip(v);
         long started = CombatTrace.On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         Combat.Step(world, _vehicles, Map);
         if (CombatTrace.On) CombatTrace.AiTime += System.Diagnostics.Stopwatch.GetTimestamp() - started;
@@ -121,6 +127,7 @@ public sealed partial class VehicleSystem
     {
         foreach (var v in _vehicles)
             if (!v.Held) Ram(world, v, _physics!.Simulation.Bodies[v.Body].Velocity);
+        Couplings.Join();
 
         foreach (var v in _vehicles)
             if (v.Definition.Medium == VehicleMedium.Water) Calm(world, v);
@@ -165,6 +172,7 @@ public sealed partial class VehicleSystem
         foreach (var v in _vehicles) _collisions.Step(world, v, _physics!);
         foreach (var v in _vehicles) _legs.Step(world, this, v, _vehicles, _physics!);
         foreach (var v in _vehicles) Settle(world, v);
+        Couplings.Settle(world.TickSeconds);
         if (RouteTrace.On && Waves is not null)
             foreach (var v in _vehicles)
                 if (v.Definition.Medium == VehicleMedium.Water && !v.Destroyed) TraceSea(world, v);
@@ -201,8 +209,8 @@ public sealed partial class VehicleSystem
     /// </summary>
     void StepOne(Vehicle v, VehicleDynamics.Surfaces surfaces, float watts, float dt, float time, double ticks)
     {
-        // Broken: it stops hard, whatever its wheels or hull do; one in the air falls.
-        if (v.Broken && !v.Airborne && _world!.Tick >= v.ThrownUntil) _physics!.Simulation.Bodies[v.Body].Velocity.Linear *= MathF.Exp(-BrokenStop * dt);
+        // Broken: it stops hard, whatever its wheels or hull do; one in the air falls, one that is towed rolls.
+        if (v is { Broken: true, Airborne: false, Towed: false } && _world!.Tick >= v.ThrownUntil) _physics!.Simulation.Bodies[v.Body].Velocity.Linear *= MathF.Exp(-BrokenStop * dt);
 
         if (v.Definition.Medium == VehicleMedium.Air) FlightDynamics.Step(v, _physics!, surfaces, dt, time);
         else if (v.Definition.Medium == VehicleMedium.Water) HullDynamics.Step(v, _physics!, v.Input, watts, dt, Afloat(v), HullSea.For(v, Waves, ticks, _world!.TickSeconds));
@@ -224,16 +232,16 @@ public sealed partial class VehicleSystem
 
     /// <summary>
     /// One vehicle before the physics, each part going by what those before it found: what it is and who is aboard, the scene round it, its drive,
-    /// and whether its body is held.
+    /// and whether its body is held (a train's once all of it is through here).
     /// </summary>
     void Prepare(World world, Vehicle v, ref int budget)
     {
-        Man(world, v);
+        if (!v.InTrain) Man(world, v);
         CoverRound(world, v, ref budget);
         VehicleRamps.Move(world, v, world.TickSeconds);
         RunAground(world, v);
         Drive(world, v);
-        HoldOrFree(world, v);
+        if (!v.InTrain) HoldOrFree(world, v);
         if (RouteTrace.On) RouteTrace.Shuffle(v, world.Tick);
     }
 
@@ -283,10 +291,10 @@ public sealed partial class VehicleSystem
         bool sent = v.Route.Goal is not null || v.Route.Final is not null;
         if (v.Definition.Powerless && sent) Refuse(world, v, PowerlessText(v.Definition));
         else if (sent && DryText(v) is { } dry) Refuse(world, v, dry);
-        else if (sent && v.Plug is not null) Refuse(world, v, VehicleOrders.TiedText(v));
+        else if (sent && (v.PluggedIn is not null || v.Towed)) Refuse(world, v, VehicleOrders.TiedText(v));
         bool night = Night(world), runs = VehicleEngines.Step(world, v, night);
         VehicleElectrics.Step(world, v, runs, night);
-        v.Attainable = v.Definition.Medium == VehicleMedium.Water ? HullDynamics.Attainable(v.Definition, v.Watts, v.Mass) : TopSpeeds.Attainable(v.Definition, v.Mass, v.Watts);
+        v.Attainable = v.Definition.Medium == VehicleMedium.Water ? HullDynamics.Attainable(v.Definition, v.Watts, v.Mass) : TopSpeeds.Attainable(v);
         if (v.Boiler is { Ready: false })
         {
             // What it makes is counted with its steam up; until then its engine gives nothing. Let go under direct control meanwhile it is done with
@@ -298,7 +306,7 @@ public sealed partial class VehicleSystem
         VehicleDeckRoutes.Follow(world, this, v);
         v.Route.SinceOrder += PlayerSeconds(world);
         v.Input = v.Flight is not null ? FlightPilot.Fly(world, this, _physics!, v, world.TickSeconds)
-            : v.Driver.IsNone || v.Broken || !v.Definition.Operable || !runs || v.Awaits || !VehicleRamps.Up(v) || v.Tied ? DriveInput.Hold
+            : v.Driver.IsNone || v.Broken || !v.Definition.Operable || !runs || v.Awaits || !VehicleRamps.Up(v.Train) || v.Tied ? DriveInput.Hold
             : HullAground.Refloat(world, v, Grounded) ?? v.Manual ?? VehicleDriver.Drive(v, world.TickSeconds, map, v.Definition.Medium == VehicleMedium.Water ? _bed ??= _paths!.TerrainAt : null);
         VehicleExits.Stamp(world, v);
         if (v.Route.Goal is null && v.Route.Final is not null) VehicleDeckRoutes.Plan(world, this, v);   // a stage ended (or waits for its turn): the next one

@@ -142,4 +142,10 @@ internal readonly record struct SavedVehicle(string Definition, Vector3 Position
     public SpeedLimit SpeedLimit { get; init; }
     public CombatStance CombatStance { get; init; }
     public float? CruiseHeight { get; init; }
+    /// <summary>
+    /// The id of the vehicle that tows it (<see cref="Vehicle.Coupling"/>; 0: none does), and where a drawbar that steers points
+    /// (<see cref="Vehicle.DrawbarTurn"/>; null: straight ahead, or none).
+    /// </summary>
+    public int TowedBy { get; init; }
+    public float? DrawbarTurn { get; init; }
 }

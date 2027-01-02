@@ -64,12 +64,17 @@ internal static class FarCheck
         /// </summary>
         public float Turn { get; init; }
         public Vector2 Forward { get; init; } = Vector2.UnitY;
+        /// <summary>
+        /// Whether every bend is no tighter than that (<see cref="GroundPaths.Ask.InOneGo"/>, <see cref="GroundPaths.Ask.OrAny"/>).
+        /// </summary>
+        public bool InOneGo { get; init; }
+        public bool OrAny { get; init; }
 
         /// <summary>
         /// A near search of the check, from <paramref name="from"/> heading <paramref name="forward"/> to <paramref name="target"/> on the way.
         /// </summary>
         public GroundPaths.Ask Near(Vector3 from, Vector2 forward, Vector3 target) =>
-            new(from, forward, target, false, null, HalfWidth, Turn, Blocks) { Climb = Climb, Roads = Roads, Tilt = Tilt };
+            new(from, forward, target, false, null, HalfWidth, Turn, Blocks) { Climb = Climb, Roads = Roads, Tilt = Tilt, InOneGo = InOneGo, OrAny = OrAny };
     }
 
     /// <summary>
@@ -111,7 +116,7 @@ internal static class FarCheck
             var found = GroundPaths.Find(map, ask.Near(at, heading, target));
             if (!found.Whole) return new Result(points, best, null, true, steps) { Costs = costs };
 
-            if (found.Points.Count > 1) Take(points, costs, found);
+            if (found.Points.Count > 1) Take(points, costs, found, ask.InOneGo);
             else if (!found.Reached) break;
 
             if (ask.Driven is not null && steps % ReportEvery == ReportEvery - 1) ask.Driven(points);
@@ -135,16 +140,16 @@ internal static class FarCheck
 
     /// <summary>
     /// Adds the first <see cref="Advance"/> units of <paramref name="found"/>'s way (from its second point on) to <paramref name="points"/>,
-    /// with their ground costs.
+    /// with their ground costs; with <paramref name="round"/> no less than half of a leg, which the bend before it needs to be driven in one go.
     /// </summary>
-    static void Take(List<Vector3> points, List<float> costs, GroundPaths.Found found)
+    static void Take(List<Vector3> points, List<float> costs, GroundPaths.Found found, bool round)
     {
         var path = found.Points;
         float left = Advance;
         for (int k = 1; k < path.Count && left > 0; k++)
         {
             float length = Vector2.Distance(Flat(path[k - 1]), Flat(path[k]));
-            points.Add(length <= left || length <= 0 ? path[k] : Vector3.Lerp(path[k - 1], path[k], left / length));
+            points.Add(length <= left || length <= 0 ? path[k] : Vector3.Lerp(path[k - 1], path[k], round ? MathF.Max(0.5f, left / length) : left / length));
             costs.Add(found.Costs[k]);
             left -= length;
         }

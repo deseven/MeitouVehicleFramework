@@ -50,18 +50,26 @@ internal static class Pedals
     /// <summary>
     /// The throttle that holds a ground vehicle at <paramref name="wanted"/> on the grade it faces the way it goes: what resists it there (the
     /// grade's pull on its mass, its rolling on dirt and its resistance at that speed, <see cref="TopSpeeds.Along"/>) over the drive's push at
-    /// the speed it has (<see cref="TopSpeeds.PullSpeed"/> at least); 0 for any other medium. On the speed it lacks alone, a 39 t truck with a
-    /// 3 m/s pull speed crawled up 5° at 0.5 m/s and stalled at 9°, and with its resistance met it settled far under any speed asked.
+    /// the speed it has (<see cref="TopSpeeds.PullSpeed"/> at least); 0 for any other medium. What resists those it tows is added. On the speed it
+    /// lacks alone, a 39 t truck with a 3 m/s pull speed crawled up 5° at 0.5 m/s and stalled at 9°, and with its resistance met it settled far
+    /// under any speed asked.
     /// </summary>
     internal static float Holding(Vehicle v, float speed, float wanted, float way)
     {
         var d = v.Definition;
         if (d.Medium != VehicleMedium.Ground || !(v.Watts > 0)) return 0;
 
-        float grade = v.Forward.Y * way, weight = v.Mass * VehiclePhysics.Gravity;
-        float resisted = weight * (grade + TopSpeeds.Rolling(d)) + TopSpeeds.Along(d) * wanted * wanted;
+        float resisted = Resisted(v, wanted, way);
+        for (var towed = v.Towing; towed is not null; towed = towed.Towing) resisted += Resisted(towed, wanted, way);
+
         float push = v.Watts * VehicleDynamics.UnitsPerWatt / MathF.Max(MathF.Abs(speed), TopSpeeds.PullSpeed(d));
         return Math.Clamp(resisted / push, 0, 1);
+    }
+
+    static float Resisted(Vehicle v, float speed, float way)
+    {
+        var d = v.Definition;
+        return v.Mass * VehiclePhysics.Gravity * (v.Forward.Y * way + TopSpeeds.Rolling(d)) + TopSpeeds.Along(d) * speed * speed;
     }
 
     /// <summary>
@@ -121,8 +129,21 @@ internal static class Pedals
     }
 
     /// <summary>
-    /// How hard gravity pulls the vehicle along the way it goes (<paramref name="way"/>: 1 ahead, -1 backing; units per second squared, 0
-    /// uphill).
+    /// How hard gravity pulls the vehicle along the way it goes, with those it tows (<paramref name="way"/>: 1 ahead, -1 backing; units per second
+    /// squared, 0 uphill).
     /// </summary>
-    internal static float Downhill(Vehicle v, float way) => MathF.Max(0, -v.Forward.Y * way * VehiclePhysics.Gravity);
+    internal static float Downhill(Vehicle v, float way) => MathF.Max(0, -Grade(v) * way * VehiclePhysics.Gravity);
+
+    /// <summary>
+    /// How steeply <paramref name="v"/> points uphill (rise over length), with those it tows by what each weighs: its nose may be down the slope
+    /// already while they still come up to the crest behind it.
+    /// </summary>
+    static float Grade(Vehicle v)
+    {
+        if (v.Towing is null) return v.Forward.Y;
+
+        float rise = 0, mass = 0;
+        foreach (var one in new Train(v)) (rise, mass) = (rise + one.Forward.Y * one.Mass, mass + one.Mass);
+        return rise / mass;
+    }
 }

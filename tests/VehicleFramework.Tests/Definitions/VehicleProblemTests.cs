@@ -23,6 +23,7 @@ public class VehicleProblemTests
     static VehicleDefinition Car => TestVehicles.Car();
     static VehicleDefinition Armed => Car with { Slots = [GunSlot], Weapons = [Mount("gun")] };
     static VehicleDefinition Boat => TestVehicles.Boat();
+    static VehicleDefinition Wagon => Simulation.TestTrailers.WagonDefinition;
     static VehicleDefinition Platform => Simulation.DeckLevelTests.PlatformDefinition;
 
     /// <summary>
@@ -81,6 +82,17 @@ public class VehicleProblemTests
         { "a steam engine that burns fuel", "fuel", SteamCar with { Burn = 5 } },
         { "a chassis' own water", "components", SteamCar with { WaterCapacity = 10 } },
         { "motors of more than the vehicle's power", "power", Car with { Wheels = [.. Car.Wheels.Select(w => w with { Driven = true, Watts = Car.Power.Watts })] } },
+
+        { "a boat with a hitch", "ground", Boat with { Hitch = new HitchDefinition(new Vector3(0, 0, -30)) } },
+        { "a hitch ahead of the middle", "hitch", Car with { Hitch = new HitchDefinition(new Vector3(0, -2, 15)) } },
+        { "a drawbar whose eye lies behind its pivot", "eye", Wagon with { Drawbar = Wagon.Drawbar! with { Eye = new Vector3(0, -4, 10) } } },
+        { "a drawbar at the back", "pivot", Wagon with { Drawbar = Wagon.Drawbar! with { Pivot = new Vector3(0, -4, -16) } } },
+        { "a drawbar that steers wheels that don't", "steer", Wagon with { Wheels = [.. Wagon.Wheels.Select(w => w with { Steers = false })] } },
+        { "a wheel that folds on a vehicle nothing tows", "fold", Car with { Wheels = [.. Car.Wheels, Car.Wheels[0] with { Mount = new Vector3(0, -3, 11), Steers = false, Folds = 2 }] } },
+        { "a trailer with a driver's seat", "driver", Wagon with { Seats = [TestVehicles.Driver()] } },
+        { "a trailer that drives a wheel", "drive", Wagon with { Wheels = [.. Wagon.Wheels.Select(w => w with { Driven = !w.Steers })] } },
+        { "a boat without a drive", "drive", Boat with { Power = VehiclePower.None, Seats = [] } },
+        { "a trailer with a gun for its driver", "driver", Wagon with { Slots = [GunSlot], Weapons = [Mount("gun")] } },
     };
 
     [Theory]
@@ -100,6 +112,8 @@ public class VehicleProblemTests
                 Mounts = [new VehicleMount(new Vector3(-7, 0, 0), 0)],
             } },
         { "a bow ramp and no deck", Boat with { Ramp = new RampDefinition(new Vector3(0, 1, 30), 8, 6) { AtFront = true } } },
+        { "a trailer nobody rides on and without a hitch", Wagon with { Seats = [], Hitch = null } },
+        { "a car that can be towed", Car with { Drawbar = new DrawbarDefinition(new Vector3(0, -2, 11), new Vector3(0, -2, 20)) } },
         { "an electric one sold without a motor", ElectricCar with { Slots = [.. ElectricCar.Slots.Select(s => s with { Stock = s.Id == RearSlot ? null : s.Stock })] } },
     };
 

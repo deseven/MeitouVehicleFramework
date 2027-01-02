@@ -221,6 +221,46 @@ public class GroundPathTests
         Assert.True(found.Points[1].X > from.X, $"it left the patch toward its middle, to {found.Points[1]}");
     }
 
+    /// <summary>
+    /// One that can't back out of a bend, heading +x: to wherever it is sent it sets off ahead and gets round every bend of its way in one go, clear of the walls,
+    /// where another's way turns on the spot somewhere.
+    /// </summary>
+    [Fact]
+    public void AWayInOneGoHasNoBendTighterThanItsCircle()
+    {
+        const float circle = 90;
+        var map = MapOf(WithWall);
+        bool tighter = false;
+        foreach (var to in new[] { At(500, 0), At(400, 130), At(-200, 40), At(-100, -300), At(60, 150), At(450, -350) })
+        {
+            var ask = Ask(At(0, 0), to) with { Turn = circle };
+            var found = GroundPaths.Find(map, ask with { InOneGo = true });
+            Assert.True(found.Reached, $"no way to {to}");
+            Assert.True(SyntheticWorld.Flat(found.Points[^1], to) <= 2 * GroundMap.Cell, $"it ends at {found.Points[^1]}, not {to}");
+            Assert.True(found.Points[1].X > MathF.Abs(found.Points[1].Z), $"it sets off to {found.Points[1]}");
+            Assert.Null(SyntheticWorld.TooTight(found.Points, 0.8f * circle));
+            Assert.All(SyntheticWorld.Samples(found.Points, 2), p => Assert.False(InWall(p.X, p.Z) || InRing(p.X, p.Z), $"{p} is in a wall"));
+            tighter |= SyntheticWorld.TooTight(GroundPaths.Find(map, ask).Points, 0.5f * circle) is not null;
+        }
+
+        Assert.True(tighter);
+    }
+
+    /// <summary>
+    /// Its nose in the closed end of a lane too narrow to turn in: no way in one go, and the same as another's where any will do.
+    /// </summary>
+    [Fact]
+    public void OutOfADeadEndThereIsNoWayInOneGo()
+    {
+        var map = MapOf((x, z) => x is > -400 and < 60 && MathF.Abs(z) is > 50 and < 80 || x is >= 30 and < 60 && MathF.Abs(z) < 80 ? WallTop : Land);
+        var ask = Ask(At(-40, 0), At(-600, 0)) with { Turn = 90 };
+        var any = GroundPaths.Find(map, ask);
+
+        Assert.True(any.Reached);
+        Assert.Empty(GroundPaths.Find(map, ask with { InOneGo = true }).Points);
+        Assert.Equal(any.Points, GroundPaths.Find(map, ask with { InOneGo = true, OrAny = true }).Points);
+    }
+
     static IEnumerable<Vector2> Legs(IReadOnlyList<Vector3> points)
     {
         for (int i = 1; i < points.Count; i++)

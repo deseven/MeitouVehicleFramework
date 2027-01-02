@@ -55,6 +55,23 @@ public class TurningRoundTests
         Assert.True(v.Route.Swing > 0);
     }
 
+    /// <summary>
+    /// With a trailer it never turns in points: it drives straight on until its loop leads to the point, and loops to any other at once.
+    /// </summary>
+    [Fact]
+    public void WithATrailerItDrivesOnUntilItsLoopReachesThePoint()
+    {
+        using var sim = TestTrailers.World();
+        var (v, _, _) = TestTrailers.Train(sim, TestTrailers.Lorry, TestTrailers.Wagon);
+        v.Route.Set(v.Position + new Vector3(0, 0, Far));
+        foreach (var (ahead, right, runs) in new[] { (-0.1f, 0.5f, true), (-0.4f, -0.6f, true), (-2, 3, false), (0.5f, 0.3f, false) })
+        {
+            float angle = Place(v, ahead, right);
+            Assert.False(TurningRound.Swings(v, v.Route, angle, Far, Flat()));
+            Assert.Equal(runs, TurningRound.RunsOn(v, v.Route, angle, Flat()));
+        }
+    }
+
     [Fact]
     public void ItsBackingLegGoesOnWhileThePointIsStillInsideTheLoop()
     {

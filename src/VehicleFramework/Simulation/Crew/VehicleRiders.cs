@@ -56,7 +56,7 @@ internal static class VehicleRiders
 
     /// <summary>
     /// A bolt about to land (<see cref="Meitou.Simulation.Combat.ICombatHitFilter"/>) on somebody aboard the same vehicle as its shooter (seated
-    /// or on its deck), or a vehicle of its group (<see cref="VehicleCombat.Together"/>), that was not aimed at them flies on: a carried turret's
+    /// or on its deck), another of its train or a vehicle of its group (<see cref="VehicleCombat.Together"/>), that was not aimed at them flies on: a carried turret's
     /// muzzle sits among the other seats, and a bolt's deviation put it into a neighbour's body. An aimed one (an enemy boarder) lands, and so does one into an ally on foot, as in the game.
     /// </summary>
     public static void Crossfire(World world, ref Meitou.Simulation.Combat.PendingHit hit)
@@ -67,7 +67,7 @@ internal static class VehicleRiders
         if (!table.TryResolveNext(hit.Attacker, out int a) || !table.TryResolveNext(hit.Victim, out int d)) return;
         if (Aboard(table.Cold(a)) is not { } shooter || Aboard(table.Cold(d)) is not { } struck) return;
         if (shooter == struck || world.SystemOf<VehicleSystem>() is { } vehicles && vehicles.Find(shooter) is { } from && vehicles.Find(struck) is { } to
-            && VehicleCombat.Together(from, to)) hit.Cancelled = true;
+            && (from.Head == to.Head || VehicleCombat.Together(from, to))) hit.Cancelled = true;
     }
 
     static VehicleId? Aboard(CharacterCold? cold) => cold?.Riding?.Vehicle ?? cold?.Deck?.Vehicle;

@@ -9,6 +9,12 @@ namespace VehicleFramework.Display;
 static class VehicleTexts
 {
     /// <summary>
+    /// The name of vehicle <paramref name="id"/> of <paramref name="vehicles"/> (null: it is none of them).
+    /// </summary>
+    internal static string? Name(IEnumerable<VehicleSnapshot> vehicles, VehicleId? id) =>
+        vehicles.FirstOrDefault(v => v.Id == id)?.Definition is { } d ? d.Text(d.Name) : null;
+
+    /// <summary>
     /// The health <paramref name="v"/> has left of all of it, and whether it is broken.
     /// </summary>
     internal static string Condition(VehicleSnapshot v)
@@ -16,6 +22,17 @@ static class VehicleTexts
         string health = Whole(v.Health * v.Definition.Health), most = Whole(v.Definition.Health);
         return v.Broken ? Texts.Tr("{1} of {2}, broken", health, most) : Texts.Tr("{1} of {2}", health, most);
     }
+
+    /// <summary>
+    /// What a store of <paramref name="pool"/> holds, by name.
+    /// </summary>
+    internal static string Store(FuelPool pool) => pool switch
+    {
+        FuelPool.Water => Texts.Tr("Water"),
+        FuelPool.Carbon => Texts.Tr("Carbon"),
+        FuelPool.Battery => Texts.Tr("Charge"),
+        _ => Texts.Tr("Fuel"),
+    };
 
     /// <summary>
     /// What a store of <paramref name="pool"/> holds now and full, in that kind's measure.

@@ -247,6 +247,11 @@ internal sealed class VehicleRoute
     /// </summary>
     public int Retries;
     /// <summary>
+    /// How often its way round another vehicle was asked for from about one spot (<see cref="StuckWatch.Round"/>), and that spot.
+    /// </summary>
+    public float Detours;
+    public Vector2 DetourAt;
+    /// <summary>
     /// Seconds left of backing off after getting stuck, at most, how far it has still to go for it (units), and the throttle's sign
     /// meanwhile (1 ahead, -1 back).
     /// </summary>
@@ -329,7 +334,7 @@ internal sealed class VehicleRoute
     /// Sets a new goal (null: none) and drops the old path, the order's stages and everything the driver kept for them: a new field is set
     /// back here. Kept: what counts over orders (<see cref="SinceAsk"/>, <see cref="SinceOrder"/>), <see cref="Failure"/>, which its reader
     /// clears, what means something only beside a field set back here (<see cref="SwingLeft"/>, <see cref="EscapeLeft"/>,
-    /// <see cref="NearTarget"/>) and the trace's.
+    /// <see cref="DetourAt"/>, <see cref="NearTarget"/>) and the trace's.
     /// </summary>
     public void Set(Vector3? goal)
     {
@@ -342,7 +347,7 @@ internal sealed class VehicleRoute
         (Trailing, Lying) = (false, false);
         (Nearest, NoCloser, CameIn, Best, SinceBest) = (float.MaxValue, 0, false, float.MaxValue, 0);
         (Backing, Backed, Swing, Stall) = (false, 0, 0, 0);
-        (Stuck, StuckAt, Retries, Reversing, Escape, Blocked) = (0, null, 0, 0, -1, null);
+        (Stuck, StuckAt, Retries, Detours, Reversing, Escape, Blocked) = (0, null, 0, 0, 0, -1, null);
         Blocks.Clear();
         (Helm, Heading, Correcting, TurnSide) = (null, null, false, 0);
         (Grounded, Refloat, RefloatWay, RefloatSide, GroundedAt, Groundings) = (0, 0, 0, 0, null, 0);

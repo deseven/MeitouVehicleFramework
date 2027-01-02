@@ -79,8 +79,8 @@ internal static class VehicleCharging
         }
 
         v.Plug = new PlugState { Asked = Asks(v) };
-        system.Orders.Moves.Withdraw(v);
-        v.Route.Set(null);
+        system.Orders.Moves.Withdraw(v.Head);
+        v.Head.Route.Set(null);
     }
 
     /// <summary>

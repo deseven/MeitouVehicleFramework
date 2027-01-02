@@ -76,6 +76,14 @@ internal static class ColumnExits
     }
 
     /// <summary>
+    /// The same for every body of <paramref name="train"/>.
+    /// </summary>
+    public static void Discs(Train train, List<Disc> into)
+    {
+        foreach (var v in train) Discs(Body.Of(v), into);
+    }
+
+    /// <summary>
     /// How far <paramref name="body"/>'s nearest disc is from the nearest of <paramref name="blocks"/>, past both radii (units; negative: they
     /// overlap; <see cref="float.MaxValue"/> with none).
     /// </summary>
@@ -92,6 +100,17 @@ internal static class ColumnExits
     }
 
     /// <summary>
+    /// The same for the nearest body of <paramref name="train"/>.
+    /// </summary>
+    public static float Gap(Train train, IReadOnlyList<Disc> blocks)
+    {
+        float gap = float.MaxValue;
+        foreach (var v in train) gap = MathF.Min(gap, Gap(Body.Of(v), blocks));
+
+        return gap;
+    }
+
+    /// <summary>
     /// The shortest way out for <paramref name="body"/> (turning on <paramref name="turning"/>, its tightest turning circle; 0: on the spot)
     /// toward <paramref name="way"/> (unit) until its middle is <paramref name="front"/> along it (plus <see cref="Beyond"/>): each straight
     /// backing of <see cref="Backs"/>, each lead of <see cref="Leads"/>, each side, its swept body clear of <paramref name="blocks"/> and on
@@ -102,16 +121,18 @@ internal static class ColumnExits
 
     /// <summary>
     /// As <see cref="Find(Body, float, Vector2, float, IReadOnlyList{Disc}, Func{Vector2, bool}?)"/>, with how many of the ways tried met a
-    /// body and how many bad ground (for the trace).
+    /// body and how many bad ground (for the trace). One that can't back (<paramref name="backs"/>) tries only the ways straight ahead.
     /// </summary>
     public static Way? Find(Body body, float turning, Vector2 way, float front, IReadOnlyList<Disc> blocks, Func<Vector2, bool>? open,
-        out int bodies, out int ground)
+        out int bodies, out int ground, bool backs = true)
     {
         (bodies, ground) = (0, 0);
         var room = Room(body, blocks);
         Way? best = null;
         foreach (float back in Backs)
         {
+            if (back > 0 && !backs) break;
+
             var backing = new List<(Vector2, Vector2)>();
             for (float d = 0; d <= back * body.Length; d += Step) backing.Add((body.At - body.Forward * d, body.Forward));
             var from = body with { At = body.At - body.Forward * (back * body.Length) };

@@ -111,6 +111,7 @@ There is no way yet to build or buy a vehicle in play: for now they come from th
 | [Fuel, steam and electricity](docs/fuel-steam-and-electricity.md) | What an engine runs on: fuel, a steam engine's water and carbon, an electric one's batteries; the electricity aboard. |
 | [Weapons](docs/weapons.md) | Turrets and guns, who works them, ammunition. |
 | [Weapons of your own](docs/own-weapons.md) | Weapon behaviour in code, shells, choosing targets. |
+| [Trailers](docs/trailers.md) | Hitches and drawbars, trailers with one axle or with a front axle that turns, trains. |
 | [Hulls](docs/hulls.md) | Boats and ships, their screws, thrusters and anchors. |
 | [Walkers](docs/walkers.md) | Machines on legs (experimental). |
 | [Aircraft](docs/aircraft.md) | Helicopters and airships. |

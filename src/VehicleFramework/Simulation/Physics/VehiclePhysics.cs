@@ -117,9 +117,9 @@ internal sealed class VehiclePhysics : IDisposable
     ref VehicleContacts Callbacks => ref ((NarrowPhase<VehicleContacts>)Simulation.NarrowPhase).Callbacks;
 
     /// <summary>
-    /// What vehicle <paramref name="owner"/>'s looks meet.
+    /// What vehicle <paramref name="owner"/>'s looks meet, past the vehicles of <paramref name="but"/>.
     /// </summary>
-    SceneFilter For(int owner) => new(_tags, owner, _through.Contains(owner) ? Tiles.Trees : null);
+    SceneFilter For(int owner, IReadOnlySet<int>? but = null) => new(_tags, owner, _through.Contains(owner) ? Tiles.Trees : null, but);
 
     /// <summary>
     /// Gives the body <paramref name="handle"/> the shape of <paramref name="definition"/> (other components changed its
@@ -351,6 +351,22 @@ internal sealed class VehiclePhysics : IDisposable
     }
 
     /// <summary>
+    /// Whether a box of half size <paramref name="half"/> at <paramref name="pose"/> is in something that stands on the ground, which itself doesn't count:
+    /// a building, a plant, a rock or a vehicle, but vehicle <paramref name="owner"/> and those of <paramref name="but"/>.
+    /// </summary>
+    public bool Blocked(Vector3 half, RigidPose pose, int owner, IReadOnlySet<int> but)
+    {
+        var sweep = new BlockSweep { Filter = For(owner, but), Tiles = Tiles };
+        Simulation.Sweep(new Box(half.X * 2, half.Y * 2, half.Z * 2), pose, new BodyVelocity(Vector3.UnitY), LookLength, Pool, ref sweep);
+        return sweep.Hit;
+    }
+
+    /// <summary>
+    /// How far a box is moved to find what it is in (units): the scene is only asked by sweeps.
+    /// </summary>
+    const float LookLength = 0.01f;
+
+    /// <summary>
     /// Sets the vehicle carrying <paramref name="body"/> on its deck (its id's value; 0: none).
     /// </summary>
     public void SetCarrier(BodyHandle body, int carrier) => _tags[body].Carrier = carrier;
@@ -386,13 +402,13 @@ internal sealed class VehiclePhysics : IDisposable
     const float TopOver = 2000, TopUnder = 1500;
 
     /// <summary>
-    /// What lies topmost at (<paramref name="x"/>, <paramref name="z"/>) for vehicle <paramref name="owner"/> (not its own bodies): the
-    /// first thing a ray straight down from well over <paramref name="nearY"/> meets; null where nothing is in the scene (the ground
-    /// there is not built yet).
+    /// What lies topmost at (<paramref name="x"/>, <paramref name="z"/>) for vehicle <paramref name="owner"/> (not its own bodies, nor those of the
+    /// vehicles <paramref name="but"/>): the first thing a ray straight down from well over <paramref name="nearY"/> meets; null where nothing is in the
+    /// scene (the ground there is not built yet).
     /// </summary>
-    public TopHit? Top(float x, float z, float nearY, int owner)
+    public TopHit? Top(float x, float z, float nearY, int owner, IReadOnlySet<int>? but = null)
     {
-        var ray = new TopRay { Filter = For(owner), T = float.MaxValue };
+        var ray = new TopRay { Filter = For(owner, but), T = float.MaxValue };
         Simulation.RayCast(new Vector3(x, nearY + TopOver, z), -Vector3.UnitY, TopOver + TopUnder, ref ray);
         if (ray.T == float.MaxValue) return null;
 
@@ -409,18 +425,18 @@ internal sealed class VehiclePhysics : IDisposable
     /// What vehicle <paramref name="owner"/> stands on at (<paramref name="x"/>, <paramref name="z"/>), being about
     /// <paramref name="nearY"/> high: the topmost thing, or under a roof (an overhang, an arch: something over
     /// <paramref name="nearY"/> with its underside over it too) what lies under that. Ground that simply stands higher has no
-    /// underside to look up at, and stays the topmost.
+    /// underside to look up at, and stays the topmost. The vehicles of <paramref name="but"/> are passed over as its own bodies are.
     /// </summary>
-    public TopHit? Floor(float x, float z, float nearY, int owner)
+    public TopHit? Floor(float x, float z, float nearY, int owner, IReadOnlySet<int>? but = null)
     {
-        if (Top(x, z, nearY, owner) is not { } top) return null;
+        if (Top(x, z, nearY, owner, but) is not { } top) return null;
         if (top.Y <= nearY) return top;
 
-        var up = new TopRay { Filter = For(owner), T = float.MaxValue };
+        var up = new TopRay { Filter = For(owner, but), T = float.MaxValue };
         Simulation.RayCast(new Vector3(x, nearY, z), Vector3.UnitY, top.Y - nearY, ref up);
         if (up.T == float.MaxValue) return top;
 
-        var down = new TopRay { Filter = For(owner), T = float.MaxValue };
+        var down = new TopRay { Filter = For(owner, but), T = float.MaxValue };
         Simulation.RayCast(new Vector3(x, nearY, z), -Vector3.UnitY, TopUnder, ref down);
         return down.T == float.MaxValue ? top : Met(down, nearY - down.T);
     }

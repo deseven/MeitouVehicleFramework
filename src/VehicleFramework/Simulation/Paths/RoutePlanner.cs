@@ -34,12 +34,12 @@ internal static class RoutePlanner
         /// water ends.
         /// </summary>
         public GroundPaths.Ask Near(Vector3 from, Vector2 forward, Vector3 target) =>
-            new(from, forward, target, true, null, HalfWidth, Circle, Blocks) { Climb = Climb, Roads = Roads, Tilt = Tilt };
+            new(from, forward, target, true, null, HalfWidth, Circle, Blocks) { Climb = Climb, Roads = Roads, Tilt = Tilt, InOneGo = InOneGo, OrAny = OrAny };
 
         /// <summary>
         /// The near searches that drive a far search's way ahead.
         /// </summary>
-        public FarCheck.Ask Far() => new(HalfWidth, Blocks, Climb) { Roads = Roads, Tilt = Tilt, Turn = Circle };
+        public FarCheck.Ask Far() => new(HalfWidth, Blocks, Climb) { Roads = Roads, Tilt = Tilt, Turn = Circle, InOneGo = InOneGo, OrAny = OrAny };
 
         /// <summary>
         /// The vehicle's top speed (units per second) and its body's length (units): what a plan's driving time is worked out with.
@@ -54,6 +54,11 @@ internal static class RoutePlanner
         /// The radius of the vehicle's tightest turn (units): the way's turns are ones it drives.
         /// </summary>
         public float Circle { get; init; }
+        /// <summary>
+        /// Whether the way has no bend tighter than that (<see cref="GroundPaths.Ask.InOneGo"/>), or no more of them than it takes (<see cref="GroundPaths.Ask.OrAny"/>).
+        /// </summary>
+        public bool InOneGo { get; init; }
+        public bool OrAny { get; init; }
         /// <summary>
         /// The spots the others sent with it go to (each its own): no place for its end (<see cref="GoalFit"/>).
         /// </summary>
@@ -237,6 +242,13 @@ internal static class RoutePlanner
         log.Add(moved);
         log.AddRange(ways);
         log.Add($"taken: candidate {best} of {plans.Length}, {workers} workers, {Driving} driving ahead at once");
+        // Better a way with a bend that may stop it than none at all.
+        if (best < 0 && ask is { InOneGo: true, OrAny: false } && !Late() && !outer())
+        {
+            var any = Find(world, coarse, fine, ask with { Goal = given, OrAny = true, Limit = limit - (float)Stopwatch.GetElapsedTime(began).TotalSeconds }, outer, wait, workers, progress);
+            return any with { Log = [.. log, "no way with every bend in one go", .. any.Log], Millis = Stopwatch.GetElapsedTime(began).TotalMilliseconds };
+        }
+
         progress?.Finish(best, best >= 0 ? plans[best]!.Points : []);
         if (best >= 0 && ask.Water is not null) progress?.MoveGoal(plans[best]!.Points[^1]);
         if (best >= 0) return plans[best]! with { Log = log, Millis = millis };

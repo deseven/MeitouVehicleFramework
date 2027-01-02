@@ -82,13 +82,13 @@ internal static class PathPursuit
     }
 
     /// <summary>
-    /// The aim brought nearer along the path until the body's width passes clear of closed ground on the straight line to it (pure pursuit
-    /// cuts a path's corners, and the line to a far aim crossed the rock the path went round); no nearer than half the body's length.
+    /// The aim brought nearer along the path until the vehicle, with what it tows, passes clear of closed ground on the straight line to it (pure
+    /// pursuit cuts a path's corners, and the line to a far aim crossed the rock the path went round); no nearer than half the body's length.
     /// </summary>
     internal static Vector2 ClearAim(Vehicle v, VehicleRoute route, GroundMap map, Vector2 at, Vector2 aim)
     {
-        float reach = Vector2.Distance(at, aim), least = v.Definition.Size.Z / 2;
-        for (int k = 0; k < ClearTries && reach > least && !Clear(map, at, aim, v.Definition.HalfWidth); k++)
+        float reach = Vector2.Distance(at, aim), least = v.Definition.Size.Z / 2, half = TrainShape.HalfWidth(v);
+        for (int k = 0; k < ClearTries && reach > least && !Clear(map, at, aim, half); k++)
         {
             reach = MathF.Max(least, reach * ClearShrink);
             aim = Aim(route.Path, route.Next, at, reach);
@@ -101,7 +101,7 @@ internal static class PathPursuit
     /// Whether a band <paramref name="half"/> wide each side of the line from <paramref name="a"/> to <paramref name="b"/> crosses no closed cell
     /// (cells not worked out yet count as open, and sheer ones beside the line, <see cref="GroundMap.CellAt"/>).
     /// </summary>
-    static bool Clear(GroundMap map, Vector2 a, Vector2 b, float half)
+    internal static bool Clear(GroundMap map, Vector2 a, Vector2 b, float half)
     {
         var along = b - a;
         float length = along.Length();

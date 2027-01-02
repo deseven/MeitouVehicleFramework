@@ -54,8 +54,34 @@ internal sealed class VehicleSpots(VehicleSystem vehicles)
         }
 
         // One without wheels (a required component missing) lies on its body; a walker stands on its feet.
-        return at with { Y = ground + (d.Walker is not null || d.Wheels.Count == 0 ? VehicleFitting.Stance(d) : d.Wheels[0].Radius + d.Wheels[0].Travel * 0.5f - d.Wheels[0].Mount.Y) };
+        return at with { Y = ground + (d.Walker is not null || d.Wheels.Count == 0 ? VehicleFitting.Stance(d) : Rests(d.Wheels[0])) };
     }
+
+    /// <summary>
+    /// How a vehicle of <paramref name="d"/> headed <paramref name="yaw"/> is put down with its origin at <paramref name="at"/> (<see cref="Origin"/>): level,
+    /// to settle by itself. A trailer is put as the ground lies under its wheels: level on a slope, one lay on its nose with its jack buried, and a light
+    /// one with springs for its load jumped and turned over.
+    /// </summary>
+    internal static (Vector3 Origin, Quaternion Turn) Put(World world, VehicleDefinition d, Vector3 at, float yaw)
+    {
+        var level = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
+        if (d.Drawbar is null) return (at, level);
+
+        var ground = new GroundPlane();
+        foreach (var wheel in d.Wheels)
+        {
+            var mount = at + Vector3.Transform(wheel.Mount, level);
+            ground.Add(new Vector2(wheel.Mount.X, wheel.Mount.Z), world.Walkability.GroundHeight(mount.X, mount.Z, at.Y) + Rests(wheel) - at.Y);
+        }
+
+        var (grade, height, _) = ground.Fit(Vector2.Zero, 0);
+        return (at + new Vector3(0, height, 0), BodySpace.Turned(yaw, MathF.Atan(grade.Y), MathF.Atan(grade.X)));
+    }
+
+    /// <summary>
+    /// How high the origin is over the ground under <paramref name="wheel"/>, which rests at the middle of its travel (units).
+    /// </summary>
+    static float Rests(WheelDefinition wheel) => wheel.Radius + wheel.Travel * 0.5f - wheel.Mount.Y;
 
     /// <summary>
     /// Where <paramref name="v"/>'s origin goes on the nearest spot round it that it can stand or float on, clear of every collision and of the

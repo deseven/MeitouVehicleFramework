@@ -267,7 +267,13 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
         if (command is StopCommand) TakeBack(world, v, seat.Seat);
 
         bool steering = command is MoveOrder or StopCommand;
-        bool led = steering && who.Any(v.DrivenBy);   // one who drives it is told the same: the others stay as they are
+        bool led = steering && who.Any(v.Head.DrivenBy);   // one who drives it, or its train, is told the same: the others stay as they are
+        if (led && v.Towed)
+        {
+            driven.Add(id);
+            return;
+        }
+
         if (drives && command is MoveOrder && Refusal(v) is { } why) Refuse(world, v, why);   // it goes nowhere, and its driver keeps the seat
         else if (drives && command is MoveOrder onto && VehicleDeckRoutes.OwnDeck(v, onto.Target) && v.PlayerMove is not { Direct: true })
         {
@@ -331,9 +337,15 @@ internal sealed class VehicleOrders(VehicleSystem vehicles)
     /// <summary>
     /// Why <paramref name="v"/>, which is <see cref="Vehicle.Tied"/>, takes no move order, as the player is told.
     /// </summary>
-    internal static string TiedText(Vehicle v) => VehicleAnchors.Holding(v)
-        ? Texts.Tr("{1} lies at anchor: weigh the anchor first.", v.Definition.Text(v.Definition.Name))
-        : Texts.Tr("{1} is plugged in: unplug it first.", v.Definition.Text(v.Definition.Name));
+    internal static string TiedText(Vehicle v)
+    {
+        string name = v.Definition.Text(v.Definition.Name);
+        if (VehicleAnchors.Holding(v)) return Texts.Tr("{1} lies at anchor: weigh the anchor first.", name);
+        if (v.Coupling is { Ahead.Definition: var ahead }) return Texts.Tr("{1} is attached to {2}: detach it first.", name, ahead.Text(ahead.Name));
+
+        var plugged = (v.PluggedIn ?? v).Definition;
+        return Texts.Tr("{1} is plugged in: unplug it first.", plugged.Text(plugged.Name));
+    }
 
     /// <summary>
     /// Tells the player why <paramref name="v"/> takes no move order: once for all those of a button held down.

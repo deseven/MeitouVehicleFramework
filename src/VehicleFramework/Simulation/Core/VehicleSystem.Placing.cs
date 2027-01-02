@@ -15,12 +15,30 @@ public sealed partial class VehicleSystem
     /// Recovers a vehicle that may be (<see cref="Recoverable"/>): set upright, facing its heading, on the nearest level spot round it
     /// (a hull on the nearest water deep enough), still and with its goal dropped; a tilted one's riders stay seated. Nothing happens when
     /// it may not be or no spot is near. With <see cref="RecoverVehicle.At"/> any vehicle is put on the nearest spot round that point
-    /// instead, and whoever stands on it is left where they stand.
+    /// instead, and whoever stands on it is left where they stand. A train is moved as one; without a point the foremost of it that lies is set up, a towed one
+    /// at the hitch it hangs on, and those behind it with it.
     /// </summary>
     void Recover(World world, Vehicle v, Vector3? at)
     {
+        if (at is not null) v = v.Head;
+        else if (!Recoverable(world, v)) return;
+        else
+        {
+            foreach (var one in v.Train)
+                if (Recoverable(world, one))
+                {
+                    v = one;
+                    break;
+                }
+
+            if (v.Coupling is { } coupling)
+            {
+                coupling.Astray = true;
+                return;
+            }
+        }
+
         var d = v.Definition;
-        if (at is null && !Recoverable(world, v)) return;
         // A hull that touches the ground or lies capsized goes onto the nearest water deep enough for it, upright.
         if (at is null && d.Medium == VehicleMedium.Water) at = v.Position;
 
@@ -33,7 +51,8 @@ public sealed partial class VehicleSystem
         }
 
         if (at is not null) VehicleDecks.LeaveAll(world, v);
-        Place(v, new PlaceVehicle(v.Id, origin, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw)) { Tick = world.Tick });
+        var (put, turn) = VehicleSpots.Put(world, d, origin, yaw);
+        Place(v, new PlaceVehicle(v.Id, put, turn) { Tick = world.Tick });
         v.Route.Set(null);
     }
 
@@ -46,7 +65,7 @@ public sealed partial class VehicleSystem
     {
         var environment = _environment!;
         if (v.RoomChecked == environment.Generation || v.RoomChecked is not null && v.GroundSpeed > MovingSpeed) return;
-        if (v.Destroyed || v.Airborne || v.Carrier is not null || v.Tilt is not null || v.Under != 0) return;
+        if (v.Destroyed || v.Airborne || v.Carrier is not null || v.Tilt is not null || v.Under != 0 || v.Coupling is { Move: not null }) return;
         if (!_physics!.Tiles.Covered(v.Position, SceneNeeded(v))) return;
 
         v.RoomChecked = environment.Generation;
@@ -61,6 +80,8 @@ public sealed partial class VehicleSystem
             return;
         }
 
+        Couplings.Uncouple(world, v);
+        (origin, turn) = VehicleSpots.Put(world, v.Definition, origin, yaw);
         Place(v, new PlaceVehicle(v.Id, origin, turn) { Tick = world.Tick });
         v.RoomChecked = environment.Generation;
         Console.Error.WriteLine($"vehicles  vehicle {v.Id.Value} was stuck in a rock or a tree at {from}: put at {origin}");
@@ -77,7 +98,7 @@ public sealed partial class VehicleSystem
 
     /// <summary>
     /// Sets vehicle <paramref name="v"/>'s body where <paramref name="place"/> puts it, moving as it says (a held body let go first, so it moves;
-    /// its anchors back in their places at once; serial phases).
+    /// its anchors back in their places at once; serial phases). Those it tows are put at its hitch there in the next step.
     /// </summary>
     void Place(Vehicle v, PlaceVehicle place)
     {
@@ -86,6 +107,9 @@ public sealed partial class VehicleSystem
         var rotation = Quaternion.Normalize(place.Rotation);
         VehicleAnchors.Stow(v);
         VehicleLoads.LetGo(_physics!, v);
+        CouplingJoints.Drop(_physics!, v);
+        if (v.Coupling is { } coupling) coupling.Astray = true;
+        if (v.Towing?.Coupling is { } behind) behind.Astray = true;
         Hold(v, false);
         var body = _physics!.Simulation.Bodies[v.Body];
         body.Pose = new BepuPhysics.RigidPose(place.Position + Vector3.Transform(v.Definition.CentreOfMass, rotation), rotation);
@@ -102,13 +126,14 @@ public sealed partial class VehicleSystem
     }
 
     /// <summary>
-    /// Changes the velocity of <paramref name="v"/>'s body by <paramref name="velocity"/> (a held body let go first; serial phases).
+    /// Changes the velocity of <paramref name="v"/>'s body by <paramref name="velocity"/> (a held body let go first, with those coupled to it; serial
+    /// phases).
     /// </summary>
     void Shove(Vehicle v, Vector3 velocity, Vector3? at = null)
     {
         if (!float.IsFinite(velocity.LengthSquared()) || at is { } hit && !float.IsFinite(hit.LengthSquared())) return;
 
-        Hold(v, false);
+        foreach (var one in v.Train) Hold(one, false);
         var body = _physics!.Simulation.Bodies[v.Body];
         if (at is { } point && !body.Kinematic) HullInertia.Strike(v, body, velocity * v.Mass, point - body.Pose.Position);
         else body.Velocity.Linear += velocity;

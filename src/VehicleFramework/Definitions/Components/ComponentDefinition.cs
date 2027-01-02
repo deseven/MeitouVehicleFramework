@@ -174,8 +174,8 @@ public sealed record ComponentDefinition(string Id)
     /// a slot of the vehicle too (<see cref="SlotDefinition.Fitted"/>), shown beside its own and kept in the vehicle's components
     /// inventory; what lies there goes out beside the vehicle when this component is taken out, and stays when another that takes
     /// it replaces this one. Such a slot is never required and has no stock component; what is fitted there has no slots of its
-    /// own. A fitting gives the vehicle only what <see cref="Tune"/> makes of this component with it and its own
-    /// <see cref="Apply"/> (after this one's).
+    /// own. A fitting gives the vehicle only what <see cref="Tune"/> makes of this component with it, its own
+    /// <see cref="Apply"/> (after this one's) and what it holds (<see cref="Holds"/>), a store of the vehicle's as any other.
     /// </summary>
     public IReadOnlyList<SlotDefinition> Slots { get; init; } = [];
     /// <summary>

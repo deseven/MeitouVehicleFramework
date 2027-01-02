@@ -1,5 +1,5 @@
 # Ground vehicles
-How a vehicle on wheels or tracks is powered, stands, steers and drives. The buggy in [USING_FRAMEWORK.md](../USING_FRAMEWORK.md) is the simplest one; this page is about the choices beyond it. Machines on legs have a [page of their own](walkers.md).
+How a vehicle on wheels or tracks is powered, stands, steers and drives. The buggy in [USING_FRAMEWORK.md](../USING_FRAMEWORK.md) is the simplest one; this page is about the choices beyond it. [Trailers](trailers.md) and [machines on legs](walkers.md) have pages of their own.
 
 ## Power and top speed
 How fast a vehicle goes is an outcome: its power against its weight, the ground's rolling and what resists it at speed. There are two ways to describe it.
@@ -17,7 +17,7 @@ Backwards it goes at `BackShare` of its `TopSpeed` at most. Left out, that is wh
 | `Mount`, `Radius` | Where the suspension is fixed to the body, and the wheel's size. |
 | `Travel`, `Rest` | How far the wheel moves under its mount, and how far into that the spring is pressed at rest. |
 | `Frequency`, `Damping` | How stiff the spring is and how soon it settles. |
-| `Steers`, `Driven` | What the wheel does. At least one must be driven. |
+| `Steers`, `Driven` | What the wheel does. At least one must be driven, unless the vehicle has no drive at all. |
 | `Watts` | The power of a [motor](fuel-steam-and-electricity.md#motors-and-batteries) of its own. The other driven wheels share the rest of the vehicle's. |
 | `Grip` | A factor on the ground's grip. |
 | `Share` | How much of the weight it carries beside the others. |

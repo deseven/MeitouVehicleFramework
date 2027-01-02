@@ -96,6 +96,12 @@ internal static class VehicleDynamics
             if (definition.Wheels[i].Steers != steering) continue;
 
             ref var state = ref v.Wheels[i];
+            if (definition.Wheels[i].Folds > 0 && v.Towed)
+            {
+                (state.Compression, state.Grounded, state.Spinning, state.SpinRate, state.Forces) = (0, false, false, 0, default);
+                continue;
+            }
+
             Steer(ref state, definition.Wheels[i], definition.MaxSteer, lockAt, input.Steer, trail, dt);
             contacts[i] = Contact(physics, ground, frame, v, definition.Wheels[i], ref state, definition.Wheels[i].Share / shares, dt);
             if (contacts[i] is null) FreeSpin(ref state, definition, definition.Wheels[i], input, dt);
@@ -232,7 +238,7 @@ internal static class VehicleDynamics
         float part, float dt)
     {
         var definition = v.Definition;
-        var mount = frame.World(wheel.Mount);
+        var mount = frame.World(definition.MountOf(wheel, state.Steer));
         float lift = wheel.Radius;
         var axle = frame.Pose.Orientation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, state.Steer) * AxleTurn;
         // As wide as its tread, not as it is tall: a sweep that wide caught a deck's fence beside it and rolled the vehicle over.

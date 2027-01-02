@@ -13,6 +13,11 @@ public class VehicleMenuRowsTests
 {
     static readonly VehicleDefinition OneSeat = TestVehicles.Car() with { Seats = [TestVehicles.Driver()] };
 
+    /// <summary>
+    /// The vehicle coupled to nothing, with nothing at its hitch.
+    /// </summary>
+    static readonly CouplingView Alone = new(VehicleId.None, VehicleId.None, MenuScene.Vehicle);
+
     static StoreView Store(string key, bool ammo = false) => new(key, ammo, 10, 5, 12, 34.5f);
 
     [Fact]
@@ -175,13 +180,14 @@ public class VehicleMenuRowsTests
     {
         var scene = new MenuScene(MenuScene.ArmedCar with { Lights = [new VehicleLight(default, default)], Ramps = [new RampDefinition(default, 1, 1)] });
         scene.Selected = [scene.Add("Ruka", MenuScene.DriverSeat)];
+        var cart = scene.Park("Cart");
         scene.Change(v => v with
         {
             Health = 0.5f, Refuelable = true, Recoverable = true, Stores = [Store("grid")],
-            Flight = new FlightView(FlightMode.Land, default, 0, 0, 0) { CruiseHeight = 300 },
+            Flight = new FlightView(FlightMode.Land, default, 0, 0, 0) { CruiseHeight = 300 }, Coupling = Alone with { Offer = cart },
         });
 
-        Assert.Equal(["Change seat", "Exit vehicle", "Lower ramp", "Turn lights off", "Set mode: fly and hover", "Set flying height: 40 m",
+        Assert.Equal(["Change seat", "Exit vehicle", "Lower ramp", "Attach Cart", "Turn lights off", "Set mode: fly and hover", "Set flying height: 40 m",
             "Set combat AI: evade", "Repair", "Refuel", "Recover", "Inventory", "Vehicle info"], scene.Captions());
         // The game's sort knows its own captions to the letter: one of the same word would leave its place.
         Assert.All(scene.Rows(), row => Assert.NotEqual(row.Caption.Trim(), row.Caption));
@@ -280,6 +286,77 @@ public class VehicleMenuRowsTests
 
         scene.Selected = [beep];
         Assert.Equal(["Change seat", "Exit vehicle", "Set mode: fly and hover", "Vehicle info"], scene.Captions());
+    }
+
+    /// <summary>
+    /// For anybody beside it, whether or not the toolbar has the vehicle.
+    /// </summary>
+    [Fact]
+    public void AVehicleIsAttachedToWhatTowsItAndDetachedOnEitherOfThem()
+    {
+        var scene = new MenuScene(MenuScene.ArmedCar);
+        scene.Selected = [scene.Add("Ruka")];
+        VehicleId cart = scene.Park("Cart"), lorry = scene.Park("Lorry");
+        scene.Change(v => v with { Coupling = Alone });
+        Assert.Equal(["Board", "Vehicle info"], scene.Captions());
+
+        foreach (bool toolbar in new[] { false, true })
+        {
+            scene.OnToolbar = toolbar;
+            scene.Sent.Clear();
+            scene.Change(v => v with { Coupling = Alone with { Offer = cart } });
+            Assert.Equal(["Board", "Attach Cart", "Vehicle info"], scene.Captions());
+            scene.Row("Attach Cart").Choose();
+
+            scene.Change(v => v with { Coupling = Alone with { Tows = cart, TowedBy = lorry, Head = lorry } });
+            Assert.Equal(["Board", "Detach Cart", "Detach from Lorry", "Vehicle info"], scene.Captions());
+            scene.Row("Detach Cart").Choose();
+            scene.Row("Detach from Lorry").Choose();
+            Assert.Equal(
+            [
+                new CoupleVehicle(MenuScene.Vehicle) { Towed = cart, Tick = MenuScene.Tick },
+                new UncoupleVehicle(cart) { Tick = MenuScene.Tick }, new UncoupleVehicle(MenuScene.Vehicle) { Tick = MenuScene.Tick },
+            ], scene.Sent);
+        }
+    }
+
+    /// <summary>
+    /// The reason is the towed one's on both of them.
+    /// </summary>
+    [Fact]
+    public void WhatCantBeDetachedNowTellsWhy()
+    {
+        var scene = new MenuScene(MenuScene.ArmedCar);
+        scene.Selected = [scene.Add("Ruka")];
+        VehicleId lorry = scene.Park("Lorry"), cart = scene.Park("Cart", new CouplingView(MenuScene.Vehicle, VehicleId.None, lorry) { Refusal = "Cart moves." });
+        scene.Change(v => v with { Coupling = new CouplingView(lorry, cart, lorry) });
+        Assert.Equal((true, false), (scene.Row("Detach Cart (Cart moves)").Unavailable, scene.Row("Detach from Lorry").Unavailable));
+
+        scene.Change(v => v with { Coupling = v.Coupling! with { Refusal = "It moves." } });
+        Assert.True(scene.Row("Detach from Lorry (It moves)").Unavailable);
+    }
+
+    /// <summary>
+    /// A trailer: nobody can sit in it, so anybody lowers its ramp.
+    /// </summary>
+    [Fact]
+    public void AVehicleWithoutSeatsIsNotBoardedAndItsRampIsAnybodys()
+    {
+        var ramp = new RampDefinition(default, 1, 1);
+        var scene = new MenuScene(MenuScene.ArmedCar with { Seats = [], Ramps = [ramp] });
+        CharacterId hep = scene.Add("Hep"), ruka = scene.Add("Ruka", carrying: hep), beep = scene.Add("Beep");
+        foreach (CharacterId[] selected in new CharacterId[][] { [beep], [ruka], [ruka, beep] })
+        {
+            scene.Selected = selected;
+            Assert.Equal(["Lower ramp", "Vehicle info"], scene.Captions());
+        }
+
+        scene.Row("Lower ramp").Choose();
+        Assert.Equal(new RampOrder(MenuScene.Vehicle, true) { Tick = MenuScene.Tick }, scene.Sent.Single());
+
+        scene = new MenuScene(MenuScene.ArmedCar with { Ramps = [ramp] });
+        scene.Selected = [scene.Add("Ruka", MenuScene.Bench)];
+        Assert.DoesNotContain("Lower ramp", scene.Captions());
     }
 
     /// <summary>

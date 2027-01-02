@@ -57,6 +57,26 @@ public sealed record KeepSteam(VehicleId Vehicle, bool On) : SimCommand, IPaused
 public sealed record PlugVehicle(VehicleId Vehicle, bool On) : SimCommand, IPausedCommand;
 
 /// <summary>
+/// Attaches another vehicle to the hitch of this one (<see cref="VehicleDefinition.Hitch"/>, <see cref="VehicleDefinition.Drawbar"/>): with those it
+/// tows itself it comes over to the hitch. Both have to stand, the drawbar within two metres of the hitch and the way over free; the player is told when it
+/// can't be.
+/// </summary>
+/// <param name="Vehicle">The one that tows.</param>
+public sealed record CoupleVehicle(VehicleId Vehicle) : SimCommand
+{
+    /// <summary>
+    /// The one to attach (none: the nearest, <see cref="CouplingView.Offer"/>).
+    /// </summary>
+    public VehicleId Towed { get; init; } = VehicleId.None;
+}
+
+/// <summary>
+/// Detaches a vehicle from the one that tows it; those it tows itself stay with it. Not while it is moving: the player is told.
+/// </summary>
+/// <param name="Towed">The one that is towed.</param>
+public sealed record UncoupleVehicle(VehicleId Towed) : SimCommand;
+
+/// <summary>
 /// Switches one of a vehicle's fuel slot's tank's switches on or off (<see cref="FuelTanks.Settable"/>: a transport tank has no Use, a battery none of them) (<see cref="FuelTap"/>, <see cref="Vehicle.Taps"/>), or a
 /// built-in tank's (<see cref="Slot"/> its key, <c>built-in-0</c>..., <see cref="Vehicle.BuiltInTaps"/>): its Fuel tab's tick
 /// buttons, the console's <c>vehicle tap</c>. Taken while paused too.

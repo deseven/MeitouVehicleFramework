@@ -170,7 +170,7 @@ internal static class RouteTrace
     {
         if (!On) return;
 
-        var limits = v.Wheels.Length > 0 ? ClimbLimits.Of(v.Definition, v.Mass) : [];
+        var limits = v.Wheels.Length > 0 ? ClimbLimits.Of(v) : [];
         string ground = string.Join(",", v.Wheels.Select(w => w.Ground));
         string climbs = string.Join(",", limits.Select(l => MathF.Round(MathF.Atan(l) * 180 / MathF.PI)));
         Write(string.Create(CultureInfo.InvariantCulture,
@@ -199,7 +199,7 @@ internal static class RouteTrace
 
         var route = v.Route;
         var text = new StringBuilder();
-        var limits = v.Wheels.Length > 0 ? ClimbLimits.Of(v.Definition, v.Mass) : [];
+        var limits = v.Wheels.Length > 0 ? ClimbLimits.Of(v) : [];
         float pitch = MathF.Asin(Math.Clamp(v.Forward.Y, -1, 1)) * 180 / MathF.PI;
         text.Append(CultureInfo.InvariantCulture,
             $"give-up {Name(v)} why={why} at={At(v.Position)} goal={(route.Goal is { } g ? At(g) : "-")} speed={v.Speed:0} pitch={pitch:0} touching={v.Touching} retries={route.Retries} rejoin-fails={route.RejoinFails} no-headway={route.SinceBest:0.0}s\n");

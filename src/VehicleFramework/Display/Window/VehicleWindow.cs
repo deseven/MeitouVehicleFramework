@@ -44,7 +44,7 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
 
     internal void Register() => mod.AddWindow(VehicleWindowLayout.Screen, _layout, bind =>
     {
-        if (Snapshot() is { } v) Draw(bind, v);
+        if (Snapshot() is { } v) Draw(bind, v, display.Shown!.Vehicles);
     }, e => Act(e.Action));
 
     /// <summary>
@@ -86,9 +86,9 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
     static Vector2 Content => TabsSize + new Vector2(2 * WindowWidgets.Pad);
 
     /// <summary>
-    /// Fills the window with vehicle <paramref name="v"/>: its frame, its tabs and the page of the one open.
+    /// Fills the window with vehicle <paramref name="v"/> of <paramref name="all"/>: its frame, its tabs and the page of the one open.
     /// </summary>
-    internal void Draw(UiWindowBind bind, VehicleSnapshot v)
+    internal void Draw(UiWindowBind bind, VehicleSnapshot v, IReadOnlyList<VehicleSnapshot> all)
     {
         var b = bind.Bindings;
         var d = v.Definition;
@@ -103,13 +103,13 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
         bind.Place(VehicleWindowLayout.Tabs, WindowWidgets.Pad, WindowWidgets.Pad, TabsSize.X, TabsSize.Y);
         // The tab control is the pages' frame only: with no captions of its own it makes no buttons and shows the one page not hidden.
         b.TabCaptions[VehicleWindowLayout.Tabs] = [];
-        BindPage(bind, v, _tabs.Bind(bind, v, VehicleTabs.Of(v), WindowWidgets.Pad + TabsInset, WindowWidgets.Pad, TabsSize.X - 2 * TabsInset, TabsHeader));
+        BindPage(bind, v, all, _tabs.Bind(bind, v, VehicleTabs.Of(v), WindowWidgets.Pad + TabsInset, WindowWidgets.Pad, TabsSize.X - 2 * TabsInset, TabsHeader));
     }
 
     /// <summary>
     /// The page of the tab <paramref name="open"/>, the other pages hidden.
     /// </summary>
-    void BindPage(UiWindowBind bind, VehicleSnapshot v, VehicleTab open)
+    void BindPage(UiWindowBind bind, VehicleSnapshot v, IReadOnlyList<VehicleSnapshot> all, VehicleTab open)
     {
         string shown = open switch
         {
@@ -127,8 +127,8 @@ sealed class VehicleWindow(ModContext mod, VehicleDisplay display, EngineRevs re
             case VehicleTab.Parts: _doll.Bind(bind, v, DollRoom); break;
             case VehicleTab.Fuel: FiguresPage.Bind(bind, EnergyTab.Has(v) ? EnergyTab.Of(v) : FuelTab.Of(v), DollRoom); break;
             case VehicleTab.Drive: FiguresPage.Bind(bind, DriveTab.Of(v, bind), DollRoom); break;
-            case VehicleTab.Electricity: FiguresPage.Bind(bind, new([.. ElectricityTab.Rows(v)]), DollRoom); break;
-            default: OverviewTab.Bind(bind, v, revs, DollRoom); break;
+            case VehicleTab.Electricity: FiguresPage.Bind(bind, new([.. ElectricityTab.Rows(v, VehicleTexts.Name(all, v.Coupling?.Head))]), DollRoom); break;
+            default: OverviewTab.Bind(bind, v, all, revs, DollRoom); break;
         }
     }
 

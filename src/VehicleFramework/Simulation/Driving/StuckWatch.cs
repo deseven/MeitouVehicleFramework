@@ -1,10 +1,12 @@
+using System.Numerics;
 using static VehicleFramework.Vehicles.TopView;
 
 namespace VehicleFramework.Vehicles;
 
 /// <summary>
 /// A vehicle that pushes without getting anywhere: noticed, backed off the way it came, the other way each time, the ground it pushed at
-/// closed for its next searches, and given up when it goes on.
+/// closed for its next searches, and given up when it goes on. With something in tow its driver gives up at once: backing up with a trailer is
+/// left to the player, by hand (user). And one that gets no further for another vehicle in its way (<see cref="Round"/>).
 /// </summary>
 internal static class StuckWatch
 {
@@ -38,6 +40,12 @@ internal static class StuckWatch
     const int MaxRetries = 4, FightRetries = 1;
 
     /// <summary>
+    /// How often a way round another vehicle is asked for from about one spot before the driver stays there, and what one counts behind a vehicle that is
+    /// on its way itself, and may go on.
+    /// </summary>
+    const float MaxDetours = 4, WaitingCounts = 0.25f;
+
+    /// <summary>
     /// The throttle (share) over which a pushing vehicle counts as trying to move, and the one a stuck vehicle backs off with at most.
     /// </summary>
     const float StuckThrottle = 0.5f, BackOffThrottle = 0.7f;
@@ -46,9 +54,9 @@ internal static class StuckWatch
     /// Counts the seconds a vehicle pushes <paramref name="way"/> (1 ahead, -1 back) without moving; past <see cref="StuckSeconds"/>
     /// (a hull touching nothing: and its <see cref="HullDynamics.Gathering"/>; <see cref="TouchSeconds"/> while its body touches something)
     /// it backs off and the ground at that end of it is closed for its searches, which then lead round it; after <see cref="MaxRetries"/>
-    /// tries near one spot (<see cref="FightRetries"/> among enemies; a push against another vehicle is no try) the order is given up. Not
-    /// while its body is held (its engine starting, its ground not there yet): it cannot move then, and backed off from nothing once let
-    /// go.
+    /// tries near one spot (<see cref="FightRetries"/> among enemies; a push against another vehicle is no try and counts in <see cref="Round"/>)
+    /// the order is given up. Not while its body is held (its engine starting, its ground not there yet): it cannot move then, and backed off
+    /// from nothing once let go.
     /// </summary>
     internal static void Watch(Vehicle v, VehicleRoute route, float throttle, float speed, float way, float dt)
     {
@@ -70,22 +78,48 @@ internal static class StuckWatch
         route.StuckAt = at;
         RouteTrace.Stuck(v, route.Retries + 1);
         // Pushing against another vehicle is no getting stuck: it backs off and its way round is asked again (every body near it is closed
-        // ground for the searches already), however often.
+        // ground for the searches already).
         bool against = v.TouchingVehicle != 0;
-        if (!against && ++route.Retries > (v.Combat is { Fighting: true, Engaged: false } ? FightRetries : MaxRetries))
+        if (v.Towing is not null || !against && ++route.Retries > (v.Combat is { Fighting: true, Engaged: false } ? FightRetries : MaxRetries))
         {
-            RouteTrace.GiveUp(v, "stuck too often");
-            if (route.Lenient) route.Arrive(v);
-            else route.Fail(RouteFailure.Stuck);
-
+            Stay(v, route, "stuck too often", against);
             return;
         }
+
+        if (against && !Round(v, route, parked: false)) return;
 
         var d = v.Definition;
         var ahead = Nose(v) * way;
         float round = d.HalfWidth + BlockRound;
         if (route.Forced == 0 && !against) route.Blocked = (at + ahead * (d.Size.Z / 2 + BlockAhead + round / 2), round);
         Escape(v, route, way);
+    }
+
+    /// <summary>
+    /// Counts that <paramref name="v"/>'s way round another vehicle is asked for, one that is <paramref name="parked"/> or on its way itself. False once that
+    /// was asked too often from about one spot (<see cref="Unstuck"/>): no way leads round it, or the same one into it again and again, and the order ends
+    /// there. Without that it stood there for good.
+    /// </summary>
+    internal static bool Round(Vehicle v, VehicleRoute route, bool parked)
+    {
+        var at = Flat(v.Position);
+        if (route.Detours == 0 || Vector2.Distance(at, route.DetourAt) > Unstuck) (route.DetourAt, route.Detours) = (at, 0);
+        route.Detours += parked ? 1 : WaitingCounts;
+        if (route.Detours <= MaxDetours) return true;
+
+        Stay(v, route, "another vehicle in the way", another: true);
+        return false;
+    }
+
+    /// <summary>
+    /// The order ends where the vehicle got to: as done where only trying was asked for, or where <paramref name="another"/> vehicle stands in the way and
+    /// its goal is near enough (<see cref="Arrival.Close"/>; its place may be taken), else as stuck.
+    /// </summary>
+    static void Stay(Vehicle v, VehicleRoute route, string why, bool another)
+    {
+        RouteTrace.GiveUp(v, why);
+        if (route.Lenient || another && route.Goal is { } goal && Arrival.Close(v, route, goal)) route.Arrive(v);
+        else route.Fail(RouteFailure.Stuck);
     }
 
     /// <summary>

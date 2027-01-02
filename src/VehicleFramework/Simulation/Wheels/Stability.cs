@@ -52,13 +52,27 @@ internal static class Stability
     }
 
     /// <summary>
+    /// The tip of <paramref name="v"/> with those it tows: the least of its own and of what each of them takes to its side, the way none of them is held
+    /// up by its drawbar.
+    /// </summary>
+    public static float Tip(Vehicle v)
+    {
+        float tip = Tip(v.Definition);
+        for (var towed = v.Towing; towed is not null; towed = towed.Towing)
+            foreach (var e in Edges(towed.Definition))
+                if (MathF.Abs(e.Out.X) > 1e-3f) tip = MathF.Min(tip, e.Tip / MathF.Abs(e.Out.X));
+
+        return tip;
+    }
+
+    /// <summary>
     /// The tip <paramref name="v"/>'s ways are chosen by (<see cref="Across"/>): its column's least (<see cref="Vehicle.Tip"/>) where it leads, since the others
     /// come after it, and its own where it follows: a stable follower boxed in by ground its column's least member would not cross kept nosing into a
     /// parked one.
     /// </summary>
     public static float Ways(Vehicle v)
     {
-        float own = Tip(v.Definition);
+        float own = Tip(v);
         return v.Route is { Trailing: false, Chase: null } ? MathF.Min(v.Tip, own) : own;
     }
 

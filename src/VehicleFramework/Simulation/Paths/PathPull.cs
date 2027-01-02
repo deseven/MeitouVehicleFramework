@@ -86,7 +86,8 @@ internal static class PathPull
     /// Pulls the way straight where the ground allows: each point is joined to the farthest later one a straight line reaches with the
     /// body's width and its room clear of closed ground, over ground costing no more than the stretch it replaces, none of it steeper
     /// than the vehicle drives up, no climb along it past its limit, none leaning across it more than the searches allow
-    /// (<see cref="RoutePlanner.Ask.Tilt"/>) and no patch closed for the plan in its way (a parked vehicle). A way found on a grid weaves
+    /// (<see cref="RoutePlanner.Ask.Tilt"/>), no patch closed for the plan in its way (a parked vehicle) and no bend at its ends that the vehicle
+    /// has to get round in one go and can't (<see cref="GroundPaths.Ask.InOneGo"/>). A way found on a grid weaves
     /// in steps of 45 degrees over open ground, and the driver brakes for each step (bends held a car to a third of its speed across a flat
     /// swamp).
     /// </summary>
@@ -103,6 +104,7 @@ internal static class PathPull
             {
                 worst = MathF.Max(worst, costs[far]);
                 if (Vector2.Distance(Flat(points[from]), Flat(points[far])) > PullMost) break;
+                if (ask.InOneGo && !GroundPaths.Rounds(kept, ask.Forward, Flat(points[far]), far + 1 < points.Count ? Flat(points[far + 1]) : null, ask.Circle)) continue;
                 if (Clear(fine, ask, points[from], points[far], worst)) (to, cost) = (far, worst);
             }
 

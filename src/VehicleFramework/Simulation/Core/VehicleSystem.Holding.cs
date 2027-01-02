@@ -18,33 +18,63 @@ public sealed partial class VehicleSystem
     const float MovingSpeed = 1, TraceHoldSpeed = 5;
 
     /// <summary>
-    /// Counts how long <paramref name="v"/> has stood still and holds its body for the coming step or lets it go: held are one put somewhere by a
-    /// test or its carrier, one whose ground isn't built, one parked, one whose deck is a building while its ramp is down, one whose driver is out
-    /// of the world's step. A push is the body's own for a while (<see cref="Loose"/>), and nothing holds a hull the waves move.
+    /// Holds the bodies of <paramref name="head"/>'s train for the coming step or lets them go, all as one: held once every one of them is parked, or one of
+    /// them has to be. In a train of a held and a free one the joint would pull at a wall.
     /// </summary>
-    void HoldOrFree(World world, Vehicle v)
+    void HoldOrFree(World world, Vehicle head)
+    {
+        _holdReasons.Clear();
+        foreach (var v in head.Train) _holdReasons.Add(ReasonsOf(world, v));
+
+        bool hold = false, parks = true, still = true, uncovered = false, kept = false;
+        foreach (var one in _holdReasons)
+            (hold, parks, still, uncovered, kept) = (hold | one.Held, parks & one.Parks, still & one.Parked, uncovered | one.Uncovered, kept | one.Moved | one.Open | one.Away);
+        hold |= parks;
+        // Held only for ground not ready while it drives: a pause, its motion kept for when the ground is there.
+        bool pause = hold && !head.Held && uncovered && !kept && !still && head.GroundSpeed > VehicleExits.ExitSpeed;
+
+        int i = 0;
+        foreach (var v in head.Train)
+        {
+            var why = _holdReasons[i++];
+            if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > TraceHoldSpeed || v.Destroyed))
+            {
+                RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"hold {v.Definition.Id}#{v.Id.Value} {(hold ? "held" : "let go")} at tick {world.Tick} at=({v.Position.X:0},{v.Position.Z:0}) speed={v.Speed:0} why: moved={why.Moved} tiles-not-ready={why.Uncovered} parked={why.Parked} ramp-open={why.Open} driver-asleep={why.Away} collision-generation={_environment!.Generation}"));
+            }
+
+            if (v.Paused && world.Tick - v.KeptAt > KeepTicks) v.Kept = null;
+            Hold(v, hold, pause, world.Tick);
+        }
+    }
+
+    /// <summary>
+    /// How a vehicle stands: put where it is by a test, its carrier or its way to a hitch (<paramref name="Moved"/>), its ground not built, parked, its deck
+    /// open, its driver away; and whether it has to be held for one of these, or may be as it is parked.
+    /// </summary>
+    readonly record struct HoldReasons(bool Moved, bool Uncovered, bool Parked, bool Open, bool Away, bool Held, bool Parks);
+
+    readonly List<HoldReasons> _holdReasons = [];
+
+    /// <summary>
+    /// Counts how long <paramref name="v"/> has stood still and finds what has its body held: put somewhere, its ground isn't built, its deck is a building
+    /// while its ramp is down, its driver is out of the world's step. A push is the body's own for a while (<see cref="Loose"/>), and nothing holds a hull
+    /// the waves move.
+    /// </summary>
+    HoldReasons ReasonsOf(World world, Vehicle v)
     {
         bool bobbing = Bobbing(v);
         v.StillTicks = Going(v) || Kneeling(v) || Riding(v) || bobbing || MathF.Abs(v.Speed) > MovingSpeed ? 0 : v.StillTicks + 1;
         bool open = v.DeckOpen;   // a building while its ramp is down: it does not drift off its navmesh
         bool parked = v.StillTicks > ParkTicks && UnderParked(v);
         if (v.Tilt is { Done: true }) v.Tilt = null;
-        bool moved = v.Tilt is not null || v.Carrier is not null;   // put where a test or a carrier has it
+        bool moved = v.Tilt is not null || v.Carrier is not null || v.Coupling is { Move: not null };
         bool uncovered = !High(world, v) && !_physics!.Tiles.Covered(v.Position, SceneNeeded(v)), away = DriverAway(world, v);
+        bool held = moved || uncovered || Stowing(world, v);
         // A blast's push is the body's own for a while: a parked one, a deck open as a building.
         // So is a wreck's hull until it lies on the bed: afloat with its ramp down it would hang there as a building.
-        bool hold = moved || uncovered || Stowing(world, v) || world.Tick >= v.ThrownUntil && !Sinking(world, v) && (parked || (open || away) && !bobbing && !Riding(v));
-        if (RouteTrace.On && hold != v.Held && (v.Route.Goal is not null || v.GroundSpeed > TraceHoldSpeed || v.Destroyed))
-        {
-            RouteTrace.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"hold {v.Definition.Id}#{v.Id.Value} {(hold ? "held" : "let go")} at tick {world.Tick} at=({v.Position.X:0},{v.Position.Z:0}) speed={v.Speed:0} why: moved={moved} tiles-not-ready={uncovered} parked={parked} ramp-open={open} driver-asleep={away} collision-generation={_environment!.Generation}"));
-        }
-
-        // Held only for ground not ready while it drives: a pause, its motion kept for when the ground is there.
-        bool pause = hold && !v.Held && uncovered && !moved && !parked && !open && !away && v.GroundSpeed > VehicleExits.ExitSpeed;
-        if (v.Paused && world.Tick - v.KeptAt > KeepTicks) v.Kept = null;
-
-        Hold(v, hold, pause, world.Tick);
+        bool free = world.Tick >= v.ThrownUntil && !Sinking(world, v);
+        return new HoldReasons(moved, uncovered, parked, open, away, held || free && (open || away) && !bobbing && !Riding(v), free && parked);
     }
 
     /// <summary>
@@ -150,6 +180,7 @@ public sealed partial class VehicleSystem
         var body = _physics!.Simulation.Bodies[v.Body];
         if (held)
         {
+            CouplingJoints.Drop(_physics, v);
             (v.Kept, v.KeptAt) = (pause ? body.Velocity : null, tick);
             body.Velocity = default;
             body.BecomeKinematic();
@@ -176,15 +207,18 @@ public sealed partial class VehicleSystem
     }
 
     /// <summary>
-    /// Frees <paramref name="v"/>'s body for a push (a blast's, a leg's, a crash's): off its carrier's deck, no longer held, and not held again as parked or
-    /// as a building, nor stopped as a broken one, for <see cref="ThrownSeconds"/>.
+    /// Frees <paramref name="pushed"/>'s body for a push (a blast's, a leg's, a crash's), with those coupled to it: off its carrier's deck, no longer held, and
+    /// not held again as parked or as a building, nor stopped as a broken one, for <see cref="ThrownSeconds"/>.
     /// </summary>
-    internal void Loose(World world, Vehicle v)
+    internal void Loose(World world, Vehicle pushed)
     {
-        VehicleLoads.LetGo(_physics!, v);
-        Hold(v, false);
-        v.StillTicks = 0;
-        v.ThrownUntil = world.Tick + (long)(ThrownSeconds / world.TickSeconds);
+        foreach (var v in pushed.Train)
+        {
+            VehicleLoads.LetGo(_physics!, v);
+            Hold(v, false);
+            v.StillTicks = 0;
+            v.ThrownUntil = world.Tick + (long)(ThrownSeconds / world.TickSeconds);
+        }
     }
 
     /// <summary>
@@ -199,7 +233,7 @@ public sealed partial class VehicleSystem
         float mine = VehicleCrashes.LeastSpeed(v.Definition, world.TickSeconds);
         foreach (var other in _vehicles)
         {
-            if (!other.Held || other.Paused || other.Carrier is not null || other.Tilt is not null || other.Under == v.Id.Value) continue;
+            if (!other.Held || other.Paused || other.Carrier is not null || other.Tilt is not null || other.Under == v.Id.Value || other.Train.Moving) continue;
 
             float least = MathF.Min(mine, VehicleCrashes.LeastSpeed(other.Definition, world.TickSeconds)), near = reach + Extent(other) + speed * ahead;
             if (speed < least || Vector3.DistanceSquared(v.Position, other.Position) > near * near) continue;
@@ -207,7 +241,7 @@ public sealed partial class VehicleSystem
             if (!_physics.Tiles.Covered(other.Position, SceneNeeded(other))) continue;
 
             Loose(world, other);
-            other.Crash.Stood(other.Rotation);
+            foreach (var one in other.Train) one.Crash.Stood(one.Rotation);
             Ram(world, other, new BepuPhysics.BodyVelocity(motion.Linear));
         }
 

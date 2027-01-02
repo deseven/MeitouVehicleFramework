@@ -89,7 +89,7 @@ static VehicleDefinition Steamed(VehicleDefinition truck) => truck with
 | `SteamPlant.WaterIdle`, `CarbonIdle` | The share of its full use it takes at rest, under steam. |
 | `SteamPlant.HeatSeconds`, `CoolSeconds` | How long a cold boiler takes until the engine works, and how slowly it cools once the fire is out. |
 | `SteamPlant.DrawRate` | The litres a second it draws from open water. |
-| `Water`, `Carbon` | The litres a tank component holds, or the kilograms a bunker does. `FuelUsed`, `FuelGives`, `FuelTakes` and `FuelShared` go for them too. |
+| `Water`, `Carbon` | The litres a tank component holds, or the kilograms a bunker does. `FuelUsed`, `FuelGives`, `FuelTakes` and `FuelShared` go for them too. On a vehicle without a boiler they are for others, as a transport tank's fuel is. |
 
 - **A cold boiler makes the player wait.** The driver lights the fire on getting in. An order is taken at once, but the vehicle sets off only when the boiler is hot, and the others it was sent with wait for it. An hour of the game's clock is 109 seconds, so the 160 above are an hour and a half of it. The driver gone, the fire goes out, unless the player has it kept up.
 - **Water goes fastest**: with the default figures, some four litres for each kilogram of carbon. Size the tanks by the way from one lake to the next, the bunkers by the way from one shop to the next.

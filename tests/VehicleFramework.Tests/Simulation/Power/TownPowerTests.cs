@@ -77,6 +77,10 @@ public class TownPowerTests
         Assert.True(charging && charged && own.Skip(2).All(lamp => lamp.Power == 1));
         Assert.Equal(given, plugged.Sum(v => Left(v, FuelPool.Battery)) - before, 1e-4);
         Assert.Equal(Used / TestTown.Generates, same[0].Usage, 1e-4f);
+
+        foreach (var v in plugged) Plug(sim, v, on: false);
+        sim.RunSeconds(1);
+        Assert.Equal(same[0].Usage, own[0].Usage);
     }
 
     /// <summary>

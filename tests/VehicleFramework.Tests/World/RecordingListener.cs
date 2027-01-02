@@ -18,6 +18,8 @@ sealed class RecordingListener : IVehicleListener
     public void Broke(World world, VehicleSystem vehicles, VehicleId vehicle) => Events.Add($"Broke {vehicle.Value}");
     public void Repaired(World world, VehicleSystem vehicles, VehicleId vehicle) => Events.Add($"Repaired {vehicle.Value}");
     public void Destroyed(World world, VehicleSystem vehicles, VehicleId vehicle) => Events.Add($"Destroyed {vehicle.Value}");
+    public void Coupled(World world, VehicleSystem vehicles, VehicleId towing, VehicleId towed) => Events.Add($"Coupled {towing.Value} to {towed.Value}");
+    public void Uncoupled(World world, VehicleSystem vehicles, VehicleId towing, VehicleId towed) => Events.Add($"Uncoupled {towing.Value} from {towed.Value}");
 
     public int Count(string kind) => Events.Count(e => e.StartsWith(kind + " ", StringComparison.Ordinal));
 }

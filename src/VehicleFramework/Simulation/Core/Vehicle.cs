@@ -383,10 +383,11 @@ internal sealed partial class Vehicle(VehicleId id, VehicleDefinition definition
     internal bool Able => !Driver.IsNone && !Broken && !Destroyed && Definition.Operable && !Definition.Powerless && !Dry && !Down
         && Walk is not { Fallen: true, Rises: false, Lain: > LainLong } && !Tied;
     /// <summary>
-    /// Whether the player has it stay where it is, whatever else it could do: an anchor holds it (<see cref="VehicleAnchors.Holding"/>) or it is
-    /// plugged in (<see cref="VehicleCharging"/>). It is refused every order to move until that is undone (<see cref="VehicleOrders.TiedText"/>).
+    /// Whether the player has it go nowhere by itself, whatever else it could do: an anchor holds it (<see cref="VehicleAnchors.Holding"/>), it is
+    /// plugged in or one it tows is (<see cref="PluggedIn"/>) or another vehicle tows it. It is refused every order to move until that is undone
+    /// (<see cref="VehicleOrders.TiedText"/>).
     /// </summary>
-    internal bool Tied => Plug is not null || VehicleAnchors.Holding(this);
+    internal bool Tied => PluggedIn is not null || Towed || VehicleAnchors.Holding(this);
     /// <summary>
     /// Whether its driver takes its way off now (<see cref="VehicleRoute.Stopping"/>), which keeps it as busy as an order does. Not with its engine
     /// dead: nothing stops it then.

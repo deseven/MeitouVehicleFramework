@@ -708,6 +708,9 @@ msgstr "{1}: двигатель сжигает топливо из этого б
 msgid "{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel."
 msgstr "{1}: рабочие могут брать его топливо для других баков. {2}: рабочие заправляют его, при {1} только лишним топливом."
 
+msgid "{1}: workers may take from it for other stores. {2}: workers fill it, with {1} on only from what is spare."
+msgstr "{1}: рабочие могут брать из него для других запасов. {2}: рабочие пополняют его, при {1} только лишним."
+
 msgid "Not used by the engine when fitted"
 msgstr "Установленный, двигатель его не использует"
 
@@ -1207,3 +1210,69 @@ msgstr "- Электромашины ездят на батареях: заря�
 
 msgid "Charging vehicles"
 msgstr "Зарядка машин"
+
+msgid "Attach {1}"
+msgstr "Прицепить {1}"
+
+msgid "Detach {1}"
+msgstr "Отцепить {1}"
+
+msgid "Detach from {1}"
+msgstr "Отцепить от {1}"
+
+msgid "Hitch"
+msgstr "Фаркоп"
+
+msgid "Light (light trailers)"
+msgstr "Лёгкий (лёгкие прицепы)"
+
+msgid "Medium (light and medium trailers)"
+msgstr "Средний (лёгкие и средние прицепы)"
+
+msgid "Heavy (any trailer)"
+msgstr "Тяжёлый (любые прицепы)"
+
+msgid "Tows"
+msgstr "Буксирует"
+
+msgid "Drawbar"
+msgstr "Дышло"
+
+msgid "Light (any hitch)"
+msgstr "Лёгкое (любой фаркоп)"
+
+msgid "Medium (medium or heavy hitch)"
+msgstr "Среднее (средний или тяжёлый фаркоп)"
+
+msgid "Heavy (heavy hitch)"
+msgstr "Тяжёлое (тяжёлый фаркоп)"
+
+msgid "Towed by"
+msgstr "На буксире у"
+
+msgid "Shared with"
+msgstr "Общее с"
+
+msgid "{1} is attached to {2}: detach it first."
+msgstr "{1} прицеплен к {2}: сначала отцепите его."
+
+msgid "There is nothing near {1} to attach to it."
+msgstr "Рядом с {1} нет ничего, что можно прицепить."
+
+msgid "{1} can't be attached to {2} here: the ground is too uneven."
+msgstr "{1} здесь нельзя прицепить к {2}: земля слишком неровная."
+
+msgid "{1} can't be attached to {2}: something is in the way."
+msgstr "{1} нельзя прицепить к {2}: что-то мешает."
+
+msgid "{1} can't be attached to {2}: somebody is in the way."
+msgstr "{1} нельзя прицепить к {2}: кто-то мешает."
+
+msgid "{1} can't be detached while it is moving."
+msgstr "{1} нельзя отцепить на ходу."
+
+msgid "{1} can't drive onto or off a deck with {2} attached."
+msgstr "{1} не может ни заехать на палубу, ни съехать с неё, пока прицеплен {2}."
+
+msgid "{1} got stuck and stopped: nobody backs up by themselves with {2} attached."
+msgstr "{1}: застрял и остановился. Пока прицеплен {2}, сам никто назад не сдаёт."

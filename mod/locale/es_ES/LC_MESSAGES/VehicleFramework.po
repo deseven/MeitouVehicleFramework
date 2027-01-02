@@ -708,6 +708,9 @@ msgstr "{1}: su motor quema este depósito. {2}: los trabajadores pueden sacar s
 msgid "{1}: workers may take its fuel for other tanks. {2}: workers refuel it, with {1} on only from spare fuel."
 msgstr "{1}: los trabajadores pueden sacar su combustible para otros depósitos. {2}: los trabajadores lo repostan, con {1} solo con combustible sobrante."
 
+msgid "{1}: workers may take from it for other stores. {2}: workers fill it, with {1} on only from what is spare."
+msgstr "{1}: los trabajadores pueden sacar de él para otros depósitos. {2}: los trabajadores lo rellenan, con {1} solo con lo sobrante."
+
 msgid "Not used by the engine when fitted"
 msgstr "Instalado, el motor no lo usa"
 
@@ -1207,3 +1210,69 @@ msgstr "- Los vehículos eléctricos van con baterías: enchúfalos en una ciuda
 
 msgid "Charging vehicles"
 msgstr "Carga de vehículos"
+
+msgid "Attach {1}"
+msgstr "Enganchar {1}"
+
+msgid "Detach {1}"
+msgstr "Desenganchar {1}"
+
+msgid "Detach from {1}"
+msgstr "Desenganchar de {1}"
+
+msgid "Hitch"
+msgstr "Enganche"
+
+msgid "Light (light trailers)"
+msgstr "Ligero (remolques ligeros)"
+
+msgid "Medium (light and medium trailers)"
+msgstr "Mediano (remolques ligeros y medianos)"
+
+msgid "Heavy (any trailer)"
+msgstr "Pesado (cualquier remolque)"
+
+msgid "Tows"
+msgstr "Remolca"
+
+msgid "Drawbar"
+msgstr "Barra de tiro"
+
+msgid "Light (any hitch)"
+msgstr "Ligera (cualquier enganche)"
+
+msgid "Medium (medium or heavy hitch)"
+msgstr "Mediana (enganche mediano o pesado)"
+
+msgid "Heavy (heavy hitch)"
+msgstr "Pesada (enganche pesado)"
+
+msgid "Towed by"
+msgstr "Remolcado por"
+
+msgid "Shared with"
+msgstr "Compartida con"
+
+msgid "{1} is attached to {2}: detach it first."
+msgstr "{1} está enganchado a {2}: desengánchalo primero."
+
+msgid "There is nothing near {1} to attach to it."
+msgstr "No hay nada cerca de {1} que se le pueda enganchar."
+
+msgid "{1} can't be attached to {2} here: the ground is too uneven."
+msgstr "{1} no se puede enganchar a {2} aquí: el terreno es demasiado irregular."
+
+msgid "{1} can't be attached to {2}: something is in the way."
+msgstr "{1} no se puede enganchar a {2}: hay algo en medio."
+
+msgid "{1} can't be attached to {2}: somebody is in the way."
+msgstr "{1} no se puede enganchar a {2}: hay alguien en medio."
+
+msgid "{1} can't be detached while it is moving."
+msgstr "{1} no se puede desenganchar mientras se mueve."
+
+msgid "{1} can't drive onto or off a deck with {2} attached."
+msgstr "{1} no puede subir a una cubierta ni salir de ella con {2} enganchado."
+
+msgid "{1} got stuck and stopped: nobody backs up by themselves with {2} attached."
+msgstr "{1} se ha atascado y se ha detenido: con {2} enganchado, nadie da marcha atrás por su cuenta."

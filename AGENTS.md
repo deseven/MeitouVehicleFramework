@@ -26,7 +26,7 @@ Main types by folder:
 - `Simulation/Core`: `VehicleSystem` (a file an aspect: `.Step`, `.Saving`, `.Hash`...), `Vehicle`, `VehicleSave`; `Snapshots`: `VehicleSnapshot` (what the display gets); `Orders`: `VehicleOrders`, `PlayerMoves`, `SpeedLimits` and the commands that come in.
 - `ModApi`, for mods' own code: `VehicleClaim` (a mod drives a vehicle), `SceneHit` (what a mod sees of the scene), `IVehicleListener` with `PendingDamage`.
 - `Physics`: `VehiclePhysics` (the scene) with `SceneTiles` (its ground, buildings and rocks) and `SceneTrees` (the trees, once a vehicle goes through them), `TopSpeeds`, `Tether`, `VehicleRoom` (a vehicle found inside a rock or a tree). `Foliage`: `FoliageCollision` with `TrunkShape`, `RoughMesh` and `DriveThrough` (what of rocks and trees stops a vehicle), `FoliageFaces` (what of that stops a given one), `FoliagePosts` (for pilots).
-- What moves a vehicle: `Wheels` (`VehicleDynamics`, `VehicleBalance` for two wheels in line), `Walkers` (`WalkerDynamics` with `WalkerStance`, and `RunGait` for the run), `Hulls` (`HullDynamics` with `HullPlane`, `HullShape` and `HullSea`; `HelmZones`, `VehicleAnchors`), `Flight` (`FlightDynamics`, `FlightPilot`, `FlightSpots`, `FlightWedges`).
+- What moves a vehicle: `Wheels` (`VehicleDynamics`, `VehicleBalance` for two wheels in line), `Walkers` (`WalkerDynamics` with `WalkerStance`, and `RunGait` for the run), `Hulls` (`HullDynamics` with `HullPlane`, `HullShape` and `HullSea`; `HelmZones`, `VehicleAnchors`), `Flight` (`FlightDynamics`, `FlightPilot`, `FlightSpots`, `FlightWedges`), or another vehicle (`Coupling`: `VehicleCouplings` with `CouplingShape` and `CouplingJoints`; `Train`, and `TrainShape`, the room one takes).
 - `Paths`: `RoutePlanner`, `GroundPaths`, `GroundMap`; `SeaChart`, `WaterPaths`. `Driving`: `VehicleDriver` follows a way, `DirectControl` and `TacticalDriver` go straight at a point. `Convoys`: `VehicleConvoys`, `VehicleColumns`.
 - `Combat`: `VehicleCombat` with `GroundTactics`, `AirTactics`, `MechFight`. `Weapons`: `VehicleWeapons`, `WeaponAiming`, `VehicleShells`, `VehicleAmmo`.
 - `Fitting`: `VehicleComponents`, `VehicleFitting`, `VehicleInventories`, `VehicleReach`. `Power`: `VehicleEngines`, `VehicleElectrics`, `VehicleFuel`, `FuelTanks`, `VehicleRefuels`; `VehicleBoiler`, `VehicleWater` (drawing it); `VehicleCharging` with `TownPower`.
@@ -50,11 +50,13 @@ Main types by folder:
 - 10 units to a metre. A vehicle's space: x across, y up, z forward, origin at the middle of its body box.
 - Speeds and burns (km/h, l/h) go by hours of 3600 seconds of game time. The game clock's hour is 33 times shorter: no figure shown goes by it (user), but for how long a charge takes and what keeping steam up costs, which a player counts by that clock.
 - Over water the engine's `Walkability.GroundHeight` is the water's surface; the bed is `TerrainHeight`.
-- A vehicle may have no wheels at all (an empty slot, a walker): don't read `Wheels[0]` or divide by their count.
+- A vehicle may have no wheels at all (an empty slot, a walker), or no drive and no seat (a trailer): don't read `Wheels[0]` or `Seats[DriverSeat]` or divide by their count, and don't take one without an engine for one moved by muscle.
 - What is worked out of a vehicle's mass as a design (top speed, springs, buoyancy, take-off) takes `DesignMass`, its tanks and stores full, never the live load.
 - Distances and times a driver goes by scale with the body, and a hull's behaviour follows from its mass, size, form, power and screws by the same laws at every size: no constants for one vehicle.
 
 **One place answers each question**: extend it, don't add a second.
+- Which vehicles hang together: `Vehicle.Head`, the one that pulls them, and `Vehicle.Train`; one coupled to nothing is its own head and a train of one. What couples them and takes them apart: `VehicleCouplings`.
+- Where a wheel is: `VehicleDefinition.MountOf`, never its `Mount`, since a drawbar may turn its axle.
 - What is fitted: what lies in the vehicle's components inventory, nothing else. `VehicleFitting.Sync` refits the vehicle to it, always from its `Bare` definition (`WithInstalled`). What fits a slot is `SlotDefinition.Takes`, whether an item may go in now is `VehicleSystem.Refusal`.
 - Who drives or works a weapon now: `Vehicle.Driver`, `Steers`, `Mans`. `VehicleDefinition.Drives` only says what a seat is for, and somebody who is down does nothing from it.
 - Whether a vehicle can go on: `Vehicle.Able`. How fast it goes at best now: `Vehicle.Makes`; how fast it may be taken: `Ceiling` and `SpeedCap`, never the player's limit itself. Whether its driver still takes its way off: `Vehicle.Stops`, never `Route.Stopping`, which a dead engine leaves on.
@@ -81,6 +83,12 @@ Made on purpose: don't tune them away or "fix" them. Those marked (user) are the
 - Direct control is for placing a vehicle by hand: let go, the vehicle stops with all it has and never goes on to the last point (user).
 - A point close behind a vehicle is backed to, and one close beside a hull with thrusters is slid to (`HelmZones`, user).
 - A vehicle that lacks a required component, has too little power or is out of what it runs on is refused orders with the reason. Its seats, storage, damage and repair work as ever.
+
+**Towing**
+- Attach is an order on the vehicle with the hitch, Detach one on either (user). The towed one is then moved over quickly and past the physics, or the player is told what or who is in the way (user).
+- Coupled vehicles share their electricity and nothing else: fuel, water, carbon, ammunition and cargo are carried over by hand (user).
+- On orders a driver never backs up with a trailer: where it can't go on ahead its order ends as stuck. By hand it can be done (user).
+- The combat AI doesn't drive a vehicle that tows or is towed, and one with a trailer drives onto no deck (user).
 
 **Steam and batteries**
 - A boiler really heats up and shows its temperature (user). Orders to a cold one are taken, and it sets off once it is hot.

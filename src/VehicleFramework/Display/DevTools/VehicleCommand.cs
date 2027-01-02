@@ -29,7 +29,7 @@ sealed class CommandWords(ConsoleCommandContext context)
     /// </summary>
     internal VehicleId? Id => IdOf(this[1]);
 
-    static VehicleId? IdOf(string word) => int.TryParse(word, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? new VehicleId(value) : null;
+    internal static VehicleId? IdOf(string word) => int.TryParse(word, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? new VehicleId(value) : null;
 
     /// <summary>
     /// The vehicle of the second word (null: there is none such).

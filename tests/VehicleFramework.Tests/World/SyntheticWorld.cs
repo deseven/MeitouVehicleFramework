@@ -53,6 +53,25 @@ static class SyntheticWorld
     }
 
     public static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+
+    /// <summary>
+    /// The first bend of a path that one turning no tighter than <paramref name="radius"/> doesn't get round in one go, since its arc and that of the bend
+    /// before it don't both have room on the stretch between them. Null: there is none. The last stretch isn't asked: the goal may lie in the middle of a bend.
+    /// </summary>
+    public static Vector3? TooTight(IReadOnlyList<Vector3> path, float radius)
+    {
+        float before = 0;
+        for (int k = 1; k + 1 < path.Count; k++)
+        {
+            Vector2 to = TopView.Flat(path[k] - path[k - 1]), on = TopView.Flat(path[k + 1] - path[k]);
+            float arc = radius * MathF.Tan(SpeedAhead.Bend(to, on) / 2);
+            if (before + arc > to.Length()) return path[k];
+
+            before = arc;
+        }
+
+        return null;
+    }
 }
 
 /// <summary>

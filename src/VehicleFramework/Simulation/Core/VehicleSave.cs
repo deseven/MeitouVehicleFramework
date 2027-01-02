@@ -61,6 +61,13 @@ static class VehicleSave
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public float? CruiseHeight { get; init; }
         /// <summary>
+        /// The id of the vehicle that tows it (absent: none), and where a drawbar that steers points (radians; absent: straight ahead, or none).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int TowedBy { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public float? DrawbarTurn { get; init; }
+        /// <summary>
         /// Who holds each seat as a job, by seat, as <see cref="Riders"/> are written (null: nobody).
         /// </summary>
         public string[]? SeatJobs { get; init; }
@@ -228,6 +235,8 @@ static class VehicleSave
             SpeedLimit = (int)v.SpeedLimit,
             CombatStance = (int)v.CombatStance,
             CruiseHeight = v.CruiseHeight,
+            TowedBy = v.TowedBy,
+            DrawbarTurn = v.DrawbarTurn,
             Cargo = v.Cargo,
             SeatJobs = v.SeatJobs is { } jobs && jobs.Any(j => !j.IsNone) ? [.. jobs.Select(j => j.ToString())] : null,
             Wheels = v.Wheels,
@@ -315,6 +324,8 @@ static class VehicleSave
                 SpeedLimit = Known((SpeedLimit)Math.Clamp(e.SpeedLimit, byte.MinValue, byte.MaxValue)),
                 CombatStance = Known((CombatStance)Math.Clamp(e.CombatStance, byte.MinValue, byte.MaxValue)),
                 CruiseHeight = e.CruiseHeight,
+                TowedBy = e.TowedBy,
+                DrawbarTurn = e.DrawbarTurn,
                 SeatJobs = e.SeatJobs?.Select(Rider).ToArray(),
                 Cargo = e.Cargo,
                 Wheels = e.Wheels,

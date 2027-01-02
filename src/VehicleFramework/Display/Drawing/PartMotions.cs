@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Simulation.Session;
 using VehicleFramework.Vehicles;
 
 namespace VehicleFramework.Display;
@@ -44,6 +45,9 @@ sealed class PartMotions(EngineRevs revs)
             case PartInput.Brake: return Followed(key, motion, seconds, Math.Clamp(Mixed(static s => s.Brake), 0, 1));
             case PartInput.Ramp: return Followed(key, motion, seconds, Math.Clamp(Mixed(s => RampInput(s, motion.Ramp)), 0, 1));
             case PartInput.Rudder: return Followed(key, motion, seconds, Mixed(static s => s.Rudder));
+            case PartInput.DrawbarTurn: return Followed(key, motion, seconds, Interp.LerpAngle((before ?? now).Coupling?.Turn ?? 0, now.Coupling?.Turn ?? 0, alpha));
+            case PartInput.DrawbarTilt: return Followed(key, motion, seconds, Mixed(static s => s.Coupling?.Tilt ?? 0));
+            case PartInput.Coupled: return Followed(key, motion, seconds, Towed(now, before, alpha));
         }
 
         var crank = motion.Input == PartInput.Engine ? revs.Direct(now.Id)?.Crank : null;
@@ -119,6 +123,15 @@ sealed class PartMotions(EngineRevs revs)
     /// How far ramp <paramref name="ramp"/> of <paramref name="v"/> is lowered (<see cref="PartMotion.Ramp"/>; 0 for a ramp it has not).
     /// </summary>
     internal static float RampInput(VehicleSnapshot v, int ramp) => ramp >= 0 && ramp < v.Ramps.Count ? v.Ramps[ramp].Lowered : 0;
+
+    /// <summary>
+    /// Whether another vehicle tows this one, 0 or 1, and in between in the tick in which that changed.
+    /// </summary>
+    internal static float Towed(VehicleSnapshot now, VehicleSnapshot? before, float alpha)
+    {
+        static float Is(VehicleSnapshot v) => v.Coupling is { TowedBy.IsNone: false } ? 1 : 0;
+        return float.Lerp(Is(before ?? now), Is(now), alpha);
+    }
 
     /// <summary>
     /// A moving part's turn and origin in the vehicle's space: its own pose turned about the motion's axis through its pivot by

@@ -36,7 +36,7 @@ internal static class VehicleWorkers
     /// (<see cref="Submerged"/>).
     /// </summary>
     public static bool Standing(Vehicle v) =>
-        v is { Destroyed: false, Carrier: null, Airborne: false, Route.Goal: null } && v.GroundSpeed <= VehicleExits.ExitSpeed && !Submerged(v);
+        v is { Destroyed: false, Carrier: null, Airborne: false, Head.Route.Goal: null } && v.GroundSpeed <= VehicleExits.ExitSpeed && !Submerged(v);
 
     /// <summary>
     /// Whether the water stands over half the height of <paramref name="v"/>'s tallest box: nobody works at it there, by order or by job.

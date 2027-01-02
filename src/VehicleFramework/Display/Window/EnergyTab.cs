@@ -80,7 +80,7 @@ static class EnergyTab
     }
 
     /// <summary>
-    /// The page: <paramref name="first"/>, the <paramref name="groups"/> and the transport tanks as the fuel's page has them. Stores that find no room
+    /// The page: <paramref name="first"/>, the <paramref name="groups"/> and what it carries for others as the fuel's page has it. Stores that find no room
     /// are counted in their group's last row (<see cref="Shares"/>).
     /// </summary>
     static Figures Page(VehicleSnapshot v, List<(string Name, string Value)> first, List<Group> groups)
@@ -88,7 +88,7 @@ static class EnergyTab
         const float heading = FiguresPage.HeadingGap + FiguresPage.HeadingHeight, row = WindowWidgets.RowHeight;
         var page = new Figures([.. first]);
         float room = VehicleWindow.DollRoom.Y - 2 * WindowWidgets.Pad - first.Count * row - groups.Sum(g => heading + g.Rows.Count * row);
-        bool transport = v.Definition.FuelCargoCapacity > 0;
+        bool transport = FuelTab.Carried(v.Definition).Length > 0;
         int[] shown = Shares([.. groups.Select(g => g.Stores.Count)], (int)((room - (transport ? heading + row : 0)) / row));
         foreach (var (group, most) in groups.Zip(shown))
         {
@@ -158,7 +158,7 @@ static class EnergyTab
     internal static (string Name, string Value)[] Rows(VehicleSnapshot v, FuelPool pool) => [Row(v, pool), Reach(v, pool)];
 
     static (string Name, string Value) Row(VehicleSnapshot v, FuelPool pool) =>
-        (pool switch { FuelPool.Water => Texts.Tr("Water"), FuelPool.Carbon => Texts.Tr("Carbon"), _ => Texts.Tr("Charge") }, Left(v, pool));
+        (VehicleTexts.Store(pool), Left(v, pool));
 
     /// <summary>
     /// The same in one row: what is in them, and whether they run out first.

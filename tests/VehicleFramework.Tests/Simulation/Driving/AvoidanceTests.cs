@@ -179,6 +179,25 @@ public class AvoidanceTests
         Assert.Equal(0, a.Route.Retries);
     }
 
+    /// <summary>
+    /// Backing to a point close behind it, one is put between: it stops short of that one and comes round to the point ahead.
+    /// </summary>
+    [Fact]
+    public void BackingWithOneParkedBehindItItComesRoundAhead()
+    {
+        using var sim = new SimWorld();
+        var car = Driven(sim, 0, 0, 0);
+        sim.RunSeconds(1);
+        var goal = new Vector3(0, SimWorld.Ground, -VehicleDriver.BackLengths * car.Definition.Size.Z + 5);
+        sim.Vehicles.DriveTo(car.Id, goal);
+        for (int t = 0; t < 90 && car.Speed > -5; t++) sim.Run(1);
+        Assert.True(car.Route.Backing);
+        var parked = sim.Get(sim.Spawn(TestVehicles.Car, 0, goal.Z / 2, MathF.PI / 2));
+
+        Assert.True(Closest(sim, [car, parked], 30) > 0, "it backed into the parked car");
+        Assert.True(There(car, goal, 30), $"not there: {car.Position}");
+    }
+
     [Fact]
     public void TwoWorldsAvoidingAlikeStayInStep()
     {

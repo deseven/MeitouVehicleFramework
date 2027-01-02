@@ -113,15 +113,29 @@ static class WindowScene
     }
 
     /// <summary>
-    /// What a drawing of <paramref name="v"/> on tab <paramref name="tab"/> fills.
+    /// What a drawing of <paramref name="v"/>, with <paramref name="others"/> about, on tab <paramref name="tab"/> fills.
     /// </summary>
-    public static UiWindowBind Draw(VehicleSnapshot v, VehicleTab tab)
+    public static UiWindowBind Draw(VehicleSnapshot v, VehicleTab tab, params VehicleSnapshot[] others)
     {
         var bind = Bind(VehicleWindowLayout.Build());
         var window = new VehicleWindow(null!, null!, new EngineRevs());
         window.Act("tab:" + tab);
-        window.Draw(bind, v);
+        window.Draw(bind, v, [v, .. others]);
         return bind;
+    }
+
+    /// <summary>
+    /// The rows a drawing of <paramref name="v"/>, with <paramref name="others"/> about, shows on tab <paramref name="tab"/>, one that is only figures.
+    /// </summary>
+    public static (string Name, string Value)[] Rows(VehicleSnapshot v, VehicleTab tab, params VehicleSnapshot[] others)
+    {
+        var bindings = Draw(v, tab, others).Bindings;
+        Assert.DoesNotContain(VehicleWindowLayout.FiguresPage, bindings.Hidden);
+        return
+        [
+            .. Enumerable.Range(0, VehicleWindowLayout.Rows).Where(row => !bindings.Hidden.Contains(VehicleWindowLayout.Name(row)))
+                .Select(row => (bindings.Text[VehicleWindowLayout.Name(row)], bindings.Text[VehicleWindowLayout.Value(row)])),
+        ];
     }
 
     /// <summary>

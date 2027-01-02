@@ -54,6 +54,11 @@ public sealed record WheelDefinition(Vector3 Mount, float Radius)
     /// </summary>
     public float Watts { get; init; }
     /// <summary>
+    /// How far the wheel is folded up while another vehicle tows this one (units; 0: it stays down): a trailer's jockey wheel, which holds up its nose
+    /// only while it stands alone. Folded, it touches nothing and the others and the hitch carry the vehicle.
+    /// </summary>
+    public float Folds { get; init; }
+    /// <summary>
     /// The tyre's grip factor on top of the ground's (1: an ordinary tyre).
     /// </summary>
     public float Grip { get; init; } = 1;
