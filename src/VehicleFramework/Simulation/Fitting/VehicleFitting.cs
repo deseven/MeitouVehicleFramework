@@ -227,6 +227,8 @@ internal static class VehicleFitting
     internal static void Refit(VehiclePhysics physics, Vehicle v, VehicleDefinition next)
     {
         float stood = Stance(v.Definition);
+        // It may stand in a tree that stops it from now on.
+        if (next.TreeCollisions && !v.Definition.TreeCollisions) v.RoomChecked = null;
         bool grounded = v.Definition.Medium != VehicleMedium.Water && (v.Wheels.Length == 0 || v.Wheels.Any(w => w.Grounded));
         // Legs put on or taken off: its gait starts anew, or ends, and one that stood on them comes down onto its body where it
         // stood (left to drop from its legs' height, it crashed onto the ground).

@@ -61,8 +61,8 @@ public sealed partial class VehicleSystem
     /// <summary>
     /// The first thing a ray from <paramref name="from"/> along <paramref name="way"/> meets within <paramref name="length"/> (units) in the scene the
     /// vehicles collide with: the ground (from above), buildings with all that stands on them (a wall's battlements), rocks, trunks and other
-    /// vehicles' bodies, but not <paramref name="except"/>'s, nor characters. Null for nothing, also where the scene isn't built
-    /// (<see cref="SceneReady"/>). Serial phases.
+    /// vehicles' bodies, but no characters. Seen by <paramref name="except"/>: not its own body, nor the trees if it goes through them
+    /// (<see cref="VehicleDefinition.TreeCollisions"/>). Null for nothing, also where the scene isn't built (<see cref="SceneReady"/>). Serial phases.
     /// </summary>
     public SceneHit? Raycast(Vector3 from, Vector3 way, float length, VehicleId except = default)
     {

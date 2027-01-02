@@ -105,7 +105,7 @@ internal static class FlightBends
             }
 
             var middle = at + way * s;
-            if (FoliagePosts.Over(middle.X, middle.Y) is { } trees) Count(s, trees.Tallest + clearance / 2, 't');
+            if (FoliagePosts.Over(v.Definition, middle.X, middle.Y) is { } trees) Count(s, trees.Tallest + clearance / 2, 't');
         }
 
         foreach (var one in f.Flock is { } flock ? flock.Append(v) : [v])

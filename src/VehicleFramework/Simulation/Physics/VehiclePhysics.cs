@@ -50,16 +50,19 @@ internal sealed class VehiclePhysics : IDisposable
 
     public readonly BufferPool Pool = new();
     public readonly Simulation Simulation;
-    public readonly StaticTiles Tiles;
+    public readonly SceneTiles Tiles;
     readonly CollidableProperty<VehicleTag> _tags;
+    /// <summary>
+    /// The vehicles that go through the trees (their ids' values).
+    /// </summary>
+    readonly HashSet<int> _through = [];
 
     public VehiclePhysics()
     {
         _tags = new CollidableProperty<VehicleTag>(Pool);
         Simulation = Simulation.Create(Pool, new VehicleContacts { Tags = _tags }, new VehicleIntegration(), new SolveDescription(VelocityIterations, Substeps));
         Simulation.Deterministic = true;
-        // The foliage's collision too (rocks, trees): characters stand on the rocks the navmesh has, and wheels rolled through them.
-        Tiles = new StaticTiles(Simulation, Pool) { IncludeFoliage = true };
+        Tiles = new SceneTiles(Simulation, Pool);
     }
 
     /// <summary>
@@ -90,9 +93,33 @@ internal sealed class VehiclePhysics : IDisposable
             new BodyActivityDescription(-1));
 
         var handle = Simulation.Bodies.Add(description);
-        _tags.Allocate(handle) = new VehicleTag { Owner = owner, Ghosts = ghosts };
+        _tags.Allocate(handle) = new VehicleTag { Owner = owner, Ghosts = ghosts, Through = Through(owner, definition) };
         return handle;
     }
+
+    /// <summary>
+    /// Whether vehicle <paramref name="owner"/> goes through the trees as <paramref name="definition"/> has it, kept for its looks; the first that does has
+    /// them stand apart.
+    /// </summary>
+    bool Through(int owner, VehicleDefinition definition)
+    {
+        if (definition.TreeCollisions)
+        {
+            _through.Remove(owner);
+            return false;
+        }
+
+        _through.Add(owner);
+        Callbacks.Trees = Tiles.Part();
+        return true;
+    }
+
+    ref VehicleContacts Callbacks => ref ((NarrowPhase<VehicleContacts>)Simulation.NarrowPhase).Callbacks;
+
+    /// <summary>
+    /// What vehicle <paramref name="owner"/>'s looks meet.
+    /// </summary>
+    SceneFilter For(int owner) => new(_tags, owner, _through.Contains(owner) ? Tiles.Trees : null);
 
     /// <summary>
     /// Gives the body <paramref name="handle"/> the shape of <paramref name="definition"/> (other components changed its
@@ -111,7 +138,8 @@ internal sealed class VehiclePhysics : IDisposable
         var old = body.Collidable.Shape;
         body.SetShape(Shape(definition, out int ghosts, lying));
         Simulation.Shapes.RecursivelyRemoveAndDispose(old, Pool);
-        (_tags[handle].Ghosts, _tags[handle].Lying) = (ghosts, lying);
+        ref var tag = ref _tags[handle];
+        (tag.Ghosts, tag.Lying, tag.Through) = (ghosts, lying, Through(tag.Owner, definition));
     }
 
     /// <summary>
@@ -137,7 +165,7 @@ internal sealed class VehiclePhysics : IDisposable
     {
         var handle = Simulation.Bodies.Add(BodyDescription.CreateDynamic(pose, velocity, inertia, new CollidableDescription(shape, SpeculativeMargin),
             new BodyActivityDescription(-1)));
-        _tags.Allocate(handle) = new VehicleTag { Owner = owner, Ghosts = int.MaxValue };
+        _tags.Allocate(handle) = new VehicleTag { Owner = owner, Ghosts = int.MaxValue, Through = _through.Contains(owner) };
         return handle;
     }
 
@@ -317,7 +345,7 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public float? Room(Vector3 half, RigidPose pose, Vector3 way, float length, int owner)
     {
-        var sweep = new RoomSweep { T = float.MaxValue, Tags = _tags, Own = owner };
+        var sweep = new RoomSweep { T = float.MaxValue, Filter = For(owner) };
         Simulation.Sweep(new Box(half.X * 2, half.Y * 2, half.Z * 2), pose, new BodyVelocity(way), length, Pool, ref sweep);
         return sweep.T <= length ? sweep.T : null;
     }
@@ -346,7 +374,7 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public WheelSweep? Sweep(Vector3 origin, Quaternion axle, Vector3 direction, float length, float radius, float width, int owner)
     {
-        var sweep = new WheelSweep { T = float.MaxValue, Tags = _tags, Own = owner };
+        var sweep = new WheelSweep { T = float.MaxValue, Filter = For(owner) };
         var cylinder = new Cylinder(radius, width);
         Simulation.Sweep(cylinder, new RigidPose(origin, axle), new BodyVelocity(direction), length, Pool, ref sweep);
         return sweep.T <= length ? sweep : null;
@@ -364,7 +392,7 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public TopHit? Top(float x, float z, float nearY, int owner)
     {
-        var ray = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        var ray = new TopRay { Filter = For(owner), T = float.MaxValue };
         Simulation.RayCast(new Vector3(x, nearY + TopOver, z), -Vector3.UnitY, TopOver + TopUnder, ref ray);
         if (ray.T == float.MaxValue) return null;
 
@@ -388,11 +416,11 @@ internal sealed class VehiclePhysics : IDisposable
         if (Top(x, z, nearY, owner) is not { } top) return null;
         if (top.Y <= nearY) return top;
 
-        var up = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        var up = new TopRay { Filter = For(owner), T = float.MaxValue };
         Simulation.RayCast(new Vector3(x, nearY, z), Vector3.UnitY, top.Y - nearY, ref up);
         if (up.T == float.MaxValue) return top;
 
-        var down = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        var down = new TopRay { Filter = For(owner), T = float.MaxValue };
         Simulation.RayCast(new Vector3(x, nearY, z), -Vector3.UnitY, TopUnder, ref down);
         return down.T == float.MaxValue ? top : Met(down, nearY - down.T);
     }
@@ -403,7 +431,7 @@ internal sealed class VehiclePhysics : IDisposable
     /// </summary>
     public SceneHit? Raycast(Vector3 from, Vector3 way, float length, int owner)
     {
-        var ray = new TopRay { Tags = _tags, Own = owner, T = float.MaxValue };
+        var ray = new TopRay { Filter = For(owner), T = float.MaxValue };
         Simulation.RayCast(from, way, length, ref ray);
         if (ray.T == float.MaxValue) return null;
 
@@ -414,7 +442,7 @@ internal sealed class VehiclePhysics : IDisposable
 
     public void Step(float dt)
     {
-        ((NarrowPhase<VehicleContacts>)Simulation.NarrowPhase).Callbacks.StepSeconds = dt;
+        Callbacks.StepSeconds = dt;
         Simulation.Timestep(dt);
     }
 

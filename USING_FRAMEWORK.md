@@ -118,7 +118,7 @@ There is no way yet to build or buy a vehicle in play: for now they come from th
 | [Looks and sound](docs/looks-and-sound.md) | Moving parts, lights, smoke, engine and horn sounds, voices of your own. |
 | [Extending](docs/extending.md) | Events, commands and state for your own code, driving a vehicle from it, custom explosions. |
 
-A few things need no page: `Health` and `BreaksUnder` (when it breaks down), `Crashes` (what a crash does to it and its riders) and `Blast` (its explosion) are on `VehicleDefinition`.
+A few things need no page: `Health` and `BreaksUnder` (when it breaks down), `Crashes` (what a crash does to it and its riders), `Blast` (its explosion) and `TreeCollisions` (false for one so big that trees and boulders shouldn't stop it) are on `VehicleDefinition`.
 
 ## Good to know
 - **Units** are the game's: 10 to a metre, so a speed in units per second is km/h divided by 0.36.

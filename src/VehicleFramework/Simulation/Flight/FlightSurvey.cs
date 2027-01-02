@@ -7,10 +7,10 @@ namespace VehicleFramework.Vehicles;
 /// <see cref="Cell"/>-unit cell, read from the triangles the engine has gathered for a zone's buildings and foliage
 /// (<see cref="Ragdolls.IRagdollEnvironment.Buildings"/>, <see cref="Ragdolls.IRagdollEnvironment.Foliage"/>) without building any of it into the
 /// physics scene. The scene is built a 32-unit tile at a time on a small budget, about a second ahead of a helicopter at speed; a
-/// zone's triangles are gathered once, 460 m of them, and a cell's top is a look through a few hundred of them. The simulation's
-/// thread only.
+/// zone's triangles are gathered once, 460 m of them, and a cell's top is a look through a few hundred of them. With the
+/// <paramref name="trees"/>, or for what flies through them without (<see cref="FoliageFaces"/>). The simulation's thread only.
 /// </summary>
-internal sealed class FlightSurvey(Ragdolls.IRagdollEnvironment environment)
+internal sealed class FlightSurvey(Ragdolls.IRagdollEnvironment environment, bool trees)
 {
     /// <summary>
     /// A cell's edge (units): four of the scene's tiles.
@@ -57,7 +57,7 @@ internal sealed class FlightSurvey(Ragdolls.IRagdollEnvironment environment)
         _gathered.Clear();
         Vector3 min = new(cell.Item1 * Cell, 0, cell.Item2 * Cell), max = min + new Vector3(Cell, 0, Cell);
         bool ready = environment.Buildings(min, max, _gathered);
-        ready &= environment.Foliage(min, max, _gathered);
+        ready &= environment.Foliage(min, max, _gathered, trees);
         if (!ready) return null;
 
         float top = float.MinValue;

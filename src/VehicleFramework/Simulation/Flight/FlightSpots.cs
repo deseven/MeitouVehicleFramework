@@ -245,7 +245,7 @@ internal static class FlightSpots
         }
 
         var hub = p + Vector3.Transform(d.Flight!.Hub with { Y = 0 }, turn);
-        foreach (var post in FoliagePosts.Near(hub.X, hub.Z, d.Flight.Sweep + TipGap + PostRoom))
+        foreach (var post in FoliagePosts.Near(d, hub.X, hub.Z, d.Flight.Sweep + TipGap + PostRoom))
         {
             if (post.W <= middle + BodyRise) continue;
 
@@ -377,7 +377,7 @@ internal static class FlightSpots
         var hub = p + Vector3.Transform(flight.Hub with { Y = 0 }, turn);
 
         // No tree's trunk within its sweep: a trunk is too thin for the looks down below to find.
-        foreach (var post in FoliagePosts.Near(hub.X, hub.Z, flight.Sweep + TipGap + PostRoom))
+        foreach (var post in FoliagePosts.Near(d, hub.X, hub.Z, flight.Sweep + TipGap + PostRoom))
             if (post.W > middle.Y + BodyRise) return No(4);
         foreach (float share in (ReadOnlySpan<float>)[1, InnerSweepShare])
         {

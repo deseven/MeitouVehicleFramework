@@ -223,10 +223,12 @@ public sealed partial class VehicleSystem : ITickSystem, IStateHashed, IDisposab
     VehicleCombat? _combat;
     internal FlightWedges Wedges { get; } = new();
     /// <summary>
-    /// What stands on the ground far ahead, for the pilots (<see cref="FlightSurvey"/>; made once the environment is there).
+    /// What stands on the ground far ahead, for the pilot of <paramref name="v"/> (<see cref="FlightSurvey"/>; made once the environment is there).
     /// </summary>
-    internal FlightSurvey? Survey => _survey ??= _environment is { } known ? new FlightSurvey(known) : null;
-    FlightSurvey? _survey;
+    internal FlightSurvey? SurveyFor(Vehicle v) => _environment is not { } known ? null
+        : v.Definition.TreeCollisions ? _survey ??= new FlightSurvey(known, trees: true)
+        : _treeless ??= new FlightSurvey(known, trees: false);
+    FlightSurvey? _survey, _treeless;
     /// <summary>
     /// The buildings as the shells see them (<see cref="BuildingCover"/>; made once the environment is there, none before).
     /// </summary>

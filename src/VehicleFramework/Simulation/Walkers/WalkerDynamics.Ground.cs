@@ -141,26 +141,49 @@ internal static partial class WalkerDynamics
             down = MathF.Max(down, (here - At(c + forward * (MathF.Sign(going) * reach))) / reach);
         }
 
-        // A wall the way it goes (or is asked to), in the lanes of its middle and its outer feet, within where it stops: from here, and from any
+        // A wall the way it walks or is asked to, in the lanes of its middle and its outer feet, within where it stops: from here, and from any
         // point on the way to the next (ground that steepens is no wall from its foot, and it was on it before it knew). By hand only what is
-        // sheer and higher than its legs lift it is one: its feet have nowhere to go there.
+        // sheer, higher than its legs lift it and more than they step up is one: its feet have nowhere to go there. The way is its walk's, never
+        // its body's own: that sways while it stands, and a wall ahead then held one that was asked to back away from it.
         bool wall = false, hand = v.Input.ByHand;
-        float way = going != 0 ? MathF.Sign(going) : MathF.Sign(v.Input.Throttle), nose = v.Definition.Size.Z / 2, stops = nose + far + along;
+        float way = MathF.Sign(v.Walk!.Speed != 0 ? v.Walk.Speed : v.Input.Throttle), nose = v.Definition.Size.Z / 2, stops = nose + far + along;
+        float lift = SheerOver * walker.Reach(walker.Legs[0]), step = StepUp(walker);
         int looks = Math.Clamp((int)(stops / WallStep), LeastWallLooks, MostWallLooks);
+        Span<(float Gone, float Top)> seen = stackalloc (float, float)[MostWallLooks + 1];
         for (int lane = -1; lane <= 1 && way != 0 && !wall; lane++)
         {
             var from = c + side * (lane * across);
-            float start = Top(from), last = start, gone = 0;
+            seen[0] = (0, Top(from));
             for (int k = 1; k <= looks && !wall; k++)
             {
-                float reach = nose + (stops - nose) * k / looks, top = Top(from + forward * (way * reach));
-                wall = hand ? top - here > SheerOver * walker.Reach(walker.Legs[0]) && top - last > SheerFrom * (reach - gone)
-                    : top > start + Climbable(v.Definition, reach) || top > last + Climbable(v.Definition, reach - gone);
-                (last, gone) = (top, reach);
+                float reach = nose + (stops - nose) * k / looks;
+                var at = from + forward * (way * reach);
+                // Nothing is known of what isn't built yet: a rock's wide faces may stand there already, with no ground round them.
+                if (!physics.Tiles.Covered(new Vector3(at.X, 0, at.Y), 0)) break;
+
+                float top = Top(at);
+                seen[k] = (reach, top);
+                wall = hand ? top - here > lift && Sheer(seen[..(k + 1)], step)
+                    : top > seen[0].Top + Climbable(v.Definition, reach) || top > seen[k - 1].Top + Climbable(v.Definition, reach - seen[k - 1].Gone);
             }
         }
 
         return new Ground(height / walker.Legs.Count, grade, here + middle, rough, down, wall, Clear(v, physics, frame, forward));
+    }
+
+    /// <summary>
+    /// Whether the last place <paramref name="seen"/> along a lane rises sheer from the one before it, at the top of something sheer that is higher
+    /// than <paramref name="step"/> from its foot. Without the second, a stone of 3 m up a slope was a wall to a base on legs of 23 m.
+    /// </summary>
+    static bool Sheer(ReadOnlySpan<(float Gone, float Top)> seen, float step)
+    {
+        var (gone, top) = seen[^1];
+        if (top - seen[^2].Top <= SheerFrom * (gone - seen[^2].Gone)) return false;
+
+        foreach (var (before, foot) in seen[..^1])
+            if (top - foot > MathF.Max(step, SheerFrom * (gone - before))) return true;
+
+        return false;
     }
 
     /// <summary>

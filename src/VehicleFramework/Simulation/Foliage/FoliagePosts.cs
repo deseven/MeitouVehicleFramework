@@ -49,10 +49,13 @@ static class FoliagePosts
 
     /// <summary>
     /// The posts noted within <paramref name="reach"/> of (<paramref name="x"/>, <paramref name="z"/>): each one's position and,
-    /// in W, its top's height.
+    /// in W, its top's height. As the others here for the pilot of <paramref name="d"/>: none when it goes through trees
+    /// (<see cref="VehicleDefinition.TreeCollisions"/>).
     /// </summary>
-    internal static IEnumerable<Vector4> Near(float x, float z, float reach)
+    internal static IEnumerable<Vector4> Near(VehicleDefinition d, float x, float z, float reach)
     {
+        if (!d.TreeCollisions) yield break;
+
         var (x0, z0) = Cell(x - reach, z - reach);
         var (x1, z1) = Cell(x + reach, z + reach);
         for (int cx = x0; cx <= x1; cx++)
@@ -65,14 +68,6 @@ static class FoliagePosts
                     if ((post.X - x) * (post.X - x) + (post.Z - z) * (post.Z - z) <= reach * reach) yield return post;
             }
         }
-    }
-
-    internal static float? Tallest(float x, float z, float reach)
-    {
-        float? top = null;
-        foreach (var post in Near(x, z, reach)) top = MathF.Max(top ?? float.MinValue, post.W);
-
-        return top;
     }
 
     /// <summary>
@@ -118,10 +113,10 @@ static class FoliagePosts
     /// Asks about the zone of (<paramref name="x"/>, <paramref name="z"/>) for what flies: placed now when nobody placed it yet
     /// (one zone every <see cref="ScoutEvery"/> ticks; the first ones timed in the log). False while it is not known.
     /// </summary>
-    internal static bool Scout(float x, float z, long tick)
+    internal static bool Scout(VehicleDefinition d, float x, float z, long tick)
     {
         var zone = WorldLayout.ZoneOf(x, z);
-        if (Scouted.Contains(zone)) return true;
+        if (!d.TreeCollisions || Scouted.Contains(zone)) return true;
         if (!_on || _foliage is not { } foliage) return false;
 
         if (!Zones.TryGetValue(zone, out bool whole))
@@ -156,9 +151,9 @@ static class FoliagePosts
     /// The trees round (<paramref name="x"/>, <paramref name="z"/>), its cell and the eight round it: their tops' mean height and
     /// the tallest's; null where there are none or its zone was not asked about (<see cref="Scout"/>).
     /// </summary>
-    internal static (float Mean, float Tallest)? Over(float x, float z)
+    internal static (float Mean, float Tallest)? Over(VehicleDefinition d, float x, float z)
     {
-        if (!Scouted.Contains(WorldLayout.ZoneOf(x, z))) return null;
+        if (!d.TreeCollisions || !Scouted.Contains(WorldLayout.ZoneOf(x, z))) return null;
 
         var cell = Cell(x, z);
         if (Trees.TryGetValue(cell, out var known)) return known;

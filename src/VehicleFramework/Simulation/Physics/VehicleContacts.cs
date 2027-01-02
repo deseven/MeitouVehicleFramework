@@ -48,6 +48,10 @@ internal struct VehicleTag
     /// Whether it falls or tumbles (a walker that goes down): what it lands flat on holds it by less than its whole friction (<see cref="VehicleContacts"/>).
     /// </summary>
     public bool Tumbles;
+    /// <summary>
+    /// Whether it goes through the trees (<see cref="VehicleDefinition.TreeCollisions"/>).
+    /// </summary>
+    public bool Through;
 }
 
 /// <summary>
@@ -79,6 +83,10 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     /// The length of the step under way (seconds).
     /// </summary>
     public float StepSeconds;
+    /// <summary>
+    /// The trees, once a vehicle goes through them (<see cref="SceneTiles.Part"/>).
+    /// </summary>
+    public SceneTrees? Trees;
     Simulation _simulation;
 
     /// <summary>
@@ -103,12 +111,15 @@ internal struct VehicleContacts : INarrowPhaseCallbacks
     public readonly bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
     {
         if (a.Mobility != CollidableMobility.Dynamic && b.Mobility != CollidableMobility.Dynamic) return false;
-        if (a.Mobility == CollidableMobility.Static || b.Mobility == CollidableMobility.Static) return true;
+        if (a.Mobility == CollidableMobility.Static) return Stops(a.StaticHandle, b.BodyHandle);
+        if (b.Mobility == CollidableMobility.Static) return Stops(b.StaticHandle, a.BodyHandle);
 
         ref var ta = ref Tags[a.BodyHandle];
         ref var tb = ref Tags[b.BodyHandle];
         return ta.Owner != tb.Owner && ta.Carrier != tb.Owner && tb.Carrier != ta.Owner;
     }
+
+    readonly bool Stops(StaticHandle still, BodyHandle body) => Trees is null || !Tags[body].Through || !Trees.Has(still);
 
     /// <summary>
     /// A body's children from its <see cref="VehicleTag.Ghosts"/> on do not touch a static.

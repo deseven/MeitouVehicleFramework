@@ -32,6 +32,11 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         /// </summary>
         public WalkerFooting? Feet { get; init; }
 
+        /// <summary>
+        /// Whether it goes through the trees (<see cref="VehicleDefinition.TreeCollisions"/>).
+        /// </summary>
+        public bool ThroughTrees { get; init; }
+
         public static readonly Reach Least = new(Steep * Cell, LeastClearance, RidgeSpan, Top, Deep);
 
         /// <summary>
@@ -40,12 +45,16 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         const float StepShare = 0.6f, Round = 1;
 
         /// <summary>
-        /// What <paramref name="d"/> gets over: a step of <see cref="StepShare"/> of its biggest wheel's radius and a ridge as high as its body
-        /// stands over its wheels' contact, no less than <see cref="Least"/>.
+        /// What <paramref name="d"/> gets over, and through.
         /// </summary>
-        public static Reach Of(VehicleDefinition d)
+        public static Reach Of(VehicleDefinition d) => (d.Walker is { } walker ? Walking(d, walker) : Rolling(d)) with { ThroughTrees = !d.TreeCollisions };
+
+        /// <summary>
+        /// What one on wheels gets over: a step of <see cref="StepShare"/> of its biggest wheel's radius and a ridge as high as its body stands over
+        /// its wheels' contact, no less than <see cref="Least"/>.
+        /// </summary>
+        static Reach Rolling(VehicleDefinition d)
         {
-            if (d.Walker is { } walker) return Walking(d, walker);
             if (d.Wheels.Count == 0) return Least;
 
             float radius = d.Wheels.Max(w => w.Radius), contact = d.Wheels.Min(w => w.Mount.Y - w.Radius - w.Travel * w.Rest);
@@ -81,7 +90,7 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
         /// </summary>
         public Reach With(Reach other) =>
             new(MathF.Min(Step, other.Step), MathF.Min(Clearance, other.Clearance), Math.Max(Span, other.Span), MathF.Max(Height, other.Height),
-                MathF.Min(Depth, other.Depth)) { Feet = other.Feet is { } theirs ? Feet?.With(theirs) : null };
+                MathF.Min(Depth, other.Depth)) { Feet = other.Feet is { } theirs ? Feet?.With(theirs) : null, ThroughTrees = ThroughTrees && other.ThroughTrees };
     }
 
     readonly Reach _reach = reach ?? Reach.Least;
@@ -515,12 +524,12 @@ internal sealed class GroundMap(FullTerrain terrain, Ragdolls.IRagdollEnvironmen
 
         // A plan's worker takes the collision from the patches kept for the plans (CollisionPatches: it waits for them); any other
         // thread asks the host for this block alone and goes on without what is not read yet.
-        if (Patient) whole = (_patches ??= new CollisionPatches(statics, wide)).Block((int)MathF.Round(x0 / (Side * Cell)), (int)MathF.Round(z0 / (Side * Cell)), triangles, out buildings);
+        if (Patient) whole = (_patches ??= new CollisionPatches(statics, wide, !_reach.ThroughTrees)).Block((int)MathF.Round(x0 / (Side * Cell)), (int)MathF.Round(z0 / (Side * Cell)), triangles, out buildings);
         else
         {
             whole = statics.Buildings(min, max, triangles);
             buildings = triangles.Count;
-            whole &= statics.Foliage(min, max, triangles);
+            whole &= statics.Foliage(min, max, triangles, !_reach.ThroughTrees);
         }
 
         PlanClock.Stop(PlanClock.Work.Collision, clock);

@@ -46,8 +46,10 @@ public class SeatJoltTests(ITestOutputHelper output)
         sim.RunSeconds(2);
         sim.Send(tick => new PlaceVehicle(car.Id, car.Position, car.Rotation) { Velocity = Vector3.UnitX * 200, Tick = tick });
         float centre = 0, pivot = 0, front = 0;
-        for (int t = 0; t < 30; t++)
+        // What a crash did counts once it is over: when the last of it, the tail coming down, has passed.
+        for (int t = 0; t < 30 || car.Crash.Rising; t++)
         {
+            Assert.True(t < 90, "the crash never ended");
             sim.Run(1);
             var g = car.Crash.SeatJolts(2);
             (centre, pivot, front) = (MathF.Max(centre, car.Crash.Last), MathF.Max(pivot, g[0]), MathF.Max(front, g[1]));

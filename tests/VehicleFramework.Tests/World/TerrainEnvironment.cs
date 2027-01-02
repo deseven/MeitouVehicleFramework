@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
+using Meitou.Simulation.Ragdolls;
 
 namespace VehicleFramework.Tests.Simulation;
 
@@ -7,10 +9,10 @@ namespace VehicleFramework.Tests.Simulation;
 /// water, as the game's ragdoll geometry has it), the buildings a test puts up (<see cref="Build"/>: none by default), each a box's faces but
 /// its floor, as building collision triangles, and the rocks and trees it has grow (<see cref="Grow"/>).
 /// </summary>
-sealed class TerrainEnvironment(FlatGround ground) : Meitou.Simulation.Ragdolls.IRagdollEnvironment
+sealed class TerrainEnvironment(FlatGround ground) : IRagdollEnvironment
 {
     readonly List<(Vector3 Min, Vector3 Max)> _boxes = [];
-    readonly List<Vector3> _foliage = [];
+    readonly List<Vector3> _rocks = [], _trees = [];
     int _generation;
 
     public float GroundHeight(float x, float z, float nearY) => ground.Terrain(x, z);
@@ -27,19 +29,30 @@ sealed class TerrainEnvironment(FlatGround ground) : Meitou.Simulation.Ragdolls.
     }
 
     /// <summary>
-    /// Has foliage collision come up: three points a triangle.
+    /// Has foliage collision come up: three points a triangle, of a tree or a boulder that only the framework makes solid, or of a rock the game
+    /// itself does (<paramref name="own"/>).
     /// </summary>
-    public void Grow(IEnumerable<Vector3> triangles)
+    public void Grow(IEnumerable<Vector3> triangles, bool own = false)
     {
-        _foliage.AddRange(triangles);
+        (own ? _rocks : _trees).AddRange(triangles);
         _generation++;
     }
 
-    public bool Foliage(Vector3 min, Vector3 max, List<Vector3> triangles)
+    public bool Foliage(Vector3 min, Vector3 max, List<Vector3> triangles) => Near(_rocks, min, max, triangles) && Near(_trees, min, max, triangles);
+
+    public bool VisitFoliage<TVisitor>(Vector3 min, Vector3 max, ref TVisitor visitor) where TVisitor : struct, ITriangleVisitor
     {
-        for (int i = 0; i + 2 < _foliage.Count; i += 3)
+        var near = new List<Vector3>();
+        Near(_rocks, min, max, near);
+        visitor.Visit(CollectionsMarshal.AsSpan(near));
+        return true;
+    }
+
+    static bool Near(List<Vector3> all, Vector3 min, Vector3 max, List<Vector3> triangles)
+    {
+        for (int i = 0; i + 2 < all.Count; i += 3)
         {
-            Vector3 a = _foliage[i], b = _foliage[i + 1], c = _foliage[i + 2], lo = Vector3.Min(a, Vector3.Min(b, c)), hi = Vector3.Max(a, Vector3.Max(b, c));
+            Vector3 a = all[i], b = all[i + 1], c = all[i + 2], lo = Vector3.Min(a, Vector3.Min(b, c)), hi = Vector3.Max(a, Vector3.Max(b, c));
             if (lo.X <= max.X && hi.X >= min.X && lo.Z <= max.Z && hi.Z >= min.Z) triangles.AddRange([a, b, c]);
         }
 

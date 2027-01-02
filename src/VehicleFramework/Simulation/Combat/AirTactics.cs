@@ -157,7 +157,7 @@ internal static class AirTactics
     /// </summary>
     static bool Tall(World world, Vehicle v, Vector2 from, Vector2 dir, float height)
     {
-        if (world.SystemOf<VehicleSystem>()?.Survey is not { } survey) return false;
+        if (world.SystemOf<VehicleSystem>()?.SurveyFor(v) is not { } survey) return false;
 
         float most = height - v.Definition.Flight!.Clearance / 2;
         for (float s = FlightSurvey.Cell; s <= TallLook; s += FlightSurvey.Cell)
@@ -262,7 +262,7 @@ internal static class AirTactics
     /// </summary>
     static Vector2 Clear(in TacticContext c, Vector2 anchor, Vector2 want, float radius)
     {
-        if (c.World.SystemOf<VehicleSystem>()?.Survey is not { } survey) return want;
+        if (c.World.SystemOf<VehicleSystem>()?.SurveyFor(c.Vehicle) is not { } survey) return want;
 
         var world = c.World;
         float keep = radius + StandOff;

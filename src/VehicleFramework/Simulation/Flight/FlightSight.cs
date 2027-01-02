@@ -134,7 +134,7 @@ internal static class FlightSight
         for (float s = 0; s <= far + TreesStep; s += TreesStep)
         {
             var p = at + way * s;
-            if (FoliagePosts.Scout(p.X, p.Y, world.Tick) && FoliagePosts.Over(p.X, p.Y) is { } trees)
+            if (FoliagePosts.Scout(v.Definition, p.X, p.Y, world.Tick) && FoliagePosts.Over(v.Definition, p.X, p.Y) is { } trees)
             {
                 f.Tall = MathF.Max(f.Tall, trees.Tallest - MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height));
                 Count(s - TreesStep, OverTrees(trees, clearance), trees.Tallest + clearance / 2);
@@ -142,7 +142,7 @@ internal static class FlightSight
         }
 
         // What the survey has standing on its way, as wide as the ones it leads fly: known long before the scene is built there.
-        if (system.Survey is { } survey)
+        if (system.SurveyFor(v) is { } survey)
         {
             float wide = radius + f.FlockHalf;
             for (float s = 0; s <= far + FlightSurvey.Cell; s += FlightSurvey.Cell)
@@ -258,7 +258,7 @@ internal static class FlightSight
         var across = new Vector3(way.Y, 0, -way.X) * wide;
 
         // Seen: the scene built there, or the survey knowing what stands there (its middle and both edges).
-        bool Seen(Vector3 p) => physics.Tiles.Covered(p, wide) || system.Survey is { } survey && survey.Top(p.X, p.Z, world.Tick) is not null
+        bool Seen(Vector3 p) => physics.Tiles.Covered(p, wide) || system.SurveyFor(v) is { } survey && survey.Top(p.X, p.Z, world.Tick) is not null
             && survey.Top(p.X + across.X, p.Z + across.Z, world.Tick) is not null && survey.Top(p.X - across.X, p.Z - across.Z, world.Tick) is not null;
 
         while (sure < most && Seen(v.Position + step * (sure + SightStep))) sure += SightStep;
@@ -324,7 +324,7 @@ internal static class FlightSight
 
         // What the survey has standing on its leg, as wide as the ones it leads fly: a thing as high as it flies (or higher) it is
         // well over before it is there, at an easy climb, as for a mountain.
-        if (system.Survey is { } survey)
+        if (system.SurveyFor(v) is { } survey)
         {
             float wide = flight.Sweep + f.FlockHalf;
             for (float s = 0; s <= MathF.Min(reach, SurveyLook); s += FlightSurvey.Cell)
@@ -348,7 +348,7 @@ internal static class FlightSight
         for (float s = 0; s <= MathF.Min(reach, TreesLook); s += TreesStep)
         {
             var p = at + way * s;
-            if (FoliagePosts.Scout(p.X, p.Y, world.Tick) && FoliagePosts.Over(p.X, p.Y) is { } trees)
+            if (FoliagePosts.Scout(v.Definition, p.X, p.Y, world.Tick) && FoliagePosts.Over(v.Definition, p.X, p.Y) is { } trees)
             {
                 f.Tall = MathF.Max(f.Tall, trees.Tallest - MathF.Max(world.Walkability.TerrainHeight(p.X, p.Y), WorldWater.Height));
                 need = MathF.Max(need, OverTrees(trees, flight.Clearance) - bottom - s * slope);

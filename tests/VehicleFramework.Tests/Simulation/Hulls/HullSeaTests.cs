@@ -549,8 +549,9 @@ public class HullSeaTests(ITestOutputHelper output)
             sim.Spawn(TestVehicles.Boat, FlatGround.LakeCentre.X, FlatGround.LakeCentre.Y);
             // The tiles round the boat built up front: the boat drifts on the waves and builds the tiles its drift reaches, and a static
             // scene with other tiles anywhere changes a wheel's sweeps by a few hundred-thousandths (a side channel of the scene, not the sea's code).
+            int budget = int.MaxValue;
             sim.Vehicles.Scene!.Tiles.Cover(new Vector3(FlatGround.LakeCentre.X, WorldWater.Height, FlatGround.LakeCentre.Y), 600,
-                new Meitou.Simulation.Ragdolls.WalkabilityEnvironment(sim.World.Walkability), sim.World.Tick);
+                new Meitou.Simulation.Ragdolls.WalkabilityEnvironment(sim.World.Walkability), sim.World.Tick, ref budget);
             Assert.True(sim.Seat(car, sim.AddCharacter(0, 0)));
             sim.Vehicles.DriveTo(car, new Vector3(0, SimWorld.Ground, 2000));
             sim.RunSeconds(10);

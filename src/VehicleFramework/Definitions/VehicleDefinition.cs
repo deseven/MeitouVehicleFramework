@@ -255,6 +255,11 @@ public sealed partial record VehicleDefinition(string Id)
     /// </summary>
     public IReadOnlyList<BodyBox> Boxes { get; init; } = [];
     /// <summary>
+    /// Whether trees, boulders and ruins stop it. False (for a machine too big for a trunk to stop): only those the game itself gives a collision do,
+    /// as for every vehicle with the player's "Tree and rock collisions" off, and its driver or pilot goes straight through the rest.
+    /// </summary>
+    public bool TreeCollisions { get; init; } = true;
+    /// <summary>
     /// The snap nodes on its deck (none without a deck).
     /// </summary>
     public IReadOnlyList<VehicleMount> Mounts { get; init; } = [];

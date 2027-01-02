@@ -16,7 +16,10 @@ public class StuckVehicleTests
     /// </summary>
     static IEnumerable<Vector3> Rock() => Block(new(-Half, 0, -Half), new(5, Height, Half)).Concat(Block(new(-5, 0, -20), new(Half, Height - 3, 20)));
 
-    static IEnumerable<Vector3> Block(Vector3 low, Vector3 high)
+    /// <summary>
+    /// A block standing on the level ground, open below.
+    /// </summary>
+    internal static IEnumerable<Vector3> Block(Vector3 low, Vector3 high)
     {
         Vector3 At(int x, int y, int z) => new Vector3(x == 0 ? low.X : high.X, y == 0 ? low.Y : high.Y, z == 0 ? low.Z : high.Z) + new Vector3(0, SimWorld.Ground, 0);
         IEnumerable<Vector3> Face(Vector3 a, Vector3 b, Vector3 c, Vector3 d) => [a, b, c, a, c, d];

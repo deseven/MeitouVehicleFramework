@@ -10,9 +10,9 @@ namespace VehicleFramework.Vehicles;
 /// askers want more than that together, it reads the same zones over and over, one at a time, and hardly any patch gets whole (a plan of
 /// 10 s took minutes). A patch reaches into four zones at most, so its buildings are read first and kept, then its foliage (two kinds of
 /// the host's): 8 gathers at a time, 24 for all askers. A block has the collision <paramref name="round"/> it too (units; a walker's feet reach
-/// past its cells). Safe on any thread.
+/// past its cells), and the foliage's with its <paramref name="trees"/> or without (<see cref="FoliageFaces"/>). Safe on any thread.
 /// </summary>
-internal sealed class CollisionPatches(Ragdolls.IRagdollEnvironment statics, float round = 0)
+internal sealed class CollisionPatches(Ragdolls.IRagdollEnvironment statics, float round = 0, bool trees = true)
 {
     /// <summary>
     /// Blocks along a patch's side (a power of two: <see cref="Shift"/>), a block's edge (units), the patches kept at most (the least
@@ -81,7 +81,8 @@ internal sealed class CollisionPatches(Ragdolls.IRagdollEnvironment statics, flo
             var buildings = new List<Vector3>();
             var foliage = new List<Vector3>();
             int tries = 0;
-            if (!Whole(statics.Buildings, min, max, buildings, ref tries) || !Whole(statics.Foliage, min, max, foliage, ref tries)) return null;
+            if (!Whole(statics.Buildings, min, max, buildings, ref tries)) return null;
+            if (!Whole((low, high, into) => statics.Foliage(low, high, into, trees), min, max, foliage, ref tries)) return null;
 
             var patch = new Patch(generation) { Used = Interlocked.Increment(ref _clock) };
             Sort(buildings, patch.Buildings, key);

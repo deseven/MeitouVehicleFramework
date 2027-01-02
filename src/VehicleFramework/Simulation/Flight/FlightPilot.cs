@@ -294,7 +294,7 @@ internal static partial class FlightPilot
         var up = Vector3.Transform(Vector3.UnitY, v.Rotation);
         var c = System.Globalization.CultureInfo.InvariantCulture;
         float ground = MathF.Max(world.Walkability.TerrainHeight(v.Position.X, v.Position.Z), WorldWater.Height);
-        string trees = FoliagePosts.Over(v.Position.X, v.Position.Z) is { } over ? string.Create(c, $" trees={over.Mean:0}/{over.Tallest:0}") : "";
+        string trees = FoliagePosts.Over(v.Definition, v.Position.X, v.Position.Z) is { } over ? string.Create(c, $" trees={over.Mean:0}/{over.Tallest:0}") : "";
         string wedge = string.Create(c, $" ground={ground:0} floor={f.Asked:0} rotor={v.Definition.Flight!.Sweep:0} tall={f.Tall:0} jitter={f.AskedChange:0}") + (f.Dodge != 0 ? string.Create(c, $" dodge={f.Dodge:0.00}") : "")
             + (v.Definition.Flight.Gas is not null ? string.Create(c, $" thrust={f.Thrust:0.00} turn={f.Turn:0.00}") : "") + (f.Raises ? " raises" : "") + trees
             + (f.Slot is { } slot ? string.Create(c, $" slot=({slot.X:0},{slot.Z:0})") : "")

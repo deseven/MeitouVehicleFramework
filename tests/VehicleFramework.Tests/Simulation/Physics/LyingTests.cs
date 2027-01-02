@@ -8,7 +8,8 @@ namespace VehicleFramework.Tests.Simulation;
 
 /// <summary>
 /// A body that lies flat on one big face (a floor, a rock) is held by all its friction (<see cref="VehiclePhysics.Friction"/>), as it is on open
-/// ground, where it lies on several; under water by a share of it (<see cref="VehiclePhysics.WetFriction"/>).
+/// ground, where it lies on several, and by nothing else: the face has no edge where the scene's tiles meet (<see cref="SceneTiles"/>). Under
+/// water it is held by a share of it (<see cref="VehiclePhysics.WetFriction"/>).
 /// </summary>
 public class LyingTests
 {
@@ -41,10 +42,10 @@ public class LyingTests
     [Theory]
     [InlineData(90f)]
     [InlineData(180f)]
-    public void ACarOnAFloorSlidesNoFurtherThanItsFrictionLetsIt(float side)
+    public void ACarOnAFloorSlidesAsFarAsItsFrictionLetsIt(float side)
     {
         float ways = Slid(TestVehicles.Car, 0, side);
-        Assert.True(ways < 1.2f, $"it slid {ways} times as far");
+        Assert.True(ways is > 0.9f and < 1.2f, $"it slid {ways} times as far");
     }
 
     /// <summary>

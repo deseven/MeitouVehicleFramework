@@ -35,18 +35,19 @@ internal static class VehicleRoom
     {
         var near = new List<Vector3>();
         var (min, max) = Round(d, origin);
-        environment.Foliage(min, max, near);
-        return near.Count > 0 && Solid(d).Any(b => Meets(near, b.Centre, b.Size / 2 - new Vector3(Lean), origin, rotation)) || Inside(environment, origin);
+        environment.Foliage(min, max, near, d.TreeCollisions);
+        return near.Count > 0 && Solid(d).Any(b => Meets(near, b.Centre, b.Size / 2 - new Vector3(Lean), origin, rotation))
+            || Inside(environment, origin, d.TreeCollisions);
     }
 
     /// <summary>
     /// Whether <paramref name="at"/> is inside a rock: every way from it goes out through more faces than in, or the other way round (a rock may
-    /// be several blocks stuck together, and open under the ground).
+    /// be several blocks stuck together, and open under the ground). Without the <paramref name="trees"/> only one the game gives a collision counts.
     /// </summary>
-    static bool Inside(IRagdollEnvironment environment, Vector3 at)
+    static bool Inside(IRagdollEnvironment environment, Vector3 at, bool trees)
     {
         var near = new List<Vector3>();
-        environment.Foliage(at - new Vector3(RockReach), at + new Vector3(RockReach), near);
+        environment.Foliage(at - new Vector3(RockReach), at + new Vector3(RockReach), near, trees);
         return near.Count > 0 && Ways.All(way => Faces(near, at, way) != 0);
     }
 
@@ -79,11 +80,11 @@ internal static class VehicleRoom
     {
         var near = new List<Vector3>();
         var (min, max) = Round(d, origin);
-        if (!environment.Foliage(min, max, near) || !environment.Buildings(min, max, near) || !environment.Features(min, max, near)) return false;
+        if (!environment.Foliage(min, max, near, d.TreeCollisions) || !environment.Buildings(min, max, near) || !environment.Features(min, max, near)) return false;
 
         float top = d.Size.Y / 2, bottom = MathF.Min(ground + Gap - origin.Y, -top);
         var half = new Vector3(d.HalfWidth + Gap, (top - bottom) / 2, d.Size.Z / 2 + Gap);
-        return !Meets(near, new Vector3(0, (top + bottom) / 2, 0), half, origin, rotation) && !Inside(environment, origin);
+        return !Meets(near, new Vector3(0, (top + bottom) / 2, 0), half, origin, rotation) && !Inside(environment, origin, d.TreeCollisions);
     }
 
     static (Vector3 Min, Vector3 Max) Round(VehicleDefinition d, Vector3 origin)
